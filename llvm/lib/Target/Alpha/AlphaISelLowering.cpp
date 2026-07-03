@@ -344,8 +344,9 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
   } else if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee)) {
     TargetSym = DAG.getTargetExternalSymbol(E->getSymbol(), MVT::i64);
   }
-  else
-    report_fatal_error("Alpha indirect calls are not yet implemented");
+  // An indirect callee is already a value, and is its own procedure value.
+  if (!TargetSym.getNode())
+    RegsToPass.emplace_back(Alpha::R27, Callee);
 
   SDValue Glue;
   for (auto &R : RegsToPass) {
