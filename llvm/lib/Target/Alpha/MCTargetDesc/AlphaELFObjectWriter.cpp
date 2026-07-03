@@ -50,6 +50,10 @@ protected:
       return ELF::R_ALPHA_GPDISP;
     case Alpha::fixup_alpha_gprel16:
       return ELF::R_ALPHA_GPREL16;
+    case Alpha::fixup_alpha_hint:
+      return ELF::R_ALPHA_HINT;
+    case Alpha::fixup_alpha_lituse_jsr:
+      return ELF::R_ALPHA_LITUSE;
     default:
       reportError(Fixup.getLoc(), "unsupported relocation type");
       return ELF::R_ALPHA_NONE;
@@ -59,7 +63,7 @@ protected:
   bool needsRelocateWithSymbol(const MCValue &, unsigned Type) const override {
     // The GOT/GP-relative relocations reference the symbol itself.
     switch (Type) {
-    case ELF::R_ALPHA_LITERAL:
+    case ELF::R_ALPHA_HINT:
       return true;
     default:
       return false;

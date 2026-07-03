@@ -24,6 +24,11 @@
 
 using namespace llvm;
 
+// The two fixed instruction words a direct call is made of: the load of the
+// procedure value from its GOT slot, and the jsr through it.
+static constexpr uint32_t INSN_LDQ_PV = 0xa77d0000; // ldq $27, 0($29)
+static constexpr uint32_t INSN_JSR_PV = 0x6b5b4000; // jsr $26, ($27)
+
 namespace {
 class AlphaMCCodeEmitter : public MCCodeEmitter {
   AlphaMCCodeEmitter(const AlphaMCCodeEmitter &) = delete;
@@ -69,6 +74,19 @@ public:
                                 SmallVectorImpl<MCFixup> &Fixups,
                                 const MCSubtargetInfo &STI) const {
     return getSymEncoding(MI, OpNo, Fixups, Alpha::fixup_alpha_gprelhigh);
+  }
+  // Mark the instruction being encoded as the use of the GOT literal that
+  // precedes it.  Only the addend matters -- it holds the use type, jsr (3),
+  // tlsgd (4) or tlsldm (5) -- and bfd says so outright: "the symbol associated
+  // with GPDISP and LITUSE is immaterial".  Emit no symbol, as the gpdisp pair
+  // does, rather than naming .text: the instruction is not necessarily in it,
+  // and a function in its own section produced a relocation against a section
+  // it is not part of.
+  void addLituse(unsigned UseType, SmallVectorImpl<MCFixup> &Fixups,
+                 uint32_t Offset = 0) const {
+    Fixups.push_back(
+        MCFixup::create(Offset, MCConstantExpr::create(UseType, Ctx),
+                        MCFixupKind(Alpha::fixup_alpha_lituse_jsr)));
   }
   unsigned getGprelLowEncoding(const MCInst &MI, unsigned OpNo,
                                SmallVectorImpl<MCFixup> &Fixups,
@@ -176,6 +194,37 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
   case Alpha::LDGP:
     // ldgp $29, 0($27): establish the GP from the procedure value.
     return emitLdgp(Alpha::R27, CB, Fixups, STI);
+  case Alpha::JSR: {
+    // jsr $26, ($27) followed by an ldgp reload from the return address.
+    uint32_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
+    support::endian::write(CB, Bits, llvm::endianness::little);
+    return emitLdgp(Alpha::R26, CB, Fixups, STI);
+  }
+  case Alpha::JSRd:
+  case Alpha::JSRdl: {
+    // A direct call loads its own procedure value, so that a linker deleting
+    // that load knows it is deleting the only use of it.
+    unsigned Op = MI.getOpcode();
+    const MCExpr *Callee = MI.getOperand(0).getExpr();
+
+    // ldq $27, callee($29) !literal
+    Fixups.push_back(MCFixup::create(CB.size(), Callee,
+                                     MCFixupKind(Alpha::fixup_alpha_literal)));
+    support::endian::write<uint32_t>(CB, INSN_LDQ_PV, llvm::endianness::little);
+
+    // The call, marked as the use of that literal so a linker can turn the pair
+    // into a direct branch.  A callee that cannot be reached that way -- one
+    // that is not dso-local -- takes a branch-prediction hint as well.  GNU as
+    // writes the lituse first and bfd only inspects the relocation right after
+    // a literal's, so the order is not cosmetic.
+    uint32_t At = CB.size();
+    addLituse(/*UseType=*/3, Fixups, At);
+    if (Op == Alpha::JSRd)
+      Fixups.push_back(
+          MCFixup::create(At, Callee, MCFixupKind(Alpha::fixup_alpha_hint)));
+    support::endian::write<uint32_t>(CB, INSN_JSR_PV, llvm::endianness::little);
+    return emitLdgp(Alpha::R26, CB, Fixups, STI);
+  }
   default:
     break;
   }

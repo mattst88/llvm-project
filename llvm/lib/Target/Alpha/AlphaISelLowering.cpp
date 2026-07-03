@@ -290,6 +290,100 @@ SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   return DAG.getNode(AlphaISD::BR_NE, DL, MVT::Other, Chain, Cond, Dest);
 }
 
+SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
+                                       SmallVectorImpl<SDValue> &InVals) const {
+  SelectionDAG &DAG = CLI.DAG;
+  SDLoc &DL = CLI.DL;
+  MachineFunction &MF = DAG.getMachineFunction();
+
+  // No tail calls yet, and the caller uses the global pointer to load the
+  // callee address and to reload gp afterwards.
+  CLI.IsTailCall = false;
+  MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+
+  SmallVector<CCValAssign, 16> ArgLocs;
+  CCState CCInfo(CLI.CallConv, CLI.IsVarArg, MF, ArgLocs, *DAG.getContext());
+  CCInfo.AnalyzeCallOperands(CLI.Outs, CC_Alpha);
+  unsigned NumBytes = CCInfo.getStackSize();
+
+  SDValue Chain = DAG.getCALLSEQ_START(CLI.Chain, NumBytes, 0, DL);
+
+  // Copy each argument into its assigned register.  The callee address goes in
+  // $27 (the procedure value).
+  SmallVector<std::pair<Register, SDValue>, 8> RegsToPass;
+  for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I) {
+    const CCValAssign &VA = ArgLocs[I];
+    if (!VA.isRegLoc())
+      report_fatal_error("Alpha stack call arguments are not yet implemented");
+    RegsToPass.emplace_back(VA.getLocReg(), CLI.OutVals[I]);
+  }
+
+  // A direct call names its callee, and the instruction loads the procedure
+  // value from the GOT itself: a linker may only delete that load if every use
+  // of it is a call it has just turned into a branch, so sharing one load
+  // between call sites would cost the relaxation.  A dso-local callee takes
+  // only the lituse_jsr relocation, since a hint on the jsr would inhibit it.
+  SDValue Callee = CLI.Callee;
+  SDValue TargetSym;
+  bool IsLocal = false;
+  if (auto *G = dyn_cast<GlobalAddressSDNode>(Callee)) {
+    TargetSym = DAG.getTargetGlobalAddress(G->getGlobal(), DL, MVT::i64);
+    IsLocal = G->getGlobal()->isDSOLocal();
+  } else if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee)) {
+    TargetSym = DAG.getTargetExternalSymbol(E->getSymbol(), MVT::i64);
+  }
+  else
+    report_fatal_error("Alpha indirect calls are not yet implemented");
+
+  SDValue Glue;
+  for (auto &R : RegsToPass) {
+    Chain = DAG.getCopyToReg(Chain, DL, R.first, R.second, Glue);
+    Glue = Chain.getValue(1);
+  }
+
+  // A direct external call passes the callee symbol as the first operand so the
+  // jsr is tagged with the hint and lituse_jsr relocations; a direct local call
+  // carries only lituse_jsr; an indirect call has neither.
+  bool IsDirect = TargetSym.getNode() != nullptr;
+  bool WithHint = IsDirect && !IsLocal;
+  SmallVector<SDValue, 8> Ops(1, Chain);
+  if (IsDirect)
+    Ops.push_back(TargetSym);
+  for (auto &R : RegsToPass)
+    Ops.push_back(DAG.getRegister(R.first, R.second.getValueType()));
+
+  const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  const uint32_t *Mask = TRI->getCallPreservedMask(MF, CLI.CallConv);
+  Ops.push_back(DAG.getRegisterMask(Mask));
+  if (Glue.getNode())
+    Ops.push_back(Glue);
+
+  unsigned CallOpc = AlphaISD::CALL;
+  if (WithHint)
+    CallOpc = AlphaISD::CALL_DIRECT;
+  else if (IsDirect)
+    CallOpc = AlphaISD::CALL_DIRECT_LOCAL;
+  Chain = DAG.getNode(CallOpc, DL, {MVT::Other, MVT::Glue}, Ops);
+  Glue = Chain.getValue(1);
+
+  Chain = DAG.getCALLSEQ_END(Chain, NumBytes, 0, Glue, DL);
+  Glue = Chain.getValue(1);
+
+  // Copy the return values out of $0 / $f0.
+  SmallVector<CCValAssign, 16> RVLocs;
+  CCState RetCCInfo(CLI.CallConv, CLI.IsVarArg, MF, RVLocs, *DAG.getContext());
+  RetCCInfo.AnalyzeCallResult(CLI.Ins, RetCC_Alpha);
+  for (const CCValAssign &VA : RVLocs) {
+    SDValue Val =
+        DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), VA.getLocVT(), Glue);
+    Chain = Val.getValue(1);
+    Glue = Val.getValue(2);
+    InVals.push_back(Val);
+  }
+
+  return Chain;
+}
+
 static const TargetRegisterClass *getRegClassForVT(MVT VT) {
   if (VT == MVT::i64)
     return &Alpha::GPRCRegClass;

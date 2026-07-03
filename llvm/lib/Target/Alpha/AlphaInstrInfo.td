@@ -47,6 +47,25 @@ def AlphaRet : SDNode<"AlphaISD::RET_GLUE", SDTNone,
 // a GP-relative GOT slot resolved by an R_ALPHA_LITERAL relocation.
 def AlphaLiteral : SDNode<"AlphaISD::LITERAL", SDTIntUnaryOp>;
 
+// A call: the callee address is in $27 (pv); $26 receives the return address.
+def AlphaCall : SDNode<"AlphaISD::CALL", SDTNone,
+                       [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
+                        SDNPVariadic]>;
+
+// A direct call: identical, but the leading operand is the callee symbol so the
+// jsr can carry the hint and lituse_jsr relocations.
+def SDT_AlphaCallDirect : SDTypeProfile<0, 1, [SDTCisVT<0, i64>]>;
+def AlphaCallDirect : SDNode<"AlphaISD::CALL_DIRECT", SDT_AlphaCallDirect,
+                             [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
+                              SDNPVariadic]>;
+
+// A direct call to a dso-local callee: the jsr carries only lituse_jsr, no
+// hint, so the linker may relax it to a bsr.
+def AlphaCallDirectLocal : SDNode<"AlphaISD::CALL_DIRECT_LOCAL",
+                                  SDT_AlphaCallDirect,
+                                  [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
+                                   SDNPVariadic]>;
+
 // A call to an OTS (Operating System runtime) floating-point routine.  Like
 // AlphaCall, but with a standard caller-saved register mask so the scheduler
 // knows the full clobber set.
@@ -538,11 +557,49 @@ defm : GprelFold<tconstpool>;
 defm : GprelFold<tglobaladdr>;
 }
 
+// Call through the procedure value in $27.  jsr leaves the return address in
+// $26; the following ldgp reloads the caller's global pointer, which the callee
+// may have changed.  $29 is redefined with the caller's gp.
+let isCall = 1, Uses = [R27], Defs = [R26, R29], Size = 12,
+    isCodeGenOnly = 1 in
+def JSR : AlphaInst<(outs), (ins), "jsr $$26, ($$27)\n\tldgp $$29, 0($$26)",
+                    [(AlphaCall)]> {
+  let Opcode = 0x1a;
+}
+
+// The callee of a direct call.  It names the GOT slot the procedure value is
+// loaded from and, for a callee the linker cannot relax the call to, fills the
+// 14-bit branch-prediction hint (R_ALPHA_HINT).
+def calltarget : Operand<i64>;
+
+// A direct call.  The procedure value is loaded here rather than wherever the
+// address happened to be materialized: a linker may only delete the load if
+// every use of it is a call it has just turned into a branch, so each call
+// needs its own, exactly as gcc emits them.
+// Size is 4 (ldq) + 4 (jsr) + 8 (the ldgp expansion, see emitLdgp).
+let isCall = 1, Uses = [R29], Defs = [R26, R27, R29], isCodeGenOnly = 1,
+    isPseudo = 1, Size = 16 in {
+def JSRd : AlphaInst<(outs), (ins calltarget:$sym),
+                   "ldq $$27, $sym($$29)\t\t!literal\n\tjsr $$26, ($$27)"
+                   "\n\tldgp $$29, 0($$26)", []>;
+
+// A dso-local direct call, which takes only the lituse_jsr relocation: a hint
+// would pin the jsr and stop the linker relaxing it.
+def JSRdl : AlphaInst<(outs), (ins calltarget:$sym),
+                    "ldq $$27, $sym($$29)\t\t!literal\n\tjsr $$26, ($$27)"
+                    "\n\tldgp $$29, 0($$26)", []>;
+
+}
+def : Pat<(AlphaCallDirect tglobaladdr:$sym), (JSRd tglobaladdr:$sym)>;
+def : Pat<(AlphaCallDirect texternalsym:$sym), (JSRd texternalsym:$sym)>;
+def : Pat<(AlphaCallDirectLocal tglobaladdr:$sym), (JSRdl tglobaladdr:$sym)>;
+def : Pat<(AlphaCallDirectLocal texternalsym:$sym), (JSRdl texternalsym:$sym)>;
 // A bare jsr word (no ldgp reload); the assembler emits it for `jsr $Ra, ($Rb)`
 // and the disassembler decodes a jsr word with no branch-prediction hint to it.
 let isCall = 1 in
 def JSRr : MbrForm<0b01, (outs), (ins GPRC:$Ra, parenGPR:$Rb),
                    "jsr $Ra, $Rb", []>;
+
 
 //===----------------------------------------------------------------------===//
 // Integer/floating register moves and conversions.

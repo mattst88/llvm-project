@@ -58,6 +58,8 @@ MCOperand AlphaAsmPrinter::lowerOperand(const MachineOperand &MO) const {
     if (MO.isImplicit())
       return MCOperand();
     return MCOperand::createReg(MO.getReg());
+  case MachineOperand::MO_RegisterMask:
+    return MCOperand();
   case MachineOperand::MO_Immediate:
     return MCOperand::createImm(MO.getImm());
   case MachineOperand::MO_MachineBasicBlock:
@@ -74,6 +76,9 @@ MCOperand AlphaAsmPrinter::lowerOperand(const MachineOperand &MO) const {
   case MachineOperand::MO_ConstantPoolIndex:
     return MCOperand::createExpr(
         MCSymbolRefExpr::create(GetCPISymbol(MO.getIndex()), OutContext));
+  case MachineOperand::MO_ExternalSymbol:
+    return MCOperand::createExpr(MCSymbolRefExpr::create(
+        GetExternalSymbolSymbol(MO.getSymbolName()), OutContext));
   default:
     llvm_unreachable("unknown operand type");
   }

@@ -70,6 +70,8 @@ public:
         {"fixup_alpha_gprellow", 0, 16, 0},
         {"fixup_alpha_gprel16", 0, 16, 0},
         {"fixup_alpha_gpdisp", 0, 16, 0},
+        {"fixup_alpha_hint", 0, 14, 0},
+        {"fixup_alpha_lituse_jsr", 0, 0, 0},
         {"fixup_alpha_gprel32", 0, 32, 0},
     };
     // Infos is indexed positionally by Kind - FirstTargetFixupKind, so its
@@ -95,7 +97,9 @@ public:
                        Kind == MCFixupKind(Alpha::fixup_alpha_gprelhigh) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_gprellow) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_gprel16) ||
-                       Kind == MCFixupKind(Alpha::fixup_alpha_gpdisp);
+                       Kind == MCFixupKind(Alpha::fixup_alpha_gpdisp) ||
+                       Kind == MCFixupKind(Alpha::fixup_alpha_hint) ||
+                       Kind == MCFixupKind(Alpha::fixup_alpha_lituse_jsr);
     maybeAddReloc(F, Fixup, Target, Value, AlwaysReloc ? false : IsResolved);
     if (mc::isRelocation(Kind) || AlwaysReloc)
       return;

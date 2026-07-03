@@ -28,6 +28,11 @@ enum Fixups {
   // The ldah of an ldgp pair (R_ALPHA_GPDISP); its addend is the byte distance
   // to the matching lda.
   fixup_alpha_gpdisp,
+  // A jsr branch-prediction hint filled from the call target (R_ALPHA_HINT),
+  // and the paired use of a GOT literal by a jsr (R_ALPHA_LITUSE, addend 3)
+  // that lets the linker relax a local call.
+  fixup_alpha_hint,
+  fixup_alpha_lituse_jsr,
   // A 32-bit GP-relative value (R_ALPHA_GPREL32), from a `.gprel32` directive.
   fixup_alpha_gprel32,
 
