@@ -75,6 +75,10 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   setOperationAction(ISD::UINT_TO_FP, MVT::i64, Expand);
   setOperationAction(ISD::FP_TO_UINT, MVT::i64, Expand);
 
+  // There is no integer division instruction; call the division millicode.
+  for (auto Op : {ISD::SDIV, ISD::UDIV, ISD::SREM, ISD::UREM})
+    setOperationAction(Op, {MVT::i32, MVT::i64}, Custom);
+
   // With BWX, sextb/sextw sign-extend a byte/word in one instruction; otherwise
   // sign-extend-in-register expands to an sll/sra pair.
   for (auto VT : {MVT::i8, MVT::i16})
@@ -130,6 +134,20 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
 }
 
 
+void AlphaTargetLowering::ReplaceNodeResults(SDNode *N,
+                                             SmallVectorImpl<SDValue> &Results,
+                                             SelectionDAG &DAG) const {
+  switch (N->getOpcode()) {
+  case ISD::SDIV:
+  case ISD::UDIV:
+  case ISD::SREM:
+  case ISD::UREM:
+    if (SDValue R = LowerDivRem32(N, DAG))
+      Results.push_back(R);
+    return;
+  }
+}
+
 SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
                                             SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
@@ -155,6 +173,11 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return LowerVAARG(Op, DAG);
   case ISD::VACOPY:
     return LowerVACOPY(Op, DAG);
+  case ISD::SDIV:
+  case ISD::UDIV:
+  case ISD::SREM:
+  case ISD::UREM:
+    return LowerDivRem(Op, DAG);
   case ISD::ATOMIC_STORE:
     // The truncating stores are custom only for the sake of misaligned ones,
     // and an atomic store is always aligned.
@@ -162,6 +185,88 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
   default:
     llvm_unreachable("unexpected operation to lower");
   }
+}
+
+// Call the division millicode routine \p Name on \p X and \p Y, both i64.
+static SDValue emitDivCall(SelectionDAG &DAG, const SDLoc &DL, const char *Name,
+                           SDValue X, SDValue Y) {
+  DAG.getMachineFunction().getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+
+  // Millicode convention: dividend in $24, divisor in $25, entered through $23
+  // with the routine address in $27, result in $27.
+  SDValue Chain = DAG.getEntryNode();
+  SDValue Glue;
+  Chain = DAG.getCopyToReg(Chain, DL, Alpha::R24, X, Glue);
+  Glue = Chain.getValue(1);
+  Chain = DAG.getCopyToReg(Chain, DL, Alpha::R25, Y, Glue);
+  Glue = Chain.getValue(1);
+
+  // The call loads the routine's address into $27 itself.
+  SDValue Ops[] = {Chain, DAG.getTargetExternalSymbol(Name, MVT::i64),
+                   DAG.getRegister(Alpha::R24, MVT::i64),
+                   DAG.getRegister(Alpha::R25, MVT::i64), Glue};
+  Chain = DAG.getNode(AlphaISD::DIVCALL, DL, {MVT::Other, MVT::Glue}, Ops);
+  Glue = Chain.getValue(1);
+
+  return DAG.getCopyFromReg(Chain, DL, Alpha::R27, MVT::i64, Glue);
+}
+
+SDValue AlphaTargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
+  const char *Name;
+  switch (Op.getOpcode()) {
+  case ISD::SDIV:
+    Name = "__divq";
+    break;
+  case ISD::UDIV:
+    Name = "__divqu";
+    break;
+  case ISD::SREM:
+    Name = "__remq";
+    break;
+  case ISD::UREM:
+    Name = "__remqu";
+    break;
+  default:
+    llvm_unreachable("unexpected division");
+  }
+  return emitDivCall(DAG, SDLoc(Op), Name, Op.getOperand(0), Op.getOperand(1));
+}
+
+// A longword division calls the longword millicode, as gcc does, rather than
+// being promoted to the quadword one: __divl and friends divide through the
+// floating-point unit, where __divq has to divide 64 bits in software.  They
+// extend their own operands, and return a sign-extended longword.  Operands
+// are passed sign-extended all the same, so the routine's zero-divisor check,
+// which tests the whole register, sees the value it divides by.
+SDValue AlphaTargetLowering::LowerDivRem32(SDNode *N, SelectionDAG &DAG) const {
+  // A constant divisor becomes a multiplication once promoted.
+  if (isa<ConstantSDNode>(N->getOperand(1)))
+    return SDValue();
+
+  const char *Name;
+  switch (N->getOpcode()) {
+  case ISD::SDIV:
+    Name = "__divl";
+    break;
+  case ISD::UDIV:
+    Name = "__divlu";
+    break;
+  case ISD::SREM:
+    Name = "__reml";
+    break;
+  case ISD::UREM:
+    Name = "__remlu";
+    break;
+  default:
+    llvm_unreachable("unexpected division");
+  }
+  SDLoc DL(N);
+  SDValue X = DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, N->getOperand(0));
+  SDValue Y = DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, N->getOperand(1));
+  SDValue R =
+      DAG.getNode(ISD::AssertSext, DL, MVT::i64,
+                  emitDivCall(DAG, DL, Name, X, Y), DAG.getValueType(MVT::i32));
+  return DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, R);
 }
 
 // Whether a global's address can be computed from the global pointer instead

@@ -66,9 +66,17 @@ def AlphaCallDirectLocal : SDNode<"AlphaISD::CALL_DIRECT_LOCAL",
                                   [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
                                    SDNPVariadic]>;
 
+// A call to a division millicode routine (__divq and friends): operands in
+// $24/$25, result in $27, entered through $23.  It clobbers only a few
+// registers, so it is modeled separately from a normal call.  The operand is
+// the routine's symbol, which the call loads its address from.
+def AlphaDivCall : SDNode<"AlphaISD::DIVCALL", SDT_AlphaCallDirect,
+                          [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
+                           SDNPVariadic]>;
 // A call to an OTS (Operating System runtime) floating-point routine.  Like
 // AlphaCall, but with a standard caller-saved register mask so the scheduler
 // knows the full clobber set.
+
 // GP-relative address materialization (small/large-data local symbols such as
 // constant-pool entries): the high 16 bits via ldah !gprelhigh and the low 16
 // bits via lda !gprellow.
@@ -476,11 +484,12 @@ def LDGP : AlphaInst<(outs), (ins), "ldgp $$29, 0($$27)", []>;
 // Load a global's address from its GOT slot via an R_ALPHA_LITERAL relocation.
 let mayLoad = 1, hasSideEffects = 0, Uses = [R29] in
 let isCodeGenOnly = 1 in
-def LDQl : AlphaInst<(outs GPRC:$dst), (ins symbol:$sym),
-                     "ldq $dst, $sym($$29)\t\t!literal", []> {
-  let Opcode = 0x29;
+def LDQl : MFormD<0x29, (outs GPRC:$Ra), (ins literal_sym:$disp),
+                  "ldq $Ra, $disp($$29)\t\t!literal", []> {
+  let Rb = 29;
 }
 def : Pat<(AlphaLiteral tglobaladdr:$sym), (LDQl tglobaladdr:$sym)>;
+def : Pat<(AlphaLiteral texternalsym:$sym), (LDQl texternalsym:$sym)>;
 
 // GP-relative high/low address parts.  The relocation suffix distinguishes the
 // two; the same symbol operand feeds both.
@@ -562,9 +571,10 @@ defm : GprelFold<tglobaladdr>;
 // may have changed.  $29 is redefined with the caller's gp.
 let isCall = 1, Uses = [R27], Defs = [R26, R29], Size = 12,
     isCodeGenOnly = 1 in
-def JSR : AlphaInst<(outs), (ins), "jsr $$26, ($$27)\n\tldgp $$29, 0($$26)",
-                    [(AlphaCall)]> {
-  let Opcode = 0x1a;
+def JSR : MbrForm<0b01, (outs), (ins), "jsr $$26, ($$27)\n\tldgp $$29, 0($$26)",
+                  [(AlphaCall)]> {
+  let Ra = 26;
+  let Rb = 27;
 }
 
 // The callee of a direct call.  It names the GOT slot the procedure value is
@@ -600,6 +610,20 @@ let isCall = 1 in
 def JSRr : MbrForm<0b01, (outs), (ins GPRC:$Ra, parenGPR:$Rb),
                    "jsr $Ra, $Rb", []>;
 
+// Division millicode call: enter __divq etc. through $23; the routine preserves
+// all but a handful of registers, so no ldgp reload is needed afterwards.  It
+// loads the routine's address itself, like a direct call, so that the jsr can
+// be marked as the literal's only use and a linker that can reach the routine
+// with a branch turns the pair into a bsr.  No hint, for the reason JSRdl has
+// none.
+// Size is 4 (ldq) + 4 (jsr).
+let isCall = 1, Uses = [R24, R25, R29],
+    Defs = [R23, R24, R25, R27, R28], isCodeGenOnly = 1, isPseudo = 1,
+    Size = 8 in
+def DIVCALL : AlphaInst<(outs), (ins calltarget:$sym),
+                        "ldq $$27, $sym($$29)\t\t!literal\n\tjsr $$23, ($$27)",
+                        []>;
+def : Pat<(AlphaDivCall texternalsym:$sym), (DIVCALL texternalsym:$sym)>;
 
 //===----------------------------------------------------------------------===//
 // Integer/floating register moves and conversions.
