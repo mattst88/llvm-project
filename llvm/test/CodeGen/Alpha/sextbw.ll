@@ -23,3 +23,18 @@ define i64 @sext_i16(i16 %x) {
   ret i64 %r
 }
 
+; The sub-word atomic loops sign-extend the field they return the same way, so
+; the choice is made for them too -- and this is the only place the shift form
+; would be reached with BWX available, since the loop is built after
+; instruction selection rather than by a pattern.
+; BWX-LABEL: atomic_sext_i8:
+; BWX:        extbl {{\$[0-9]+}}, $16, [[F:\$[0-9]+]]
+; BWX-NEXT:   sextb [[F]], $0
+; NOBWX-LABEL: atomic_sext_i8:
+; NOBWX:       extbl {{\$[0-9]+}}, $16, [[F:\$[0-9]+]]
+; NOBWX-NEXT:  sll [[F]], 56, $0
+; NOBWX-NEXT:  sra $0, 56, $0
+define i8 @atomic_sext_i8(ptr %p, i8 %v) {
+  %r = atomicrmw add ptr %p, i8 %v seq_cst
+  ret i8 %r
+}
