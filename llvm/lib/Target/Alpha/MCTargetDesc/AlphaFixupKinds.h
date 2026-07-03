@@ -54,6 +54,10 @@ inline StringRef getSpecifierName(unsigned Kind) {
     return "gprel";
   case fixup_alpha_gpdisp:
     return "gpdisp";
+  // fixup_alpha_gprel32 is deliberately absent.  GNU as attaches a `!'-suffix
+  // to an instruction operand, never to a data directive, so there is no
+  // `!gprel32' to print; the only spelling is the .gprel32 directive, which
+  // AlphaAsmPrinter::emitJumpTableEntry writes.
   default:
     return "";
   }

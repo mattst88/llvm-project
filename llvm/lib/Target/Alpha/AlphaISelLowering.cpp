@@ -12,6 +12,7 @@
 #include "AlphaMachineFunctionInfo.h"
 #include "AlphaSubtarget.h"
 #include "AlphaTargetMachine.h"
+#include "MCTargetDesc/AlphaFixupKinds.h"
 #include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -21,6 +22,8 @@
 #include "llvm/IR/GlobalIFunc.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
@@ -64,10 +67,13 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   setOperationAction(ISD::BR_CC, MVT::i64, Custom);
   setOperationAction(ISD::BR_CC, MVT::f32, Expand);
   setOperationAction(ISD::BR_CC, MVT::f64, Expand);
-  setOperationAction(ISD::BR_JT, MVT::Other, Expand);
+  // Jump tables are emitted as GP-relative offset tables and dispatched with a
+  // load and an indirect jump.
+  setOperationAction(ISD::JumpTable, MVT::i64, Custom);
   setOperationAction(ISD::BlockAddress, MVT::i64, Custom);
   setOperationAction(ISD::RETURNADDR, MVT::i64, Custom);
   setOperationAction(ISD::FRAMEADDR, MVT::i64, Custom);
+  setOperationAction(ISD::BR_JT, MVT::Other, Custom);
 
   // Aligned integer loads and stores are atomic; barriers are inserted around
   // stronger orderings.  Wider atomic read-modify-writes are not handled yet.
@@ -307,6 +313,8 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return LowerGlobalAddress(Op, DAG);
   case ISD::ConstantPool:
     return LowerConstantPool(Op, DAG);
+  case ISD::JumpTable:
+    return LowerJumpTable(Op, DAG);
   case ISD::BlockAddress:
     return LowerBlockAddress(Op, DAG);
   case ISD::RETURNADDR:
@@ -317,6 +325,8 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return LowerDYNAMIC_STACKALLOC(Op, DAG);
   case ISD::BR_CC:
     return LowerBR_CC(Op, DAG);
+  case ISD::BR_JT:
+    return LowerBR_JT(Op, DAG);
   case ISD::VASTART:
     return LowerVASTART(Op, DAG);
   case ISD::VAARG:
@@ -509,6 +519,15 @@ SDValue AlphaTargetLowering::LowerConstantPool(SDValue Op,
   return getGPRelAddress(DAG, DL, TCP);
 }
 
+SDValue AlphaTargetLowering::LowerJumpTable(SDValue Op,
+                                            SelectionDAG &DAG) const {
+  // Like a constant pool, the jump table is addressed GP-relative.
+  auto *JT = cast<JumpTableSDNode>(Op);
+  SDLoc DL(Op);
+  SDValue TJT = DAG.getTargetJumpTable(JT->getIndex(), MVT::i64);
+  return getGPRelAddress(DAG, DL, TJT);
+}
+
 SDValue AlphaTargetLowering::LowerRETURNADDR(SDValue Op,
                                              SelectionDAG &DAG) const {
   MachineFunction &MF = DAG.getMachineFunction();
@@ -650,6 +669,43 @@ SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   // SETCC would be folded straight back into BR_CC and lowered again forever.
   SDValue Cond = DAG.getSetCC(DL, MVT::i64, LHS, RHS, CC);
   return DAG.getNode(AlphaISD::BR_NE, DL, MVT::Other, Chain, Cond, Dest);
+}
+
+const MCExpr *
+AlphaTargetLowering::LowerCustomJumpTableEntry(const MachineJumpTableInfo *,
+                                               const MachineBasicBlock *MBB,
+                                               unsigned, MCContext &Ctx) const {
+  // Emit each jump-table entry as a GP-relative 32-bit offset (R_ALPHA_GPREL32)
+  // so that the table itself carries no absolute addresses, matching GCC's PIC
+  // switch lowering and avoiding DT_TEXTREL in shared libraries.
+  return MCSpecifierExpr::create(MCSymbolRefExpr::create(MBB->getSymbol(), Ctx),
+                                 Alpha::fixup_alpha_gprel32, Ctx);
+}
+
+SDValue AlphaTargetLowering::LowerBR_JT(SDValue Op, SelectionDAG &DAG) const {
+  // br_jt: chain, jump-table address, index.
+  SDValue Chain = Op.getOperand(0);
+  SDValue Index = Op.getOperand(2);
+  SDLoc DL(Op);
+
+  // Form the GP-relative address of the table.
+  auto *JT = cast<JumpTableSDNode>(Op.getOperand(1));
+  SDValue TJT = DAG.getTargetJumpTable(JT->getIndex(), MVT::i64);
+  SDValue GPReg = DAG.getRegister(Alpha::R29, MVT::i64);
+  SDValue Table = getGPRelAddress(DAG, DL, TJT);
+
+  // Each entry is a 32-bit GP-relative offset (target - GP); load it, sign-
+  // extend to 64 bits, then add GP to recover the absolute target address.
+  SDValue EntryAddr =
+      DAG.getNode(ISD::ADD, DL, MVT::i64, Table,
+                  DAG.getNode(ISD::SHL, DL, MVT::i64, Index,
+                              DAG.getConstant(2, DL, MVT::i64)));
+  SDValue GPRel = DAG.getExtLoad(
+      ISD::SEXTLOAD, DL, MVT::i64, Chain, EntryAddr,
+      MachinePointerInfo::getJumpTable(DAG.getMachineFunction()), MVT::i32);
+  Chain = GPRel.getValue(1);
+  SDValue Target = DAG.getNode(ISD::ADD, DL, MVT::i64, GPReg, GPRel);
+  return DAG.getNode(ISD::BRIND, DL, MVT::Other, Chain, Target);
 }
 
 bool AlphaTargetLowering::frameAddressFromSP() const {

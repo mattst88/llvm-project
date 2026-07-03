@@ -427,6 +427,21 @@ bool AlphaAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return false;
   }
 
+  // jmp $31, ($Rb), 0: an indirect jump through $Rb.  JMP holds neither the
+  // link register nor the hint, so, as with ret above, only the spelling whose
+  // fields the encoding can hold is taken here.
+  if (Mnemonic == "jmp" && Operands.size() == 4 && Operands[1]->isReg() &&
+      Operands[2]->isMem() && isConstImm(*Operands[3], 0) &&
+      static_cast<AlphaOperand &>(*Operands[1]).getReg() == Alpha::R31) {
+    MCInst Inst;
+    Inst.setOpcode(Alpha::JMP);
+    Inst.addOperand(MCOperand::createReg(
+        static_cast<AlphaOperand &>(*Operands[2]).getMemBase()));
+    Inst.setLoc(IDLoc);
+    Out.emitInstruction(Inst, getSTI());
+    return false;
+  }
+
   MCInst Inst;
   unsigned Result =
       MatchInstructionImpl(Operands, Inst, ErrorInfo, MatchingInlineAsm);

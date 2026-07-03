@@ -14,6 +14,7 @@
 #ifndef LLVM_LIB_TARGET_ALPHA_ALPHAISELLOWERING_H
 #define LLVM_LIB_TARGET_ALPHA_ALPHAISELLOWERING_H
 
+#include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 
 namespace llvm {
@@ -33,6 +34,17 @@ public:
   std::pair<unsigned, const TargetRegisterClass *>
   getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                StringRef Constraint, MVT VT) const override;
+
+  // Jump-table entries are 32-bit GP-relative offsets (target - GP), matching
+  // GCC's PIC switch lowering.  EK_Custom32 drives LowerCustomJumpTableEntry.
+  unsigned getJumpTableEncoding() const override {
+    return MachineJumpTableInfo::EK_Custom32;
+  }
+
+  const MCExpr *LowerCustomJumpTableEntry(const MachineJumpTableInfo *MJTI,
+                                          const MachineBasicBlock *MBB,
+                                          unsigned Uid,
+                                          MCContext &Ctx) const override;
 
   // Comparisons produce a 0/1 result in a 64-bit integer register.
   EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
@@ -152,11 +164,13 @@ public:
 private:
   SDValue LowerGlobalAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantPool(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerJumpTable(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerBlockAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerRETURNADDR(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerFRAMEADDR(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerDYNAMIC_STACKALLOC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerBR_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerBR_JT(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerDivRem(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerDivRem32(SDNode *N, SelectionDAG &DAG) const;
   SDValue LowerVASTART(SDValue Op, SelectionDAG &DAG) const;

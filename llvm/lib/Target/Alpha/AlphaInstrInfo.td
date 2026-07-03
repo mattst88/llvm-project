@@ -521,6 +521,10 @@ def : Pat<(AlphaGprelHi tconstpool:$sym, GPRC:$base),
           (LDAHg tconstpool:$sym, GPRC:$base)>;
 def : Pat<(AlphaGprelLo tconstpool:$sym, GPRC:$base),
           (LDAg tconstpool:$sym, GPRC:$base)>;
+def : Pat<(AlphaGprelHi tjumptable:$sym, GPRC:$base),
+          (LDAHg tjumptable:$sym, GPRC:$base)>;
+def : Pat<(AlphaGprelLo tjumptable:$sym, GPRC:$base),
+          (LDAg tjumptable:$sym, GPRC:$base)>;
 def : Pat<(AlphaGprelHi tglobaladdr:$sym, GPRC:$base),
           (LDAHg tglobaladdr:$sym, GPRC:$base)>;
 def : Pat<(AlphaGprelLo tglobaladdr:$sym, GPRC:$base),
@@ -1122,6 +1126,12 @@ def : Pat<(AlphaBrNE (and GPRC:$Ra, 1), bb:$target),
           (BLBS GPRC:$Ra, bb:$target)>;
 def : Pat<(AlphaBrEQ (and GPRC:$Ra, 1), bb:$target),
           (BLBC GPRC:$Ra, bb:$target)>;
+
+// Indirect branch through a register (used for jump tables).
+let isBranch = 1, isTerminator = 1, isBarrier = 1, isIndirectBranch = 1,
+    Ra = 31 in
+def JMP : MbrForm<0b00, (outs), (ins parenGPR:$Rb), "jmp $$31, $Rb, 0", []>;
+def : Pat<(brind GPRC:$r), (JMP GPRC:$r)>;
 
 //===----------------------------------------------------------------------===//
 // GAS-compatible pseudo-instruction aliases.
