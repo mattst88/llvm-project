@@ -7,7 +7,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "AlphaMCAsmInfo.h"
+#include "AlphaFixupKinds.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
@@ -22,6 +24,8 @@ AlphaMCAsmInfo::AlphaMCAsmInfo(const Triple &TT, const MCTargetOptions &Options)
   CommentString = "#";
   // `.align N` aligns to a 2^N boundary, matching GNU as on Alpha.
   AlignmentIsInBytes = false;
+  // A trailing `!name` is a relocation specifier, not an infix `!` operator.
+  UseExclaimForSpecifier = true;
   // The .Nbyte spellings are the ones GNU as does not align to their own
   // width (s_alpha_ucons, "Dwarf wants these versions of unaligned").  Every
   // object this prints is preceded by an explicit .p2align, so nothing here
@@ -33,4 +37,18 @@ AlphaMCAsmInfo::AlphaMCAsmInfo(const Triple &TT, const MCTargetOptions &Options)
   GlobalDirective = "\t.globl\t";
   SupportsDebugInformation = true;
 
+  SpecifierExprPrintFn = [](const MCAsmInfo &MAI, raw_ostream &OS,
+                            const MCSpecifierExpr &Expr) {
+    // A relocation specifier prints as the subexpression followed by `!name`
+    // (the specifier value is the Alpha fixup kind it selects).
+    MAI.printExpr(OS, *Expr.getSubExpr());
+    // Not every fixup has a `!name' spelling.  A .gprel32 entry names its
+    // relocation in the directive rather than in a suffix, so its specifier
+    // prints as the bare subexpression; asserting here would crash llvm-mc on
+    // `-filetype=asm' output of a jump table, and a release build would drop
+    // the relocation silently.
+    StringRef Name = Alpha::getSpecifierName(Expr.getSpecifier());
+    if (!Name.empty())
+      OS << " !" << Name;
+  };
 }

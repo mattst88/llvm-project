@@ -523,6 +523,12 @@ defm : GprelFold<tconstpool>;
 defm : GprelFold<tglobaladdr>;
 }
 
+// A bare jsr word (no ldgp reload); emitted by the assembler when it parses
+// `jsr $Ra, ($Rb)`.  Kept out of the matcher (the parser handles it specially).
+let isCall = 1, isCodeGenOnly = 1 in
+def JSRasm : MbrForm<0b01, (outs), (ins GPRC:$Ra, GPRC:$Rb),
+                     "jsr $Ra, ($Rb)", []>;
+
 //===----------------------------------------------------------------------===//
 // Integer/floating register moves and conversions.
 //===----------------------------------------------------------------------===//
