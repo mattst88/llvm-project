@@ -502,3 +502,11 @@ TEST(NativeProcessProtocolTest, WriteMemoryPreservingTrap) {
 
 #undef S__W__B__P
 }
+
+TEST(NativeProcessProtocolTest, AlphaBreakpoint) {
+  NiceMock<MockDelegate> DummyDelegate;
+  MockProcess<NativeProcessProtocol> Process(
+      DummyDelegate, ArchSpec("alpha-unknown-linux-gnu"));
+  auto Trap = cantFail(Process.GetSoftwareBreakpointTrapOpcode(0));
+  EXPECT_EQ(Trap, llvm::ArrayRef<uint8_t>({0x80, 0x00, 0x00, 0x00}));
+}

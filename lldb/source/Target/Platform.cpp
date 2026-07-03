@@ -2169,6 +2169,12 @@ llvm::ArrayRef<uint8_t> Platform::SoftwareTrapOpcodeBytes(const ArchSpec &arch,
         llvm::ArrayRef<uint8_t>(g_loongarch_opcode, sizeof(g_loongarch_opcode));
   } break;
 
+  case llvm::Triple::alpha: {
+    static const uint8_t g_alpha_opcode[] = {0x80, 0x00, 0x00, 0x00}; // bpt
+    trap_opcode =
+        llvm::ArrayRef<uint8_t>(g_alpha_opcode, sizeof(g_alpha_opcode));
+  } break;
+
   // Unreachable (0x00) triggers an unconditional trap.
   case llvm::Triple::wasm32: {
     static const uint8_t g_wasm_opcode[] = {0x00};

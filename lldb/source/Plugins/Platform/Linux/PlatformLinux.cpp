@@ -142,7 +142,7 @@ PlatformLinux::PlatformLinux(bool is_host)
          llvm::Triple::hexagon, llvm::Triple::mips, llvm::Triple::mips64el,
          llvm::Triple::mipsel, llvm::Triple::msp430, llvm::Triple::systemz,
          llvm::Triple::loongarch64, llvm::Triple::ppc64le,
-         llvm::Triple::riscv64},
+         llvm::Triple::riscv64, llvm::Triple::alpha},
         llvm::Triple::Linux);
   }
 }
@@ -401,7 +401,11 @@ MmapArgList PlatformLinux::GetMmapArgumentList(const ArchSpec &arch,
                                                unsigned prot, unsigned flags,
                                                addr_t fd, addr_t offset) {
   uint64_t flags_platform = 0;
-  uint64_t map_anon = arch.IsMIPS() ? 0x800 : MAP_ANON;
+  uint64_t map_anon = MAP_ANON;
+  if (arch.IsMIPS())
+    map_anon = 0x800;
+  else if (arch.GetMachine() == llvm::Triple::alpha)
+    map_anon = 0x10;
 
   if (flags & eMmapFlagsPrivate)
     flags_platform |= MAP_PRIVATE;

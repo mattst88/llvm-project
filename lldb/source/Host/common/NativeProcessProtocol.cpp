@@ -504,6 +504,7 @@ NativeProcessProtocol::EnableSoftwareBreakpoint(lldb::addr_t addr,
 llvm::Expected<llvm::ArrayRef<uint8_t>>
 NativeProcessProtocol::GetSoftwareBreakpointTrapOpcode(size_t size_hint) {
   static const uint8_t g_aarch64_opcode[] = {0x00, 0x00, 0x20, 0xd4};
+  static const uint8_t g_alpha_opcode[] = {0x80, 0x00, 0x00, 0x00}; // bpt
   static const uint8_t g_i386_opcode[] = {0xCC};
   static const uint8_t g_mips64_opcode[] = {0x00, 0x00, 0x00, 0x0d};
   static const uint8_t g_mips64el_opcode[] = {0x0d, 0x00, 0x00, 0x00};
@@ -556,6 +557,9 @@ NativeProcessProtocol::GetSoftwareBreakpointTrapOpcode(size_t size_hint) {
   case llvm::Triple::loongarch64:
     return llvm::ArrayRef(g_loongarch_opcode);
 
+  case llvm::Triple::alpha:
+    return llvm::ArrayRef(g_alpha_opcode);
+
   default:
     return llvm::createStringError(llvm::inconvertibleErrorCode(),
                                    "CPU type not supported!");
@@ -564,6 +568,7 @@ NativeProcessProtocol::GetSoftwareBreakpointTrapOpcode(size_t size_hint) {
 
 size_t NativeProcessProtocol::GetSoftwareBreakpointPCOffset() {
   switch (GetArchitecture().GetMachine()) {
+  case llvm::Triple::alpha:
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
   case llvm::Triple::systemz:
