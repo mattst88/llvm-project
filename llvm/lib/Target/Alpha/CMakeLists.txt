@@ -7,6 +7,7 @@ llvm_tablegen(AlphaGenCallingConv.inc -gen-callingconv)
 llvm_tablegen(AlphaGenDAGISel.inc -gen-dag-isel)
 llvm_tablegen(AlphaGenInstrInfo.inc -gen-instr-info)
 llvm_tablegen(AlphaGenRegisterInfo.inc -gen-register-info)
+llvm_tablegen(AlphaGenSDNodeInfo.inc -gen-sd-node-info)
 llvm_tablegen(AlphaGenSubtargetInfo.inc -gen-subtarget)
 
 add_public_tablegen_target(AlphaCommonTableGen)
@@ -18,6 +19,7 @@ add_llvm_target(AlphaCodeGen
   AlphaISelDAGToDAG.cpp
   AlphaISelLowering.cpp
   AlphaRegisterInfo.cpp
+  AlphaSelectionDAGInfo.cpp
   AlphaSubtarget.cpp
   AlphaTargetMachine.cpp
 

@@ -16,8 +16,8 @@
 #include "AlphaFrameLowering.h"
 #include "AlphaISelLowering.h"
 #include "AlphaInstrInfo.h"
+#include "AlphaSelectionDAGInfo.h"
 #include "MCTargetDesc/AlphaMCTargetDesc.h"
-#include "llvm/CodeGen/SelectionDAGTargetInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include <memory>
 
@@ -38,7 +38,7 @@ class AlphaSubtarget : public AlphaGenSubtargetInfo {
   AlphaInstrInfo InstrInfo;
   AlphaTargetLowering TLInfo;
   AlphaFrameLowering FrameLowering;
-  SelectionDAGTargetInfo TSInfo;
+  AlphaSelectionDAGInfo TSInfo;
 
   AlphaSubtarget &initializeSubtargetDependencies(StringRef CPU,
                                                   StringRef TuneCPU,
