@@ -424,7 +424,7 @@ def : Pat<(not GPRC:$x), (ORNOT R31, GPRC:$x)>;
 
 // Establish the global pointer from the procedure value on entry.  `ldgp` is a
 // gas macro that expands to an ldah/lda pair with matching !gpdisp relocations.
-let Uses = [R27], Defs = [R29], hasSideEffects = 1, isPseudo = 1 in
+let Uses = [R27], Defs = [R29], hasSideEffects = 1, isPseudo = 1, Size = 8 in
 def LDGP : AlphaInst<(outs), (ins), "ldgp $$29, 0($$27)", []>;
 
 // Load a global's address from its GOT slot via an R_ALPHA_LITERAL relocation.
