@@ -25,6 +25,11 @@ class AlphaTargetLowering : public TargetLowering {
 public:
   AlphaTargetLowering(const AlphaTargetMachine &TM, const AlphaSubtarget &STI);
 
+  // Inline assembly: "r" selects an integer register.
+  std::pair<unsigned, const TargetRegisterClass *>
+  getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
+                               StringRef Constraint, MVT VT) const override;
+
   // Comparisons produce a 0/1 result in a 64-bit integer register.
   EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
                          EVT VT) const override {
