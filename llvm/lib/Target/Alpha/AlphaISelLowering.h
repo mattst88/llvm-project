@@ -33,6 +33,12 @@ public:
 
   // Atomic loads/stores are plain aligned accesses; the atomic expander adds
   // memory barriers around the stronger orderings.
+  //
+  // This must keep returning true.  An acquire load is `ldq; mb`, and the `mb`
+  // is also what orders a load whose address depends on its result, which Alpha
+  // does not do by itself.  Only atomic loads get it: code that reads a pointer
+  // another thread published with a plain or volatile load has to supply its
+  // own barrier before dereferencing it.
   bool shouldInsertFencesForAtomic(const Instruction *I) const override {
     return true;
   }
@@ -45,6 +51,26 @@ public:
   // in an mb as well (it brackets SC loads too, which only costs it a barrier).
   Instruction *emitTrailingFence(IRBuilderBase &Builder, Instruction *Inst,
                                  AtomicOrdering Ord) const override;
+
+  // The read-modify-writes that have an ldq_l/stq_c inserter stay as target
+  // nodes; everything else -- the min/max forms, nand, the floating-point and
+  // wrapping ones -- has no pattern, so let the atomic expander open-code it as
+  // a compare-and-swap loop around the cmpxchg lowering below.
+  AtomicExpansionKind
+  shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const override {
+    switch (AI->getOperation()) {
+    case AtomicRMWInst::Xchg:
+    case AtomicRMWInst::Add:
+    case AtomicRMWInst::Sub:
+    case AtomicRMWInst::And:
+    case AtomicRMWInst::Or:
+    case AtomicRMWInst::Xor:
+      return AtomicExpansionKind::None;
+    default:
+      return AtomicExpansionKind::CmpXChg;
+    }
+  }
+
 
   SDValue LowerFormalArguments(SDValue Chain, CallingConv::ID CallConv,
                                bool IsVarArg,

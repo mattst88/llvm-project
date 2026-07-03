@@ -22,6 +22,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeAlphaAsmPrinterPass(PR);
   initializeAlphaDAGToDAGISelLegacyPass(PR);
+  initializeAlphaExpandAtomicPseudoPass(PR);
 }
 
 static Reloc::Model getEffectiveRelocModel(bool JIT,
@@ -82,6 +83,7 @@ public:
 
   void addIRPasses() override;
   bool addInstSelector() override;
+  void addPreEmitPass2() override;
 };
 } // end anonymous namespace
 
@@ -89,6 +91,16 @@ void AlphaPassConfig::addIRPasses() {
   // Expand atomic operations (inserting the memory barriers this target uses).
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
+}
+
+void AlphaPassConfig::addPreEmitPass2() {
+  // Build the ldq_l/stq_c loops, as late as the pipeline allows.  The
+  // architecture requires that no memory access appear between the load locked
+  // and the store conditional, and a spill, a reload or a reordering placed
+  // there makes the store conditional fail every time round the loop, so the
+  // expansion has to come after register allocation and the post-RA scheduler
+  // -- and after anything later that could reintroduce one.
+  addPass(createAlphaExpandAtomicPseudo());
 }
 
 bool AlphaPassConfig::addInstSelector() {

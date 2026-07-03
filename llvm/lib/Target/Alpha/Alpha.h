@@ -23,6 +23,9 @@ class PassRegistry;
 class AlphaTargetMachine;
 class FunctionPass;
 
+FunctionPass *createAlphaExpandAtomicPseudo();
+void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
+
 void initializeAlphaAsmPrinterPass(PassRegistry &);
 FunctionPass *createAlphaISelDag(AlphaTargetMachine &TM,
                                  CodeGenOptLevel OptLevel);
