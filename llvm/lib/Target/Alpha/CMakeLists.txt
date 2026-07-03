@@ -23,6 +23,7 @@ add_llvm_target(AlphaCodeGen
   AlphaSelectionDAGInfo.cpp
   AlphaSubtarget.cpp
   AlphaTargetMachine.cpp
+  AlphaVerifyInvariants.cpp
 
   LINK_COMPONENTS
   AlphaDesc

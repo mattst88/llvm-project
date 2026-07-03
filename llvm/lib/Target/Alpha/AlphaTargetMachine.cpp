@@ -23,6 +23,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaAsmPrinterPass(PR);
   initializeAlphaDAGToDAGISelLegacyPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
+  initializeAlphaVerifyInvariantsPass(PR);
 }
 
 static Reloc::Model getEffectiveRelocModel(bool JIT,
@@ -101,6 +102,12 @@ void AlphaPassConfig::addPreEmitPass2() {
   // expansion has to come after register allocation and the post-RA scheduler
   // -- and after anything later that could reintroduce one.
   addPass(createAlphaExpandAtomicPseudo());
+
+  // Last of all, and only when asked for: check the property no test can
+  // observe -- the reservation window this pass just built.  It has to follow
+  // the expansion, because before it the window is a single pseudo and there
+  // is nothing to look inside.
+  addPass(createAlphaVerifyInvariants());
 }
 
 bool AlphaPassConfig::addInstSelector() {

@@ -25,6 +25,8 @@ class FunctionPass;
 
 FunctionPass *createAlphaExpandAtomicPseudo();
 void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
+FunctionPass *createAlphaVerifyInvariants();
+void initializeAlphaVerifyInvariantsPass(PassRegistry &);
 
 void initializeAlphaAsmPrinterPass(PassRegistry &);
 FunctionPass *createAlphaISelDag(AlphaTargetMachine &TM,
