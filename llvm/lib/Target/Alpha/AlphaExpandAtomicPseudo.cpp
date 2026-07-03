@@ -67,6 +67,9 @@ private:
 
   bool expandAtomicRMW(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
                        MachineBasicBlock::iterator &NextMBBI);
+  bool expandAtomicCmpXchg(MachineBasicBlock &MBB,
+                           MachineBasicBlock::iterator MBBI,
+                           MachineBasicBlock::iterator &NextMBBI);
 };
 } // end anonymous namespace
 
@@ -101,6 +104,8 @@ bool AlphaExpandAtomicPseudo::expandMI(MachineBasicBlock &MBB,
   switch (MBBI->getOpcode()) {
   case Alpha::ATOMIC_RMW_LOOP:
     return expandAtomicRMW(MBB, MBBI, NextMBBI);
+  case Alpha::ATOMIC_CAS_LOOP:
+    return expandAtomicCmpXchg(MBB, MBBI, NextMBBI);
   }
   return false;
 }
@@ -183,6 +188,71 @@ bool AlphaExpandAtomicPseudo::expandAtomicRMW(
   return true;
 }
 
+// LoopBB:  ldq_l  Dst, 0(Addr)          ; ldl_l for a longword
+//          addl   Cmp32, $31, Cmp       ; longword only, to match ldl_l
+//          cmpeq  Tmp, Dst, Cmp
+//          beq    Tmp, ExitBB           ; mismatch: leave Dst as read
+// StoreBB: bis    Tmp, $31, New
+//          stq_c  Tmp, 0(Addr)          ; Tmp <- success
+//          beq    Tmp, LoopBB
+bool AlphaExpandAtomicPseudo::expandAtomicCmpXchg(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
+    MachineBasicBlock::iterator &NextMBBI) {
+  MachineInstr &MI = *MBBI;
+  const DebugLoc &DL = MI.getDebugLoc();
+
+  Register Dst = MI.getOperand(0).getReg();
+  Register Tmp = MI.getOperand(1).getReg();
+  Register Cmp32 = MI.getOperand(2).getReg();
+  Register Addr = MI.getOperand(3).getReg();
+  Register Cmp = MI.getOperand(4).getReg();
+  Register New = MI.getOperand(5).getReg();
+  bool Is32 = MI.getOperand(6).getImm() != 0;
+  assert(!Is32 && "no longword load locked/store conditional yet");
+  unsigned LLOpc = Alpha::LDQ_L;
+  unsigned SCOpc = Alpha::STQ_C;
+
+  SmallVector<MachineBasicBlock *, 3> Blocks;
+  splitBlock(MBB, MI, Blocks, 3);
+  MachineBasicBlock *LoopBB = Blocks[0], *StoreBB = Blocks[1],
+                    *ExitBB = Blocks[2];
+  MBB.addSuccessor(LoopBB);
+  LoopBB->addSuccessor(StoreBB);
+  LoopBB->addSuccessor(ExitBB);
+  StoreBB->addSuccessor(LoopBB);
+  StoreBB->addSuccessor(ExitBB);
+
+  MachineInstrBuilder MIB =
+      BuildMI(LoopBB, DL, TII->get(LLOpc), Dst).addReg(Addr).addImm(0);
+  addNarrowedMemOperands(MIB, MI, MachineMemOperand::MOLoad);
+
+  // ldl_l sign-extends the longword it read, so sign-extend the expected value
+  // too or the comparison sees bits that differ above bit 31.
+  Register CmpVal = Cmp;
+  if (Is32) {
+    BuildMI(LoopBB, DL, TII->get(Alpha::ADDL), Cmp32)
+        .addReg(Alpha::R31)
+        .addReg(Cmp);
+    CmpVal = Cmp32;
+  }
+  BuildMI(LoopBB, DL, TII->get(Alpha::CMPEQ), Tmp).addReg(Dst).addReg(CmpVal);
+  BuildMI(LoopBB, DL, TII->get(Alpha::BEQ)).addReg(Tmp).addMBB(ExitBB);
+
+  BuildMI(StoreBB, DL, TII->get(Alpha::BIS), Tmp)
+      .addReg(Alpha::R31)
+      .addReg(New);
+  MIB = BuildMI(StoreBB, DL, TII->get(SCOpc), Tmp)
+            .addReg(Tmp)
+            .addReg(Addr)
+            .addImm(0);
+  addNarrowedMemOperands(MIB, MI, MachineMemOperand::MOStore);
+  BuildMI(StoreBB, DL, TII->get(Alpha::BEQ)).addReg(Tmp).addMBB(LoopBB);
+
+  NextMBBI = MBB.end();
+  MI.eraseFromParent();
+  addLiveIns(Blocks);
+  return true;
+}
 
 INITIALIZE_PASS(AlphaExpandAtomicPseudo, "alpha-expand-atomic-pseudo",
                 ALPHA_EXPAND_ATOMIC_PSEUDO_NAME, false, false)

@@ -71,6 +71,10 @@ public:
     }
   }
 
+  AtomicExpansionKind
+  shouldExpandAtomicCmpXchgInIR(const AtomicCmpXchgInst *AI) const override {
+    return AtomicExpansionKind::None;
+  }
 
   SDValue LowerFormalArguments(SDValue Chain, CallingConv::ID CallConv,
                                bool IsVarArg,
