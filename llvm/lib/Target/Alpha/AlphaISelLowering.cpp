@@ -20,6 +20,7 @@
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/IR/GlobalIFunc.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/IRBuilder.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
@@ -53,6 +54,13 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   setOperationAction(ISD::BR_CC, MVT::f32, Expand);
   setOperationAction(ISD::BR_CC, MVT::f64, Expand);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
+
+  // Aligned integer loads and stores are atomic; barriers are inserted around
+  // stronger orderings.  Wider atomic read-modify-writes are not handled yet.
+  setMaxAtomicSizeInBitsSupported(64);
+
+  // A fence needs looking at before it becomes an mb: see LowerOperation.
+  setOperationAction(ISD::ATOMIC_FENCE, MVT::Other, Custom);
 
   // Global addresses are loaded from the GOT; constant pools are GP-relative.
   setOperationAction(ISD::GlobalAddress, MVT::i64, Custom);
@@ -105,6 +113,9 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   for (MVT VT : {MVT::i8, MVT::i16})
     setLoadExtAction(ISD::SEXTLOAD, MVT::i64, VT, Expand);
 
+  // An aligned atomic load of any width is a plain load plus an extension.
+  for (auto Ext : {ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD})
+    setAtomicLoadExtAction(Ext, MVT::i64, {MVT::i8, MVT::i16, MVT::i32}, Legal);
 
   // A boolean occupies a byte in memory; extend an i1 load through an i8 load.
   for (auto Ext : {ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD})
@@ -117,12 +128,26 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
 SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
                                             SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
+  case ISD::ATOMIC_FENCE:
+    // A fence within a single thread orders nothing another processor can see:
+    // it exists only to keep the compiler from moving accesses across it, and
+    // MEMBARRIER says that without asking for an instruction.  A cross-thread
+    // one falls through to the mb pattern.
+    if (static_cast<SyncScope::ID>(Op.getConstantOperandVal(2)) ==
+        SyncScope::SingleThread)
+      return DAG.getNode(ISD::MEMBARRIER, SDLoc(Op), MVT::Other,
+                         Op.getOperand(0));
+    return Op;
   case ISD::GlobalAddress:
     return LowerGlobalAddress(Op, DAG);
   case ISD::ConstantPool:
     return LowerConstantPool(Op, DAG);
   case ISD::BR_CC:
     return LowerBR_CC(Op, DAG);
+  case ISD::ATOMIC_STORE:
+    // The truncating stores are custom only for the sake of misaligned ones,
+    // and an atomic store is always aligned.
+    return Op;
   default:
     llvm_unreachable("unexpected operation to lower");
   }
@@ -313,6 +338,17 @@ SDValue AlphaTargetLowering::LowerFormalArguments(
   MF.getRegInfo().addLiveIn(Alpha::R26);
 
   return Chain;
+}
+
+Instruction *AlphaTargetLowering::emitTrailingFence(IRBuilderBase &Builder,
+                                                    Instruction *Inst,
+                                                    AtomicOrdering Ord) const {
+  // Alpha has one barrier, so an acquire fence after the access is both what
+  // orders the following accesses and what breaks the dependent-load problem
+  // shouldInsertFencesForAtomic describes.
+  if (isAcquireOrStronger(Ord))
+    return Builder.CreateFence(AtomicOrdering::Acquire);
+  return nullptr;
 }
 
 bool AlphaTargetLowering::CanLowerReturn(

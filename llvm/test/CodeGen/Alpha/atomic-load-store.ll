@@ -1,0 +1,58 @@
+; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s | FileCheck %s
+
+; Naturally aligned integer loads and stores are atomic.  The atomic expander
+; inserts memory barriers (mb) around the stronger orderings.
+
+; CHECK-LABEL: load_monotonic:
+; CHECK:       ldq $0, 0($16)
+; CHECK-NEXT:  ret
+define i64 @load_monotonic(ptr %p) {
+  %v = load atomic i64, ptr %p monotonic, align 8
+  ret i64 %v
+}
+
+; A sequentially consistent load needs only the trailing mb: every SC store,
+; read-modify-write and fence ends in an mb (gcc's SC stores do too), so no
+; earlier SC access can still be pending when it issues.
+; CHECK-LABEL: load_seqcst:
+; CHECK-NOT:   mb
+; CHECK:       ldq $0, 0($16)
+; CHECK-NEXT:  mb
+; CHECK-NEXT:  ret
+define i64 @load_seqcst(ptr %p) {
+  %v = load atomic i64, ptr %p seq_cst, align 8
+  ret i64 %v
+}
+
+; The store-buffer shape: one thread's SC store and then SC load of another
+; location.  The store's trailing mb is what keeps the two in order.
+; CHECK-LABEL: store_load_seqcst:
+; CHECK:       mb
+; CHECK-NEXT:  stq $18, 0($16)
+; CHECK-NEXT:  mb
+; CHECK-NEXT:  ldq $0, 0($17)
+; CHECK-NEXT:  mb
+; CHECK-NEXT:  ret
+define i64 @store_load_seqcst(ptr %p, ptr %q, i64 %v) {
+  store atomic i64 %v, ptr %p seq_cst, align 8
+  %r = load atomic i64, ptr %q seq_cst, align 8
+  ret i64 %r
+}
+
+; CHECK-LABEL: store_seqcst:
+; CHECK:       mb
+; CHECK-NEXT:  stq $17, 0($16)
+; CHECK-NEXT:  mb
+; CHECK:       ret
+define void @store_seqcst(ptr %p, i64 %v) {
+  store atomic i64 %v, ptr %p seq_cst, align 8
+  ret void
+}
+
+; CHECK-LABEL: load32:
+; CHECK:       ldl $0, 0($16)
+; CHECK:       ret
+define i32 @load32(ptr %p) {
+  %v = load atomic i32, ptr %p monotonic, align 4
+  ret i32 %v
+}

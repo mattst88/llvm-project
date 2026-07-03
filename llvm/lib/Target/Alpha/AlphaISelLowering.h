@@ -31,6 +31,21 @@ public:
     return MVT::i64;
   }
 
+  // Atomic loads/stores are plain aligned accesses; the atomic expander adds
+  // memory barriers around the stronger orderings.
+  bool shouldInsertFencesForAtomic(const Instruction *I) const override {
+    return true;
+  }
+
+  // Sequentially consistent accesses use the trailing-fence mapping (ARMv7's):
+  // a store or read-modify-write is `mb; access; mb' and a load is `ldq; mb'.
+  // The leading fence is the default's, before an access that stores.  A load
+  // needs none: every SC access, and every SC fence, ends in an mb, so nothing
+  // SC can still be in flight when a later SC load issues.  gcc's SC stores end
+  // in an mb as well (it brackets SC loads too, which only costs it a barrier).
+  Instruction *emitTrailingFence(IRBuilderBase &Builder, Instruction *Inst,
+                                 AtomicOrdering Ord) const override;
+
   SDValue LowerFormalArguments(SDValue Chain, CallingConv::ID CallConv,
                                bool IsVarArg,
                                const SmallVectorImpl<ISD::InputArg> &Ins,
