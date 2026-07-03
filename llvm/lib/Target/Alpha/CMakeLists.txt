@@ -1,0 +1,42 @@
+add_llvm_component_group(Alpha)
+
+set(LLVM_TARGET_DEFINITIONS Alpha.td)
+
+llvm_tablegen(AlphaGenAsmWriter.inc -gen-asm-writer)
+llvm_tablegen(AlphaGenCallingConv.inc -gen-callingconv)
+llvm_tablegen(AlphaGenDAGISel.inc -gen-dag-isel)
+llvm_tablegen(AlphaGenInstrInfo.inc -gen-instr-info)
+llvm_tablegen(AlphaGenRegisterInfo.inc -gen-register-info)
+llvm_tablegen(AlphaGenSubtargetInfo.inc -gen-subtarget)
+
+add_public_tablegen_target(AlphaCommonTableGen)
+
+add_llvm_target(AlphaCodeGen
+  AlphaAsmPrinter.cpp
+  AlphaFrameLowering.cpp
+  AlphaInstrInfo.cpp
+  AlphaISelDAGToDAG.cpp
+  AlphaISelLowering.cpp
+  AlphaRegisterInfo.cpp
+  AlphaSubtarget.cpp
+  AlphaTargetMachine.cpp
+
+  LINK_COMPONENTS
+  AlphaDesc
+  AlphaInfo
+  AsmPrinter
+  CodeGen
+  CodeGenTypes
+  Core
+  MC
+  SelectionDAG
+  Support
+  Target
+  TargetParser
+
+  ADD_TO_COMPONENT
+  Alpha
+  )
+
+add_subdirectory(MCTargetDesc)
+add_subdirectory(TargetInfo)
