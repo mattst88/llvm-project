@@ -14,6 +14,7 @@
 #include "Alpha.h"
 #include "AlphaTargetMachine.h"
 #include "MCTargetDesc/AlphaInstPrinter.h"
+#include "MCTargetDesc/AlphaMCTargetDesc.h"
 #include "TargetInfo/AlphaTargetInfo.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/AsmPrinter.h"
@@ -23,6 +24,7 @@
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCStreamer.h"
+#include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -41,6 +43,7 @@ public:
 
   StringRef getPassName() const override { return "Alpha Assembly Printer"; }
 
+  void emitStartOfAsmFile(Module &M) override;
   void emitInstruction(const MachineInstr *MI) override;
   void emitJumpTableEntry(const MachineJumpTableInfo &MJTI,
                           const MachineBasicBlock *MBB,
@@ -54,6 +57,10 @@ public:
 private:
   MCOperand lowerOperand(const MachineOperand &MO) const;
   bool emitDirectCallText(const MachineInstr &MI);
+  void emitArch(const FeatureBitset &Features);
+
+  // The architecture the last .arch directive named.
+  StringRef CurArch;
 
   // The sequence number the next literal/lituse pair is written with.  GNU as
   // requires one on every !lituse_* and pairs it with the !literal carrying
@@ -71,6 +78,35 @@ char AlphaAsmPrinter::ID = 0;
 
 INITIALIZE_PASS(AlphaAsmPrinter, "alpha-asm-printer", "Alpha Assembly Printer",
                 false, false)
+
+// Emit a .arch directive so an external assembler accepts the extension
+// instructions we generate.  Choose the lowest architecture that covers the
+// enabled features; a higher one harmlessly accepts a superset.  Only textual
+// output needs this -- the integrated assembler encodes directly.
+void AlphaAsmPrinter::emitArch(const FeatureBitset &Features) {
+  if (!OutStreamer->hasRawTextSupport())
+    return;
+  // ev6 covers CIX as well as FIX: GNU as's alpha_cpus table gives the name
+  // AXP_OPCODE_CIX even though the 21264 part implements only the FIX half,
+  // because .arch says what the assembler accepts rather than what the part
+  // has.  Naming the part is -mcpu's job.
+  StringRef Arch = "ev4";
+  if (Features[Alpha::FeatureFIX] || Features[Alpha::FeatureCIX])
+    Arch = "ev6";
+  else if (Features[Alpha::FeatureMVI])
+    Arch = "pca56";
+  else if (Features[Alpha::FeatureBWX])
+    Arch = "ev56";
+  if (Arch == CurArch)
+    return;
+  CurArch = Arch;
+  OutStreamer->emitRawText(Twine("\t.arch ") + Arch);
+}
+
+void AlphaAsmPrinter::emitStartOfAsmFile(Module &M) {
+  CurArch = StringRef();
+  emitArch(TM.getMCSubtargetInfo().getFeatureBits());
+}
 
 MCOperand AlphaAsmPrinter::lowerOperand(const MachineOperand &MO) const {
   // A reference to Sym, plus the operand's offset if it has one.  The offset is
@@ -197,6 +233,12 @@ void AlphaAsmPrinter::emitInstruction(const MachineInstr *MI) {
   do {
     if (I->isBundle())
       continue;
+    // An instruction gated on a subtarget feature must not reach a subtarget
+    // without it.  TableGen already builds the predicate table; this is the
+    // only place every emitted instruction passes through, so it is where the
+    // check belongs.  It compiles away in a release build.
+    Alpha_MC::verifyInstructionPredicates(I->getOpcode(),
+                                          getSubtargetInfo().getFeatureBits());
     if (emitDirectCallText(*I))
       continue;
     MCInst OutMI;
