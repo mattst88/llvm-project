@@ -28,6 +28,10 @@ enum Fixups {
   // The ldah of an ldgp pair (R_ALPHA_GPDISP); its addend is the byte distance
   // to the matching lda.
   fixup_alpha_gpdisp,
+  // The high/low 16-bit thread-pointer-relative displacements for local-exec
+  // TLS (R_ALPHA_TPRELHI/LO).
+  fixup_alpha_tprelhi,
+  fixup_alpha_tprello,
   // A jsr branch-prediction hint filled from the call target (R_ALPHA_HINT),
   // and the paired use of a GOT literal by a jsr (R_ALPHA_LITUSE, addend 3)
   // that lets the linker relax a local call.
@@ -54,6 +58,10 @@ inline StringRef getSpecifierName(unsigned Kind) {
     return "gprel";
   case fixup_alpha_gpdisp:
     return "gpdisp";
+  case fixup_alpha_tprelhi:
+    return "tprelhi";
+  case fixup_alpha_tprello:
+    return "tprello";
   // fixup_alpha_gprel32 is deliberately absent.  GNU as attaches a `!'-suffix
   // to an instruction operand, never to a data directive, so there is no
   // `!gprel32' to print; the only spelling is the .gprel32 directive, which
