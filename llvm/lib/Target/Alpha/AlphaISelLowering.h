@@ -25,7 +25,8 @@ class AlphaTargetLowering : public TargetLowering {
 public:
   AlphaTargetLowering(const AlphaTargetMachine &TM, const AlphaSubtarget &STI);
 
-  // Inline assembly: "r" selects an integer register.
+  // Inline assembly: "r" selects an integer register, "f" a floating-point one.
+  ConstraintType getConstraintType(StringRef Constraint) const override;
   std::pair<unsigned, const TargetRegisterClass *>
   getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                StringRef Constraint, MVT VT) const override;
