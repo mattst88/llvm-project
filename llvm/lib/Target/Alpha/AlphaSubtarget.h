@@ -76,6 +76,7 @@ public:
   bool hasMVI() const { return HasMVI; }
   bool hasFIX() const { return HasFIX; }
   bool hasCIX() const { return HasCIX; }
+  bool hasPrefetch() const { return HasPrefetch; }
   bool hasSafeBWA() const { return HasSafeBWA; }
   bool hasBuildConstants() const { return HasBuildConstants; }
   bool hasNoFPRegs() const { return HasNoFPRegs; }

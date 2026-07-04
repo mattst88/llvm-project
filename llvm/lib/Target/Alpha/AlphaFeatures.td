@@ -84,6 +84,18 @@ def FeatureFPRoundChopped
                        "Round floating point toward zero (/c)",
                        [], InlineMustMatch>;
 
+// Software-directed prefetch (a load to R31/F31) is architecturally defined
+// only on the 21264 and later; on earlier processors such a load is an ordinary
+// load that can fault.  Three of the four hints arrive with it, and the fourth
+// -- modify intent together with evict next, PREFETCH_MEN -- is implemented on
+// the 21364 alone.  One feature still covers them all, because a 21264 decodes
+// the PREFETCH_MEN encoding as an ordinary normal prefetch rather than
+// rejecting it: see the emission comment in AlphaInstrInfo.td.
+def FeaturePrefetch
+    : SubtargetFeature<"prefetch", "HasPrefetch", "true",
+                       "Support software-directed prefetch (21264 and later)">;
+def HasPrefetch : Predicate<"Subtarget->hasPrefetch()">;
+
 // -mno-fp-regs: do not use the floating-point registers at all.  The kernel is
 // built this way so it need not save and restore floating-point state on every
 // entry into the kernel.

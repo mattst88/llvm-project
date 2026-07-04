@@ -19,6 +19,8 @@
 
 namespace llvm {
 
+class MachineFunction;
+class MachineMemOperand;
 class PassRegistry;
 class AlphaTargetMachine;
 class FunctionPass;
@@ -29,6 +31,13 @@ FunctionPass *createAlphaExpandAtomicPseudo();
 void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
 FunctionPass *createAlphaVerifyInvariants();
 void initializeAlphaVerifyInvariantsPass(PassRegistry &);
+
+/// The memory operand a prefetch is selected with: MMO, made a load if it was
+/// a store.  A prefetch with modify intent writes nothing, but the IR gives it
+/// a store operand, and a store whose address alias analysis cannot follow is
+/// ordered against every load around it.
+MachineMemOperand *getAlphaPrefetchMemOperand(MachineFunction &MF,
+                                              MachineMemOperand *MMO);
 
 void initializeAlphaAsmPrinterPass(PassRegistry &);
 FunctionPass *createAlphaISelDag(AlphaTargetMachine &TM,

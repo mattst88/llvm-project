@@ -30,8 +30,9 @@ def : Proc<"ev45",    []>;
 def : Proc<"ev5",     []>;
 def : Proc<"ev56",    [FeatureBWX]>;
 def : Proc<"pca56",   [FeatureBWX, FeatureMVI]>;
-def : Proc<"ev6",     [FeatureBWX, FeatureMVI, FeatureFIX]>;
-def : Proc<"ev67",    [FeatureBWX, FeatureMVI, FeatureFIX, FeatureCIX]>;
+def : Proc<"ev6",     [FeatureBWX, FeatureMVI, FeatureFIX, FeaturePrefetch]>;
+def : Proc<"ev67",    [FeatureBWX, FeatureMVI, FeatureFIX, FeatureCIX,
+                       FeaturePrefetch]>;
 
 //===----------------------------------------------------------------------===//
 // Target declaration.
