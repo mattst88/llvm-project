@@ -11,6 +11,7 @@ llvm_tablegen(IntrinsicsAArch64.h -gen-intrinsic-enums -intrinsic-prefix=aarch64
 llvm_tablegen(IntrinsicsAMDGPU.h -gen-intrinsic-enums -intrinsic-prefix=amdgcn)
 llvm_tablegen(IntrinsicsARM.h -gen-intrinsic-enums -intrinsic-prefix=arm)
 llvm_tablegen(IntrinsicsAVR.h -gen-intrinsic-enums -intrinsic-prefix=avr)
+llvm_tablegen(IntrinsicsAlpha.h -gen-intrinsic-enums -intrinsic-prefix=alpha)
 llvm_tablegen(IntrinsicsBPF.h -gen-intrinsic-enums -intrinsic-prefix=bpf)
 llvm_tablegen(IntrinsicsDirectX.h -gen-intrinsic-enums -intrinsic-prefix=dx)
 llvm_tablegen(IntrinsicsHexagon.h -gen-intrinsic-enums -intrinsic-prefix=hexagon)
