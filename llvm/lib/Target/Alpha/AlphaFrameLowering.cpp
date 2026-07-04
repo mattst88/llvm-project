@@ -13,6 +13,10 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/TargetRegisterInfo.h"
+#include "llvm/MC/MCDwarf.h"
+#include "llvm/Target/TargetMachine.h"
+#include "llvm/Target/TargetOptions.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
@@ -42,6 +46,28 @@ static void copyReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
   BuildMI(MBB, MBBI, DL, TII.get(Alpha::BIS), Dst)
       .addReg(Alpha::R31)
       .addReg(Src);
+}
+
+// Skip past the callee-save spills the prolog/epilog inserter placed at the top
+// of the entry block before this runs.  It does not flag them, so they are
+// recognized by the frame indices they address; the frame index operands are
+// still there, since they are replaced by a later part of the same pass.
+static MachineBasicBlock::iterator
+skipCSRSpills(MachineBasicBlock::iterator MBBI, MachineBasicBlock &MBB,
+              const MachineFrameInfo &MFI) {
+  auto IsCSRSpill = [&](const MachineInstr &MI) {
+    if (!MI.mayStore())
+      return false;
+    for (const MachineOperand &MO : MI.operands())
+      if (MO.isFI())
+        for (const CalleeSavedInfo &CSI : MFI.getCalleeSavedInfo())
+          if (CSI.getFrameIdx() == MO.getIndex())
+            return true;
+    return false;
+  };
+  while (MBBI != MBB.end() && IsCSRSpill(*MBBI))
+    ++MBBI;
+  return MBBI;
 }
 
 void AlphaFrameLowering::determineCalleeSaves(MachineFunction &MF,
@@ -75,21 +101,50 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
 
   adjustStack(MBB, MBBI, DL, TII, -(int64_t)StackSize);
 
+  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+
+  // Insert a CFI directive at Pos, which is the position *after* the
+  // instruction whose effect it describes, so an asynchronous unwind from any
+  // point in the prologue observes the correct state.
+  auto EmitCFI = [&](MachineBasicBlock::iterator Pos,
+                     const MCCFIInstruction &Inst) {
+    unsigned Idx = MF.addFrameInst(Inst);
+    BuildMI(MBB, Pos, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+        .addCFIIndex(Idx)
+        .setMIFlag(MachineInstr::FrameSetup);
+  };
+
+  if (StackSize)
+    EmitCFI(MBBI, MCCFIInstruction::cfiDefCfaOffset(nullptr, StackSize));
+
   if (hasFP(MF)) {
     // Save the caller's $15 and set $15 to the current stack pointer, before
     // the callee-save spills rather than after them: those address their slots
     // through $15, which stays put while variable stack allocations move $30.
     // The save itself must address its slot through $30, since $15 is not the
     // frame pointer yet.
-    MachineBasicBlock::iterator Save = MBBI;
     int FPSlot = AFI->getFramePointerSaveIndex();
-    int64_t Off = MFI.getObjectOffset(FPSlot) + (int64_t)StackSize;
-    BuildMI(MBB, Save, DL, TII.get(Alpha::STQ))
+    int64_t FPOff = MFI.getObjectOffset(FPSlot);
+    unsigned DwarfFP = TRI->getDwarfRegNum(Alpha::R15, true);
+    BuildMI(MBB, MBBI, DL, TII.get(Alpha::STQ))
         .addReg(Alpha::R15)
         .addReg(Alpha::R30)
-        .addImm(Off);
-    copyReg(MBB, Save, DL, TII, Alpha::R15, Alpha::R30);
+        .addImm(FPOff + (int64_t)StackSize)
+        .setMIFlag(MachineInstr::FrameSetup);
+    EmitCFI(MBBI, MCCFIInstruction::createOffset(nullptr, DwarfFP, FPOff));
+    copyReg(MBB, MBBI, DL, TII, Alpha::R15, Alpha::R30);
+    EmitCFI(MBBI, MCCFIInstruction::createDefCfaRegister(nullptr, DwarfFP));
   }
+
+  // Describe each callee-saved register once they have all been stored.  A
+  // rule that arrives late is still correct -- until it does, the unwinder
+  // reads the value out of the register, which still holds it -- but one that
+  // arrives early sends it to a slot that has not been written.
+  MachineBasicBlock::iterator Pos = skipCSRSpills(MBBI, MBB, MFI);
+  for (const CalleeSavedInfo &CSI : MFI.getCalleeSavedInfo())
+    EmitCFI(Pos, MCCFIInstruction::createOffset(
+                     nullptr, TRI->getDwarfRegNum(CSI.getReg(), true),
+                     MFI.getObjectOffset(CSI.getFrameIdx())));
 }
 
 void AlphaFrameLowering::emitEpilogue(MachineFunction &MF,
@@ -100,12 +155,35 @@ void AlphaFrameLowering::emitEpilogue(MachineFunction &MF,
   MachineBasicBlock::iterator MBBI = MBB.getFirstTerminator();
   DebugLoc DL = MBBI != MBB.end() ? MBBI->getDebugLoc() : DebugLoc();
 
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+  bool NeedsCFI =
+      StackSize != 0 || hasFP(MF) || !MFI.getCalleeSavedInfo().empty();
+
+  // Insert a CFI directive at Pos (which is the position *after* the
+  // instruction whose effect it describes), so an asynchronous unwind from any
+  // point in the epilogue observes the correct state.
+  auto InsertCFI = [&](MachineBasicBlock::iterator Pos,
+                       const MCCFIInstruction &Inst) {
+    if (!NeedsCFI)
+      return;
+    unsigned Idx = MF.addFrameInst(Inst);
+    BuildMI(MBB, Pos, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+        .addCFIIndex(Idx)
+        .setMIFlag(MachineInstr::FrameDestroy);
+  };
+
   if (hasFP(MF)) {
     // Restore $30 from the frame pointer (undoing any variable allocation),
     // then restore the caller's $15 and deallocate the fixed frame.  All of
     // that follows the callee-saved reloads, which PEI placed above this point
     // and which still reach their slots through $15.
     copyReg(MBB, MBBI, DL, TII, Alpha::R30, Alpha::R15);
+    // $30 now holds the frame bottom (still equal to $15), so re-anchor the CFA
+    // to $30 before $15 is clobbered by its reload.
+    InsertCFI(MBBI,
+              MCCFIInstruction::cfiDefCfa(
+                  nullptr, TRI->getDwarfRegNum(Alpha::R30, true), StackSize));
 
     // $30 now equals the frame bottom, so reach the save slot through it (the
     // caller's $15 is about to be restored, so it cannot be the base).
@@ -115,9 +193,53 @@ void AlphaFrameLowering::emitEpilogue(MachineFunction &MF,
     BuildMI(MBB, MBBI, DL, TII.get(Alpha::LDQ), Alpha::R15)
         .addReg(Alpha::R30)
         .addImm(Off);
+    InsertCFI(MBBI, MCCFIInstruction::createRestore(
+                        nullptr, TRI->getDwarfRegNum(Alpha::R15, true)));
   }
 
+  // Mark each callee-saved register restored.  Prologue/epilogue insertion puts
+  // the reloads immediately before this point, so one position after all of
+  // them describes every one: a .cfi_restore that arrives late is still correct
+  // -- until it does, the unwinder reads the save slot, which still holds the
+  // value -- whereas searching backwards for a definition of the register
+  // matches any definition rather than the reload, and finds none at all when
+  // there is no reload to find.
+  for (const CalleeSavedInfo &CSI : MFI.getCalleeSavedInfo())
+    InsertCFI(MBBI, MCCFIInstruction::createRestore(
+                        nullptr, TRI->getDwarfRegNum(CSI.getReg(), true)));
+
   adjustStack(MBB, MBBI, DL, TII, StackSize);
+  // The frame is gone: the CFA is the stack pointer with no offset.
+  InsertCFI(MBBI, MCCFIInstruction::cfiDefCfaOffset(nullptr, 0));
+}
+
+void AlphaFrameLowering::resetCFIToInitialState(MachineBasicBlock &MBB) const {
+  // Emit the CFI that returns the unwind state to what it was at function
+  // entry: the CFA is the stack pointer, and every callee-saved register holds
+  // its original value.  The CFIFixup pass uses this when a block that follows
+  // an epilogue in layout order still needs the no-frame state.
+  MachineFunction &MF = *MBB.getParent();
+  const AlphaInstrInfo &TII = *MF.getSubtarget<AlphaSubtarget>().getInstrInfo();
+  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+  DebugLoc DL;
+  auto EmitCFI = [&](const MCCFIInstruction &Inst) {
+    unsigned Idx = MF.addFrameInst(Inst);
+    BuildMI(MBB, MBB.begin(), DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+        .addCFIIndex(Idx);
+  };
+  EmitCFI(MCCFIInstruction::cfiDefCfa(
+      nullptr, TRI->getDwarfRegNum(Alpha::R30, true), 0));
+  // $15 is reserved when it is the frame pointer, so it is saved through its
+  // own slot rather than by prologue/epilogue insertion and does not appear in
+  // getCalleeSavedInfo().  The prologue still gives it an offset rule, so a
+  // reset that skipped it would leave that rule standing and send an unwinder
+  // to a slot in a frame that no longer exists.
+  if (hasFP(MF))
+    EmitCFI(MCCFIInstruction::createSameValue(
+        nullptr, TRI->getDwarfRegNum(Alpha::R15, true)));
+  for (const CalleeSavedInfo &CSI : MF.getFrameInfo().getCalleeSavedInfo())
+    EmitCFI(MCCFIInstruction::createSameValue(
+        nullptr, TRI->getDwarfRegNum(CSI.getReg(), true)));
 }
 
 bool AlphaFrameLowering::hasReservedCallFrame(const MachineFunction &MF) const {
