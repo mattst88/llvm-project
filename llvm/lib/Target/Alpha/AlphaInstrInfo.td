@@ -66,6 +66,15 @@ def AlphaCallDirectLocal : SDNode<"AlphaISD::CALL_DIRECT_LOCAL",
                                   [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
                                    SDNPVariadic]>;
 
+// Calls to __tls_get_addr in the general- and local-dynamic sequences.  The jsr
+// carries a lituse_tlsgd or lituse_tlsldm relocation so the linker can relax.
+def AlphaCallTlsgd : SDNode<"AlphaISD::CALL_TLSGD", SDT_AlphaCallDirect,
+                            [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
+                             SDNPVariadic]>;
+def AlphaCallTlsldm : SDNode<"AlphaISD::CALL_TLSLDM", SDT_AlphaCallDirect,
+                             [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
+                              SDNPVariadic]>;
+
 // A call to a division millicode routine (__divq and friends): operands in
 // $24/$25, result in $27, entered through $23.  It clobbers only a few
 // registers, so it is modeled separately from a normal call.  The operand is
@@ -112,6 +121,10 @@ def AlphaTprelLo : SDNode<"AlphaISD::TPREL_LO", SDTIntBinOp>;
 def SDTAlphaGotTprel : SDTypeProfile<1, 1, [SDTCisVT<0, i64>, SDTCisPtrTy<1>]>;
 def AlphaGotTprel : SDNode<"AlphaISD::GOTTPREL", SDTAlphaGotTprel>;
 
+// General-dynamic TLS: the address of the __tls_get_addr descriptor in the GOT
+// (lda !tlsgd), passed to __tls_get_addr which returns the variable's address.
+def AlphaTlsgd : SDNode<"AlphaISD::TLSGD", SDTAlphaGotTprel>;
+
 //===----------------------------------------------------------------------===//
 // Operands and immediate predicates.
 //===----------------------------------------------------------------------===//
@@ -153,6 +166,7 @@ def gprellow_sym : SymOperand<"getGprelLowEncoding">;
 def tprelhi_sym : SymOperand<"getTprelHighEncoding">;
 def tprello_sym : SymOperand<"getTprelLowEncoding">;
 def gottprel_sym : SymOperand<"getGotTprelEncoding">;
+def tlsgd_sym : SymOperand<"getTlsgdEncoding">;
 // Retained alias so existing definitions read naturally.
 def symbol : SymOperand<"getGprelLowEncoding">;
 
@@ -635,6 +649,14 @@ def LDQtp : MFormD<0x29, (outs GPRC:$Ra), (ins gottprel_sym:$disp),
 }
 def : Pat<(AlphaGotTprel tglobaltlsaddr:$sym), (LDQtp tglobaltlsaddr:$sym)>;
 
+// General-dynamic: form the address of the tlsgd descriptor (lda !tlsgd).
+let hasSideEffects = 0, Uses = [R29], isCodeGenOnly = 1 in
+def LDAtlsgd : MFormD<0x08, (outs GPRC:$Ra), (ins tlsgd_sym:$disp),
+                      "lda $Ra, $disp($$29)\t\t!tlsgd", []> {
+  let Rb = 29;
+}
+def : Pat<(AlphaTlsgd tglobaltlsaddr:$sym), (LDAtlsgd tglobaltlsaddr:$sym)>;
+
 // A load from a thread-pointer-relative address folds the !tprello low part
 // into the load displacement, as for the GP-relative case.
 let mayLoad = 1, hasSideEffects = 0, isCodeGenOnly = 1 in {
@@ -714,11 +736,22 @@ def JSRdl : AlphaInst<(outs), (ins calltarget:$sym),
                     "ldq $$27, $sym($$29)\t\t!literal\n\tjsr $$26, ($$27)"
                     "\n\tldgp $$29, 0($$26)", []>;
 
+// The call to __tls_get_addr in a general- or local-dynamic sequence, whose
+// jsr carries a lituse_tlsgd or lituse_tlsldm instead.
+def JSRtlsgd : AlphaInst<(outs), (ins calltarget:$sym),
+                         "ldq $$27, $sym($$29)\t\t!literal"
+                         "\n\tjsr $$26, ($$27)\n\tldgp $$29, 0($$26)", []>;
+def JSRtlsldm : AlphaInst<(outs), (ins calltarget:$sym),
+                          "ldq $$27, $sym($$29)\t\t!literal"
+                          "\n\tjsr $$26, ($$27)\n\tldgp $$29, 0($$26)", []>;
 }
 def : Pat<(AlphaCallDirect tglobaladdr:$sym), (JSRd tglobaladdr:$sym)>;
 def : Pat<(AlphaCallDirect texternalsym:$sym), (JSRd texternalsym:$sym)>;
 def : Pat<(AlphaCallDirectLocal tglobaladdr:$sym), (JSRdl tglobaladdr:$sym)>;
 def : Pat<(AlphaCallDirectLocal texternalsym:$sym), (JSRdl texternalsym:$sym)>;
+def : Pat<(AlphaCallTlsgd texternalsym:$sym), (JSRtlsgd texternalsym:$sym)>;
+def : Pat<(AlphaCallTlsldm texternalsym:$sym), (JSRtlsldm texternalsym:$sym)>;
+
 // A bare jsr word (no ldgp reload); the assembler emits it for `jsr $Ra, ($Rb)`
 // and the disassembler decodes a jsr word with no branch-prediction hint to it.
 let isCall = 1 in

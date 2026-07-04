@@ -73,6 +73,7 @@ public:
         {"fixup_alpha_tprelhi", 0, 16, 0},
         {"fixup_alpha_tprello", 0, 16, 0},
         {"fixup_alpha_gottprel", 0, 16, 0},
+        {"fixup_alpha_tlsgd", 0, 16, 0},
         {"fixup_alpha_hint", 0, 14, 0},
         {"fixup_alpha_lituse_jsr", 0, 0, 0},
         {"fixup_alpha_gprel32", 0, 32, 0},
@@ -104,6 +105,7 @@ public:
                        Kind == MCFixupKind(Alpha::fixup_alpha_tprelhi) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_tprello) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_gottprel) ||
+                       Kind == MCFixupKind(Alpha::fixup_alpha_tlsgd) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_hint) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_lituse_jsr);
     maybeAddReloc(F, Fixup, Target, Value, AlwaysReloc ? false : IsResolved);

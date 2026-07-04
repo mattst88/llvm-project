@@ -88,6 +88,11 @@ public:
         MCFixup::create(Offset, MCConstantExpr::create(UseType, Ctx),
                         MCFixupKind(Alpha::fixup_alpha_lituse_jsr)));
   }
+  unsigned getTlsgdEncoding(const MCInst &MI, unsigned OpNo,
+                            SmallVectorImpl<MCFixup> &Fixups,
+                            const MCSubtargetInfo &STI) const {
+    return getSymEncoding(MI, OpNo, Fixups, Alpha::fixup_alpha_tlsgd);
+  }
   unsigned getGotTprelEncoding(const MCInst &MI, unsigned OpNo,
                                SmallVectorImpl<MCFixup> &Fixups,
                                const MCSubtargetInfo &STI) const {
@@ -216,9 +221,12 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
     return emitLdgp(Alpha::R26, CB, Fixups, STI);
   }
   case Alpha::JSRd:
-  case Alpha::JSRdl: {
-    // A direct call loads its own procedure value, so that a linker deleting
-    // that load knows it is deleting the only use of it.
+  case Alpha::JSRdl:
+  case Alpha::JSRtlsgd:
+  case Alpha::JSRtlsldm: {
+    // A direct call, or the call to __tls_get_addr in a dynamic TLS sequence.
+    // Each loads its own procedure value, so that a linker deleting that load
+    // knows it is deleting the only use of it.
     unsigned Op = MI.getOpcode();
     const MCExpr *Callee = MI.getOperand(0).getExpr();
 
@@ -233,7 +241,10 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
     // writes the lituse first and bfd only inspects the relocation right after
     // a literal's, so the order is not cosmetic.
     uint32_t At = CB.size();
-    addLituse(/*UseType=*/3, Fixups, At);
+    addLituse(Op == Alpha::JSRtlsgd    ? 4
+              : Op == Alpha::JSRtlsldm ? 5
+                                       : 3,
+              Fixups, At);
     if (Op == Alpha::JSRd)
       Fixups.push_back(
           MCFixup::create(At, Callee, MCFixupKind(Alpha::fixup_alpha_hint)));
