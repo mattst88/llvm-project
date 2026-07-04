@@ -58,4 +58,11 @@ void AlphaTargetInfo::getTargetDefines(const LangOptions &Opts,
   Builder.defineMacro("__alpha_ev4__");
   Builder.defineMacro("_LP64");
   Builder.defineMacro("__LP64__");
+  // As in GCC, -mieee defines _IEEE_FP and -mieee-with-inexact also
+  // _IEEE_FP_INEXACT.  -mfp-trap-mode=su and =sui select the same code here and
+  // so define them too, which GCC does not do.
+  if (HasIEEE)
+    Builder.defineMacro("_IEEE_FP");
+  if (HasIEEEInexact)
+    Builder.defineMacro("_IEEE_FP_INEXACT");
 }
