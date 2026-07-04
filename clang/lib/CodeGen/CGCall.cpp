@@ -5195,7 +5195,6 @@ static bool isObjCMethodWithTypeParams(const ObjCMethodDecl *method) {
 }
 #endif
 
-/// EmitCallArgs - Emit call arguments for a function.
 /// Replace each complex argument at or after \p First with its real and
 /// imaginary halves, as two arguments of the element type, for a target that
 /// passes an unnamed complex value that way.
@@ -5216,6 +5215,7 @@ static void splitComplexVariadicArgs(CodeGenFunction &CGF, CallArgList &Args,
   }
 }
 
+/// EmitCallArgs - Emit call arguments for a function.
 void CodeGenFunction::EmitCallArgs(
     CallArgList &Args, PrototypeWrapper Prototype,
     llvm::iterator_range<CallExpr::const_arg_iterator> ArgRange,
@@ -5370,8 +5370,11 @@ void CodeGenFunction::EmitCallArgs(
   // reason GCC does it in expand_call: each half is then an argument in its own
   // right, and a target whose halves go by reference gets the two slots and the
   // two pointers it wants without any ABIArgInfo kind having to describe them.
+  // Count from the end: a named argument with pass_object_size is followed by
+  // an implicit one, but an unnamed argument is always a single entry.
   if (IsVariadic)
-    splitComplexVariadicArgs(*this, Args, CallArgsStart + NumNamedArgs);
+    splitComplexVariadicArgs(*this, Args,
+                             Args.size() - (ArgTypes.size() - NumNamedArgs));
 }
 
 namespace {
