@@ -32,14 +32,48 @@ static void adjustStack(MachineBasicBlock &MBB,
                         const AlphaInstrInfo &TII, int64_t Amount) {
   if (Amount == 0)
     return;
-  if (!isInt<16>(Amount))
-    report_fatal_error("Alpha stack frame larger than 32KiB is not supported");
-  BuildMI(MBB, MBBI, DL, TII.get(Alpha::LDA), Alpha::R30)
-      .addImm(Amount)
-      .addReg(Alpha::R30);
+  if (isInt<16>(Amount)) {
+    BuildMI(MBB, MBBI, DL, TII.get(Alpha::LDA), Alpha::R30)
+        .addImm(Amount)
+        .addReg(Alpha::R30);
+    return;
+  }
+  if (!isInt<32>(Amount))
+    reportFatalUsageError(
+        "Alpha stack frame larger than 2GiB is not supported");
+  // Build the amount in the $28 scratch and add it to the stack pointer.  The
+  // high half is never zero here: Amount did not fit in 16 bits, so it differs
+  // from its own low half.
+  BuildMI(MBB, MBBI, DL, TII.get(Alpha::LDA), Alpha::R28)
+      .addImm((int16_t)Amount)
+      .addReg(Alpha::R31);
+  emitHighDisp(MBB, MBBI, DL, TII, Alpha::R28, Alpha::R28, Amount);
+  BuildMI(MBB, MBBI, DL, TII.get(Alpha::ADDQ), Alpha::R30)
+      .addReg(Alpha::R30)
+      .addReg(Alpha::R28);
 }
 
-// Copy one integer register to another with `bis $31, Src, Dst`.
+// The base register a frame access should use for Offset, materializing the
+// part of it that does not fit the 16-bit displacement field into the $28
+// scratch and rewriting Offset to what is left.  The frame-pointer save slot
+// is the one frame access that does not go through eliminateFrameIndex, so it
+// has to split its own offset the way that does: a function whose frame is
+// large enough -- one 40KB by-value argument is enough at -O0 -- otherwise
+// emits `stq $15, 39960($30)` and the assembler rejects it.
+static Register materializeFrameBase(MachineBasicBlock &MBB,
+                                     MachineBasicBlock::iterator MBBI,
+                                     const DebugLoc &DL,
+                                     const AlphaInstrInfo &TII, Register Base,
+                                     int64_t &Offset,
+                                     MachineInstr::MIFlag Flag) {
+  if (isInt<16>(Offset))
+    return Base;
+  if (!isInt<32>(Offset))
+    reportFatalUsageError("Alpha frame offset does not fit in 32 bits");
+  Offset = emitHighDisp(MBB, MBBI, DL, TII, Alpha::R28, Base, Offset, Flag);
+  return Alpha::R28;
+}
+
 static void copyReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
                     const DebugLoc &DL, const AlphaInstrInfo &TII, Register Dst,
                     Register Src) {
@@ -70,18 +104,80 @@ skipCSRSpills(MachineBasicBlock::iterator MBBI, MachineBasicBlock &MBB,
   return MBBI;
 }
 
+// The offset just below the lowest fixed object, where the next fixed spill
+// slot of Size bytes can go.
+static int64_t nextFixedSpillOffset(const MachineFrameInfo &MFI,
+                                    unsigned Size) {
+  int64_t Offset = 0;
+  for (int I = MFI.getObjectIndexBegin(); I != 0; ++I)
+    Offset = std::min(Offset, MFI.getObjectOffset(I));
+  return alignDown(Offset - (int64_t)Size, 8);
+}
+
+bool AlphaFrameLowering::hasBP(const MachineFunction &MF) const {
+  // A realigned frame addresses its locals through the stack pointer, which a
+  // variable-sized allocation moves; they need a register of their own then.
+  return MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF) &&
+         MF.getFrameInfo().hasVarSizedObjects();
+}
+
 void AlphaFrameLowering::determineCalleeSaves(MachineFunction &MF,
                                               BitVector &SavedRegs,
                                               RegScavenger *RS) const {
   TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
   // When a frame pointer is needed, reserve a slot for the caller's $15, which
-  // the prologue saves before repurposing $15 as the frame pointer.
+  // the prologue saves before repurposing $15 as the frame pointer.  In a
+  // realigned frame it is a fixed slot, like the other callee-save slots; see
+  // assignCalleeSavedSpillSlots.
   if (hasFP(MF)) {
     auto *FI = MF.getInfo<AlphaMachineFunctionInfo>();
+    MachineFrameInfo &MFI = MF.getFrameInfo();
     if (FI->getFramePointerSaveIndex() < 0)
-      FI->setFramePointerSaveIndex(MF.getFrameInfo().CreateStackObject(
-          8, Align(8), /*isSpillSlot=*/true));
+      FI->setFramePointerSaveIndex(
+          MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF)
+              ? MFI.CreateFixedSpillStackObject(8, nextFixedSpillOffset(MFI, 8))
+              : MFI.CreateStackObject(8, Align(8), /*isSpillSlot=*/true));
   }
+  if (hasBP(MF))
+    SavedRegs.set(Alpha::R14);
+}
+
+// A local whose alignment exceeds the ABI's 16 bytes gets it by masking the
+// stack pointer down to that alignment once the frame is allocated: an offset
+// PEI aligned for the object, from a stack pointer that is itself aligned, is
+// an aligned address.  The mask moves the stack pointer by an amount known
+// only at run time, so what has to stay at a fixed place relative to the
+// canonical frame address -- the callee-save slots the unwinder reads, the
+// caller's $15, incoming arguments and the varargs save area -- are all fixed
+// objects addressed through $15, and everything else goes through the masked
+// stack pointer, or through the base pointer $14 when a variable-sized
+// allocation moves the stack pointer again.  The fixed slots sit at the top of
+// the frame and the masked frame lies below them, so the two cannot overlap.
+bool AlphaFrameLowering::assignCalleeSavedSpillSlots(
+    MachineFunction &MF, const TargetRegisterInfo *TRI,
+    std::vector<CalleeSavedInfo> &CSI) const {
+  if (!TRI->hasStackRealignment(MF))
+    return false;
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  for (CalleeSavedInfo &CS : CSI) {
+    unsigned Size =
+        TRI->getSpillSize(*TRI->getMinimalPhysRegClass(CS.getReg()));
+    CS.setFrameIdx(
+        MFI.CreateFixedSpillStackObject(Size, nextFixedSpillOffset(MFI, Size)));
+  }
+  return true;
+}
+
+StackOffset
+AlphaFrameLowering::getFrameIndexReference(const MachineFunction &MF, int FI,
+                                           Register &FrameReg) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (MFI.isFixedObjectIndex(FI) ||
+      !MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF))
+    return TargetFrameLowering::getFrameIndexReference(MF, FI, FrameReg);
+  FrameReg = hasBP(MF) ? Alpha::R14 : Alpha::R30;
+  return StackOffset::getFixed(MFI.getObjectOffset(FI) + MFI.getStackSize() +
+                               MFI.getOffsetAdjustment());
 }
 
 void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
@@ -126,10 +222,14 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
     int FPSlot = AFI->getFramePointerSaveIndex();
     int64_t FPOff = MFI.getObjectOffset(FPSlot);
     unsigned DwarfFP = TRI->getDwarfRegNum(Alpha::R15, true);
+    int64_t StoreOff = FPOff + (int64_t)StackSize;
+    Register StoreBase =
+        materializeFrameBase(MBB, MBBI, DL, TII, Alpha::R30, StoreOff,
+                             MachineInstr::FrameSetup);
     BuildMI(MBB, MBBI, DL, TII.get(Alpha::STQ))
         .addReg(Alpha::R15)
-        .addReg(Alpha::R30)
-        .addImm(FPOff + (int64_t)StackSize)
+        .addReg(StoreBase)
+        .addImm(StoreOff)
         .setMIFlag(MachineInstr::FrameSetup);
     emitCFI(MBBI, MCCFIInstruction::createOffset(nullptr, DwarfFP, FPOff));
     copyReg(MBB, MBBI, DL, TII, Alpha::R15, Alpha::R30);
@@ -141,6 +241,36 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
   // reads the value out of the register, which still holds it -- but one that
   // arrives early sends it to a slot that has not been written.
   MachineBasicBlock::iterator Pos = skipCSRSpills(MBBI, MBB, MFI);
+
+  // Realign the stack pointer after the spills, which reach their fixed slots
+  // through $15, so that $14 is saved before it becomes the base pointer.
+  if (TRI->hasStackRealignment(MF)) {
+    uint64_t Mask = MFI.getMaxAlign().value() - 1;
+    if (isUInt<8>(Mask)) {
+      BuildMI(MBB, Pos, DL, TII.get(Alpha::BICi), Alpha::R30)
+          .addReg(Alpha::R30)
+          .addImm(Mask)
+          .setMIFlag(MachineInstr::FrameSetup);
+    } else {
+      int64_t Amount = -(int64_t)(Mask + 1);
+      if (!isInt<32>(Amount))
+        reportFatalUsageError(
+            "Alpha stack alignment larger than 2GiB is not supported");
+      BuildMI(MBB, Pos, DL, TII.get(Alpha::LDA), Alpha::R28)
+          .addImm((int16_t)Amount)
+          .addReg(Alpha::R31)
+          .setMIFlag(MachineInstr::FrameSetup);
+      if (!isInt<16>(Amount))
+        emitHighDisp(MBB, Pos, DL, TII, Alpha::R28, Alpha::R28, Amount,
+                     MachineInstr::FrameSetup);
+      BuildMI(MBB, Pos, DL, TII.get(Alpha::AND), Alpha::R30)
+          .addReg(Alpha::R30)
+          .addReg(Alpha::R28)
+          .setMIFlag(MachineInstr::FrameSetup);
+    }
+    if (hasBP(MF))
+      copyReg(MBB, Pos, DL, TII, Alpha::R14, Alpha::R30);
+  }
   for (const CalleeSavedInfo &CSI : MFI.getCalleeSavedInfo())
     emitCFI(Pos, MCCFIInstruction::createOffset(
                      nullptr, TRI->getDwarfRegNum(CSI.getReg(), true),
@@ -190,8 +320,10 @@ void AlphaFrameLowering::emitEpilogue(MachineFunction &MF,
     int FPSlot = AFI->getFramePointerSaveIndex();
     int64_t Off =
         MF.getFrameInfo().getObjectOffset(FPSlot) + (int64_t)StackSize;
+    Register LoadBase = materializeFrameBase(MBB, MBBI, DL, TII, Alpha::R30,
+                                             Off, MachineInstr::FrameDestroy);
     BuildMI(MBB, MBBI, DL, TII.get(Alpha::LDQ), Alpha::R15)
-        .addReg(Alpha::R30)
+        .addReg(LoadBase)
         .addImm(Off);
     insertCFI(MBBI, MCCFIInstruction::createRestore(
                         nullptr, TRI->getDwarfRegNum(Alpha::R15, true)));
@@ -276,5 +408,8 @@ MachineBasicBlock::iterator AlphaFrameLowering::eliminateCallFramePseudoInstr(
 }
 
 bool AlphaFrameLowering::hasFPImpl(const MachineFunction &MF) const {
-  return MF.getFrameInfo().hasVarSizedObjects();
+  // A realigned frame needs one too, to reach what the realignment leaves
+  // behind; see assignCalleeSavedSpillSlots.
+  return MF.getFrameInfo().hasVarSizedObjects() ||
+         MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF);
 }
