@@ -76,6 +76,7 @@ public:
   bool hasFIX() const { return HasFIX; }
   bool hasCIX() const { return HasCIX; }
   bool hasSafeBWA() const { return HasSafeBWA; }
+  bool hasBuildConstants() const { return HasBuildConstants; }
   bool hasNoFPRegs() const { return HasNoFPRegs; }
 
   // Whether physical register PhysReg was reserved with -ffixed-$<n>.
