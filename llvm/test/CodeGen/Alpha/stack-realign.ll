@@ -20,6 +20,7 @@ declare void @llvm.va_start(ptr)
 ; CHECK-NEXT: bic $30, 63, $30
 ; CHECK:      .cfi_offset $26, -16
 ; CHECK:      lda $16, 0($30)
+; CHECK:      jsr $26, ($27), sink
 ; CHECK:      ldq $26, 48($15)
 ; CHECK-NEXT: bis $31, $15, $30
 ; CHECK:      ldq $15, 56($30)
@@ -52,6 +53,7 @@ define void @align16() {
 ; CHECK-NEXT: bis $31, $30, $14
 ; CHECK:      .cfi_offset $14, -16
 ; CHECK-NEXT: .cfi_offset $26, -24
+; CHECK:      jsr $26, ($27), sink
 ; CHECK:      lda $16, 0($14)
 ; CHECK-NEXT: ldq $27, sink($29)
 ; CHECK:      ldq $26, 40($15)

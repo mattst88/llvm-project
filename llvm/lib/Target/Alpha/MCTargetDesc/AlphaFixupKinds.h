@@ -38,6 +38,11 @@ enum Fixups {
   // A 16-bit GOT displacement to the general-dynamic TLS descriptor passed to
   // __tls_get_addr (R_ALPHA_TLSGD).
   fixup_alpha_tlsgd,
+  // The local-dynamic module descriptor (R_ALPHA_TLSLDM) and the high/low
+  // module-relative offsets that follow it (R_ALPHA_DTPRELHI/LO).
+  fixup_alpha_tlsldm,
+  fixup_alpha_dtprelhi,
+  fixup_alpha_dtprello,
   // A jsr branch-prediction hint filled from the call target (R_ALPHA_HINT),
   // and the paired use of a GOT literal by a jsr (R_ALPHA_LITUSE, addend 3)
   // that lets the linker relax a local call.
@@ -72,6 +77,12 @@ inline StringRef getSpecifierName(unsigned Kind) {
     return "gottprel";
   case fixup_alpha_tlsgd:
     return "tlsgd";
+  case fixup_alpha_tlsldm:
+    return "tlsldm";
+  case fixup_alpha_dtprelhi:
+    return "dtprelhi";
+  case fixup_alpha_dtprello:
+    return "dtprello";
   // fixup_alpha_gprel32 is deliberately absent.  GNU as attaches a `!'-suffix
   // to an instruction operand, never to a data directive, so there is no
   // `!gprel32' to print; the only spelling is the .gprel32 directive, which
