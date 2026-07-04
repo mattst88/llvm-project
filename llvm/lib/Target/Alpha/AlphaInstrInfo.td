@@ -1019,3 +1019,13 @@ def : Pat<(AlphaBrNE (and GPRC:$Ra, 1), bb:$target),
           (BLBS GPRC:$Ra, bb:$target)>;
 def : Pat<(AlphaBrEQ (and GPRC:$Ra, 1), bb:$target),
           (BLBC GPRC:$Ra, bb:$target)>;
+
+//===----------------------------------------------------------------------===//
+// GAS-compatible pseudo-instruction aliases.
+//===----------------------------------------------------------------------===//
+
+// mov copies a register (bis $31, src, dst); clr zeros one; nop is bis of $31.
+// bis operands are (Rc, Ra, Rb); the result register is Rc.  mov copies Rb
+// into Rc (bis $31, Rb, Rc); clr zeros Rc.  (nop is the def above.)
+def : InstAlias<"mov $src, $dst", (BIS GPRC:$dst, R31, GPRC:$src)>;
+def : InstAlias<"clr $dst", (BIS GPRC:$dst, R31, R31)>;
