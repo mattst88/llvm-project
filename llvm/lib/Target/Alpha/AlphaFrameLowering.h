@@ -33,6 +33,18 @@ public:
 
   void resetCFIToInitialState(MachineBasicBlock &MBB) const override;
 
+  bool
+  assignCalleeSavedSpillSlots(MachineFunction &MF,
+                              const TargetRegisterInfo *TRI,
+                              std::vector<CalleeSavedInfo> &CSI) const override;
+
+  StackOffset getFrameIndexReference(const MachineFunction &MF, int FI,
+                                     Register &FrameReg) const override;
+
+  // Whether $14 is the base pointer, through which a realigned frame with
+  // variable-sized allocations reaches its locals.
+  bool hasBP(const MachineFunction &MF) const;
+
 protected:
   bool hasFPImpl(const MachineFunction &MF) const override;
 };
