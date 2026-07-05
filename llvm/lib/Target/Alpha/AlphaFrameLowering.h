@@ -41,9 +41,13 @@ public:
   StackOffset getFrameIndexReference(const MachineFunction &MF, int FI,
                                      Register &FrameReg) const override;
 
-  // Whether $14 is the base pointer, through which a realigned frame with
-  // variable-sized allocations reaches its locals.
+  // Whether a realigned frame with variable-sized allocations needs a base
+  // pointer to reach its locals.
   bool hasBP(const MachineFunction &MF) const;
+
+  // The base pointer: $14, or the next callee-saved register down that
+  // -ffixed-$<n> has not taken.
+  Register getBaseRegister(const MachineFunction &MF) const;
 
 protected:
   bool hasFPImpl(const MachineFunction &MF) const override;

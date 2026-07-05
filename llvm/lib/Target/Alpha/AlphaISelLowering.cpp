@@ -31,10 +31,15 @@ using namespace llvm;
 AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
                                          const AlphaSubtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI) {
-  // Set up the register classes.
+  // Set up the register classes.  With -mno-fp-regs the floating-point file is
+  // not available at all, so no floating type has a register class and every
+  // floating operation is softened into a libcall -- which is what GCC's
+  // -mno-fp-regs does, and what the kernel this option exists for expects.
   addRegisterClass(MVT::i64, &Alpha::GPRCRegClass);
-  addRegisterClass(MVT::f32, &Alpha::FPRCRegClass);
-  addRegisterClass(MVT::f64, &Alpha::FPRCRegClass);
+  if (!STI.hasNoFPRegs()) {
+    addRegisterClass(MVT::f32, &Alpha::FPRCRegClass);
+    addRegisterClass(MVT::f64, &Alpha::FPRCRegClass);
+  }
 
   setStackPointerRegisterToSaveRestore(Alpha::R30);
 

@@ -44,3 +44,17 @@ def FeatureCIX : SubtargetFeature<"cix", "HasCIX", "true",
                                   "cttz, ctpop)">;
 def HasCIX : Predicate<"Subtarget->hasCIX()">,
              AssemblerPredicate<(all_of FeatureCIX)>;
+// -mno-fp-regs: do not use the floating-point registers at all.  The kernel is
+// built this way so it need not save and restore floating-point state on every
+// entry into the kernel.
+def FeatureNoFPRegs : SubtargetFeature<"no-fp-regs", "HasNoFPRegs", "true",
+    "Do not use the floating-point registers (-mno-fp-regs)",
+                       [], InlineMustMatch>;
+
+// -ffixed-$<n>: reserve integer register $<n> so the register allocator will
+// not use it.  The kernel dedicates $8 to the current-thread pointer this way.
+foreach i = 0 ... 31 in
+  def FeatureReserveR#i : SubtargetFeature<"reserve-r"#i,
+      "ReserveRegister["#i#" + Alpha::R0]", "true",
+      "Reserve integer register $"#i>;
+
