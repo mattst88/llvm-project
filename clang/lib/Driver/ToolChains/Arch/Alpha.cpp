@@ -53,6 +53,8 @@ void alpha::getAlphaTargetFeatures(const Driver &D, const ArgList &Args,
     Handle(options::OPT_mieee, options::OPT_mno_ieee, "ieee");
   }
 
+  // -msmall-data places small globals in .sdata.
+  Handle(options::OPT_msmall_data, options::OPT_mlarge_data, "small-data");
   // -mno-fp-regs keeps the floating-point registers out of use entirely; the
   // kernel is built this way so it need not save FP state on kernel entry.
   Handle(options::OPT_mno_fp_regs, options::OPT_mfp_regs, "no-fp-regs");
