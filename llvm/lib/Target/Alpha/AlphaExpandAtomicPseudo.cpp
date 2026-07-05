@@ -100,13 +100,32 @@ static void emitSignExtendField(MachineBasicBlock *MBB, const DebugLoc &DL,
   BuildMI(MBB, DL, TII->get(Alpha::SRAi), Dst).addReg(Dst).addImm(Shift);
 }
 
+#ifndef NDEBUG
+static uint64_t getFunctionSize(const MachineFunction &MF,
+                                const TargetInstrInfo &TII) {
+  uint64_t Size = 0;
+  for (const MachineBasicBlock &MBB : MF)
+    for (const MachineInstr &MI : MBB)
+      Size += TII.getInstSizeInBytes(MI);
+  return Size;
+}
+#endif
+
 bool AlphaExpandAtomicPseudo::runOnMachineFunction(MachineFunction &MF) {
   STI = &MF.getSubtarget<AlphaSubtarget>();
   TII = STI->getInstrInfo();
 
+#ifndef NDEBUG
+  uint64_t DeclaredSize = getFunctionSize(MF, *TII);
+#endif
+
   bool Modified = false;
   for (MachineBasicBlock &MBB : MF)
     Modified |= expandMBB(MBB);
+
+  // Branch relaxation has already run, on the sizes the pseudos declare.
+  assert(getFunctionSize(MF, *TII) <= DeclaredSize &&
+         "an atomic pseudo expanded to more than its declared size");
   return Modified;
 }
 
