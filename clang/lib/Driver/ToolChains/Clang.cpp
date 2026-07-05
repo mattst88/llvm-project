@@ -1715,6 +1715,15 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
     AddSparcTargetArgs(Args, CmdArgs);
     break;
 
+  case llvm::Triple::alpha:
+    // -mcpu is forwarded as -target-cpu via getCPUName; -mtune selects the
+    // scheduling model.
+    if (Arg *A = Args.getLastArg(options::OPT_mtune_EQ)) {
+      CmdArgs.push_back("-tune-cpu");
+      CmdArgs.push_back(Args.MakeArgString(A->getValue()));
+    }
+    break;
+
   case llvm::Triple::systemz:
     AddSystemZTargetArgs(Args, CmdArgs);
     break;
