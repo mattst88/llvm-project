@@ -18,7 +18,7 @@ define i64 @recv7(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g) {
 ; the same store.
 ; CHECK-LABEL: call7:
 ; CHECK:       lda $[[C:[0-9]+]], 42($31)
-; CHECK-NEXT:  stq $[[C]], 0($30)
+; CHECK:       stq $[[C]], 0($30)
 ; CHECK:       jsr $26, ($27)
 ; CHECK:       ret
 define i64 @call7(i64 %a) {

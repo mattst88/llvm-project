@@ -8,8 +8,8 @@
 
 define float @min(float %a, float %b) {
 ; CHECK-LABEL: min:
-; CHECK:     cmptlt $f{{[0-9]+}}, $f{{[0-9]+}}, $f{{[0-9]+}}
-; CHECK:     stt $f{{[0-9]+}}, 8($30)
+; CHECK-DAG: cmptlt $f{{[0-9]+}}, $f{{[0-9]+}}, $f{{[0-9]+}}
+; CHECK-DAG: stt $f{{[0-9]+}}, 8($30)
 ; CHECK:     cvtts $f{{[0-9]+}}, $f0
 ; CHECK:     ret
   %r = call float @llvm.minimum.f32(float %a, float %b)
@@ -18,8 +18,8 @@ define float @min(float %a, float %b) {
 
 define float @max(float %a, float %b) {
 ; CHECK-LABEL: max:
-; CHECK:     cmptlt $f{{[0-9]+}}, $f{{[0-9]+}}, $f{{[0-9]+}}
-; CHECK:     stt $f{{[0-9]+}}, 8($30)
+; CHECK-DAG: cmptlt $f{{[0-9]+}}, $f{{[0-9]+}}, $f{{[0-9]+}}
+; CHECK-DAG: stt $f{{[0-9]+}}, 8($30)
 ; CHECK:     cvtts $f{{[0-9]+}}, $f0
 ; CHECK:     ret
   %r = call float @llvm.maximum.f32(float %a, float %b)

@@ -16,13 +16,14 @@
 ; the same two-instruction build: the last element sits at 4999 * 8 = 39992,
 ; written as 65536 - 25544.  This is the address arithmetic the selector emits;
 ; eliminateFrameIndex's own scratch-register path is exercised by @far below.
-; CHECK:      ldah $0, 1($31)
-; CHECK-NEXT: lda $0, -25544($0)
+; The epilogue's build of the same constant is scheduled among them; only its
+; addq has to wait for the last access to the frame.
+; CHECK-DAG:  ldah $0, 1($31)
+; CHECK-DAG:  lda $0, -25544($0)
+; CHECK-DAG:  lda $28, -25536($31)
+; CHECK-DAG:  ldah $28, 1($28)
 ; CHECK:      addq $1, $0, $0
 ; CHECK-NEXT: ldq $0, 0($0)
-;
-; CHECK:      lda $28, -25536($31)
-; CHECK-NEXT: ldah $28, 1($28)
 ; CHECK-NEXT: addq $30, $28, $30
 ; CHECK:      ret
 define i64 @big() {
