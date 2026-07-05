@@ -14,6 +14,9 @@
 ; CHECK:       cmpteq $f16, $f17, $f0
 ; FIX:         ftoit $f0, $0
 ; FIX:         srl $0, 62, $0
+; NOFIX:       lda $0, 1($31)
+; NOFIX:       fbne $f0, .LBB
+; NOFIX:       lda $0, 0($31)
 ; CHECK:       ret
 define i64 @oeq(double %a, double %b) {
   %c = fcmp oeq double %a, %b
@@ -24,6 +27,7 @@ define i64 @oeq(double %a, double %b) {
 ; CHECK-LABEL: olt:
 ; CHECK:       cmptlt $f16, $f17, $f0
 ; FIX:         srl $0, 62, $0
+; NOFIX:       fbne $f0, .LBB
 ; CHECK:       ret
 define i64 @olt(double %a, double %b) {
   %c = fcmp olt double %a, %b
@@ -35,6 +39,7 @@ define i64 @olt(double %a, double %b) {
 ; CHECK-LABEL: ogt:
 ; CHECK:       cmptlt $f17, $f16, $f0
 ; FIX:         srl $0, 62, $0
+; NOFIX:       fbne $f0, .LBB
 ; CHECK:       ret
 define i64 @ogt(double %a, double %b) {
   %c = fcmp ogt double %a, %b
@@ -68,6 +73,7 @@ define i64 @olt_f32(float %a, float %b) {
 ; CHECK-LABEL: ne:
 ; CHECK:       cmpteq $f16, $f17, $f0
 ; FIX:         srl $0, 62, $0
+; NOFIX:       fbne $f0, .LBB
 ; CHECK:       xor $0, 1, $0
 ; CHECK:       ret
 define i64 @ne(double %a, double %b) {
@@ -108,6 +114,7 @@ define double @ne_select(double %a, double %b, double %x, double %y) {
 ; CHECK-NOT:   cmpteq
 ; CHECK:       cmptun $f16, $f17, $f0
 ; FIX:         srl $0, 62, $0
+; NOFIX:       fbne $f0, .LBB
 ; CHECK:       ret
 define i64 @uno(double %a, double %b) {
   %c = fcmp uno double %a, %b
@@ -131,6 +138,7 @@ define i64 @uno_f32(float %a, float %b) {
 ; CHECK-NOT:   cmpteq
 ; CHECK:       cmptun $f16, $f17, $f0
 ; FIX:         srl $0, 62, $0
+; NOFIX:       fbne $f0, .LBB
 ; CHECK:       xor $0, 1, $0
 ; CHECK:       ret
 define i64 @ord(double %a, double %b) {
