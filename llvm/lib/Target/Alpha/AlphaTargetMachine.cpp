@@ -100,9 +100,10 @@ public:
 
   void addIRPasses() override;
   bool addInstSelector() override;
-  void addPreRegAlloc() override;
-  void addPreEmitPass2() override;
   bool addILPOpts() override;
+  void addPreRegAlloc() override;
+  void addPreEmitPass() override;
+  void addPreEmitPass2() override;
 };
 } // end anonymous namespace
 
@@ -122,6 +123,11 @@ void AlphaPassConfig::addPreRegAlloc() {
   // Keep the destination of each instruction the OS may complete in software
   // off its inputs.  This is a correctness constraint, so it runs at -O0 too.
   addPass(createAlphaSoftwareCompletion());
+}
+
+void AlphaPassConfig::addPreEmitPass() {
+  // Rewrite branches whose target is beyond the 21-bit displacement.
+  addPass(&BranchRelaxationPassID);
 }
 
 void AlphaPassConfig::addPreEmitPass2() {
