@@ -48,13 +48,23 @@ BitVector AlphaRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   // one for nothing.
   if (MF.getSubtarget().getFrameLowering()->hasFP(MF))
     Reserved.set(Alpha::R15);
-  if (static_cast<const AlphaFrameLowering *>(
-          MF.getSubtarget().getFrameLowering())
-          ->hasBP(MF))
-    Reserved.set(Alpha::R14);
+  const auto *AFL = static_cast<const AlphaFrameLowering *>(
+      MF.getSubtarget().getFrameLowering());
+  if (AFL->hasBP(MF))
+    Reserved.set(AFL->getBaseRegister(MF));
   // $28 is the assembler/codegen scratch ($at), used to build large stack
   // offsets that do not fit a 16-bit displacement.
   Reserved.set(Alpha::R28);
+
+  const AlphaSubtarget &ST = MF.getSubtarget<AlphaSubtarget>();
+  // Integer registers reserved from allocation with -ffixed-$<n>.
+  for (MCPhysReg Reg : Alpha::GPRCRegClass)
+    if (ST.isRegisterReserved(Reg))
+      Reserved.set(Reg);
+  // -mno-fp-regs: keep the whole floating-point file out of allocation.
+  if (ST.hasNoFPRegs())
+    for (MCPhysReg Reg : Alpha::FPRCRegClass)
+      Reserved.set(Reg);
   return Reserved;
 }
 

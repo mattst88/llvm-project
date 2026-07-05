@@ -121,6 +121,20 @@ bool AlphaFrameLowering::hasBP(const MachineFunction &MF) const {
          MF.getFrameInfo().hasVarSizedObjects();
 }
 
+Register AlphaFrameLowering::getBaseRegister(const MachineFunction &MF) const {
+  // A register the user reserved holds a value of theirs, which a register
+  // variable may read in this very function, so the base pointer cannot be it.
+  // Any callee-saved register will do: the prologue saves it before it is set.
+  const AlphaSubtarget &STI = MF.getSubtarget<AlphaSubtarget>();
+  for (MCPhysReg Reg :
+       {Alpha::R14, Alpha::R13, Alpha::R12, Alpha::R11, Alpha::R10, Alpha::R9})
+    if (!STI.isRegisterReserved(Reg))
+      return Reg;
+  reportFatalUsageError("Alpha stack realignment with a variable-sized "
+                        "allocation needs one of $9-$14 not reserved with "
+                        "-ffixed");
+}
+
 void AlphaFrameLowering::determineCalleeSaves(MachineFunction &MF,
                                               BitVector &SavedRegs,
                                               RegScavenger *RS) const {
@@ -139,7 +153,7 @@ void AlphaFrameLowering::determineCalleeSaves(MachineFunction &MF,
               : MFI.CreateStackObject(8, Align(8), /*isSpillSlot=*/true));
   }
   if (hasBP(MF))
-    SavedRegs.set(Alpha::R14);
+    SavedRegs.set(getBaseRegister(MF));
 
   // A branch's 21-bit displacement reaches +/- 4 MiB.  A function that large
   // may need branch relaxation, which materializes a far target's address gp-
@@ -167,7 +181,7 @@ void AlphaFrameLowering::determineCalleeSaves(MachineFunction &MF,
 // canonical frame address -- the callee-save slots the unwinder reads, the
 // caller's $15, incoming arguments and the varargs save area -- are all fixed
 // objects addressed through $15, and everything else goes through the masked
-// stack pointer, or through the base pointer $14 when a variable-sized
+// stack pointer, or through the base pointer ($14) when a variable-sized
 // allocation moves the stack pointer again.  The fixed slots sit at the top of
 // the frame and the masked frame lies below them, so the two cannot overlap.
 bool AlphaFrameLowering::assignCalleeSavedSpillSlots(
@@ -192,7 +206,7 @@ AlphaFrameLowering::getFrameIndexReference(const MachineFunction &MF, int FI,
   if (MFI.isFixedObjectIndex(FI) ||
       !MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF))
     return TargetFrameLowering::getFrameIndexReference(MF, FI, FrameReg);
-  FrameReg = hasBP(MF) ? Alpha::R14 : Alpha::R30;
+  FrameReg = hasBP(MF) ? getBaseRegister(MF) : Register(Alpha::R30);
   return StackOffset::getFixed(MFI.getObjectOffset(FI) + MFI.getStackSize() +
                                MFI.getOffsetAdjustment());
 }
@@ -260,7 +274,7 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
   MachineBasicBlock::iterator Pos = skipCSRSpills(MBBI, MBB, MFI);
 
   // Realign the stack pointer after the spills, which reach their fixed slots
-  // through $15, so that $14 is saved before it becomes the base pointer.
+  // through $15, so that the base pointer is saved before it is set.
   if (TRI->hasStackRealignment(MF)) {
     uint64_t Mask = MFI.getMaxAlign().value() - 1;
     if (isUInt<8>(Mask)) {
@@ -286,7 +300,7 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
           .setMIFlag(MachineInstr::FrameSetup);
     }
     if (hasBP(MF))
-      copyReg(MBB, Pos, DL, TII, Alpha::R14, Alpha::R30);
+      copyReg(MBB, Pos, DL, TII, getBaseRegister(MF), Alpha::R30);
   }
   for (const CalleeSavedInfo &CSI : MFI.getCalleeSavedInfo())
     emitCFI(Pos, MCCFIInstruction::createOffset(
