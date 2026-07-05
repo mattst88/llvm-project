@@ -32,6 +32,7 @@ add_llvm_target(AlphaCodeGen
   LINK_COMPONENTS
   AlphaDesc
   AlphaInfo
+  Analysis
   AsmPrinter
   CodeGen
   CodeGenTypes
@@ -41,6 +42,7 @@ add_llvm_target(AlphaCodeGen
   Support
   Target
   TargetParser
+  TransformUtils
 
   ADD_TO_COMPONENT
   Alpha
