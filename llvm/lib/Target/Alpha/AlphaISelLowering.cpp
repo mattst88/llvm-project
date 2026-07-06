@@ -531,6 +531,11 @@ SDValue AlphaTargetLowering::LowerSTORE(SDValue Op, SelectionDAG &DAG) const {
   SDVTList VTs = DAG.getVTList(MVT::Other);
   SDValue Ops[] = {Chain, Val, Ptr, DAG.getConstant(Bytes, dl, MVT::i64)};
 
+  // With -msafe-partial, update each spanned quadword with a lock-based loop
+  // (emitted by the custom inserter) so the read-modify-write is atomic.
+  if (Subtarget.hasSafePartial())
+    return DAG.getMemIntrinsicNode(AlphaISD::SAFE_USTORE, dl, VTs, Ops, MemVT,
+                                   ST->getMemOperand());
   // A misaligned store reads the one or two quadwords the field falls in,
   // splices the field into them and writes them back.  That has to stay
   // indivisible -- one instruction, and then one bundle: two such stores can
@@ -2023,6 +2028,10 @@ AlphaTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     return emitAtomicLoop(MI, MBB, Alpha::SAFE_STORE_LOOP,
                           /*NumScratch=*/3, /*NumDefs=*/0,
                           {1});
+  case Alpha::SAFE_USTORE:
+    return emitAtomicLoop(MI, MBB, Alpha::SAFE_USTORE_LOOP,
+                          /*NumScratch=*/6, /*NumDefs=*/0,
+                          {});
   case Alpha::ATOMIC_ADD_I64:
     return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
                           /*NumScratch=*/1, /*NumDefs=*/1,
