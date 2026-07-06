@@ -105,3 +105,47 @@ define zeroext i32 @urem32(i32 %a, i32 %b) {
   %r = urem i32 %a, %b
   ret i32 %r
 }
+
+; Operands that are already sign-extended are passed as they are, and a
+; quotient used as a 32-bit value is not extended again.
+; CHECK-LABEL: sdiv32_ext:
+; CHECK-NOT:   addl
+; CHECK-DAG:   bis $31, $16, $24
+; CHECK-DAG:   bis $31, $17, $25
+; CHECK-DAG:   ldq $27, __divl($29){{.*}}!literal
+; CHECK:       jsr $23, ($27)
+; CHECK-NEXT:  addl $27, 1, $0
+; CHECK-NEXT:  ret
+define signext i32 @sdiv32_ext(i32 signext %a, i32 signext %b) {
+  %q = sdiv i32 %a, %b
+  %r = add i32 %q, 1
+  ret i32 %r
+}
+
+; A constant divisor is still a multiply.
+; CHECK-LABEL: udiv32_const:
+; CHECK-NOT:   jsr
+; CHECK:       ret
+define zeroext i32 @udiv32_const(i32 zeroext %a) {
+  %r = udiv i32 %a, 7
+  ret i32 %r
+}
+
+; Two of them in one function.  The millicode preserves $29, so the second
+; literal load reads the global pointer the prologue established and no ldgp
+; reload appears between the calls -- which is also why the gp invariant
+; (AlphaVerifyInvariants) must not treat a DIVCALL as clobbering it.  A plain
+; call between two literal loads would be reloaded; this one is not.
+; CHECK-LABEL: two_divs:
+; CHECK:       ldgp $29, 0($27)
+; CHECK:       ldq $27, __divq($29){{.*}}!literal
+; CHECK:       jsr $23, ($27)
+; CHECK-NOT:   ldgp
+; CHECK:       ldq $27, __divqu($29){{.*}}!literal
+; CHECK:       jsr $23, ($27)
+define i64 @two_divs(i64 %a, i64 %b) {
+  %s = sdiv i64 %a, %b
+  %u = udiv i64 %a, %b
+  %r = add i64 %s, %u
+  ret i64 %r
+}
