@@ -6,6 +6,9 @@
 # RUN: not --crash llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 \
 # RUN:     -run-pass=alpha-verify-invariants %t/gp.mir -o /dev/null 2>&1 \
 # RUN:   | FileCheck %s --check-prefix=INV3
+# RUN: not --crash llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -mattr=+ieee \
+# RUN:     -run-pass=alpha-verify-invariants %t/swc.mir -o /dev/null 2>&1 \
+# RUN:   | FileCheck %s --check-prefix=INV4
 #
 # The input is accepted with the check turned off, so what the run above proves
 # is that the check fired -- not that the input is broken in some other way the
@@ -16,6 +19,14 @@
 # RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 \
 # RUN:     -alpha-check-invariants=false \
 # RUN:     -run-pass=alpha-verify-invariants %t/gp.mir -o /dev/null
+# RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -mattr=+ieee \
+# RUN:     -alpha-check-invariants=false \
+# RUN:     -run-pass=alpha-verify-invariants %t/swc.mir -o /dev/null
+#
+# Without -mieee the same multiply has no /s qualifier, nothing completes it in
+# software, and reusing the register is fine: the check has to accept it.
+# RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 \
+# RUN:     -run-pass=alpha-verify-invariants %t/swc.mir -o /dev/null
 
 # The properties AlphaVerifyInvariants checks.  Nothing the backend generates
 # violates any of them, so each input here is written by hand -- that is the
@@ -33,6 +44,12 @@
 # would have written is missing.  $29 is reserved, so the machine verifier's
 # liveness rules say nothing about this.
 # INV3: LLVM ERROR: Alpha invariant 3 violated in function 'gpuse': $29 is read where it does not hold this function's global pointer
+
+# Fourth: under -mieee, a mult/su that writes one of its own inputs.  The
+# hardware writes the destination before the trap, so the completion handler
+# re-executes the multiply from the hardware's result; qemu completes it in one
+# step, so no executing test under emulation can see it.
+# INV4: LLVM ERROR: Alpha invariant 4 violated in function 'swc': software-completed instruction writes its input $f16
 
 #--- llsc.mir
 --- |
@@ -205,4 +222,34 @@ body:             |
 
     $r0 = LDQl @g, implicit $r29
     RET implicit $r0
+...
+#--- swc.mir
+--- |
+  target datalayout = "e-m:e-p:64:64-i64:64-i128:128-n64-S128"
+  target triple = "alpha-unknown-linux-gnu"
+
+  define double @swc(double %x, double %y) #0 {
+    %r = fmul double %x, %y
+    ret double %r
+  }
+
+  attributes #0 = { "target-cpu"="ev67" }
+...
+---
+name:            swc
+tracksRegLiveness: true
+noPhis:          true
+isSSA:           false
+noVRegs:         true
+liveins:
+  - { reg: '$f16', virtual-reg: '' }
+  - { reg: '$f17', virtual-reg: '' }
+  - { reg: '$r26', virtual-reg: '' }
+body:             |
+  bb.0 (%ir-block.0):
+    liveins: $f16, $f17, $r26
+
+    $f16 = MULT $f16, $f17
+    $f0 = CPYS $f16, $f16
+    RET implicit $f0
 ...

@@ -23,6 +23,14 @@
 //      $29 is a reserved register, so the machine verifier's liveness rules
 //      do not apply to it and nothing else checks this.
 //
+//   4. No instruction the operating system may complete in software (-mieee's
+//      /s forms) writes a register it also reads.  The hardware has written
+//      the destination by the time the completion handler re-executes the
+//      instruction from its inputs, so an input that is also the destination
+//      has already been overwritten.  qemu completes the instruction in one
+//      step, so no test running under emulation can see this either; it was
+//      found as a NaN on a 21364.  AlphaSoftwareCompletion is what keeps it.
+//
 // The precedent is CompleteModel, which makes a missing InstRW a TableGen
 // error and so keeps scheduling-model completeness true by construction rather
 // than by review.
@@ -40,6 +48,7 @@
 #include "Alpha.h"
 #include "AlphaInstrInfo.h"
 #include "AlphaMachineFunctionInfo.h"
+#include "AlphaSubtarget.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
@@ -89,10 +98,12 @@ public:
   }
 
 private:
+  const AlphaSubtarget *STI = nullptr;
   void fail(const MachineFunction &MF, const MachineInstr &MI, StringRef Id,
             const Twine &What) const;
   void checkLLSCWindow(MachineFunction &MF) const;
   void checkGlobalPointer(MachineFunction &MF) const;
+  void checkSoftwareCompletion(MachineFunction &MF) const;
 };
 
 } // end anonymous namespace
@@ -351,12 +362,38 @@ void AlphaVerifyInvariants::checkGlobalPointer(MachineFunction &MF) const {
 }
 
 //===----------------------------------------------------------------------===//
+// 4. Software completion.
+
+void AlphaVerifyInvariants::checkSoftwareCompletion(MachineFunction &MF) const {
+  const TargetRegisterInfo &TRI = *STI->getRegisterInfo();
+  for (MachineBasicBlock &MBB : MF) {
+    for (MachineInstr &MI : MBB) {
+      if (!hasSoftwareCompletion(MI, *STI))
+        continue;
+      for (const MachineOperand &Def : MI.all_defs()) {
+        if (!Def.getReg().isPhysical() || !MI.readsRegister(Def.getReg(), &TRI))
+          continue;
+        std::string Name;
+        raw_string_ostream OS(Name);
+        OS << printReg(Def.getReg(), &TRI);
+        fail(MF, MI, "4",
+             Twine("software-completed instruction writes its input ") + Name +
+                 "; the completion handler would re-execute it from the "
+                 "hardware's result");
+      }
+    }
+  }
+}
+
+//===----------------------------------------------------------------------===//
 
 bool AlphaVerifyInvariants::runOnMachineFunction(MachineFunction &MF) {
   if (!EnableVerify)
     return false;
+  STI = &MF.getSubtarget<AlphaSubtarget>();
   checkLLSCWindow(MF);
   checkGlobalPointer(MF);
+  checkSoftwareCompletion(MF);
   return false;
 }
 
