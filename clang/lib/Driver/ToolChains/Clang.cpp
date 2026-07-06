@@ -6503,10 +6503,17 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     else if (TC.getTriple().isPPC() &&
              (A->getOption().getID() != options::OPT_mlong_double_80))
       A->render(Args, CmdArgs);
-    else if (TC.getTriple().isSPARC() &&
-             (A->getOption().matches(options::OPT_mlong_double_128) ||
-              (TC.getTriple().isSPARC32() &&
-               A->getOption().matches(options::OPT_mlong_double_64))))
+    else if (TC.getTriple().getArch() == llvm::Triple::alpha) {
+      // 128 is the default, so only 64 has to be passed on.
+      if (A->getOption().getID() == options::OPT_mlong_double_64)
+        A->render(Args, CmdArgs);
+      else if (A->getOption().getID() != options::OPT_mlong_double_128)
+        D.Diag(diag::err_drv_unsupported_opt_for_target)
+            << A->getAsString(Args) << TripleStr;
+    } else if (TC.getTriple().isSPARC() &&
+               (A->getOption().matches(options::OPT_mlong_double_128) ||
+                (TC.getTriple().isSPARC32() &&
+                 A->getOption().matches(options::OPT_mlong_double_64))))
       A->render(Args, CmdArgs);
     else
       D.Diag(diag::err_drv_unsupported_opt_for_target)
