@@ -15,6 +15,7 @@
 
 #include "clang/Basic/TargetInfo.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/IR/DerivedTypes.h"
 #include "llvm/TargetParser/Triple.h"
 
 namespace clang {
@@ -62,6 +63,9 @@ public:
 
     // 16-byte stack alignment (OSF/ELF ABI).
     SuitableAlign = 128;
+
+    // Align _BitInt(128) like __int128.
+    BitIntMaxAlign = 128;
 
     resetDataLayout("e-m:e-p:64:64-i64:64-i128:128-n64-S128");
   }
@@ -188,6 +192,11 @@ public:
   }
 
   std::string_view getClobbers() const override { return ""; }
+
+  bool hasBitIntType() const override { return true; }
+  size_t getMaxBitIntWidth() const override {
+    return llvm::IntegerType::MAX_INT_BITS;
+  }
 
   bool isValidCPUName(StringRef Name) const override {
     return Name == "generic" || Name == "ev4" || Name == "ev45" ||
