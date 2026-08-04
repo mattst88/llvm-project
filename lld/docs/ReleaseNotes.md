@@ -39,6 +39,8 @@ from the [LLVM releases web site](https://llvm.org/releases/).
 * With `--gc-sections`, `KEEP` now honors `EXCLUDE_FILE` whether it appears
   before the filename pattern or inside the section list. Sections excluded
   from a `KEEP` rule remain eligible for garbage collection.
+* Added support for the Alpha (`EM_ALPHA`) target: GP-relative addressing and
+  multi-GOT partitioning, and the four TLS models.
 
 ### Breaking changes
 
