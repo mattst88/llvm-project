@@ -196,6 +196,12 @@ Makes programs 10x faster by doing Special New Thing.
 
 ### Changes to the AArch64 Backend
 
+### Changes to the Alpha Backend
+
+* An experimental Alpha backend was added, targeting `alpha-unknown-linux-gnu`.
+  It is not built by default; use
+  `-DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Alpha` to enable it.
+
 ### Changes to the AMDGPU Backend
 
 * Replaced `xnack` and `sramecc` target features with `amdgpu.xnack`
