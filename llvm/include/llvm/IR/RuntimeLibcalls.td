@@ -3624,7 +3624,7 @@ defset list<RuntimeLibcallImpl> AsanImpls = {
 // Targets with an AddressSanitizer runtime in compiler-rt.
 defvar AsanArches = (any_of IsX86, IsAArch64, IsARM, IsThumb, IsRISCV64, IsMIPS,
                             IsPPC64, IsSystemZ, IsSPARC, IsHexagon,
-                            IsLoongArch64);
+                            IsLoongArch64, IsAlpha);
 defvar AsanOSes = (any_of IsOSLinux, IsOSDarwin, IsOSFreeBSD, IsOSNetBSD,
                           IsOSFuchsia, IsOSSolaris, IsOSHaiku, IsOSWindows);
 

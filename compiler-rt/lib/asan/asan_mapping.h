@@ -135,6 +135,16 @@
 // || `[0x400000000000, 0x47ffffffffff]` || LowShadow  ||
 // || `[0x000000000000, 0x3fffffffffff]` || LowMem     ||
 //
+// Default Linux/Alpha (42-bit VMA) mapping:
+// || `[0x18000000000, 0x3ffffffffff]` || HighMem    ||
+// || `[0x13000000000, 0x17fffffffff]` || HighShadow ||
+// || `[0x12000000000, 0x12fffffffff]` || ShadowGap  ||
+// || `[0x10000000000, 0x11fffffffff]` || LowShadow  ||
+// || `[0x00000000000, 0x0ffffffffff]` || LowMem     ||
+//
+// The whole space is below TASK_SIZE (0x40000000000), and HighMem covers the
+// default mmap base at TASK_SIZE/2.
+//
 // Shadow mapping on FreeBSD/x86-64 with SHADOW_OFFSET == 0x400000000000:
 // || `[0x500000000000, 0x7fffffffffff]` || HighMem    ||
 // || `[0x4a0000000000, 0x4fffffffffff]` || HighShadow ||
