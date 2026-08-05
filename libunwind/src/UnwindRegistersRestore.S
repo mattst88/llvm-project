@@ -1389,6 +1389,60 @@ DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind19Registers_loongarch6jumptoEv)
 
   jr      $ra
 
+#elif defined(__alpha__)
+
+//
+// void libunwind::Registers_alpha::jumpto()
+//
+// On entry:
+//  thread_state pointer is in $16
+//
+  .p2align 2
+DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind15Registers_alpha6jumptoEv)
+  .set noat
+  .irp i,FROM_0_TO_31
+    ldt $f\i, (8 * 33 + 8 * \i)($16)
+  .endr
+
+  // $31 is hardwired to zero, $16 holds the context pointer, $26 is about to be
+  // the address to resume at, and $28 ($at) is a scratch register that no
+  // unwind information describes.  $30 has to wait until the context is no
+  // longer needed.
+  .irp i,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+    ldq $\i, (8 * \i)($16)
+  .endr
+  .irp i,17,18,19,20,21,22,23,24,25,27,29
+    ldq $\i, (8 * \i)($16)
+  .endr
+
+  // Resume with the address being resumed at in $26, overriding the value the
+  // unwind information gave it.  A landing pad is reached with $gp holding the
+  // unwinder's own value and has to rebuild it before it can reach anything
+  // through the GOT.  gcc rebuilds it with an ldah/lda !gpdisp pair relative to
+  // $26, so a landing pad it compiled reaches __cxa_begin_catch, and everything
+  // else it needs from the GOT, through whatever this leaves there.  libgcc
+  // arrives at the same state by a different route: its __builtin_eh_return
+  // writes the handler over the saved return address (EH_RETURN_HANDLER_RTX
+  // aliases that slot on Alpha) and returns through it.
+  //
+  // A landing pad clang compiled does not depend on this: it rebuilds $gp from
+  // its own address instead, because libunwind restores $26 from the frame's
+  // unwind information rather than leaving the handler there.  This is for the
+  // gcc-compiled frames in the same process.
+  //
+  // Clobbering $26 is safe because a frame that has a landing pad has made a
+  // call, so it saved $26 in its own frame and reloads it before returning.
+  ldq $26, (8 * 32)($16)
+
+  // The context may lie below the new stack pointer, where a signal handler
+  // would overwrite it, so the load of $30 is the last to read it.
+  mov $16, $28
+  ldq $16, (8 * 16)($28)
+  ldq $30, (8 * 30)($28)
+
+  jmp $31, ($26), 0
+  .set at
+
 #endif
 
 #endif /* !defined(__USING_SJLJ_EXCEPTIONS__) */
