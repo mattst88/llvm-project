@@ -997,7 +997,7 @@ handling of cross-process and cross-architecture use cases.
 
 JITLink is under active development. The MachO and ELF backends are mature, with
 ELF support spanning x86-64, arm64, RISC-V, LoongArch, PowerPC 64, arm32,
-SystemZ, and Hexagon. A COFF backend supports x86-64 on Windows. Initial XCOFF
+SystemZ, Hexagon, and Alpha. A COFF backend supports x86-64 on Windows. Initial XCOFF
 support for PowerPC 64 is available but not yet usable for general JIT compilation.
 
 Major outstanding projects include:
@@ -1045,6 +1045,11 @@ Support levels:
      - COFF
      - MachO
      - XCOFF
+   * - Alpha
+     - Basic
+     -
+     -
+     -
    * - arm32
      - Basic
      -

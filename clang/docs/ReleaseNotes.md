@@ -1884,6 +1884,20 @@ documentation](CIR/index.md) for more information regarding ClangIR's status and
 - The `__interface` tag specifier now implicitly applies `__declspec(novtable)`
   to the declaration, which matches the documented behavior of the keyword. #GH232046
 
+#### Alpha Support
+
+- Added experimental support for `alpha-*-linux-gnu`. LLVM must be built with
+  `-DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Alpha`.
+- `-mcpu=` accepts `ev4`, `ev45`, `ev5`, `ev56`, `pca56`, `ev6`, `ev67` and the
+  matching part numbers (`21064` to `21264a`).
+- As with GCC, NaNs, infinities and denormals need `-mieee`. Without it an
+  operation on one may trap.
+- As with GCC, byte and word stores for processors before `ev56` read and write
+  back the surrounding quadword, so they are not atomic with respect to other
+  threads storing to neighboring bytes. `-msafe-bwa` makes them so.
+- Strict floating-point semantics (`-ffp-model=strict`) are not implemented.
+  `-msoft-float` and `-fstack-clash-protection` are ignored with a warning.
+
 #### LoongArch Support
 
 - `loongarch32-*-none-elf` and `loongarch64-*-none-elf` targets now use the

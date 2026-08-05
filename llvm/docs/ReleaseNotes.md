@@ -308,6 +308,14 @@ Makes programs 10x faster by doing Special New Thing.
 
 ### Changes to Interprocedural Optimizations
 
+- Tail recursion in functions with nested recursion is now eliminated before
+  inlining. `-early-nested-tre=false` restores the old order. The
+  `tailcallelim` pass takes a `nested-only` parameter that limits it to such
+  functions.
+
+- BasicAA now proves that a pointer selected by phis and selects does not alias
+  a local object that is never captured and is not one of the values selected.
+
 - Interprocedural passes no longer rewrite the signature of functions marked
   `optnone`, so their argument list, return type, and calling convention are
   preserved. Interprocedural analysis and transformation of such functions is
@@ -354,6 +362,14 @@ Makes programs 10x faster by doing Special New Thing.
 
 * Added support for the Apple M6, A20 Pro, and S11 CPUs (exposed as,
   respectively, `apple-m6`, `apple-a20`, and `apple-s11`)
+
+### Changes to the Alpha Backend
+
+* An experimental Alpha backend was added, targeting `alpha-unknown-linux-gnu`.
+  It is not built by default; use
+  `-DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Alpha` to enable it. Integer division
+  calls the `__divqu` family of functions, which libgcc provides and
+  compiler-rt does not.
 
 ### Changes to the AMDGPU Backend
 
@@ -613,6 +629,9 @@ Makes programs 10x faster by doing Special New Thing.
 * `tracksRegLiveness` is now assumed true by default in all MIR functions. MIR
   tests which wish to opt out of liveness tracking should set
   `tracksRegLiveness: false` explicitly.
+* `TargetLowering::ShouldShrinkFPConstant` takes the constant's value as a
+  second argument. Out-of-tree overrides must add it.
+
 * Fixed a crash
   ([#214750](https://github.com/llvm/llvm-project/issues/214750)) when
   compiling a function containing a static alloca of `(size_t)-1` bytes, whose
