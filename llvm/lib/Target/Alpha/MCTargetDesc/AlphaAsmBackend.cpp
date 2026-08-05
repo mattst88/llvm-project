@@ -8,6 +8,7 @@
 
 #include "AlphaFixupKinds.h"
 #include "AlphaMCTargetDesc.h"
+#include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCELFObjectWriter.h"
@@ -68,7 +69,18 @@ class AlphaAsmBackend : public MCAsmBackend {
 
 public:
   AlphaAsmBackend(uint8_t OSABI)
-      : MCAsmBackend(llvm::endianness::little), OSABI(OSABI) {}
+      : MCAsmBackend(llvm::endianness::little), OSABI(OSABI) {
+    // Allow `.reloc offset, R_ALPHA_FOO, expr` to request a relocation type
+    // that no instruction operand can produce, such as the R_ALPHA_LITUSE
+    constexpr EnumStringDef<uint16_t> RelocKindDefs[] = {
+#define ELF_RELOC(X, Y) {{#X}, Y},
+  // a linker uses to relax a call.
+#include "llvm/BinaryFormat/ELFRelocs/Alpha.def"
+#undef ELF_RELOC
+    };
+    static constexpr auto RelocKinds = BUILD_ENUM_STRINGS(RelocKindDefs);
+    TargetRelocKinds = RelocKinds;
+  }
 
   MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override {
     // {name, offset, bits, flags}
