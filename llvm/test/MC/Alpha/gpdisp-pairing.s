@@ -30,4 +30,7 @@
 	ldah	$29, 0($27)	!gpdisp!0
 # ERR-DAG: [[#@LINE-1]]:27: error: sequence number must be positive
 
+	ldq	$1, x($29)	!literal!4294967302
+	ldq	$1, 0($1)	!lituse_base!6
+# ERR-DAG: [[#@LINE-1]]:17: error: no !literal!6 was found
 .endif

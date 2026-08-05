@@ -315,6 +315,11 @@ class AlphaAsmParser : public MCTargetAsmParser {
       I.setFlags(I.getFlags() | Alpha::encodeLituse(PendingLituse - 1));
       PendingLituse = 0;
     }
+    if (PendingSeq) {
+      I.setFlags(I.getFlags() |
+                 Alpha::encodeSeq(PendingSeq, PendingSeqIsLiteral));
+      PendingSeq = 0;
+    }
     Out.emitInstruction(I, getSTI());
   }
 
@@ -353,6 +358,17 @@ class AlphaAsmParser : public MCTargetAsmParser {
   // The R_ALPHA_LITUSE use type a !lituse_* suffix asked for, biased by one so
   // that 0 can mean none: LITUSE_ALPHA_ADDR is use type 0.
   unsigned PendingLituse = 0;
+  // The `!literal!N' / `!lituse_*!N' pair this instruction belongs to: the
+  // dense id given to N (0 meaning none) and which half of the pair this is.
+  // It exists only so the relocation table can be written with the pair
+  // adjacent -- see AlphaELFObjectWriter::sortRelocs.
+  unsigned PendingSeq = 0;
+  bool PendingSeqIsLiteral = false;
+  // The sequence number a `!literal!N' was written with, mapped to that dense
+  // id.  A number can be reused once its pair is done, so a later literal
+  // simply overwrites the entry.
+  std::map<int64_t, unsigned> LiteralSeqIds;
+  unsigned NextSeqId = 0;
   // Whether a data directive aligns itself first.  GNU as starts with it on and
   // `.align 0' turns it off, until the next `.align N' or section change.
   bool AutoAlignOn = true;
@@ -973,6 +989,7 @@ bool AlphaAsmParser::parseInstruction(ParseInstructionInfo &Info,
   // reassemble the full mnemonic before looking it up.
   PendingSpecifier = 0;
   PendingLituse = 0;
+  PendingSeq = 0;
   PendingFPQual = 0;
   PendingFPQualIsV = false;
   PendingFPQualBase = StringRef();
@@ -1097,10 +1114,28 @@ bool AlphaAsmParser::parseInstruction(ParseInstructionInfo &Info,
       // and a use with no literal to relax against says nothing.
       if (!HasSeq)
         return Error(SpecLoc, "no sequence number after !" + R);
+      // The number has to name a literal already seen; GNU as says so too, and
+      // a use with nothing to relax against would silently do nothing.
+      auto It = LiteralSeqIds.find(Seq);
+      if (It == LiteralSeqIds.end())
+        return Error(SpecLoc, "no !literal!" + Twine(Seq) + " was found");
+      PendingSeq = It->second;
+      PendingSeqIsLiteral = false;
       PendingLituse = Lituse + 1;
       if (getLexer().isNot(AsmToken::EndOfStatement))
         return Error(getLexer().getLoc(), "unexpected token");
       return false;
+    }
+
+    if (Spec == Alpha::fixup_alpha_literal && HasSeq) {
+      // Give the number a dense id small enough to travel in the instruction
+      // flags.  The ids wrap after 127 literals, which any large file reaches;
+      // sortRelocs pairs a use with the latest literal tagged with its id, so
+      // only a use more than 127 literals past its own is misplaced.
+      NextSeqId = NextSeqId % 127 + 1;
+      LiteralSeqIds[Seq] = NextSeqId;
+      PendingSeq = NextSeqId;
+      PendingSeqIsLiteral = true;
     }
 
     if (Spec == Alpha::fixup_alpha_gpdisp && HasSeq) {
@@ -1512,6 +1547,9 @@ bool AlphaAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     Inst.setLoc(IDLoc);
     if (PendingLituse)
       Inst.setFlags(Inst.getFlags() | Alpha::encodeLituse(PendingLituse - 1));
+    if (PendingSeq)
+      Inst.setFlags(Inst.getFlags() |
+                    Alpha::encodeSeq(PendingSeq, PendingSeqIsLiteral));
     // Whatever was written is what this instruction carries -- including
     // nothing, which is a qualifier too.  Recording it stops -mieee from
     // turning a written `addt' into `addt/su'.  A mnemonic spelled with its

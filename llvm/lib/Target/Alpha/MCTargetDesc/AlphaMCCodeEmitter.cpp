@@ -343,6 +343,13 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
   // after a literal's, so the order is not cosmetic.
   if (Alpha::hasLituse(MI.getFlags()))
     addLituse(Alpha::getLituse(MI.getFlags()), Fixups);
+  // The placeholder that ties a `!literal!N' to its `!lituse_*!N'.  It writes
+  // nothing and never reaches the object file; AlphaELFObjectWriter::sortRelocs
+  // reads it to put the pair next to each other and then drops it.
+  if (Alpha::getSeq(MI.getFlags()))
+    Fixups.push_back(MCFixup::create(
+        0, MCConstantExpr::create(Alpha::seqMarkValue(MI.getFlags()), Ctx),
+        MCFixupKind(Alpha::fixup_alpha_seqmark)));
   uint32_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
   // Set a floating-point instruction's trap-mode and rounding-mode qualifiers
   // in its function field.  An instruction that came from an assembly file or
