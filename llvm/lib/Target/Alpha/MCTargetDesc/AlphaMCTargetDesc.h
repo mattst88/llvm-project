@@ -164,16 +164,19 @@ enum : unsigned {
   // The use type of an R_ALPHA_LITUSE the assembler was asked for with a
   // !lituse_* suffix.  That relocation names no operand -- only its addend
   // matters, and it says which kind of use this is -- so it belongs to the
-  // instruction rather than to any field of it, and travels here.  0 is none.
+  // instruction rather than to any field of it, and travels here.  Stored
+  // biased by one, because LITUSE_ALPHA_ADDR is use type 0 and a zero field
+  // has to keep meaning "no !lituse_* was written".
   LituseShift = 14,
   LituseMask = 0x7u << LituseShift,
 };
 
 inline unsigned encodeLituse(unsigned UseType) {
-  return (UseType << LituseShift) & LituseMask;
+  return ((UseType + 1) << LituseShift) & LituseMask;
 }
+inline bool hasLituse(unsigned Flags) { return Flags & LituseMask; }
 inline unsigned getLituse(unsigned Flags) {
-  return (Flags & LituseMask) >> LituseShift;
+  return ((Flags & LituseMask) >> LituseShift) - 1;
 }
 
 inline unsigned encodeFPQual(unsigned TrapBits, unsigned RoundMode) {

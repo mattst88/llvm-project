@@ -20,6 +20,10 @@
 using namespace llvm;
 
 namespace {
+// The type the assembler's sequence-number tags have until sortRelocs drops
+// them.  No psABI relocation has this number.
+constexpr unsigned SeqMarkType = ~0u;
+
 class AlphaELFObjectWriter : public MCELFObjectTargetWriter {
 public:
   AlphaELFObjectWriter(uint8_t OSABI)

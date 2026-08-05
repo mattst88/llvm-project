@@ -15,13 +15,28 @@
 # CHECK-NEXT: addq $1, $8, $1
 	lda $1, 0x40000000000($8)
 
-# `sym+N' has to have the addend taken out of the literal relocation: the
-# linker makes a GOT entry for the symbol, not for the symbol plus a constant.
+# `sym+N' names the GOT entry for that address, as it does without a base.
 # CHECK:      ldq $3, 0($29)
-# CHECK-NEXT: R_ALPHA_LITERAL TASK_SIZE
-# CHECK-NEXT: lda $3, 8($3)
+# CHECK-NEXT: R_ALPHA_LITERAL TASK_SIZE+0x8
 # CHECK-NEXT: addq $3, $8, $3
 	lda $3, TASK_SIZE+8($8)
+
+# N does not have to fit the 16-bit field.
+# CHECK-NEXT: ldq $3, 0($29)
+# CHECK-NEXT: R_ALPHA_LITERAL TASK_SIZE+0x11170
+# CHECK-NEXT: addq $3, $8, $3
+	lda $3, TASK_SIZE+70000($8)
+
+# $29 after a symbol says how to reach the GOT.  It is not added.
+# CHECK-NEXT: ldq $3, 0($29)
+# CHECK-NEXT: R_ALPHA_LITERAL TASK_SIZE
+# CHECK-NEXT: ldq $3, 0($29)
+# CHECK-NEXT: R_ALPHA_LITERAL TASK_SIZE+0x8
+# CHECK-NEXT: ldah $3, 1($31)
+# CHECK-NEXT: addq $3, $29, $3
+	lda $3, TASK_SIZE($29)
+	lda $3, TASK_SIZE+8($29)
+	lda $3, 0x10000($29)
 
 # $31 reads as zero, so no add is emitted for it.
 # CHECK:      ldq $4, 0($29)

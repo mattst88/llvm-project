@@ -51,7 +51,7 @@
 	ldah $29, 0($27) !gpdisp!1
 	lda $29, 0($29) !gpdisp!1
 	lda $29, 0($29) !gpdisp!1
-# CHECK: [[#@LINE-1]]:27: error: !gpdisp!1 is already paired
+# CHECK: [[#@LINE-1]]:19: error: !gpdisp!1 already names another lda
 
 ## A relocation goes into a field of the encoding, and the specifier is only
 ## accepted where there is one that fits it.  GNU as reports both of these as
@@ -61,6 +61,11 @@
 ## relocation the author asked for.
 	bis $1, $2, $3 !literal
 # CHECK: [[#@LINE-1]]:18: error: invalid relocation for field
+
+## A !lituse_* names the literal it uses by sequence number, so there has to be
+## one; GNU as says so too.
+	jsr $26, ($27) !lituse_jsr
+# CHECK: [[#@LINE-1]]:18: error: no sequence number after !lituse_jsr
 
 ## A floating-point qualifier suffix: the '/' has to be followed by one, and
 ## only an instruction with a trap/rounding field can carry one at all.

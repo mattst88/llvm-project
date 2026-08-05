@@ -6,6 +6,11 @@
 ; RUN:   | FileCheck %s
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -filetype=obj < %s \
 ; RUN:   | llvm-readelf -r - | FileCheck %s --check-prefix=RELOC
+; Assembling the printed output has to reach the same relocation, which is what
+; -S, -save-temps and -fno-integrated-as all depend on.
+; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s \
+; RUN:   | llvm-mc -triple=alpha-unknown-linux-gnu -filetype=obj - \
+; RUN:   | llvm-readelf -r - | FileCheck %s --check-prefix=RELOC
 
 ; A dense switch becomes a jump table: bounds-check the index, form the table
 ; address GP-relative, load a GP-relative 32-bit offset for the target, add the

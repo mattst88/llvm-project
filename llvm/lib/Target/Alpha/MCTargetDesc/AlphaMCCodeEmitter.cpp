@@ -95,6 +95,23 @@ public:
                                 const MCSubtargetInfo &STI) const {
     return getSymEncoding(MI, OpNo, Fixups, Alpha::fixup_alpha_gprelhigh);
   }
+  // The target of a `jsr $Ra, ($Rb), target` as hand-written and GNU-generated
+  // assembly spells it.  The target fills the hint field through an
+  // R_ALPHA_HINT; a `!lituse_jsr` suffix additionally marks the call as the use
+  // of a preceding GOT literal, which is what lets a linker relax it.
+  unsigned getCallTargetEncoding(const MCInst &MI, unsigned OpNo,
+                                 SmallVectorImpl<MCFixup> &Fixups,
+                                 const MCSubtargetInfo &STI) const {
+    const MCOperand &MO = MI.getOperand(OpNo);
+    if (!MO.isExpr())
+      return 0;
+    // A !lituse_jsr written beside this call is a relocation on the
+    // instruction, not on this operand, and the assembler has already recorded
+    // it in the instruction's flags.  What is left here is the hint.
+    Fixups.push_back(
+        MCFixup::create(0, MO.getExpr(), MCFixupKind(Alpha::fixup_alpha_hint)));
+    return 0;
+  }
   // Mark the instruction being encoded as the use of the GOT literal that
   // precedes it.  Only the addend matters -- it holds the use type, jsr (3),
   // tlsgd (4) or tlsldm (5) -- and bfd says so outright: "the symbol associated
@@ -321,6 +338,11 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
   default:
     break;
   }
+  // An R_ALPHA_LITUSE the assembler was asked for goes in first: GNU as writes
+  // the lituse before the hint, and bfd only inspects the relocation right
+  // after a literal's, so the order is not cosmetic.
+  if (Alpha::hasLituse(MI.getFlags()))
+    addLituse(Alpha::getLituse(MI.getFlags()), Fixups);
   uint32_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
   // Set a floating-point instruction's trap-mode and rounding-mode qualifiers
   // in its function field.  An instruction that came from an assembly file or
