@@ -42,6 +42,14 @@ public:
   getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                StringRef Constraint, MVT VT) const override;
 
+  // The DWARF2 EH unwinder delivers the exception pointer in $a0 (R16) and
+  // the type selector in $a1 (R17) when entering a landing pad, matching
+  // libgcc's EH_RETURN_DATA_REGNO(0/1) = 16/17 for Alpha.
+  Register getExceptionPointerRegister(ExceptionHandling,
+                                       const Constant *) const override;
+  Register getExceptionSelectorRegister(ExceptionHandling,
+                                        const Constant *) const override;
+
   // Jump-table entries are 32-bit GP-relative offsets (target - GP), matching
   // GCC's PIC switch lowering.  EK_Custom32 drives LowerCustomJumpTableEntry.
   unsigned getJumpTableEncoding() const override {

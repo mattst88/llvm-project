@@ -37,7 +37,11 @@ static constexpr uint32_t INSN_JSR_MILLI = 0x6afb4000; // jsr $23, ($27)
 static constexpr uint32_t INSN_LDAH_PV = 0x277d0000; // ldah $27, 0($29)
 static constexpr uint32_t INSN_LDA_PV = 0x237b0000;  // lda $27, 0($27)
 
+// The branch a landing pad's gp reload is based on.  A zero displacement makes
+// it fall through to the ldah it puts the address of into $29.
+static constexpr uint32_t INSN_BR_GP = 0xc3a00000; // br $29, .+4
 static constexpr uint32_t INSN_UNOP = 0x2ffe0000;  // ldq_u $31, 0($30)
+
 namespace {
 class AlphaMCCodeEmitter : public MCCodeEmitter {
   AlphaMCCodeEmitter(const AlphaMCCodeEmitter &) = delete;
@@ -361,6 +365,10 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
     return emitLdgp(Alpha::R27, CB, Fixups, STI);
   case Alpha::LDGPsplit:
     return emitLdgp(Alpha::R27, CB, Fixups, STI, /*Split=*/true);
+  case Alpha::LDGPself:
+    // br $29, .+4 followed by an ldgp reload from the address it just wrote.
+    support::endian::write<uint32_t>(CB, INSN_BR_GP, llvm::endianness::little);
+    return emitLdgp(Alpha::R29, CB, Fixups, STI);
   case Alpha::JSR:
   case Alpha::OTS_CALL: {
     // jsr $26, ($27) followed by an ldgp reload from the return address.
