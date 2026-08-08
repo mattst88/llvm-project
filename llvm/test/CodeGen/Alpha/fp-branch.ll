@@ -12,6 +12,7 @@ declare void @sink()
 
 ; CHECK-LABEL: olt:
 ; CHECK:       cmptlt/su $f16, $f17, $f0
+; CHECK-NEXT:  trapb
 ; CHECK-NEXT:  fbeq $f0, .LBB0_2
 ; CHECK-NOT:   ftoit
 ; CHECK-NOT:   stt
@@ -28,6 +29,7 @@ e:
 ; Greater-than swaps the operands, since only cmptlt and cmptle exist.
 ; CHECK-LABEL: ogt:
 ; CHECK:       cmptlt/su $f17, $f16, $f0
+; CHECK-NEXT:  trapb
 ; CHECK-NEXT:  fbeq $f0, .LBB1_2
 define void @ogt(double %a, double %b) {
   %c = fcmp ogt double %a, %b
@@ -43,6 +45,7 @@ e:
 ; rather than flipping a materialized boolean with an xor.
 ; CHECK-LABEL: une:
 ; CHECK:       cmpteq/su $f16, $f17, $f0
+; CHECK-NEXT:  trapb
 ; CHECK-NEXT:  fbne $f0, .LBB2_2
 ; CHECK-NOT:   xor
 define void @une(double %a, double %b) {
@@ -58,6 +61,7 @@ e:
 ; f32 compares in the same T_floating instructions.
 ; CHECK-LABEL: oeq_f32:
 ; CHECK:       cmpteq/su $f16, $f17, $f0
+; CHECK-NEXT:  trapb
 ; CHECK-NEXT:  fbeq $f0, .LBB3_2
 define void @oeq_f32(float %a, float %b) {
   %c = fcmp oeq float %a, %b
@@ -73,6 +77,7 @@ e:
 ; materialized as well -- but the branch itself stays in the FP unit.
 ; CHECK-LABEL: also_used:
 ; CHECK:       cmptlt/su $f16, $f17, $f[[C:[0-9]+]]
+; CHECK-NEXT:  trapb
 ; CHECK-NEXT:  fbeq $f[[C]],
 define i64 @also_used(double %a, double %b) {
   %c = fcmp olt double %a, %b

@@ -25,6 +25,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaAsmPrinterPass(PR);
   initializeAlphaDAGToDAGISelLegacyPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
+  initializeAlphaTrapBarriersPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
   initializeAlphaVerifyInvariantsPass(PR);
 }
@@ -132,6 +133,8 @@ void AlphaPassConfig::addPreRegAlloc() {
 }
 
 void AlphaPassConfig::addPreEmitPass() {
+  // Under -mtrap-precision=i, follow each trapping FP instruction with a trapb.
+  addPass(createAlphaTrapBarriers());
   // Rewrite branches whose target is beyond the 21-bit displacement.
   addPass(&BranchRelaxationPassID);
 }

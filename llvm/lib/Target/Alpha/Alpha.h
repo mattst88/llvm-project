@@ -28,8 +28,6 @@ class PassRegistry;
 class AlphaTargetMachine;
 class FunctionPass;
 
-FunctionPass *createAlphaSoftwareCompletion();
-void initializeAlphaSoftwareCompletionPass(PassRegistry &);
 FunctionPass *createAlphaExpandAtomicPseudo();
 void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
 FunctionPass *createAlphaVerifyInvariants();
@@ -46,6 +44,10 @@ const GlobalVariable *getAlphaGOTPoolEntry(const GlobalValue &GV);
 MachineMemOperand *getAlphaPrefetchMemOperand(MachineFunction &MF,
                                               MachineMemOperand *MMO);
 
+FunctionPass *createAlphaSoftwareCompletion();
+void initializeAlphaSoftwareCompletionPass(PassRegistry &);
+FunctionPass *createAlphaTrapBarriers();
+void initializeAlphaTrapBarriersPass(PassRegistry &);
 void initializeAlphaAsmPrinterPass(PassRegistry &);
 FunctionPass *createAlphaISelDag(AlphaTargetMachine &TM,
                                  CodeGenOptLevel OptLevel);
