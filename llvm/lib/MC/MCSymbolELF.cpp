@@ -22,21 +22,27 @@ enum {
   // Shift value for STV_* flags. 4 possible values, 2 bits.
   ELF_STV_Shift = 5,
 
-  // Shift value for the target-specific high four bits of st_other.
+  // Shift value for the target-specific high five bits of st_other. Alpha's
+  // STO_ALPHA_STD_GPLOAD is 0x88.
   ELF_STO_Shift = 7,
 
   // One bit.
-  ELF_IsSignature_Shift = 11,
+  ELF_IsSignature_Shift = 12,
 
   // One bit.
-  ELF_Weakref_Shift = 12,
+  ELF_Weakref_Shift = 13,
 
   // One bit.
-  ELF_BindingSet_Shift = 13,
+  ELF_BindingSet_Shift = 14,
 
   // One bit.
-  ELF_IsMemoryTagged_Shift = 14,
+  ELF_IsMemoryTagged_Shift = 15,
 };
+// Adding another ELF symbol flag, or widening the st_other field, means growing
+// MCSymbol::NumFlagsBits first: the shifts above have to fit inside Flags.
+static_assert(unsigned(ELF_IsMemoryTagged_Shift) <
+                  unsigned(MCSymbol::NumFlagsBits),
+              "ELF symbol flags do not fit in MCSymbol::Flags");
 }
 
 void MCSymbolELF::setBinding(unsigned Binding) const {
@@ -155,16 +161,16 @@ unsigned MCSymbolELF::getVisibility() const {
 }
 
 void MCSymbolELF::setOther(unsigned Other) {
-  assert((Other & 0xf) == 0);
-  Other >>= 4;
-  assert(Other <= 0xf);
-  uint32_t OtherFlags = getFlags() & ~(0xf << ELF_STO_Shift);
+  assert((Other & 0x7) == 0);
+  Other >>= 3;
+  assert(Other <= 0x1f);
+  uint32_t OtherFlags = getFlags() & ~(0x1f << ELF_STO_Shift);
   setFlags(OtherFlags | (Other << ELF_STO_Shift));
 }
 
 unsigned MCSymbolELF::getOther() const {
-  unsigned Other = (Flags >> ELF_STO_Shift) & 0xf;
-  return Other << 4;
+  unsigned Other = (Flags >> ELF_STO_Shift) & 0x1f;
+  return Other << 3;
 }
 
 void MCSymbolELF::setIsWeakref() const {
