@@ -439,8 +439,15 @@ MachineBasicBlock::iterator AlphaFrameLowering::eliminateCallFramePseudoInstr(
 }
 
 bool AlphaFrameLowering::hasFPImpl(const MachineFunction &MF) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  // A frame pointer is needed when the stack pointer moves during the function,
+  // and when the frame address is taken, since that address then has to name
+  // something that does not move.  It is also needed whenever the user asks for
+  // one: -fno-omit-frame-pointer reaches here as DisableFramePointerElim, and
+  // without this test the option does nothing at all on Alpha.
   // A realigned frame needs one too, to reach what the realignment leaves
   // behind; see assignCalleeSavedSpillSlots.
-  return MF.getFrameInfo().hasVarSizedObjects() ||
+  return MF.disableFramePointerElim() || MFI.hasVarSizedObjects() ||
+         MFI.isFrameAddressTaken() ||
          MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF);
 }
