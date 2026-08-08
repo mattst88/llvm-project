@@ -8,7 +8,10 @@ declare void @use(ptr)
 
 ; CHECK-LABEL: name: small
 ; CHECK: $r30 = frame-setup LDA -{{[0-9]+}}, $r30
+; CHECK: $r15 = frame-setup BIS $r31, $r30
 ; CHECK: JSR
+; CHECK: $r30 = frame-destroy BIS $r31, $r15
+; CHECK: $r15 = frame-destroy LDQ
 ; CHECK: $r30 = frame-destroy LDA {{[0-9]+}}, $r30
 define void @small() {
   %a = alloca [4 x i64]

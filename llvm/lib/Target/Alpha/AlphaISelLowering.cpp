@@ -28,6 +28,12 @@ using namespace llvm;
 #define GET_CALLING_CONV_IMPL
 #include "AlphaGenCallingConv.inc"
 
+static cl::opt<bool> AlphaFrameAddressFromSP(
+    "alpha-frame-address-from-sp", cl::init(true), cl::Hidden,
+    cl::desc("Answer llvm.frameaddress(0) with the incoming stack pointer, "
+             "reached from whichever register addresses the frame, instead "
+             "of keeping a frame pointer for it"));
+
 AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
                                          const AlphaSubtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI) {
@@ -60,6 +66,8 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   setOperationAction(ISD::BR_CC, MVT::f64, Expand);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   setOperationAction(ISD::BlockAddress, MVT::i64, Custom);
+  setOperationAction(ISD::RETURNADDR, MVT::i64, Custom);
+  setOperationAction(ISD::FRAMEADDR, MVT::i64, Custom);
 
   // Aligned integer loads and stores are atomic; barriers are inserted around
   // stronger orderings.  Wider atomic read-modify-writes are not handled yet.
@@ -301,6 +309,10 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return LowerConstantPool(Op, DAG);
   case ISD::BlockAddress:
     return LowerBlockAddress(Op, DAG);
+  case ISD::RETURNADDR:
+    return LowerRETURNADDR(Op, DAG);
+  case ISD::FRAMEADDR:
+    return LowerFRAMEADDR(Op, DAG);
   case ISD::DYNAMIC_STACKALLOC:
     return LowerDYNAMIC_STACKALLOC(Op, DAG);
   case ISD::BR_CC:
@@ -497,6 +509,50 @@ SDValue AlphaTargetLowering::LowerConstantPool(SDValue Op,
   return getGPRelAddress(DAG, DL, TCP);
 }
 
+SDValue AlphaTargetLowering::LowerRETURNADDR(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MF.getFrameInfo().setReturnAddressIsTaken(true);
+
+  SDLoc DL(Op);
+  // Only the current frame's return address is available; deeper frames are not
+  // reachable without unwinding, so return zero for them.
+  if (Op.getConstantOperandVal(0) != 0)
+    return DAG.getConstant(0, DL, MVT::i64);
+
+  // The return address arrives in $26; capture its entry value.
+  Register RA = MF.addLiveIn(Alpha::R26, &Alpha::GPRCRegClass);
+  return DAG.getCopyFromReg(DAG.getEntryNode(), DL, RA, MVT::i64);
+}
+
+SDValue AlphaTargetLowering::LowerFRAMEADDR(SDValue Op,
+                                            SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  SDLoc DL(Op);
+
+  // A frame carries no link to the one that called it, so only this function's
+  // own frame can be named; deeper frames would need an unwinder.  Answering
+  // for one of those needs no frame of our own, so say nothing was taken.
+  if (Op.getConstantOperandVal(0) != 0)
+    return DAG.getConstant(0, DL, MVT::i64);
+
+  if (!frameAddressFromSP()) {
+    MF.getFrameInfo().setFrameAddressIsTaken(true);
+    Register FP = Subtarget.getRegisterInfo()->getFrameRegister(MF);
+    return DAG.getCopyFromReg(DAG.getEntryNode(), DL, FP, MVT::i64);
+  }
+
+  // This frame's address is the stack pointer the function was entered with,
+  // the canonical frame address, which is where a fixed object at offset 0
+  // sits.  Naming it through that object costs an lda from whichever register
+  // addresses the frame, and needs no frame pointer: there is no frame chain
+  // for a $15 to anchor, and CPython takes the frame address in every
+  // recursion check, which would otherwise give every function that inlines
+  // one a frame pointer.
+  int FI = MF.getFrameInfo().CreateFixedObject(8, 0, /*IsImmutable=*/true);
+  return DAG.getFrameIndex(FI, MVT::i64);
+}
+
 SDValue AlphaTargetLowering::LowerBlockAddress(SDValue Op,
                                                SelectionDAG &DAG) const {
   // A block address (taken with &&label) is local, so it is addressed
@@ -594,6 +650,10 @@ SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   // SETCC would be folded straight back into BR_CC and lowered again forever.
   SDValue Cond = DAG.getSetCC(DL, MVT::i64, LHS, RHS, CC);
   return DAG.getNode(AlphaISD::BR_NE, DL, MVT::Other, Chain, Cond, Dest);
+}
+
+bool AlphaTargetLowering::frameAddressFromSP() const {
+  return AlphaFrameAddressFromSP;
 }
 
 SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
