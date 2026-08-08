@@ -814,6 +814,17 @@ enum {
 #include "ELFRelocs/M68k.def"
 };
 
+// Special values for the st_other field in the symbol table entry for Alpha.
+// They describe a function's gp-load prologue: one marked STO_ALPHA_NOPV does
+// not use its procedure value, and a caller that shares the gp may skip the
+// two-instruction gp load of one marked STO_ALPHA_STD_GPLOAD.
+enum { STO_ALPHA_NOPV = 0x80, STO_ALPHA_STD_GPLOAD = 0x88 };
+
+// ELF Relocation types for Alpha
+enum {
+#include "ELFRelocs/Alpha.def"
+};
+
 // MSP430 specific e_flags
 enum : unsigned {
   EF_MSP430_MACH_MSP430x11 = 11,

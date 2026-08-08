@@ -188,6 +188,13 @@ StringRef llvm::object::getELFRelocationTypeName(uint32_t Machine,
       break;
     }
     break;
+  case ELF::EM_ALPHA:
+    switch (Type) {
+#include "llvm/BinaryFormat/ELFRelocs/Alpha.def"
+    default:
+      break;
+    }
+    break;
   case ELF::EM_NANOMIPS:
     switch (Type) {
 #include "llvm/BinaryFormat/ELFRelocs/NanoMips.def"
@@ -260,6 +267,8 @@ uint32_t llvm::object::getELFRelativeRelocationType(uint32_t Machine) {
     break;
   case ELF::EM_LOONGARCH:
     return ELF::R_LARCH_RELATIVE;
+  case ELF::EM_ALPHA:
+    return ELF::R_ALPHA_RELATIVE;
   case ELF::EM_NANOMIPS:
     return ELF::R_NANOMIPS_RELATIVE;
   default:
