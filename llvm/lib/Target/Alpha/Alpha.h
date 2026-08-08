@@ -23,13 +23,15 @@ class AlphaTargetMachine;
 class FunctionPass;
 class PassRegistry;
 
-FunctionPass *createAlphaSoftwareCompletion();
-void initializeAlphaSoftwareCompletionPass(PassRegistry &);
 FunctionPass *createAlphaExpandAtomicPseudo();
 void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
 FunctionPass *createAlphaVerifyInvariants();
 void initializeAlphaVerifyInvariantsPass(PassRegistry &);
 
+FunctionPass *createAlphaSoftwareCompletion();
+void initializeAlphaSoftwareCompletionPass(PassRegistry &);
+FunctionPass *createAlphaTrapBarriers();
+void initializeAlphaTrapBarriersPass(PassRegistry &);
 FunctionPass *createAlphaISelDag(AlphaTargetMachine &TM,
                                  CodeGenOptLevel OptLevel);
 
