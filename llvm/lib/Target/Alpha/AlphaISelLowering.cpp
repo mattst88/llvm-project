@@ -59,6 +59,7 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   setOperationAction(ISD::BR_CC, MVT::f32, Expand);
   setOperationAction(ISD::BR_CC, MVT::f64, Expand);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
+  setOperationAction(ISD::BlockAddress, MVT::i64, Custom);
 
   // Aligned integer loads and stores are atomic; barriers are inserted around
   // stronger orderings.  Wider atomic read-modify-writes are not handled yet.
@@ -298,6 +299,8 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return LowerGlobalAddress(Op, DAG);
   case ISD::ConstantPool:
     return LowerConstantPool(Op, DAG);
+  case ISD::BlockAddress:
+    return LowerBlockAddress(Op, DAG);
   case ISD::DYNAMIC_STACKALLOC:
     return LowerDYNAMIC_STACKALLOC(Op, DAG);
   case ISD::BR_CC:
@@ -492,6 +495,17 @@ SDValue AlphaTargetLowering::LowerConstantPool(SDValue Op,
   SDValue TCP = DAG.getTargetConstantPool(CP->getConstVal(), MVT::i64,
                                           CP->getAlign(), CP->getOffset());
   return getGPRelAddress(DAG, DL, TCP);
+}
+
+SDValue AlphaTargetLowering::LowerBlockAddress(SDValue Op,
+                                               SelectionDAG &DAG) const {
+  // A block address (taken with &&label) is local, so it is addressed
+  // GP-relative just like a jump table or constant pool entry.
+  auto *BA = cast<BlockAddressSDNode>(Op);
+  SDLoc DL(Op);
+  SDValue TBA = DAG.getTargetBlockAddress(BA->getBlockAddress(), MVT::i64,
+                                          BA->getOffset());
+  return getGPRelAddress(DAG, DL, TBA);
 }
 
 SDValue AlphaTargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,

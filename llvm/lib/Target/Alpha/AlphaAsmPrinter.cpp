@@ -59,6 +59,18 @@ INITIALIZE_PASS(AlphaAsmPrinter, "alpha-asm-printer", "Alpha Assembly Printer",
                 false, false)
 
 MCOperand AlphaAsmPrinter::lowerOperand(const MachineOperand &MO) const {
+  // A reference to Sym, plus the operand's offset if it has one.  The offset is
+  // part of the address -- a field of a global, an element of a constant pool
+  // entry that was indexed into -- and dropping it would name the start of the
+  // object instead.
+  auto LowerSymbolOperand = [&](MCSymbol *Sym) {
+    const MCExpr *Expr = MCSymbolRefExpr::create(Sym, OutContext);
+    if (MO.getOffset())
+      Expr = MCBinaryExpr::createAdd(
+          Expr, MCConstantExpr::create(MO.getOffset(), OutContext), OutContext);
+    return MCOperand::createExpr(Expr);
+  };
+
   switch (MO.getType()) {
   case MachineOperand::MO_Register:
     if (MO.isImplicit())
@@ -82,6 +94,8 @@ MCOperand AlphaAsmPrinter::lowerOperand(const MachineOperand &MO) const {
   case MachineOperand::MO_ConstantPoolIndex:
     return MCOperand::createExpr(
         MCSymbolRefExpr::create(GetCPISymbol(MO.getIndex()), OutContext));
+  case MachineOperand::MO_BlockAddress:
+    return LowerSymbolOperand(GetBlockAddressSymbol(MO.getBlockAddress()));
   case MachineOperand::MO_ExternalSymbol:
     return MCOperand::createExpr(MCSymbolRefExpr::create(
         GetExternalSymbolSymbol(MO.getSymbolName()), OutContext));
@@ -122,6 +136,9 @@ bool AlphaAsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
     return false;
   case MachineOperand::MO_Immediate:
     O << MO.getImm();
+    return false;
+  case MachineOperand::MO_BlockAddress:
+    GetBlockAddressSymbol(MO.getBlockAddress())->print(O, MAI);
     return false;
   default:
     return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, O);
