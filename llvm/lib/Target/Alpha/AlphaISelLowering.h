@@ -29,6 +29,10 @@ public:
   // Inline assembly: "r" selects an integer register, "f" a floating-point one.
   ConstraintType getConstraintType(StringRef Constraint) const override;
 
+  void LowerAsmOperandForConstraint(SDValue Op, StringRef Constraint,
+                                    std::vector<SDValue> &Ops,
+                                    SelectionDAG &DAG) const override;
+
   Register getRegisterByName(const char *RegName, LLT Ty,
                              const MachineFunction &MF) const override;
   std::pair<unsigned, const TargetRegisterClass *>
