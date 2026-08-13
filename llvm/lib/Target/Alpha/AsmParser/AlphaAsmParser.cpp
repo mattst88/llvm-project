@@ -298,6 +298,30 @@ class AlphaAsmParser : public MCTargetAsmParser {
       getStreamer().emitValueToAlignment(A);
   }
 
+  // The label defined last, while nothing has been emitted after it.
+  MCSymbol *LastLabel = nullptr;
+
+  void onLabelParsed(MCSymbol *Symbol) override { LastLabel = Symbol; }
+
+  // Align a data item, unless `.align 0' turned that off, and take a label
+  // directly in front of it along: the label names the item, not the padding.
+  // GNU as moves only the last of several labels, so this does too.
+  void alignDataItem(Align A) {
+    MCSymbol *Label = std::exchange(LastLabel, nullptr);
+    if (!AutoAlignOn || getStreamer().hasRawTextSupport())
+      return;
+    MCFragment *F = getStreamer().getCurrentFragment();
+    bool MoveLabel = Label && F && !Label->isVariable() &&
+                     Label->isInSection() && Label->getFragment() == F &&
+                     Label->getOffset() == F->getFixedSize();
+    emitDataAlignment(A);
+    if (MoveLabel) {
+      F = getStreamer().getCurrentFragment();
+      Label->setFragment(F);
+      Label->setOffset(F->getFixedSize());
+    }
+  }
+
   MCInst buildInst(SMLoc IDLoc, unsigned Opc, ArrayRef<MCOperand> Ops) {
     MCInst I;
     I.setOpcode(Opc);
@@ -567,8 +591,7 @@ ParseStatus AlphaAsmParser::parseDirective(AsmToken DirectiveID) {
                              .Case(".octa", 16u)
                              .Default(0u);
     if (ConsAlign) {
-      if (AutoAlignOn)
-        emitDataAlignment(Align(ConsAlign));
+      alignDataItem(Align(ConsAlign));
       return ParseStatus::NoMatch;
     }
   }
@@ -607,6 +630,7 @@ ParseStatus AlphaAsmParser::parseDirective(AsmToken DirectiveID) {
                  true)
           .Default(false)) {
     AutoAlignOn = true;
+    LastLabel = nullptr;
     return ParseStatus::NoMatch;
   }
 
@@ -777,8 +801,7 @@ ParseStatus AlphaAsmParser::parseDirective(AsmToken DirectiveID) {
       return ParseStatus::Failure;
     getParser().eatToEndOfStatement();
     // A four-byte item, aligned like one (s_alpha_gprel32).
-    if (AutoAlignOn)
-      emitDataAlignment(Align(4));
+    alignDataItem(Align(4));
     // There is no `!gprel32' suffix to print: the `!' grammar attaches a
     // relocation specifier to an instruction operand, never to a data
     // directive.  So assembly output echoes the directive itself, the way
@@ -811,8 +834,7 @@ ParseStatus AlphaAsmParser::parseDirective(AsmToken DirectiveID) {
     // section calls for: unop in an executable section, zeros elsewhere.  A
     // float constant normally lives in .rodata or .data, where writing a unop
     // would put an instruction in the data.
-    if (AutoAlignOn)
-      emitDataAlignment(Align(Size));
+    alignDataItem(Align(Size));
     do {
       bool Neg = getLexer().is(AsmToken::Minus);
       if (Neg || getLexer().is(AsmToken::Plus))
