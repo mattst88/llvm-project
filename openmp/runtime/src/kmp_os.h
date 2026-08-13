@@ -184,7 +184,7 @@ typedef unsigned long long kmp_uint64;
 #elif KMP_ARCH_X86_64 || KMP_ARCH_PPC64 || KMP_ARCH_AARCH64 ||                 \
     KMP_ARCH_MIPS64 || KMP_ARCH_RISCV64 || KMP_ARCH_LOONGARCH64 ||             \
     KMP_ARCH_VE || KMP_ARCH_S390X || KMP_ARCH_SPARC64 || KMP_ARCH_WASM64 ||    \
-    KMP_ARCH_ARM64EC
+    KMP_ARCH_ARM64EC || KMP_ARCH_ALPHA
 #define KMP_SIZE_T_SPEC KMP_UINT64_SPEC
 #else
 #error "Can't determine size_t printf format specifier."
@@ -220,7 +220,7 @@ typedef kmp_uint32 kmp_uint;
 
 // stdarg handling
 #if (KMP_ARCH_ARM || KMP_ARCH_X86_64 || KMP_ARCH_AARCH64 || KMP_ARCH_WASM32 || \
-     KMP_ARCH_WASM64) &&                                                       \
+     KMP_ARCH_WASM64 || KMP_ARCH_ALPHA) &&                                     \
     (KMP_OS_FREEBSD || KMP_OS_NETBSD || KMP_OS_OPENBSD || KMP_OS_DRAGONFLY ||  \
      KMP_OS_LINUX || KMP_OS_WASI)
 typedef va_list *kmp_va_list;
@@ -907,7 +907,7 @@ inline kmp_real64 KMP_XCHG_REAL64(volatile kmp_real64 *p, kmp_real64 v) {
 #if KMP_ARCH_PPC64 || KMP_ARCH_ARM || KMP_ARCH_AARCH64 || KMP_ARCH_MIPS ||     \
     KMP_ARCH_MIPS64 || KMP_ARCH_RISCV64 || KMP_ARCH_LOONGARCH64 ||             \
     KMP_ARCH_VE || KMP_ARCH_S390X || KMP_ARCH_PPC || KMP_ARCH_AARCH64_32 ||    \
-    KMP_ARCH_SPARC || KMP_ARCH_ARM64EC
+    KMP_ARCH_SPARC || KMP_ARCH_ARM64EC || KMP_ARCH_ALPHA
 #if KMP_OS_WINDOWS
 #undef KMP_MB
 #define KMP_MB() std::atomic_thread_fence(std::memory_order_seq_cst)
@@ -996,12 +996,23 @@ inline kmp_real64 KMP_XCHG_REAL64(volatile kmp_real64 *p, kmp_real64 v) {
 #define TCW_8(a, b) (a) = (b)
 #define TCI_8(a) (++(a))
 #define TCD_8(a) (--(a))
+#if KMP_ARCH_ALPHA
+// Alpha does not order a load after the load its address comes from, so a
+// pointer another thread published needs a barrier before it is dereferenced.
+#define TCR_SYNC_4(a) __atomic_load_n(&(a), __ATOMIC_ACQUIRE)
+#else
 #define TCR_SYNC_4(a) (a)
+#endif
 #define TCW_SYNC_4(a, b) (a) = (b)
 #define TCX_SYNC_4(a, b, c)                                                    \
   KMP_COMPARE_AND_STORE_REL32((volatile kmp_int32 *)(volatile void *)&(a),     \
                               (kmp_int32)(b), (kmp_int32)(c))
+#if KMP_ARCH_ALPHA
+// See TCR_SYNC_4.
+#define TCR_SYNC_8(a) __atomic_load_n(&(a), __ATOMIC_ACQUIRE)
+#else
 #define TCR_SYNC_8(a) (a)
+#endif
 #define TCW_SYNC_8(a, b) (a) = (b)
 #define TCX_SYNC_8(a, b, c)                                                    \
   KMP_COMPARE_AND_STORE_REL64((volatile kmp_int64 *)(volatile void *)&(a),     \
