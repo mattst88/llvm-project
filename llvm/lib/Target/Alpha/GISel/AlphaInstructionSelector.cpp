@@ -918,9 +918,23 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
     // pointer, so its address is built with an ldah/lda pair rather than loaded
     // from the GOT.  Only a global the GOT entry has to answer for is loaded.
     const GlobalValue *GV = I.getOperand(1).getGlobal();
+    const auto &STI = I.getMF()->getSubtarget<AlphaSubtarget>();
     if (isAlphaGprelAddressable(*GV)) {
       emitGprelPair(I, Alpha::LDAg, I.getOperand(0).getReg(), I.getOperand(1),
                     MRI);
+    } else if (isAlphaGOTPooled(*GV, STI)) {
+      // Loaded from this module's own pointer; see isAlphaGOTPooled.
+      int64_t Offset = I.getOperand(1).getOffset();
+      if (!isInt<16>(Offset))
+        return false;
+      Register Dst = I.getOperand(0).getReg();
+      Register Ptr =
+          Offset ? MRI.createVirtualRegister(&Alpha::GPRCRegClass) : Dst;
+      emitGprelPair(I, Alpha::LDQg, Ptr,
+                    MachineOperand::CreateGA(getAlphaGOTPoolEntry(*GV), 0),
+                    MRI);
+      if (Offset)
+        emit(I, Alpha::LDA, Dst).addImm(Offset).addUse(Ptr);
     } else {
       emit(I, Alpha::LDQl, I.getOperand(0).getReg()).add(I.getOperand(1));
     }

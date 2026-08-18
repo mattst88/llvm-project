@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -mattr=+large-got < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -relocation-model=pic -O0 \
+; RUN:   -global-isel -global-isel-abort=1 -mattr=+large-got < %s | FileCheck %s
 
 ; The -mlarge-got pointer for a symbol is named after it, but the name is only
 ; a hint: a global of that name the program defines itself holds whatever the
