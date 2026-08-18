@@ -29,14 +29,3 @@ define <2 x i1> @vec_uno(ptr %p, ptr %q) {
   ret <2 x i1> %c
 }
 
-; CHECK-LABEL: vec_fptosi:
-; CHECK:      lda $16, {{[0-9]+}}($30)
-; CHECK:      ldq $27, __fixtfdi($29)
-; CHECK:      lda $16, {{[0-9]+}}($30)
-; CHECK:      ldq $27, __fixtfdi($29)
-define void @vec_fptosi(ptr %o, ptr %p) {
-  %a = load <2 x fp128>, ptr %p
-  %c = fptosi <2 x fp128> %a to <2 x i64>
-  store <2 x i64> %c, ptr %o
-  ret void
-}

@@ -37,6 +37,42 @@ define void @strict_add(ptr %p, ptr %q) strictfp {
   ret void
 }
 
+define void @ext(ptr %p, <2 x double> %a) {
+; CHECK-LABEL: ext:
+; CHECK:         _OtsConvertFloatTX($29)
+; CHECK-COUNT-2: jsr
+  %c = fpext <2 x double> %a to <2 x fp128>
+  store <2 x fp128> %c, ptr %p
+  ret void
+}
+
+define <2 x double> @trunc(ptr %p) {
+; CHECK-LABEL: trunc:
+; CHECK:         _OtsConvertFloatXT($29)
+; CHECK-COUNT-2: jsr
+  %a = load <2 x fp128>, ptr %p
+  %c = fptrunc <2 x fp128> %a to <2 x double>
+  ret <2 x double> %c
+}
+
+define <2 x i32> @to_int(ptr %p) {
+; CHECK-LABEL: to_int:
+; CHECK:         _OtsCvtXQ($29)
+; CHECK-COUNT-2: jsr
+  %a = load <2 x fp128>, ptr %p
+  %c = fptosi <2 x fp128> %a to <2 x i32>
+  ret <2 x i32> %c
+}
+
+define void @from_int(ptr %p, <3 x i32> %a) {
+; CHECK-LABEL: from_int:
+; CHECK:         _OtsCvtQX($29)
+; CHECK-COUNT-3: jsr
+  %c = sitofp <3 x i32> %a to <3 x fp128>
+  store <3 x fp128> %c, ptr %p
+  ret void
+}
+
 define <2 x i32> @frexp(ptr %p) {
 ; CHECK-LABEL: frexp:
 ; CHECK:         frexpl($29)
@@ -47,3 +83,33 @@ define <2 x i32> @frexp(ptr %p) {
   ret <2 x i32> %d
 }
 
+define fp128 @from_i48(i48 %a) {
+; CHECK-LABEL: from_i48:
+; CHECK:         _OtsCvtQX($29)
+; CHECK:         sll $17, 16, $[[T:[0-9]+]]
+; CHECK:         sra $[[T]], 16, $16
+  %c = sitofp i48 %a to fp128
+  ret fp128 %c
+}
+
+define fp128 @from_u48(i48 %a) {
+; CHECK-LABEL: from_u48:
+; CHECK:         _OtsCvtQUX($29)
+  %c = uitofp i48 %a to fp128
+  ret fp128 %c
+}
+
+define i48 @to_i48(fp128 %a) {
+; CHECK-LABEL: to_i48:
+; CHECK:         _OtsCvtXQ($29)
+  %c = fptosi fp128 %a to i48
+  ret i48 %c
+}
+
+; This has to quiet a signaling NaN, so it is not a copy.
+define fp128 @canonicalize(fp128 %a) {
+; CHECK-LABEL: canonicalize:
+; CHECK:         _OtsMulX($29)
+  %c = call fp128 @llvm.canonicalize.f128(fp128 %a)
+  ret fp128 %c
+}
