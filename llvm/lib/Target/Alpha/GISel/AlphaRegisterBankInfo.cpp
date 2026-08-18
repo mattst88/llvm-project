@@ -364,6 +364,12 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
   case G_FENCE:
     OperandsMapping = getOperandsMapping({nullptr, nullptr});
     break;
+  // The marker at the head of a block an invoke may throw out of.  It has no
+  // operands, so the mapping named above is never consulted -- but one has to
+  // be returned all the same, because an opcode left without a mapping fails
+  // the whole function.
+  case G_INVOKE_REGION_START:
+    break;
   default:
     return getInvalidInstructionMapping();
   }

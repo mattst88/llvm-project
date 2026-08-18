@@ -259,6 +259,13 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // A fence is one instruction whatever it orders.
   getActionDefinitionsBuilder(G_FENCE).alwaysLegal();
 
+  // The marker the translator puts at the head of a block that an invoke may
+  // throw out of.  It has no operands and produces nothing; the selector
+  // erases it once it has served its purpose of keeping the two edges out of
+  // the block from being reordered.  There is nothing for a rule to say about
+  // it beyond that it is not an obstacle, which is what AArch64 and X86 say.
+  getActionDefinitionsBuilder(G_INVOKE_REGION_START).alwaysLegal();
+
   verify(*ST.getInstrInfo());
 }
 // This is LowerVASTART, field for field.  The va_list is gcc's
