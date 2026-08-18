@@ -303,6 +303,12 @@ private:
   SDValue LowerVAARG(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerVACOPY(SDValue Op, SelectionDAG &DAG) const;
 
+  // f128 (Alpha X_floating) lowering: replace f128 ops with OTS libcall
+  // sequences in PerformDAGCombine before type legalization runs.
+  SDValue LowerF128LibCall(SDNode *N, DAGCombinerInfo &DCI) const;
+  SDValue unrollF128VectorOp(SDNode *N, DAGCombinerInfo &DCI) const;
+  SDValue LowerF128Binary(SDNode *N, DAGCombinerInfo &DCI) const;
+
   const AlphaSubtarget &Subtarget;
 };
 

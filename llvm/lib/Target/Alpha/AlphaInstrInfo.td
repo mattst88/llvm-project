@@ -121,6 +121,9 @@ def AlphaDivCall : SDNode<"AlphaISD::DIVCALL", SDT_AlphaCallDirect,
 // A call to an OTS (Operating System runtime) floating-point routine.  Like
 // AlphaCall, but with a standard caller-saved register mask so the scheduler
 // knows the full clobber set.
+def AlphaOtsCall : SDNode<"AlphaISD::OTS_CALL", SDTNone,
+                          [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
+                           SDNPVariadic]>;
 
 // GP-relative address materialization (small/large-data local symbols such as
 // constant-pool entries): the high 16 bits via ldah !gprelhigh and the low 16
@@ -1425,6 +1428,22 @@ def DIVCALL : AlphaInst<(outs), (ins calltarget:$sym),
                         "ldq $$27, $sym($$29)\t\t!literal\n\tjsr $$23, ($$27)",
                         []>;
 def : Pat<(AlphaDivCall texternalsym:$sym), (DIVCALL texternalsym:$sym)>;
+
+// OTS floating-point library call: a standard jsr $26,($27) + ldgp reload,
+// used for _OtsAddX/_OtsSubX/_OtsMulX/_OtsDivX and the other X_floating
+// routines.  Arguments are already in $16-$20/$f16 and the callee-saved mask
+// covers everything the standard C ABI requires, so no CALLSEQ is needed.
+// The argument registers are not listed here: the node is variadic and carries
+// the ones a given call actually sets, so naming a fixed set would both repeat
+// those and claim registers the call never wrote.
+// Size is 4 (jsr) + 8 (the ldgp expansion, see emitLdgp).
+let isCall = 1, Defs = [R26, R29], isCodeGenOnly = 1, Size = 12 in
+def OTS_CALL : MbrForm<0b01, (outs), (ins),
+                       "jsr $$26, ($$27)\n\tldgp $$29, 0($$26)",
+                       [(AlphaOtsCall)]> {
+  let Ra = 26;
+  let Rb = 27;
+}
 
 //===----------------------------------------------------------------------===//
 // Integer/floating register moves and conversions.

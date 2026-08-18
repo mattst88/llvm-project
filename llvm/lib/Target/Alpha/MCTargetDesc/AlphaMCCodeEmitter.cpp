@@ -361,7 +361,8 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
     return emitLdgp(Alpha::R27, CB, Fixups, STI);
   case Alpha::LDGPsplit:
     return emitLdgp(Alpha::R27, CB, Fixups, STI, /*Split=*/true);
-  case Alpha::JSR: {
+  case Alpha::JSR:
+  case Alpha::OTS_CALL: {
     // jsr $26, ($27) followed by an ldgp reload from the return address.
     uint32_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
     support::endian::write(CB, Bits, llvm::endianness::little);
