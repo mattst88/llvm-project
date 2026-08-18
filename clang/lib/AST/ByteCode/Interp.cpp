@@ -43,8 +43,11 @@ using namespace clang::interp;
 // to handle the way we use tailcalls.
 // MIPS and PPC can't tail-call external calls, which is a problem for
 // InterpNext.
+// Alpha reaches an external call through the GOT and has to restore gp
+// afterwards, so it cannot turn one into a sibling call either.
 #if defined(_MSC_VER) || defined(__powerpc__) || !defined(MUSTTAIL) ||         \
-    defined(__i386__) || defined(__sparc__) || defined(__mips__)
+    defined(__i386__) || defined(__sparc__) || defined(__mips__) ||            \
+    defined(__alpha__)
 #undef MUSTTAIL
 #define MUSTTAIL
 #define USE_TAILCALLS 0
