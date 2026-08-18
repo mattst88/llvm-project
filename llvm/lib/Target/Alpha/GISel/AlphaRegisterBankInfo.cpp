@@ -360,6 +360,10 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
                                                          : Alpha::GPR3OpsIdx]});
     break;
   }
+  // The ordering carries no register.
+  case G_FENCE:
+    OperandsMapping = getOperandsMapping({nullptr, nullptr});
+    break;
   default:
     return getInvalidInstructionMapping();
   }

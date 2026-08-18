@@ -256,6 +256,9 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .unsupportedIf(NoFPRegs)
       .libcall();
 
+  // A fence is one instruction whatever it orders.
+  getActionDefinitionsBuilder(G_FENCE).alwaysLegal();
+
   verify(*ST.getInstrInfo());
 }
 // This is LowerVASTART, field for field.  The va_list is gcc's

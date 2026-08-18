@@ -891,6 +891,21 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
   if (I.getOpcode() == TargetOpcode::G_BRCOND && selectBrCond(I, MRI))
     return true;
 
+  // A fence within a single thread orders nothing another processor can see:
+  // it exists only to keep the compiler from moving accesses across it, which
+  // MEMBARRIER says without asking for an instruction.  The imported pattern
+  // does not look at the scope, so without this a single-thread fence becomes
+  // a real mb bought for nothing.  The SelectionDAG path lowers it the same
+  // way.
+  if (I.getOpcode() == TargetOpcode::G_FENCE &&
+      static_cast<SyncScope::ID>(I.getOperand(1).getImm()) ==
+          SyncScope::SingleThread) {
+    I.setDesc(TII.get(TargetOpcode::MEMBARRIER));
+    while (I.getNumOperands())
+      I.removeOperand(I.getNumOperands() - 1);
+    return true;
+  }
+
   if (selectImpl(I, *CoverageInfo))
     return true;
 
