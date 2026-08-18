@@ -123,6 +123,13 @@ public:
 
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
 
+  // Load the stack guard with a pseudo that is expanded after register
+  // allocation, so that the guard's address is never spilled to the stack,
+  // where an overflow could replace it.
+  bool useLoadStackGuardNode(const Module &M) const override { return true; }
+
+  void finalizeLowering(MachineFunction &MF) const override;
+
   SDValue LowerCall(CallLoweringInfo &CLI,
                     SmallVectorImpl<SDValue> &InVals) const override;
 
@@ -130,6 +137,9 @@ private:
   SDValue LowerGlobalAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantPool(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerBR_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerVASTART(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerVAARG(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerVACOPY(SDValue Op, SelectionDAG &DAG) const;
 
   const AlphaSubtarget &Subtarget;
 };

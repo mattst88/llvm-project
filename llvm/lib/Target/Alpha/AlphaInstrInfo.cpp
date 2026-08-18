@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "AlphaInstrInfo.h"
+#include "Alpha.h"
 #include "AlphaSubtarget.h"
 #include "MCTargetDesc/AlphaMCTargetDesc.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -274,6 +275,20 @@ bool AlphaInstrInfo::reverseBranchCondition(
 
 bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   unsigned Opc = MI.getOpcode();
+  if (Opc == TargetOpcode::LOAD_STACK_GUARD) {
+    MachineBasicBlock &MBB = *MI.getParent();
+    DebugLoc DL = MI.getDebugLoc();
+    Register Dst = MI.getOperand(0).getReg();
+    const auto *GV = cast<GlobalValue>((*MI.memoperands_begin())->getValue());
+    BuildMI(MBB, MI, DL, get(Alpha::LDQl), Dst).addGlobalAddress(GV);
+    BuildMI(MBB, MI, DL, get(Alpha::LDQ), Dst)
+        .addReg(Dst, RegState::Kill)
+        .addImm(0)
+        .cloneMemRefs(MI);
+    MI.eraseFromParent();
+    return true;
+  }
+
   if (Opc != Alpha::RMW_STOREI8 && Opc != Alpha::RMW_STOREI16)
     return false;
 
