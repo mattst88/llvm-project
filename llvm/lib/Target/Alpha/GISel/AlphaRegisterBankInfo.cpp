@@ -311,6 +311,35 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
     OperandsMapping =
         getOperandsMapping({&Alpha::ValueMappings[Alpha::FPR3OpsIdx], nullptr});
     break;
+  // A bitcast is the one operation whose two ends may sit in different banks,
+  // which is the whole reason it exists here.
+  case G_BITCAST: {
+    bool DstFP = usedByFP(MI.getOperand(0).getReg(), MRI);
+    bool SrcFP = definedByFP(MI.getOperand(1).getReg(), MRI);
+    OperandsMapping = getOperandsMapping(
+        {&Alpha::ValueMappings[DstFP ? Alpha::FPR3OpsIdx : Alpha::GPR3OpsIdx],
+         &Alpha::ValueMappings[SrcFP ? Alpha::FPR3OpsIdx : Alpha::GPR3OpsIdx]});
+    break;
+  }
+  // A value with no computation behind it, and the barriers that pin one down,
+  // belong wherever they are used -- the same question a phi asks.
+  case G_IMPLICIT_DEF:
+  case G_FREEZE:
+  case G_CONSTANT_FOLD_BARRIER: {
+    bool IsFP = usedByFP(MI.getOperand(0).getReg(), MRI);
+    if (!IsFP && NumOperands > 1 && MI.getOperand(1).isReg())
+      IsFP = definedByFP(MI.getOperand(1).getReg(), MRI);
+    if (NumOperands > 1)
+      OperandsMapping = getOperandsMapping(
+          {&Alpha::ValueMappings[IsFP ? Alpha::FPR3OpsIdx : Alpha::GPR3OpsIdx],
+           &Alpha::ValueMappings[IsFP ? Alpha::FPR3OpsIdx
+                                      : Alpha::GPR3OpsIdx]});
+    else
+      OperandsMapping =
+          getOperandsMapping({&Alpha::ValueMappings[IsFP ? Alpha::FPR3OpsIdx
+                                                         : Alpha::GPR3OpsIdx]});
+    break;
+  }
   default:
     return getInvalidInstructionMapping();
   }

@@ -895,6 +895,26 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
     return true;
 
   switch (I.getOpcode()) {
+  case TargetOpcode::G_IMPLICIT_DEF:
+    // Nothing to compute: the register just has to be given a class.
+    I.setDesc(TII.get(TargetOpcode::IMPLICIT_DEF));
+    RBI.constrainGenericRegister(
+        I.getOperand(0).getReg(),
+        RBI.getRegBank(I.getOperand(0).getReg(), MRI, TRI)->getID() ==
+                Alpha::FPRRegBankID
+            ? Alpha::FPRCRegClass
+            : Alpha::GPRCRegClass,
+        MRI);
+    return true;
+  case TargetOpcode::G_FREEZE:
+  case TargetOpcode::G_CONSTANT_FOLD_BARRIER:
+    // These only stop a value being reasoned about twice; they move nothing.
+    // The copy they become survives selection, so it needs the same treatment
+    // as any other surviving copy: constrainSelectedInstRegOperands has no
+    // operand classes to work from on a COPY and would leave both ends holding
+    // a register bank.
+    I.setDesc(TII.get(TargetOpcode::COPY));
+    return selectCopy(I, MRI, RBI);
   case TargetOpcode::G_LOAD:
   case TargetOpcode::G_STORE:
     return selectLoadStore(I, MRI);

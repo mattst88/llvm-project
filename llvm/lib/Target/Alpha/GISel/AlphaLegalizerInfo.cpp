@@ -181,6 +181,21 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   getActionDefinitionsBuilder({G_MEMCPY, G_MEMMOVE, G_MEMSET}).libcall();
   getActionDefinitionsBuilder({G_MEMCPY_INLINE, G_MEMSET_INLINE}).lower();
 
+  // A value with no defining computation, and the barrier that pins one down.
+  getActionDefinitionsBuilder(
+      {G_IMPLICIT_DEF, G_FREEZE, G_CONSTANT_FOLD_BARRIER})
+      .legalFor({s32, s64, p0})
+      .widenScalarToNextPow2(0)
+      .clampScalar(0, s32, s64);
+
+  // Moving a value between the banks is a real instruction under FIX and a
+  // trip through the stack otherwise, which the DAG path also does.
+  // Only the 64-bit pair has a bitconvert pattern.  The 32-bit one reaches
+  // MOVi2f_S/MOVf2i_S through custom lowering and target nodes GlobalISel does
+  // not produce, so it is left to the SelectionDAG path rather than called
+  // legal for a selector that has no case for it.
+  getActionDefinitionsBuilder(G_BITCAST).legalFor({{s64, s64}}).unsupported();
+
   verify(*ST.getInstrInfo());
 }
 // This is LowerVASTART, field for field.  The va_list is gcc's
