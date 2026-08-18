@@ -1,7 +1,7 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s | FileCheck %s
 
-; Alpha signals no per-instruction floating-point exception, so a constrained
-; compare of a native float type lowers to the ordinary compare.
+; A constrained compare of a native float type lowers to the ordinary compare.
+; FIXME: Nothing orders that against reading the exception flags it sets.
 
 ; CHECK-LABEL: strict_olt_f64:
 ; CHECK: cmptlt $f16, $f17,

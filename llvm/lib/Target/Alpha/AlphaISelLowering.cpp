@@ -228,10 +228,11 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
                     ISD::SETULT, ISD::SETULE, ISD::SETUNE, ISD::SETNE})
       setCondCodeAction(CC, VT, Expand);
 
-  // Alpha has no per-instruction FP-exception signaling; lower constrained
-  // comparisons for native float types to regular SETCC (dropping the strict
-  // chain, which carries no semantic weight on Alpha).  f128 is handled in
-  // PerformDAGCombine before legalization.
+  // Lower constrained comparisons for native float types to a regular SETCC.
+  // FIXME: That loses their order against reads of the FPCR, whose exception
+  // flags they set.  Strict floating point is not implemented, and clang does
+  // not claim it is.  f128 is handled in PerformDAGCombine before
+  // legalization.
   for (MVT VT : {MVT::f32, MVT::f64}) {
     setOperationAction(ISD::STRICT_FSETCC, VT, Custom);
     setOperationAction(ISD::STRICT_FSETCCS, VT, Custom);
@@ -1067,9 +1068,8 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return Op;
   case ISD::STRICT_FSETCC:
   case ISD::STRICT_FSETCCS: {
-    // Alpha has no per-instruction FP-exception signaling; drop the chain
-    // and lower to a regular SETCC.  The incoming chain is threaded into
-    // the outgoing merge to preserve ordering, but no exception is raised.
+    // FIXME: The compare sets exception flags in the FPCR, but only the
+    // incoming chain is passed on, so nothing orders it against reading them.
     SDLoc DL(Op);
     SDValue Chain = Op.getOperand(0);
     SDValue LHS = Op.getOperand(1);
