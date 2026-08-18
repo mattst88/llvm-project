@@ -245,6 +245,8 @@ public:
     // AMDGPU models are represented by the triple subarchitecture.
     eCore_amd_gpu,
 
+    eCore_alpha,
+
     kNumCores,
 
     kCore_invalid,

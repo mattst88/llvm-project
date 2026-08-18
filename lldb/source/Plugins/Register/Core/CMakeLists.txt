@@ -1,4 +1,5 @@
 add_lldb_library(lldbPluginRegisterCore NO_PLUGIN_DEPENDENCIES
+  RegisterContextCore_alpha.cpp
   RegisterContextCore_arm.cpp
   RegisterContextCore_arm64.cpp
   RegisterContextCore_loongarch64.cpp
