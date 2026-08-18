@@ -324,6 +324,31 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
     OperandsMapping =
         getOperandsMapping({&Alpha::ValueMappings[Alpha::FPR3OpsIdx], nullptr});
     break;
+  // All-integer operations, whose operands are all registers.
+  case G_SMIN:
+  case G_SMAX:
+  case G_UMIN:
+  case G_UMAX:
+  case G_ABS:
+  case G_BSWAP:
+  case G_BITREVERSE:
+  case G_CTLZ:
+  case G_CTTZ:
+  case G_CTPOP:
+  case G_CTLZ_ZERO_POISON:
+  case G_CTTZ_ZERO_POISON:
+  case G_UMULH:
+  case G_UADDO:
+  case G_USUBO:
+  case G_UADDE:
+  case G_USUBE:
+  case G_SADDO:
+  case G_SSUBO:
+  case G_SADDE:
+  case G_SSUBE:
+  case G_MERGE_VALUES:
+  case G_UNMERGE_VALUES:
+    break;
   // All-floating operations.
   case G_FNEG:
   case G_FABS:

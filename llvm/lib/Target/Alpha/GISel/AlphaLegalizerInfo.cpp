@@ -68,8 +68,15 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
 
   getActionDefinitionsBuilder(G_PTR_ADD).legalFor({{p0, s64}});
 
-  getActionDefinitionsBuilder({G_INTTOPTR, G_PTRTOINT})
-      .legalFor({{p0, s64}, {s64, p0}});
+  // The integer end of a pointer cast is a quadword like any other integer; a
+  // narrower one is truncated from the pointer or zero-extended into it, which
+  // is what the SelectionDAG path does too.
+  getActionDefinitionsBuilder(G_INTTOPTR)
+      .legalFor({{p0, s64}})
+      .clampScalar(1, s64, s64);
+  getActionDefinitionsBuilder(G_PTRTOINT)
+      .legalFor({{s64, p0}})
+      .clampScalar(0, s64, s64);
 
   getActionDefinitionsBuilder({G_LOAD, G_STORE})
       // The s32 entry is what lets a float stay in the floating-point bank: a
@@ -196,6 +203,28 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // legal for a selector that has no case for it.
   getActionDefinitionsBuilder(G_BITCAST).legalFor({{s64, s64}}).unsupported();
 
+  // Alpha is scalar-only, so these only ever split or join a wide integer.
+  for (unsigned Op : {G_MERGE_VALUES, G_UNMERGE_VALUES}) {
+    unsigned BigTy = Op == G_MERGE_VALUES ? 0 : 1;
+    unsigned LitTy = Op == G_MERGE_VALUES ? 1 : 0;
+    getActionDefinitionsBuilder(Op)
+        .widenScalarToNextPow2(LitTy, 8)
+        .widenScalarToNextPow2(BigTy, 32)
+        .clampScalar(LitTy, s8, s64)
+        .clampScalar(BigTy, s16, LLT::scalar(128))
+        .lower();
+  }
+  getActionDefinitionsBuilder({G_EXTRACT, G_INSERT}).lower();
+
+  // G_SEXT_INREG is deliberately left without a rule.  Nothing produces it for
+  // this target today, and giving it one enables a combine that rewrites the
+  // narrowing of a boolean into it: that lowers to an sll/sra pair, where the
+  // selector's own handling and the SelectionDAG path both produce a mask and
+  // a negate.  Both are two instructions and both correct, so adding the rule
+  // buys nothing and costs agreement between the two paths, which is the
+  // property worth having.  Give it one together with a custom lowering that
+  // keeps the existing sequence, if something ever needs it.
+
   // cpys and cpysn set the sign bit of a copy, so these are single
   // instructions rather than the mask-and-or lowering would give.
   getActionDefinitionsBuilder({G_FNEG, G_FABS})
@@ -256,6 +285,56 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .unsupportedIf(NoFPRegs)
       .libcall();
 
+  // ctpop, ctlz and cttz are CIX instructions.  Without them the generic
+  // expansions apply, as they do on the SelectionDAG path.
+  getActionDefinitionsBuilder({G_CTLZ, G_CTTZ, G_CTPOP})
+      .legalFor(ST.hasCIX(), {{s64, s64}})
+      .clampScalar(0, s64, s64)
+      .clampScalar(1, s64, s64)
+      .lower();
+  getActionDefinitionsBuilder({G_CTLZ_ZERO_POISON, G_CTTZ_ZERO_POISON}).lower();
+
+  // No byte-swap or absolute-value instruction, and the min/max forms are MVI
+  // and operate on packed bytes rather than on a whole register, so these are
+  // all built out of a compare and a conditional move.
+  getActionDefinitionsBuilder(G_BSWAP).lower();
+  getActionDefinitionsBuilder(G_ABS).minScalar(0, s64).lower();
+  getActionDefinitionsBuilder({G_SMIN, G_SMAX, G_UMIN, G_UMAX})
+      .minScalar(0, s64)
+      .lower();
+  getActionDefinitionsBuilder({G_SDIVREM, G_UDIVREM}).lower();
+  getActionDefinitionsBuilder({G_SCMP, G_UCMP}).lower();
+  getActionDefinitionsBuilder(
+      {G_UADDO, G_USUBO, G_UADDE, G_USUBE, G_SADDO, G_SSUBO, G_SADDE, G_SSUBE})
+      .lower();
+  getActionDefinitionsBuilder(
+      {G_SADDSAT, G_SSUBSAT, G_UADDSAT, G_USUBSAT, G_SSHLSAT, G_USHLSAT})
+      .lower();
+  getActionDefinitionsBuilder({G_FSHL, G_FSHR, G_ROTL, G_ROTR}).lower();
+  // umulh is an instruction; there is no signed counterpart.  The SelectionDAG
+  // path builds one out of umulh and two corrections, which the selector has no
+  // case for, so a signed high multiply goes to that path instead.
+  getActionDefinitionsBuilder(G_UMULH).legalFor({s64}).clampScalar(0, s64, s64);
+  getActionDefinitionsBuilder(G_SMULH).unsupported();
+  getActionDefinitionsBuilder({G_SMULO, G_UMULO}).lower();
+  getActionDefinitionsBuilder(G_BITREVERSE).lower();
+
+  // The address of a block and of a constant-pool entry are formed the same
+  // gp-relative way a global's is, which the selector does not do for these
+  // two, so they go to the SelectionDAG path as well.  The only thing that
+  // reaches G_BRINDIRECT is an indirectbr, whose target is a blockaddress, so
+  // it goes the same way; calling it legal would be a claim the selector has no
+  // case, no GINodeEquiv and no brind pattern to back up.
+  getActionDefinitionsBuilder({G_BRINDIRECT, G_BLOCK_ADDR, G_CONSTANT_POOL})
+      .unsupported();
+
+  // A jump table dispatch is the gp-relative sequence LowerBR_JT builds, which
+  // the selector has no counterpart for.  Say so rather than call it legal:
+  // unsupported hands the function to the SelectionDAG path, where it is
+  // lowered correctly, while claiming legality would reach the selector and
+  // fail there.
+  getActionDefinitionsBuilder({G_BRJT, G_JUMP_TABLE}).unsupported();
+
   // A register variable is a copy to or from the physical register, which
   // getRegisterByName checks is out of the allocator's reach.  Only an integer
   // register can be reserved, so the value is a quadword; SelectionDAG rejects
@@ -264,8 +343,39 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .lowerFor({s64})
       .unsupported();
 
+  // These need a custom lowering that matches what the SelectionDAG path
+  // builds, so leave them to it rather than open-code a second version.
+  getActionDefinitionsBuilder(
+      {G_VASTART, G_VAARG, G_DYN_STACKALLOC, G_STACKSAVE, G_STACKRESTORE})
+      .unsupported();
+
   // A fence is one instruction whatever it orders.
   getActionDefinitionsBuilder(G_FENCE).alwaysLegal();
+
+  // A read-modify-write becomes an ldl_l/stl_c retry loop, which the
+  // SelectionDAG path builds with a custom inserter -- machinery GlobalISel
+  // does not run.  Marking these unsupported hands such a function to that
+  // path whole, which is where they are lowered correctly; calling them legal
+  // would reach a selector with nothing to select.
+  getActionDefinitionsBuilder(
+      {G_ATOMIC_CMPXCHG, G_ATOMIC_CMPXCHG_WITH_SUCCESS, G_ATOMICRMW_XCHG,
+       G_ATOMICRMW_ADD, G_ATOMICRMW_SUB, G_ATOMICRMW_AND, G_ATOMICRMW_NAND,
+       G_ATOMICRMW_OR, G_ATOMICRMW_XOR, G_ATOMICRMW_MAX, G_ATOMICRMW_MIN,
+       G_ATOMICRMW_UMAX, G_ATOMICRMW_UMIN, G_ATOMICRMW_FADD, G_ATOMICRMW_FSUB,
+       G_ATOMICRMW_FMAX, G_ATOMICRMW_FMIN})
+      .unsupported();
+
+  getActionDefinitionsBuilder({G_INTRINSIC, G_INTRINSIC_W_SIDE_EFFECTS,
+                               G_INTRINSIC_CONVERGENT,
+                               G_INTRINSIC_CONVERGENT_W_SIDE_EFFECTS})
+      .alwaysLegal();
+  getActionDefinitionsBuilder({G_TRAP, G_DEBUGTRAP}).alwaysLegal();
+
+  // A classification is a set of integer tests on the bits of the value.  The
+  // generic lowering takes those bits with a copy, since a float and the
+  // integer holding its bits have the same type here, and RegBankSelect turns
+  // that copy into the move between the banks a bitcast would have been.
+  getActionDefinitionsBuilder(G_IS_FPCLASS).lower();
 
   // The marker the translator puts at the head of a block that an invoke may
   // throw out of.  It has no operands and produces nothing; the selector
@@ -274,6 +384,14 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // it beyond that it is not an obstacle, which is what AArch64 and X86 say.
   getActionDefinitionsBuilder(G_INVOKE_REGION_START).alwaysLegal();
 
+  // Note what this does not check.  verify() confirms that the rules written
+  // above mention every type index they use; an opcode with no rules at all has
+  // an empty rule set and passes it vacuously, so it says nothing about
+  // coverage.  An uncovered opcode is found at run time instead, as "unable to
+  // legalize".  What stands in for a coverage check is
+  // CodeGen/Alpha/global-isel-coverage.ll, which puts each construct through
+  // -global-isel-abort=1 so a missing rule is a hard error rather than a quiet
+  // fall back to SelectionDAG.
   verify(*ST.getInstrInfo());
 }
 // This is LowerVASTART, field for field.  The va_list is gcc's
