@@ -1,0 +1,178 @@
+# RUN: llc -mtriple=alpha-unknown-linux-gnu -run-pass=reg-bank-select %s -o - \
+# RUN:   | FileCheck %s
+
+# A debug instruction generates no code, but RegBankSelect asks for a mapping
+# of it like any other instruction, and an opcode with no mapping fails the
+# whole function.  Since a DBG_VALUE appears wherever a variable is described,
+# that failure took every function carrying debug information to SelectionDAG.
+#
+# The bank a debug value reports is not cosmetic.  A variable is described
+# where it is declared, which may be above the arithmetic that computes it, so
+# a DBG_VALUE can name a register that has no bank yet -- and RegBankSelect
+# will then assign that register's bank from this mapping alone.  Naming the
+# wrong one puts a real value in the wrong bank.
+
+--- |
+  define i64 @already_banked() !dbg !10 { unreachable }
+  define i64 @before_def() !dbg !11 { unreachable }
+  define i64 @physreg_and_undef() !dbg !12 { unreachable }
+  define i64 @value_list_and_label() !dbg !13 { unreachable }
+  define i64 @wider_than_a_register() !dbg !14 { unreachable }
+
+  !llvm.module.flags = !{!0}
+  !llvm.dbg.cu = !{!2}
+
+  !0 = !{i32 2, !"Debug Info Version", i32 3}
+  !1 = !DIFile(filename: "t.c", directory: "/")
+  !2 = distinct !DICompileUnit(language: DW_LANG_C11, file: !1, emissionKind: FullDebug)
+  !3 = !DIBasicType(name: "long", size: 64, encoding: DW_ATE_signed)
+  !4 = !{null}
+  !5 = !DISubroutineType(types: !4)
+  !10 = distinct !DISubprogram(name: "already_banked", file: !1, line: 1, type: !5, unit: !2)
+  !11 = distinct !DISubprogram(name: "before_def", file: !1, line: 1, type: !5, unit: !2)
+  !12 = distinct !DISubprogram(name: "physreg_and_undef", file: !1, line: 1, type: !5, unit: !2)
+  !13 = distinct !DISubprogram(name: "value_list_and_label", file: !1, line: 1, type: !5, unit: !2)
+  !14 = distinct !DISubprogram(name: "wider_than_a_register", file: !1, line: 1, type: !5, unit: !2)
+  !20 = !DILocalVariable(name: "i", scope: !10, file: !1, line: 1, type: !3)
+  !21 = !DILocalVariable(name: "f", scope: !10, file: !1, line: 1, type: !3)
+  !22 = !DILocalVariable(name: "i", scope: !11, file: !1, line: 1, type: !3)
+  !23 = !DILocalVariable(name: "f", scope: !11, file: !1, line: 1, type: !3)
+  !24 = !DILocalVariable(name: "i", scope: !12, file: !1, line: 1, type: !3)
+  !25 = !DILocalVariable(name: "p", scope: !12, file: !1, line: 1, type: !3)
+  !26 = !DILocalVariable(name: "b", scope: !13, file: !1, line: 1, type: !3)
+  !27 = !DILabel(scope: !13, name: "l", file: !1, line: 1)
+  !28 = !DILocalVariable(name: "v", scope: !14, file: !1, line: 1, type: !3)
+  !30 = !DILocation(line: 1, column: 1, scope: !10)
+  !31 = !DILocation(line: 1, column: 1, scope: !11)
+  !32 = !DILocation(line: 1, column: 1, scope: !12)
+  !33 = !DILocation(line: 1, column: 1, scope: !13)
+  !34 = !DILocation(line: 1, column: 1, scope: !14)
+...
+---
+# The ordinary case: the registers are already banked by the time the debug
+# values naming them are reached, and each keeps the bank it had.
+name:            already_banked
+legalized:       true
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    liveins: $r16, $f16
+    ; CHECK-LABEL: name: already_banked
+    ; CHECK:      %[[I:[0-9]+]]:gpr(s64) = G_ADD
+    ; CHECK-NEXT: DBG_VALUE %[[I]](s64)
+    ; CHECK:      %[[F:[0-9]+]]:fpr(s64) = G_FADD
+    ; CHECK-NEXT: DBG_VALUE %[[F]](s64)
+    %0:_(s64) = COPY $r16
+    %1:_(s64) = COPY $f16
+    %2:_(s64) = G_ADD %0, %0
+    DBG_VALUE %2(s64), $noreg, !20, !DIExpression(), debug-location !30
+    %3:_(s64) = G_FADD %1, %1
+    DBG_VALUE %3(s64), $noreg, !21, !DIExpression(), debug-location !30
+    $r0 = COPY %2(s64)
+    $f0 = COPY %3(s64)
+    RET implicit $r0, implicit $f0
+...
+---
+# The case that decides correctness.  Both debug values come before the
+# instructions that define the registers they name, so neither register has a
+# bank when its mapping is asked for; the bank each one ends up in is the one
+# this mapping reports.  The floating value must not be dragged into the
+# general bank by the debug value that describes it.
+name:            before_def
+legalized:       true
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    liveins: $r16, $f16
+    ; CHECK-LABEL: name: before_def
+    ; The registers are bound from the debug values, so the checks below fail
+    ; if the arithmetic ends up defining a different one: reporting the wrong
+    ; bank here does not rename the debug value, it leaves the debug value
+    ; holding the bank it asked for and puts a repairing copy in front of the
+    ; real definition.
+    ; CHECK:      DBG_VALUE %[[I:[0-9]+]](s64)
+    ; CHECK-NEXT: DBG_VALUE %[[F:[0-9]+]](s64)
+    ; CHECK-NEXT: %[[I]]:gpr(s64) = G_ADD
+    ; CHECK-NEXT: %[[F]]:fpr(s64) = G_FADD
+    ; CHECK-NEXT: $r0 = COPY %[[I]](s64)
+    ; CHECK-NEXT: $f0 = COPY %[[F]](s64)
+    %0:_(s64) = COPY $r16
+    %1:_(s64) = COPY $f16
+    DBG_VALUE %2(s64), $noreg, !22, !DIExpression(), debug-location !31
+    DBG_VALUE %3(s64), $noreg, !23, !DIExpression(), debug-location !31
+    %2:_(s64) = G_ADD %0, %0
+    %3:_(s64) = G_FADD %1, %1
+    $r0 = COPY %2(s64)
+    $f0 = COPY %3(s64)
+    RET implicit $r0, implicit $f0
+...
+---
+# A debug value whose location is a physical register, which carries no type
+# and so must be given no mapping at all, and one whose location has been
+# dropped to $noreg.  Both have to be accepted rather than failing the
+# function.
+name:            physreg_and_undef
+legalized:       true
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    liveins: $r16
+    ; CHECK-LABEL: name: physreg_and_undef
+    ; CHECK:      DBG_VALUE $r16
+    ; CHECK:      DBG_VALUE $noreg
+    ; CHECK:      %{{[0-9]+}}:gpr(s64) = G_ADD
+    DBG_VALUE $r16, $noreg, !24, !DIExpression(), debug-location !32
+    DBG_VALUE $noreg, $noreg, !25, !DIExpression(), debug-location !32
+    %0:_(s64) = COPY $r16
+    %1:_(s64) = G_ADD %0, %0
+    $r0 = COPY %1(s64)
+    RET implicit $r0
+...
+---
+# A DBG_VALUE_LIST names more than one register at once, and a DBG_LABEL names
+# none.  Both are debug instructions, so both are answered by the same rule.
+name:            value_list_and_label
+legalized:       true
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    liveins: $r16, $f16
+    ; CHECK-LABEL: name: value_list_and_label
+    ; CHECK:      %[[I:[0-9]+]]:gpr(s64) = G_ADD
+    ; CHECK:      %[[F:[0-9]+]]:fpr(s64) = G_FADD
+    ; CHECK:      DBG_VALUE_LIST {{.*}}, %[[I]](s64), %[[F]](s64)
+    ; CHECK:      DBG_LABEL
+    %0:_(s64) = COPY $r16
+    %1:_(s64) = COPY $f16
+    %2:_(s64) = G_ADD %0, %0
+    %3:_(s64) = G_FADD %1, %1
+    DBG_VALUE_LIST !26, !DIExpression(DW_OP_LLVM_arg, 0, DW_OP_LLVM_arg, 1, DW_OP_plus), %2(s64), %3(s64), debug-location !33
+    DBG_LABEL !27, debug-location !33
+    $r0 = COPY %2(s64)
+    $f0 = COPY %3(s64)
+    RET implicit $r0, implicit $f0
+...
+---
+# A debug value can outlive the register it names.  When the legalizer replaces
+# a value too wide for the target with the pieces it splits into, the code that
+# used the original stops referring to it but the debug instruction that named
+# it does not, so RegBankSelect is asked to map a register that is both wider
+# than any Alpha register and has no definition left anywhere.  A mapping has
+# to account for every bit of the value it maps, so the answer is a run of
+# 64-bit pieces; a single one covers 64 bits and leaves the rest unmapped,
+# which fails the function over an instruction that generates no code.
+name:            wider_than_a_register
+legalized:       true
+tracksRegLiveness: true
+body:             |
+  bb.0:
+    liveins: $r16
+    ; CHECK-LABEL: name: wider_than_a_register
+    ; CHECK:      DBG_VALUE %{{[0-9]+}}:_(<3 x p0>)
+    ; CHECK:      %{{[0-9]+}}:gpr(s64) = G_ADD
+    DBG_VALUE %2:_(<3 x p0>), $noreg, !28, !DIExpression(), debug-location !34
+    %0:_(s64) = COPY $r16
+    %1:_(s64) = G_ADD %0, %0
+    $r0 = COPY %1(s64)
+    RET implicit $r0
+...

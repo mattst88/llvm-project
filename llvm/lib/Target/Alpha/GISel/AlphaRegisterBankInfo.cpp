@@ -17,6 +17,8 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
+#include "llvm/Support/MathExtras.h"
+#include <array>
 
 #define GET_TARGET_REGBANK_IMPL
 #include "AlphaGenRegisterBank.inc"
@@ -59,6 +61,29 @@ const RegisterBankInfo::ValueMapping ValueMappings[] = {
 } // end namespace Alpha
 } // end namespace llvm
 
+// The legalizer replaces a value that is too wide for the target with the
+// pieces it splits into, but a debug instruction that named the original
+// register goes on naming it, so that register outlives its definition.  It
+// can be wider than any Alpha register -- a <3 x ptr> is 192 bits -- and a
+// mapping has to account for every bit of the value it maps, so such a
+// register is described as a run of 64-bit pieces.  No code comes of that:
+// RegBankSelect inserts nothing for a debug instruction, and a mapping of more
+// than one piece is never mistaken for a plain reassignment of the register.
+static constexpr unsigned MaxWideDebugParts = 64;
+
+static const RegisterBankInfo::PartialMapping *
+getWideDebugBreakDown(bool IsFP) {
+  auto Build = [](const RegisterBank &RB) {
+    std::array<RegisterBankInfo::PartialMapping, MaxWideDebugParts> Parts;
+    for (unsigned I = 0; I != MaxWideDebugParts; ++I)
+      Parts[I] = RegisterBankInfo::PartialMapping(I * 64, 64, RB);
+    return Parts;
+  };
+  static const auto GPRParts = Build(Alpha::GPRRegBank);
+  static const auto FPRParts = Build(Alpha::FPRRegBank);
+  return IsFP ? FPRParts.data() : GPRParts.data();
+}
+
 // There is no way to tell an integer from a floating-point value by its type
 // alone, so a load or a store is placed in the bank the value it moves comes
 // from or goes to.
@@ -73,7 +98,20 @@ static bool isFPOpcode(unsigned Opc) {
   case TargetOpcode::G_FCONSTANT:
   case TargetOpcode::G_FPEXT:
   case TargetOpcode::G_FPTRUNC:
+  case TargetOpcode::G_FSQRT:
+  case TargetOpcode::G_FMA:
+  case TargetOpcode::G_FREM:
+  case TargetOpcode::G_FCOPYSIGN:
+  case TargetOpcode::G_FMINNUM:
+  case TargetOpcode::G_FMAXNUM:
     return true;
+  // G_FCMP, G_SITOFP, G_FPTOSI, G_UITOFP, G_FPTOUI and G_SELECT are absent on
+  // purpose.  This asks whether every register an opcode touches is floating,
+  // which is what makes it usable for both the value a load defines and the
+  // value a store uses.  Those six have one end in each bank -- a compare
+  // answers in an integer register, a conversion has an integer on one side --
+  // and G_SELECT follows the type of what it chooses between.  getInstrMapping
+  // names their operands one at a time instead.
   default:
     return false;
   }
@@ -149,6 +187,55 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
 
   const ValueMapping *OperandsMapping =
       &Alpha::ValueMappings[Alpha::GPR3OpsIdx];
+
+  // A debug instruction generates no code, but it still names registers, and
+  // RegBankSelect asks for a mapping of it like any other.  Leaving these
+  // opcodes without one fails the whole function over an instruction that will
+  // be dropped, which is what sent every function carrying debug information to
+  // the SelectionDAG path.  This asks isDebugInstr rather than naming DBG_VALUE
+  // and its relatives one at a time because the answer is the same for all of
+  // them, present and future.
+  if (MI.isDebugInstr()) {
+    SmallVector<const ValueMapping *, 4> Ops(NumOperands, nullptr);
+    for (unsigned I = 0; I != NumOperands; ++I) {
+      const MachineOperand &MO = MI.getOperand(I);
+      // A variable, an expression and a constant location are not registers,
+      // and a physical register has no type; verify() wants no mapping for
+      // either kind.
+      if (!MO.isReg() || !MO.getReg() || MO.getReg().isPhysical())
+        continue;
+      // A register that already has a bank is reported as being in it, so that
+      // the mapping asks for no repair; a debug instruction must not be given
+      // one, and RegBankSelect would throw it away in any case.
+      //
+      // The branch that matters is the other one.  A debug value may come
+      // before the instruction that defines the register it names -- a
+      // variable is described where it is declared, which is above the
+      // arithmetic that computes it -- and a register with no bank yet is one
+      // RegBankSelect assigns from this mapping alone.  Naming the wrong bank
+      // there does not mislabel a debug instruction, it puts a real value in
+      // the wrong bank: answering "general" for a value a floating add goes on
+      // to define leaves the add defining a fresh register and a copy between
+      // the banks in front of it.  So ask what the defining instruction is,
+      // the same question a phi asks of the values reaching it.
+      const RegisterBank *RB = MRI.getRegBankOrNull(MO.getReg());
+      bool IsFP = RB ? RB->getID() == Alpha::FPRRegBankID
+                     : definedByFP(MO.getReg(), MRI);
+      LLT Ty = MRI.getType(MO.getReg());
+      unsigned Size = Ty.isValid() ? Ty.getSizeInBits().getKnownMinValue() : 64;
+      if (Size > 64) {
+        unsigned NumParts = divideCeil(Size, 64);
+        if (NumParts > MaxWideDebugParts)
+          return getInvalidInstructionMapping();
+        Ops[I] = &getValueMapping(getWideDebugBreakDown(IsFP), NumParts);
+        continue;
+      }
+      Ops[I] =
+          &Alpha::ValueMappings[IsFP ? Alpha::FPR3OpsIdx : Alpha::GPR3OpsIdx];
+    }
+    return getInstructionMapping(DefaultMappingID, /*Cost=*/1,
+                                 getOperandsMapping(Ops), NumOperands);
+  }
 
   switch (Opc) {
   case G_ADD:
@@ -233,6 +320,80 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
   case G_FCONSTANT:
     OperandsMapping =
         getOperandsMapping({&Alpha::ValueMappings[Alpha::FPR3OpsIdx], nullptr});
+    break;
+  // All-integer operations, whose operands are all registers.
+  case G_SMIN:
+  case G_SMAX:
+  case G_UMIN:
+  case G_UMAX:
+  case G_ABS:
+  case G_BSWAP:
+  case G_BITREVERSE:
+  case G_CTLZ:
+  case G_CTTZ:
+  case G_CTPOP:
+  case G_CTLZ_ZERO_POISON:
+  case G_CTTZ_ZERO_POISON:
+  case G_UMULH:
+  case G_UADDO:
+  case G_USUBO:
+  case G_UADDE:
+  case G_USUBE:
+  case G_SADDO:
+  case G_SSUBO:
+  case G_SADDE:
+  case G_SSUBE:
+  case G_MERGE_VALUES:
+  case G_UNMERGE_VALUES:
+    break;
+  // All-floating operations.
+  case G_FNEG:
+  case G_FABS:
+  case G_FSQRT:
+  case G_FCOPYSIGN:
+    OperandsMapping = &Alpha::ValueMappings[Alpha::FPR3OpsIdx];
+    break;
+  // A bitcast is the one operation whose two ends may sit in different banks,
+  // which is the whole reason it exists here.
+  case G_BITCAST: {
+    bool DstFP = usedByFP(MI.getOperand(0).getReg(), MRI);
+    bool SrcFP = definedByFP(MI.getOperand(1).getReg(), MRI);
+    OperandsMapping = getOperandsMapping(
+        {&Alpha::ValueMappings[DstFP ? Alpha::FPR3OpsIdx : Alpha::GPR3OpsIdx],
+         &Alpha::ValueMappings[SrcFP ? Alpha::FPR3OpsIdx : Alpha::GPR3OpsIdx]});
+    break;
+  }
+  // A value with no computation behind it, and the barriers that pin one down,
+  // belong wherever they are used -- the same question a phi asks.
+  case G_IMPLICIT_DEF:
+  case G_FREEZE:
+  case G_CONSTANT_FOLD_BARRIER: {
+    bool IsFP = usedByFP(MI.getOperand(0).getReg(), MRI);
+    if (!IsFP && NumOperands > 1 && MI.getOperand(1).isReg())
+      IsFP = definedByFP(MI.getOperand(1).getReg(), MRI);
+    OperandsMapping =
+        &Alpha::ValueMappings[IsFP ? Alpha::FPR3OpsIdx : Alpha::GPR3OpsIdx];
+    if (NumOperands > 1)
+      OperandsMapping = getOperandsMapping(
+          {&Alpha::ValueMappings[IsFP ? Alpha::FPR3OpsIdx : Alpha::GPR3OpsIdx],
+           &Alpha::ValueMappings[IsFP ? Alpha::FPR3OpsIdx
+                                      : Alpha::GPR3OpsIdx]});
+    else
+      OperandsMapping =
+          getOperandsMapping({&Alpha::ValueMappings[IsFP ? Alpha::FPR3OpsIdx
+                                                         : Alpha::GPR3OpsIdx]});
+    break;
+  }
+  // The ordering carries no register.
+  case G_FENCE:
+    OperandsMapping = getOperandsMapping({nullptr, nullptr});
+    break;
+  // The marker at the head of a block an invoke may throw out of.  It has no
+  // operands, so the mapping named above is never consulted -- but one has to
+  // be returned all the same, because an opcode left without a mapping fails
+  // the whole function, which is what sent every function with a C++ exception
+  // edge to the SelectionDAG path.
+  case G_INVOKE_REGION_START:
     break;
   default:
     return getInvalidInstructionMapping();
