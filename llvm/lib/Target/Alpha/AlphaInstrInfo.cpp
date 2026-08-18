@@ -431,6 +431,13 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
 
 bool llvm::hasSoftwareCompletion(const MachineInstr &MI,
                                  const AlphaSubtarget &STI) {
+  switch (MI.getOpcode()) {
+  case Alpha::CVTST_S:
+  case Alpha::CVTTQ_SVID:
+    return true;
+  default:
+    break;
+  }
   unsigned TrapClass = MI.getDesc().TSFlags & Alpha::TrapClassMask;
   if (!TrapClass)
     return false;
