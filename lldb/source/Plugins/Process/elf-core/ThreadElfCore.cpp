@@ -24,6 +24,7 @@
 #include "Register/FreeBSD/RegisterInfoFreeBSD_i386.h"
 #include "Register/FreeBSD/RegisterInfoFreeBSD_powerpc.h"
 #include "Register/FreeBSD/RegisterInfoFreeBSD_x86_64.h"
+#include "Register/Linux/RegisterInfoLinux_alpha.h"
 #include "Register/Linux/RegisterInfoLinux_i386.h"
 #include "Register/Linux/RegisterInfoLinux_s390x.h"
 #include "Register/Linux/RegisterInfoLinux_x86_64.h"
@@ -31,6 +32,7 @@
 #include "Register/NetBSD/RegisterInfoNetBSD_x86_64.h"
 #include "Register/OpenBSD/RegisterInfoOpenBSD_i386.h"
 #include "Register/OpenBSD/RegisterInfoOpenBSD_x86_64.h"
+#include "RegisterContextELFCore_alpha.h"
 #include "RegisterContextELFCore_arm.h"
 #include "RegisterContextELFCore_arm64.h"
 #include "RegisterContextELFCore_loongarch64.h"
@@ -133,6 +135,9 @@ ThreadElfCore::CreateRegisterContextForFrame(StackFrame *frame) {
       switch (arch.GetMachine()) {
       case llvm::Triple::aarch64:
         break;
+      case llvm::Triple::alpha:
+        reg_interface = new RegisterInfoLinux_alpha(arch);
+        break;
       case llvm::Triple::ppc64le:
         reg_interface = new RegisterInfo_ppc64le(arch);
         break;
@@ -190,6 +195,10 @@ ThreadElfCore::CreateRegisterContextForFrame(StackFrame *frame) {
     case llvm::Triple::aarch64:
       m_thread_reg_ctx_sp = RegisterContextELFCore_arm64::Create(
           *this, arch, m_gpregset_data, m_notes);
+      break;
+    case llvm::Triple::alpha:
+      m_thread_reg_ctx_sp = std::make_shared<RegisterContextELFCore_alpha>(
+          *this, reg_interface, m_gpregset_data, m_notes);
       break;
     case llvm::Triple::arm:
       m_thread_reg_ctx_sp = std::make_shared<RegisterContextELFCore_arm>(
