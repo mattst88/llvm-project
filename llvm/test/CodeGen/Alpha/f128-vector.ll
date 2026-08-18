@@ -37,6 +37,27 @@ define void @strict_add(ptr %p, ptr %q) strictfp {
   ret void
 }
 
+define <2 x i64> @cmp_sext(ptr %p, ptr %q) {
+; CHECK-LABEL: cmp_sext:
+; CHECK:         _OtsLssX($29)
+; CHECK-COUNT-2: jsr
+  %a = load <2 x fp128>, ptr %p
+  %b = load <2 x fp128>, ptr %q
+  %c = fcmp olt <2 x fp128> %a, %b
+  %d = sext <2 x i1> %c to <2 x i64>
+  ret <2 x i64> %d
+}
+
+define <2 x i1> @cmp_uno(ptr %p, ptr %q) {
+; CHECK-LABEL: cmp_uno:
+; CHECK:         _Ots{{[A-Za-z]+}}($29)
+; CHECK-COUNT-2: jsr
+  %a = load <2 x fp128>, ptr %p
+  %b = load <2 x fp128>, ptr %q
+  %c = fcmp uno <2 x fp128> %a, %b
+  ret <2 x i1> %c
+}
+
 define void @ext(ptr %p, <2 x double> %a) {
 ; CHECK-LABEL: ext:
 ; CHECK:         _OtsConvertFloatTX($29)
@@ -71,6 +92,14 @@ define void @from_int(ptr %p, <3 x i32> %a) {
   %c = sitofp <3 x i32> %a to <3 x fp128>
   store <3 x fp128> %c, ptr %p
   ret void
+}
+
+define <2 x i32> @to_int_sat(ptr %p) {
+; CHECK-LABEL: to_int_sat:
+; CHECK:         _OtsCvtXQ
+  %a = load <2 x fp128>, ptr %p
+  %c = call <2 x i32> @llvm.fptosi.sat.v2i32.v2f128(<2 x fp128> %a)
+  ret <2 x i32> %c
 }
 
 define <2 x i32> @frexp(ptr %p) {
