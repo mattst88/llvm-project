@@ -256,6 +256,14 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .unsupportedIf(NoFPRegs)
       .libcall();
 
+  // A register variable is a copy to or from the physical register, which
+  // getRegisterByName checks is out of the allocator's reach.  Only an integer
+  // register can be reserved, so the value is a quadword; SelectionDAG rejects
+  // any other width as an illegal type, and so does this.
+  getActionDefinitionsBuilder({G_READ_REGISTER, G_WRITE_REGISTER})
+      .lowerFor({s64})
+      .unsupported();
+
   // A fence is one instruction whatever it orders.
   getActionDefinitionsBuilder(G_FENCE).alwaysLegal();
 
