@@ -102,7 +102,20 @@ static bool isFPOpcode(unsigned Opc) {
   case TargetOpcode::G_FCONSTANT:
   case TargetOpcode::G_FPEXT:
   case TargetOpcode::G_FPTRUNC:
+  case TargetOpcode::G_FSQRT:
+  case TargetOpcode::G_FMA:
+  case TargetOpcode::G_FREM:
+  case TargetOpcode::G_FCOPYSIGN:
+  case TargetOpcode::G_FMINNUM:
+  case TargetOpcode::G_FMAXNUM:
     return true;
+  // G_FCMP, G_SITOFP, G_FPTOSI, G_UITOFP, G_FPTOUI and G_SELECT are absent on
+  // purpose.  This asks whether every register an opcode touches is floating,
+  // which is what makes it usable for both the value a load defines and the
+  // value a store uses.  Those six have one end in each bank -- a compare
+  // answers in an integer register, a conversion has an integer on one side --
+  // and G_SELECT follows the type of what it chooses between.  getInstrMapping
+  // names their operands one at a time instead.
   default:
     return false;
   }
@@ -310,6 +323,13 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
   case G_FCONSTANT:
     OperandsMapping =
         getOperandsMapping({&Alpha::ValueMappings[Alpha::FPR3OpsIdx], nullptr});
+    break;
+  // All-floating operations.
+  case G_FNEG:
+  case G_FABS:
+  case G_FSQRT:
+  case G_FCOPYSIGN:
+    OperandsMapping = &Alpha::ValueMappings[Alpha::FPR3OpsIdx];
     break;
   // A bitcast is the one operation whose two ends may sit in different banks,
   // which is the whole reason it exists here.

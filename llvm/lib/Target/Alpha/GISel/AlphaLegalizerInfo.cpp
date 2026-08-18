@@ -196,6 +196,66 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // legal for a selector that has no case for it.
   getActionDefinitionsBuilder(G_BITCAST).legalFor({{s64, s64}}).unsupported();
 
+  // cpys and cpysn set the sign bit of a copy, so these are single
+  // instructions rather than the mask-and-or lowering would give.
+  getActionDefinitionsBuilder({G_FNEG, G_FABS})
+      .unsupportedIf(NoFPRegs)
+      .legalFor({s32, s64});
+  // cpys takes the sign from one register and the rest from another, so both
+  // operands are named.
+  getActionDefinitionsBuilder(G_FCOPYSIGN)
+      .unsupportedIf(NoFPRegs)
+      .legalFor({{s32, s32}, {s64, s64}})
+      .lower();
+
+  // sqrts and sqrtt are FIX instructions; everything else is a libcall.
+  getActionDefinitionsBuilder(G_FSQRT)
+      .unsupportedIf(NoFPRegs)
+      .legalFor(ST.hasFIX(), {s32, s64})
+      .libcall();
+  getActionDefinitionsBuilder({G_FMA,
+                               G_FREM,
+                               G_FPOW,
+                               G_FEXP,
+                               G_FEXP2,
+                               G_FEXP10,
+                               G_FLOG,
+                               G_FLOG2,
+                               G_FLOG10,
+                               G_FSIN,
+                               G_FCOS,
+                               G_FTAN,
+                               G_FASIN,
+                               G_FACOS,
+                               G_FATAN,
+                               G_FATAN2,
+                               G_FSINH,
+                               G_FCOSH,
+                               G_FTANH,
+                               G_FCEIL,
+                               G_FFLOOR,
+                               G_FRINT,
+                               G_FNEARBYINT,
+                               G_INTRINSIC_TRUNC,
+                               G_INTRINSIC_ROUND,
+                               G_INTRINSIC_ROUNDEVEN,
+                               G_FMODF})
+      .unsupportedIf(NoFPRegs)
+      .libcall();
+  getActionDefinitionsBuilder({G_FMINNUM, G_FMAXNUM})
+      .unsupportedIf(NoFPRegs)
+      .libcall();
+  // No instruction rounds to an integer in the current mode either; cvttq
+  // chops.  The exponent of powi and ldexp is an int, sign-extended for the
+  // call.
+  getActionDefinitionsBuilder(
+      {G_LROUND, G_LLROUND, G_INTRINSIC_LRINT, G_INTRINSIC_LLRINT})
+      .unsupportedIf(NoFPRegs)
+      .libcall();
+  getActionDefinitionsBuilder({G_FPOWI, G_FLDEXP})
+      .unsupportedIf(NoFPRegs)
+      .libcall();
+
   verify(*ST.getInstrInfo());
 }
 // This is LowerVASTART, field for field.  The va_list is gcc's
