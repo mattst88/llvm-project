@@ -12,6 +12,7 @@ llvm_tablegen(AlphaGenAsmMatcher.inc -gen-asm-matcher)
 llvm_tablegen(AlphaGenRegisterInfo.inc -gen-register-info)
 llvm_tablegen(AlphaGenSDNodeInfo.inc -gen-sd-node-info)
 llvm_tablegen(AlphaGenSubtargetInfo.inc -gen-subtarget)
+llvm_tablegen(AlphaGenGlobalISel.inc -gen-global-isel)
 llvm_tablegen(AlphaGenRegisterBank.inc -gen-register-bank)
 
 add_public_tablegen_target(AlphaCommonTableGen)
@@ -33,6 +34,7 @@ add_llvm_target(AlphaCodeGen
   AlphaVerifyInvariants.cpp
   AlphaZeroUndefFP.cpp
   GISel/AlphaCallLowering.cpp
+  GISel/AlphaInstructionSelector.cpp
   GISel/AlphaLegalizerInfo.cpp
   GISel/AlphaRegisterBankInfo.cpp
 

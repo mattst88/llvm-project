@@ -72,6 +72,12 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .legalFor({{p0, s64}, {s64, p0}});
 
   getActionDefinitionsBuilder({G_LOAD, G_STORE})
+      // The s32 entry is what lets a float stay in the floating-point bank: a
+      // register is a quadword, so an integer load widens to s64, but lds and
+      // sts move a 32-bit float directly and convert the S_floating format on
+      // the way.  Without it every float load widened to s64, landed in a
+      // general register and had to reach $f0 through the stack.
+      //
       // The fourth field is the alignment, in bits, at or above which the
       // access is legal, and it must be the natural one.  Naming 8 -- one byte
       // -- would declare a quadword load from a one-byte-aligned address legal,
@@ -84,6 +90,7 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
                                  {s64, p0, s16, 16},
                                  {s64, p0, s32, 32},
                                  {s64, p0, s64, 64},
+                                 {s32, p0, s32, 32},
                                  {p0, p0, s64, 64}})
       // What is left is a misaligned access, and it goes to the SelectionDAG
       // path whole rather than to `.lower()`, which would split it into byte

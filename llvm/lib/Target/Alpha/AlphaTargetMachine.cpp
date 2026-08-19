@@ -12,6 +12,10 @@
 #include "AlphaTargetObjectFile.h"
 #include "AlphaTargetTransformInfo.h"
 #include "TargetInfo/AlphaTargetInfo.h"
+#include "llvm/CodeGen/GlobalISel/IRTranslator.h"
+#include "llvm/CodeGen/GlobalISel/InstructionSelect.h"
+#include "llvm/CodeGen/GlobalISel/Legalizer.h"
+#include "llvm/CodeGen/GlobalISel/RegBankSelect.h"
 #include "llvm/CodeGen/MIRParser/MIParser.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
@@ -22,7 +26,10 @@ using namespace llvm;
 
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   RegisterTargetMachine<AlphaTargetMachine> X(getTheAlphaTarget());
+  // The GlobalISel passes this target's pass config adds have to be registered
+  // before anything can require them.
   PassRegistry &PR = *PassRegistry::getPassRegistry();
+  initializeGlobalISel(PR);
   initializeAlphaAsmPrinterPass(PR);
   initializeAlphaDAGToDAGISelLegacyPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
@@ -163,6 +170,10 @@ public:
 
   void addIRPasses() override;
   bool addInstSelector() override;
+  bool addIRTranslator() override;
+  bool addLegalizeMachineIR() override;
+  bool addRegBankSelect() override;
+  bool addGlobalInstructionSelect() override;
   bool addILPOpts() override;
   void addPreRegAlloc() override;
   void addPreEmitPass() override;
@@ -222,6 +233,26 @@ void AlphaPassConfig::addPreEmitPass2() {
 
 bool AlphaPassConfig::addInstSelector() {
   addPass(createAlphaISelDag(getAlphaTargetMachine(), getOptLevel()));
+  return false;
+}
+
+bool AlphaPassConfig::addIRTranslator() {
+  addPass(new IRTranslatorLegacy(getOptLevel()));
+  return false;
+}
+
+bool AlphaPassConfig::addLegalizeMachineIR() {
+  addPass(new LegalizerLegacy());
+  return false;
+}
+
+bool AlphaPassConfig::addRegBankSelect() {
+  addPass(new RegBankSelectLegacy());
+  return false;
+}
+
+bool AlphaPassConfig::addGlobalInstructionSelect() {
+  addPass(new InstructionSelectLegacy(getOptLevel()));
   return false;
 }
 
