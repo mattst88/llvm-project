@@ -103,6 +103,26 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   for (auto VT : {MVT::f32, MVT::f64})
     setOperationAction(ISD::FSQRT, VT, STI.hasFIX() ? Legal : Expand);
 
+  // Alpha has no instructions for these; expand them (to libcalls such as sin,
+  // pow, floor, fmod and fma, or to compare/select sequences for min/max).
+  for (auto VT : {MVT::f32, MVT::f64})
+    for (auto Op :
+         {ISD::FSIN,       ISD::FCOS,    ISD::FSINCOS,    ISD::FTAN,
+          ISD::FPOW,       ISD::FPOWI,   ISD::FEXP,       ISD::FEXP2,
+          ISD::FEXP10,     ISD::FLOG,    ISD::FLOG2,      ISD::FLOG10,
+          ISD::FFLOOR,     ISD::FCEIL,   ISD::FTRUNC,     ISD::FRINT,
+          ISD::FNEARBYINT, ISD::FROUND,  ISD::FROUNDEVEN, ISD::FMA,
+          ISD::FREM,       ISD::FMINNUM, ISD::FMAXNUM,    ISD::FMINIMUM,
+          ISD::FMAXIMUM})
+      setOperationAction(Op, VT, Expand);
+
+  // Except that the signed-zero test in the f32 fminimum and fmaximum
+  // expansion reinterprets the operand as an i32, which does not exist here.
+  // A float register holds its value in T format anyway, so do the f64
+  // operation on the widened operands and narrow the result, which is exact.
+  for (auto Op : {ISD::FMINIMUM, ISD::FMAXIMUM})
+    setOperationAction(Op, MVT::f32, Custom);
+
   // Only the ordered floating-point comparisons have direct instructions; the
   // rest are expanded into combinations of them.  SETNE belongs here too: the
   // NaN-agnostic codes otherwise map straight onto cmpteq/cmptlt/cmptle, but
@@ -154,6 +174,15 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
       return DAG.getNode(ISD::MEMBARRIER, SDLoc(Op), MVT::Other,
                          Op.getOperand(0));
     return Op;
+  case ISD::FMINIMUM:
+  case ISD::FMAXIMUM: {
+    SDLoc DL(Op);
+    SDValue LHS = DAG.getNode(ISD::FP_EXTEND, DL, MVT::f64, Op.getOperand(0));
+    SDValue RHS = DAG.getNode(ISD::FP_EXTEND, DL, MVT::f64, Op.getOperand(1));
+    SDValue R =
+        DAG.getNode(Op.getOpcode(), DL, MVT::f64, LHS, RHS, Op->getFlags());
+    return DAG.getFPExtendOrRound(R, DL, MVT::f32);
+  }
   case ISD::GlobalAddress:
     return LowerGlobalAddress(Op, DAG);
   case ISD::ConstantPool:
