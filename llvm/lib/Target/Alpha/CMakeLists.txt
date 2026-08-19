@@ -24,6 +24,7 @@ add_llvm_target(AlphaCodeGen
   AlphaISelLowering.cpp
   AlphaRegisterInfo.cpp
   AlphaSelectionDAGInfo.cpp
+  AlphaSoftwareCompletion.cpp
   AlphaSubtarget.cpp
   AlphaTargetMachine.cpp
   AlphaVerifyInvariants.cpp

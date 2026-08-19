@@ -428,3 +428,16 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
 
   return bundleExpansion(MBB, MI, First, End);
 }
+
+bool llvm::hasSoftwareCompletion(const MachineInstr &MI,
+                                 const AlphaSubtarget &STI) {
+  unsigned TrapClass = MI.getDesc().TSFlags & Alpha::TrapClassMask;
+  if (!TrapClass)
+    return false;
+  // An instruction that came from inline assembly's parser never reaches here
+  // as a MachineInstr, so the qualifier is always the subtarget's.
+  return Alpha::getFPTrapSuffix(TrapClass, STI.hasIEEE(),
+                                STI.hasFeature(Alpha::FeatureIEEEInexact),
+                                STI.hasFeature(Alpha::FeatureFPTrapU))
+      .starts_with("s");
+}
