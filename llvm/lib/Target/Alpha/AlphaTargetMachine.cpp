@@ -58,8 +58,13 @@ AlphaTargetMachine::AlphaTargetMachine(const Target &T, const Triple &TT,
   // target and llc has no flag for it at all, so without this the pass can
   // never run.  setSupportsDefaultOutlining then confines it to the functions
   // shouldOutlineFromFunctionByDefault permits, which is the minsize ones.
-  this->Options.EnableMachineOutliner = true;
+  setMachineOutliner(true);
   setSupportsDefaultOutlining(true);
+  // GlobalISel does not cover everything the SelectionDAG path does.  The
+  // legalizer marks what is missing unsupported, to hand such a function to
+  // that path.  That is a fallback rather than an error only if abort is
+  // disabled.
+  setGlobalISelAbort(GlobalISelAbortMode::DisableWithDiag);
   initAsmInfo();
 }
 
