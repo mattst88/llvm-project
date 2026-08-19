@@ -32,15 +32,26 @@ void AlphaInstPrinter::printInst(const MCInst *MI, uint64_t Address,
   // qualifiers into its mnemonic (addt -> addt/su, addt/sud with dynamic
   // rounding, cvttq/c -> cvttq/svc).
   unsigned TrapClass = MII.get(MI->getOpcode()).TSFlags & Alpha::TrapClassMask;
-  std::string Suffix =
-      Alpha::getFPTrapSuffix(TrapClass, STI.hasFeature(Alpha::FeatureIEEE),
-                             STI.hasFeature(Alpha::FeatureIEEEInexact),
-                             STI.hasFeature(Alpha::FeatureFPTrapU))
-          .str();
-  // Only a class that takes the ambient rounding mode gets it; float-to-
-  // integer keeps whatever its own encoding says.
-  unsigned RM =
-      Alpha::fpRounds(TrapClass) ? getFPRoundMode(STI) : Alpha::FPRoundNormal;
+  std::string Suffix;
+  unsigned RM = Alpha::FPRoundNormal;
+  if (Alpha::hasFPQual(MI->getFlags())) {
+    // What was written, or what the bits say.  Printing anything else would
+    // contradict the encoding this instruction already has.
+    Suffix = Alpha::getFPTrapSpelling(Alpha::fpQualTrapBits(MI->getFlags()),
+                                      /*IsIntOverflow=*/TrapClass == 3)
+                 .str();
+    RM = Alpha::fpQualRoundMode(MI->getFlags());
+  } else {
+    Suffix =
+        Alpha::getFPTrapSuffix(TrapClass, STI.hasFeature(Alpha::FeatureIEEE),
+                               STI.hasFeature(Alpha::FeatureIEEEInexact),
+                               STI.hasFeature(Alpha::FeatureFPTrapU))
+            .str();
+    // Only a class that takes the ambient rounding mode gets it; float-to-
+    // integer keeps whatever its own encoding says.
+    RM =
+        Alpha::fpRounds(TrapClass) ? getFPRoundMode(STI) : Alpha::FPRoundNormal;
+  }
   if (Alpha::fpTakesWrittenRound(TrapClass))
     Suffix += Alpha::getFPRoundSuffix(RM).str();
   if (!Suffix.empty()) {

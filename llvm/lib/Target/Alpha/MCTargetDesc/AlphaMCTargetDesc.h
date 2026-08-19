@@ -108,11 +108,54 @@ inline unsigned getFPRoundFuncBits(unsigned Mode) {
   }
 }
 
+// The qualifier a floating-point instruction carries, held in the MCInst's
+// flags.  An instruction that came from an assembly file or from the
+// disassembler knows its own qualifier -- whatever was written, or whatever the
+// bits say -- and Present marks that.  One built by codegen does not, and the
+// encoder and printer then derive it from the subtarget, which is where the
+// -mieee and -mfp-rounding-mode policy belongs.
 // The trap class an FP instruction carries in the low four bits of its
 // TSFlags; 0 for one that takes no qualifier.  See TrapClass in
 // AlphaInstrFormats.td.
 enum : unsigned { TrapClassMask = 0x7 };
 
+enum : unsigned {
+  FPQualTrapMask = 0x7ff,
+  FPQualRoundShift = 11,
+  FPQualRoundMask = 0x3,
+  FPQualPresent = 1u << 13,
+};
+
+inline unsigned encodeFPQual(unsigned TrapBits, unsigned RoundMode) {
+  return FPQualPresent | (TrapBits & FPQualTrapMask) |
+         ((RoundMode & FPQualRoundMask) << FPQualRoundShift);
+}
+inline bool hasFPQual(unsigned Flags) { return Flags & FPQualPresent; }
+inline unsigned fpQualTrapBits(unsigned Flags) {
+  return Flags & FPQualTrapMask;
+}
+inline FPRoundMode fpQualRoundMode(unsigned Flags) {
+  return static_cast<FPRoundMode>((Flags >> FPQualRoundShift) &
+                                  FPQualRoundMask);
+}
+
+// The spelling of a trap qualifier from its function bits.  The v forms differ
+// from the u forms only in which instruction carries them, so the caller says
+// which family it wants.
+inline StringRef getFPTrapSpelling(unsigned Bits, bool IsIntOverflow) {
+  switch (Bits) {
+  case 0x400:
+    return "s";
+  case 0x100:
+    return IsIntOverflow ? "v" : "u";
+  case 0x500:
+    return IsIntOverflow ? "sv" : "su";
+  case 0x700:
+    return IsIntOverflow ? "svi" : "sui";
+  default:
+    return StringRef();
+  }
+}
 } // namespace Alpha
 
 class Target;
