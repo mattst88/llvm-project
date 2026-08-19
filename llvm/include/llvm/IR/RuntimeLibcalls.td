@@ -62,6 +62,7 @@ def IsEABI5 : LibcallPredicate<[{EABIVersion == EABI::EABI5}]>;
 def IsLongDoubleF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::IEEEquad}]>;
 def IsLongDoubleX87 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::X87DoubleExtended}]>;
 
+def IsAlpha : LibcallPredicate<[{TT.getArch() == Triple::alpha}]>;
 def IsAMDGPU : LibcallPredicate<[{TT.isAMDGPU()}]>;
 def IsARM : LibcallPredicate<[{TT.isARM()}]>;
 def IsThumb : LibcallPredicate<[{TT.isThumb()}]>;
@@ -2301,6 +2302,17 @@ def WindowsARM64ECSystemLibrary
                                               isWindowsMSVCEnvironment>,
                                 __chkstk_arm64ec,
                                 ExceptionModelCallsArm64EC)>;
+
+//===----------------------------------------------------------------------===//
+// Alpha Runtime Libcalls
+//===----------------------------------------------------------------------===//
+
+def isAlpha : RuntimeLibcallAvailability<(all_of IsAlpha)>;
+
+def AlphaSystemLibrary
+    : SystemRuntimeLibrary<isAlpha,
+      (add DefaultRuntimeLibcallImpls, Int128RTLibcalls,
+           DefaultStackProtector, DefaultSafeStackGlobals)>;
 
 //===----------------------------------------------------------------------===//
 // AMDGPU Runtime Libcalls
