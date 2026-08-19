@@ -29,6 +29,16 @@
 
 using namespace llvm;
 
+Alpha::FPRoundMode llvm::getFPRoundMode(const MCSubtargetInfo &STI) {
+  if (STI.hasFeature(Alpha::FeatureFPRoundChopped))
+    return Alpha::FPRoundChopped;
+  if (STI.hasFeature(Alpha::FeatureFPRoundMinus))
+    return Alpha::FPRoundMinus;
+  if (STI.hasFeature(Alpha::FeatureFPRoundDynamic))
+    return Alpha::FPRoundDynamic;
+  return Alpha::FPRoundNormal;
+}
+
 // V32 = (Hi << 16) + Lo with Lo sign-extended, so Hi lies in [-0x8000,
 // 0x8000].  The +0x8000 case does not fit ldah's signed field and is emitted as
 // two ldah of 0x4000.  A value of zero still emits `lda 0`: the sequence is

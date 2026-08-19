@@ -18,6 +18,7 @@
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCRegisterInfo.h"
+#include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/MathExtras.h"
@@ -270,6 +271,20 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
     break;
   }
   uint32_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
+  // Set a floating-point instruction's trap-mode and rounding-mode qualifiers
+  // in its function field, as -mieee and -mfp-rounding-mode ask.
+  if (unsigned TrapClass =
+          MCII.get(MI.getOpcode()).TSFlags & Alpha::TrapClassMask) {
+    unsigned TrapBits = Alpha::getFPTrapFuncBits(
+        Alpha::getFPTrapSuffix(TrapClass, STI.hasFeature(Alpha::FeatureIEEE),
+                               STI.hasFeature(Alpha::FeatureIEEEInexact),
+                               STI.hasFeature(Alpha::FeatureFPTrapU)));
+    unsigned RM = Alpha::fpRounds(TrapClass) ? getFPRoundMode(STI)
+                                             : Alpha::FPRoundNormal;
+    Bits |= TrapBits << 5;
+    if (Alpha::fpTakesWrittenRound(TrapClass) && RM != Alpha::FPRoundNormal)
+      Bits = (Bits & ~(0xc0u << 5)) | (Alpha::getFPRoundFuncBits(RM) << 5);
+  }
   support::endian::write(CB, Bits, llvm::endianness::little);
 }
 
