@@ -6,6 +6,9 @@
 	.ent
 # CHECK: [[#@LINE-1]]:6: error: expected symbol name after .ent
 
+	.align 99
+# CHECK: [[#@LINE-1]]:9: error: alignment must be between 0 and 31
+
 	ldq $1, 0(5)
 # CHECK: [[#@LINE-1]]:12: error: expected base register
 
