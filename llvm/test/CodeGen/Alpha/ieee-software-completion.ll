@@ -2,6 +2,8 @@
 ; RUN:   | FileCheck %s --check-prefixes=SU,SU-OPT
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -mattr=+ieee -O0 < %s \
 ; RUN:   | FileCheck %s --check-prefixes=SU,SU-O0
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -mattr=+ieee \
+; RUN:     -global-isel < %s | FileCheck %s --check-prefixes=SU,SU-OPT
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 < %s \
 ; RUN:   | FileCheck %s --check-prefix=PLAIN
 
