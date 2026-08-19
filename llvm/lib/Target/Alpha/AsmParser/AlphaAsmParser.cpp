@@ -318,6 +318,29 @@ ParseStatus AlphaAsmParser::parseDirective(AsmToken DirectiveID) {
       }
     }
   }
+
+  // ECOFF/OSF procedure-descriptor directives (.ent/.end/.frame/.prologue/
+  // .mask/.fmask) carry hand-written-assembly bookkeeping that the ELF object
+  // does not need.  Accept and ignore them.  .end in particular must be caught
+  // here, ahead of the generic directive that would otherwise stop assembly.
+  StringRef ID = DirectiveID.getIdentifier();
+  if (ID == ".ent" || ID == ".end" || ID == ".frame" || ID == ".prologue" ||
+      ID == ".mask" || ID == ".fmask" || ID == ".usepv") {
+    getParser().eatToEndOfStatement();
+    return ParseStatus::Success;
+  }
+  // `.eflag <n>` sets flag bits in the ECOFF procedure descriptor; the asm
+  // printer emits `.eflag 48' for -mieee-conformant, so the integrated
+  // assembler has to read back what it writes.  The ELF object carries no
+  // procedure descriptor for the bits to land in, so they are accepted and
+  // dropped, as GNU as does for an ELF target.
+  if (ID == ".eflag") {
+    int64_t Flags;
+    if (getParser().parseAbsoluteExpression(Flags))
+      return ParseStatus::Failure;
+    getParser().eatToEndOfStatement();
+    return ParseStatus::Success;
+  }
   return ParseStatus::NoMatch;
 }
 
