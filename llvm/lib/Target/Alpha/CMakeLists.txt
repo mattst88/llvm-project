@@ -11,6 +11,7 @@ tablegen(LLVM AlphaGenDisassemblerTables.inc -gen-disassembler)
 tablegen(LLVM AlphaGenAsmMatcher.inc -gen-asm-matcher)
 tablegen(LLVM AlphaGenRegisterInfo.inc -gen-register-info)
 tablegen(LLVM AlphaGenSubtargetInfo.inc -gen-subtarget)
+tablegen(LLVM AlphaGenRegisterBank.inc -gen-register-bank)
 
 add_public_tablegen_target(AlphaCommonTableGen)
 
@@ -28,6 +29,7 @@ add_llvm_target(AlphaCodeGen
   AlphaTargetObjectFile.cpp
   AlphaTrapBarriers.cpp
   AlphaVerifyInvariants.cpp
+  GISel/AlphaRegisterBankInfo.cpp
 
   LINK_COMPONENTS
   AlphaDesc
@@ -36,6 +38,7 @@ add_llvm_target(AlphaCodeGen
   CodeGen
   CodeGenTypes
   Core
+  GlobalISel
   MC
   SelectionDAG
   Support
