@@ -68,7 +68,9 @@ public:
         {"fixup_alpha_literal", 0, 16, 0},
         {"fixup_alpha_gprelhigh", 0, 16, 0},
         {"fixup_alpha_gprellow", 0, 16, 0},
+        {"fixup_alpha_gprel16", 0, 16, 0},
         {"fixup_alpha_gpdisp", 0, 16, 0},
+        {"fixup_alpha_gprel32", 0, 32, 0},
     };
     // Infos is indexed positionally by Kind - FirstTargetFixupKind, so its
     // rows stay in the order of enum Fixups in AlphaFixupKinds.h.
@@ -92,6 +94,7 @@ public:
     bool AlwaysReloc = Kind == MCFixupKind(Alpha::fixup_alpha_literal) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_gprelhigh) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_gprellow) ||
+                       Kind == MCFixupKind(Alpha::fixup_alpha_gprel16) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_gpdisp);
     maybeAddReloc(F, Fixup, Target, Value, AlwaysReloc ? false : IsResolved);
     if (mc::isRelocation(Kind) || AlwaysReloc)

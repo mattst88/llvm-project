@@ -31,11 +31,15 @@ protected:
                         bool IsPCRel) const override {
     switch (unsigned(Fixup.getKind())) {
     case FK_Data_4:
+      if (Target.getSpecifier() == Alpha::fixup_alpha_gprel32)
+        return ELF::R_ALPHA_GPREL32;
       return IsPCRel ? ELF::R_ALPHA_SREL32 : ELF::R_ALPHA_REFLONG;
     case FK_Data_8:
       return IsPCRel ? ELF::R_ALPHA_SREL64 : ELF::R_ALPHA_REFQUAD;
     case Alpha::fixup_alpha_braddr:
       return ELF::R_ALPHA_BRADDR;
+    case Alpha::fixup_alpha_gprel32:
+      return ELF::R_ALPHA_GPREL32;
     case Alpha::fixup_alpha_literal:
       return ELF::R_ALPHA_LITERAL;
     case Alpha::fixup_alpha_gprelhigh:
@@ -44,6 +48,8 @@ protected:
       return ELF::R_ALPHA_GPRELLOW;
     case Alpha::fixup_alpha_gpdisp:
       return ELF::R_ALPHA_GPDISP;
+    case Alpha::fixup_alpha_gprel16:
+      return ELF::R_ALPHA_GPREL16;
     default:
       reportError(Fixup.getLoc(), "unsupported relocation type");
       return ELF::R_ALPHA_NONE;
@@ -54,8 +60,6 @@ protected:
     // The GOT/GP-relative relocations reference the symbol itself.
     switch (Type) {
     case ELF::R_ALPHA_LITERAL:
-    case ELF::R_ALPHA_GPRELHIGH:
-    case ELF::R_ALPHA_GPRELLOW:
       return true;
     default:
       return false;
