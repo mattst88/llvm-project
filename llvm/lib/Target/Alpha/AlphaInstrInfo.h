@@ -99,6 +99,15 @@ int64_t emitHighDisp(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
                      Register Scratch, Register Base, int64_t Offset,
                      MachineInstr::MIFlag Flag = MachineInstr::NoFlags);
 
+// Whether MI is a floating-point instruction the operating system may have to
+// complete in software: one emitted with an /s trap qualifier, which -mieee
+// gives every trapping operate and compare, or cvtst/s, which is the /s form
+// under its own mnemonic.  The completion handler re-executes such an
+// instruction from its input registers after the hardware has already written
+// the destination, so its destination must not be one of its sources (the
+// Architecture Handbook's trap shadow rules, 4.7.7.3.1).
+bool hasSoftwareCompletion(const MachineInstr &MI, const AlphaSubtarget &STI);
+
 } // end namespace llvm
 
 #endif // LLVM_LIB_TARGET_ALPHA_ALPHAINSTRINFO_H

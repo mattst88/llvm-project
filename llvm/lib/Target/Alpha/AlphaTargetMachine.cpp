@@ -20,6 +20,7 @@ using namespace llvm;
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   RegisterTargetMachine<AlphaTargetMachine> X(getTheAlphaTarget());
   PassRegistry &PR = *PassRegistry::getPassRegistry();
+  initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
   initializeAlphaVerifyInvariantsPass(PR);
 }
@@ -85,6 +86,7 @@ public:
 
   void addIRPasses() override;
   bool addInstSelector() override;
+  void addPreRegAlloc() override;
   void addPreEmitPass2() override;
 };
 } // end anonymous namespace
@@ -93,6 +95,12 @@ void AlphaPassConfig::addIRPasses() {
   // Expand atomic operations (inserting the memory barriers this target uses).
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
+}
+
+void AlphaPassConfig::addPreRegAlloc() {
+  // Keep the destination of each instruction the OS may complete in software
+  // off its inputs.  This is a correctness constraint, so it runs at -O0 too.
+  addPass(createAlphaSoftwareCompletion());
 }
 
 void AlphaPassConfig::addPreEmitPass2() {

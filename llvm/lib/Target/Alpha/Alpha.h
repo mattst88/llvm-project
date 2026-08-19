@@ -23,6 +23,8 @@ class AlphaTargetMachine;
 class FunctionPass;
 class PassRegistry;
 
+FunctionPass *createAlphaSoftwareCompletion();
+void initializeAlphaSoftwareCompletionPass(PassRegistry &);
 FunctionPass *createAlphaExpandAtomicPseudo();
 void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
 FunctionPass *createAlphaVerifyInvariants();

@@ -328,27 +328,9 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     Register Addr = MI.getOperand(5).getReg();
     int64_t Bytes = MI.getOperand(6).getImm();
 
-    unsigned InsL, InsH, MskL, MskH;
-    switch (Bytes) {
-    case 2:
-      InsL = Alpha::INSWL;
-      InsH = Alpha::INSWH;
-      MskL = Alpha::MSKWL;
-      MskH = Alpha::MSKWH;
-      break;
-    case 4:
-      InsL = Alpha::INSLL;
-      InsH = Alpha::INSLH;
-      MskL = Alpha::MSKLL;
-      MskH = Alpha::MSKLH;
-      break;
-    default:
-      InsL = Alpha::INSQL;
-      InsH = Alpha::INSQH;
-      MskL = Alpha::MSKQL;
-      MskH = Alpha::MSKQH;
-      break;
-    }
+    Alpha::FieldOps Ops = Alpha::getFieldOps(Bytes);
+    unsigned InsL = Ops.InsL, InsH = Ops.InsH;
+    unsigned MskL = Ops.MskL, MskH = Ops.MskH;
 
     MachineInstrBuilder First = BuildMI(MBB, MI, DL, get(Alpha::LDA), HiAddr)
                                     .addImm(Bytes - 1)
@@ -424,4 +406,17 @@ bool AlphaInstrInfo::isSchedulingBoundary(const MachineInstr &MI,
   if (MI.getOpcode() == Alpha::LDGP)
     return true;
   return TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF);
+}
+
+bool llvm::hasSoftwareCompletion(const MachineInstr &MI,
+                                 const AlphaSubtarget &STI) {
+  unsigned TrapClass = MI.getDesc().TSFlags & Alpha::TrapClassMask;
+  if (!TrapClass)
+    return false;
+  // An instruction that came from inline assembly's parser never reaches here
+  // as a MachineInstr, so the qualifier is always the subtarget's.
+  return Alpha::getFPTrapSuffix(TrapClass, STI.hasIEEE(),
+                                STI.hasFeature(Alpha::FeatureIEEEInexact),
+                                STI.hasFeature(Alpha::FeatureFPTrapU))
+      .starts_with("s");
 }
