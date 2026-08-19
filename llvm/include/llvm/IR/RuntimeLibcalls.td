@@ -83,6 +83,7 @@ def IsLongDoubleX87 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::X
 def IsLongDoubleF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::IEEEquad}]>;
 def IsLongDoublePPCF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::PPCDoubleDouble}]>;
 
+def IsAlpha : LibcallPredicate<[{TT.getArch() == Triple::alpha}]>;
 def IsAMDGPU : LibcallPredicate<[{TT.isAMDGPU()}]>;
 def IsARM : LibcallPredicate<[{TT.isARM()}]>;
 def IsThumb : LibcallPredicate<[{TT.isThumb()}]>;
@@ -4123,6 +4124,17 @@ def WindowsARM64ECSystemLibrary
     : SystemRuntimeLibrary<isWindowsArm64EC,
                            ["compiler-rt", "libatomic", "llvm-client-runtime",
                             "libc", "unwind"]>;
+
+//===----------------------------------------------------------------------===//
+// Alpha Runtime Libcalls
+//===----------------------------------------------------------------------===//
+
+def isAlpha : RuntimeLibcallAvailability<(all_of IsAlpha)>;
+
+def AlphaSystemLibrary
+    : SystemRuntimeLibrary<isAlpha,
+                           ["compiler-rt", "libatomic", "llvm-client-runtime",
+                            "libm", "libc", "unwind", "clang_rt.asan"]>;
 
 //===----------------------------------------------------------------------===//
 // AMDGPU Runtime Libcalls

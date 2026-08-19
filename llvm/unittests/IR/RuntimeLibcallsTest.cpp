@@ -14,6 +14,7 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Type.h"
+#include "llvm/TargetParser/Triple.h"
 #include "gtest/gtest.h"
 using namespace llvm;
 
@@ -306,6 +307,22 @@ TEST(RuntimeLibcallsTest, LibcallForIntrinsic) {
       FunctionType::get(Type::getVoidTy(Ctx), {Type::getInt32Ty(Ctx)}, false);
   EXPECT_EQ(Info::getLibcallForIntrinsic(Intrinsic::sin, NonFPSig),
             RTLIB::UNKNOWN_LIBCALL);
+}
+
+TEST(RuntimeLibcallsTest, AlphaSystemLibrary) {
+  RTLIB::RuntimeLibcallsInfo Info{Triple("alpha-unknown-linux-gnu")};
+
+  // A target with no SystemRuntimeLibrary of its own gets an empty set, and
+  // every operation that needs a libcall then has none to call.  Alpha's entry
+  // is what makes the default libm and compiler-rt routines available to it.
+  EXPECT_TRUE(Info.isAvailable(RTLIB::impl_sin));
+  EXPECT_TRUE(Info.isAvailable(RTLIB::impl_floorf));
+  EXPECT_TRUE(Info.isAvailable(RTLIB::impl_memcpy));
+
+  // The 128-bit integer helpers are asked for separately: Alpha is a 64-bit
+  // target, so an i128 multiply or divide is a call rather than an expansion.
+  EXPECT_TRUE(Info.isAvailable(RTLIB::impl___multi3));
+  EXPECT_TRUE(Info.isAvailable(RTLIB::impl___divti3));
 }
 
 } // namespace
