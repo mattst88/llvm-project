@@ -19,6 +19,16 @@
 
 namespace llvm {
 
+class AlphaSubtarget;
+class Function;
+class GlobalValue;
+class GlobalVariable;
+
+/// Whether a global's address can be computed from the global pointer instead
+/// of being loaded from the GOT.
+bool isAlphaDirectlyNameable(const GlobalValue &GV);
+bool isAlphaGprelAddressable(const GlobalValue &GV);
+
 class AlphaTargetMachine;
 class FunctionPass;
 class PassRegistry;
@@ -27,6 +37,15 @@ FunctionPass *createAlphaExpandAtomicPseudo();
 void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
 FunctionPass *createAlphaVerifyInvariants();
 void initializeAlphaVerifyInvariantsPass(PassRegistry &);
+
+/// Whether references to GV go through a pointer this module keeps for it,
+/// rather than through a GOT entry, and that pointer.
+bool isAlphaGOTPooled(const GlobalValue &GV, const AlphaSubtarget &STI);
+const GlobalVariable *getAlphaGOTPoolEntry(const GlobalValue &GV);
+
+/// Whether F writes over its own incoming stack arguments, which it does to
+/// pass stack arguments to a musttail callee.
+bool isAlphaIncomingArgAreaWritable(const Function &F);
 
 FunctionPass *createAlphaSoftwareCompletion();
 void initializeAlphaSoftwareCompletionPass(PassRegistry &);

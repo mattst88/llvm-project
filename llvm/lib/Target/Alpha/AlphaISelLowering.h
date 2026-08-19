@@ -373,6 +373,11 @@ public:
     return CI->isTailCall();
   }
 
+  // True if a call to GV is known to run on this function's global pointer, so
+  // that a tail jump to it returns to our caller with $29 still holding the
+  // caller's gp.  The GlobalISel call lowering asks the same question.
+  bool calleeSharesGP(const GlobalValue &GV) const;
+
   // True if GV is a function in this module that may return to its caller
   // with another module's or another GOT partition's gp in $29, because it
   // ends in a musttail call to a callee that is not known to share its gp.  A
@@ -388,7 +393,7 @@ public:
 
   // True if a direct call to GV from MF forms the procedure value gp-relative
   // instead of taking a GOT slot for it (-mlarge-got, and by default a function
-  // compiled without optimization).
+  // compiled without optimization).  The GlobalISel call lowering asks too.
   bool callsThroughGPRel(const MachineFunction &MF,
                          const GlobalValue &GV) const;
 
@@ -410,11 +415,6 @@ private:
       CallingConv::ID CallerCC, CallingConv::ID CalleeCC, bool IsVarArg,
       unsigned NumStackBytes, const SmallVectorImpl<ISD::OutputArg> &Outs,
       SDValue Callee, bool IsMustTail) const;
-
-  // True if a call to GV is known to run on this function's global pointer, so
-  // that a tail jump to it returns to our caller with $29 still holding the
-  // caller's gp.
-  bool calleeSharesGP(const GlobalValue &GV) const;
 
   SDValue LowerGlobalAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const;
