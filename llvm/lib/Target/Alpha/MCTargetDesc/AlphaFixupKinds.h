@@ -48,6 +48,9 @@ enum Fixups {
   // that lets the linker relax a local call.
   fixup_alpha_hint,
   fixup_alpha_lituse_jsr,
+  // A 21-bit PC-relative branch to a routine sharing the caller's global
+  // pointer (R_ALPHA_BRSGP), from a `!samegp` suffix.
+  fixup_alpha_brsgp,
   // A 32-bit GP-relative value (R_ALPHA_GPREL32), from a `.gprel32` directive.
   fixup_alpha_gprel32,
 
@@ -83,6 +86,8 @@ inline StringRef getSpecifierName(unsigned Kind) {
     return "dtprelhi";
   case fixup_alpha_dtprello:
     return "dtprello";
+  case fixup_alpha_brsgp:
+    return "samegp";
   // fixup_alpha_gprel32 is deliberately absent.  GNU as attaches a `!'-suffix
   // to an instruction operand, never to a data directive, so there is no
   // `!gprel32' to print; the only spelling is the .gprel32 directive, which
