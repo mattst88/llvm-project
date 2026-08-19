@@ -103,6 +103,10 @@ clang_tablegen(BuiltinsARM.inc -gen-clang-builtins
   SOURCE BuiltinsARM.td
   TARGET ClangBuiltinsARM)
 
+clang_tablegen(BuiltinsAlpha.inc -gen-clang-builtins
+  SOURCE BuiltinsAlpha.td
+  TARGET ClangBuiltinsAlpha)
+
 clang_tablegen(BuiltinsAMDGPU.inc -gen-clang-builtins
   SOURCE BuiltinsAMDGPU.td
   TARGET ClangBuiltinsAMDGPU)
