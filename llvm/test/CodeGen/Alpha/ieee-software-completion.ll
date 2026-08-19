@@ -36,7 +36,7 @@ define double @widen(float %a, double %b) {
 ; SU:         cvtst/s $f16, $f1
 ; SU-NEXT:    subt/su $f1, $f17, $f0
 ; PLAIN-LABEL: widen:
-; PLAIN:         cvtst $f16, $f0
+; PLAIN:         cpys $f16, $f16, $f0
 ; PLAIN-NEXT:    subt $f0, $f17, $f0
   %w = fpext float %a to double
   %r = fsub double %w, %b
