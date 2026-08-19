@@ -32,6 +32,7 @@ add_llvm_target(AlphaCodeGen
   AlphaTrapBarriers.cpp
   AlphaVerifyInvariants.cpp
   AlphaZeroUndefFP.cpp
+  GISel/AlphaCallLowering.cpp
   GISel/AlphaLegalizerInfo.cpp
   GISel/AlphaRegisterBankInfo.cpp
 

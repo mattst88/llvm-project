@@ -20,11 +20,18 @@
 namespace llvm {
 
 class AlphaSubtarget;
+class Function;
 class GlobalValue;
 class GlobalVariable;
 class MachineFunction;
 class MachineMemOperand;
 class PassRegistry;
+
+/// Whether a global's address can be computed from the global pointer instead
+/// of being loaded from the GOT.
+bool isAlphaDirectlyNameable(const GlobalValue &GV);
+bool isAlphaGprelAddressable(const GlobalValue &GV);
+
 class AlphaTargetMachine;
 class FunctionPass;
 
@@ -37,6 +44,11 @@ void initializeAlphaVerifyInvariantsPass(PassRegistry &);
 /// rather than through a GOT entry, and that pointer.
 bool isAlphaGOTPooled(const GlobalValue &GV, const AlphaSubtarget &STI);
 const GlobalVariable *getAlphaGOTPoolEntry(const GlobalValue &GV);
+
+/// Whether F writes over its own incoming stack arguments, which it does to
+/// pass stack arguments to a musttail callee.
+bool isAlphaIncomingArgAreaWritable(const Function &F);
+
 /// The memory operand a prefetch is selected with: MMO, made a load if it was
 /// a store.  A prefetch with modify intent writes nothing, but the IR gives it
 /// a store operand, and a store whose address alias analysis cannot follow is
