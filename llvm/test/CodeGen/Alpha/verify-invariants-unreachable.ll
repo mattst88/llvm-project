@@ -13,7 +13,7 @@ target triple = "alpha-unknown-linux-gnu"
 ; CHECK-LABEL: f:
 ; CHECK:       ldgp $29, 0($27)
 ; CHECK:       ldq $27, abort($29){{.*}}!literal
-; CHECK:       jsr $26, ($27)
+; CHECK:       jsr $26, ($27), abort
 define ptr @f(i64 %x) {
 start:
   switch i64 %x, label %bb1 [

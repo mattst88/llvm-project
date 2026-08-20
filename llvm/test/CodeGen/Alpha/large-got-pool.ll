@@ -25,7 +25,6 @@
 declare i64 @fn(i64)
 
 ; CHECK-LABEL: data:
-; CHECK:      lda $16, tls($29) !tlsgd
 ; CHECK:      ldah $[[#R:]], .L.alpha.got.ext($29) !gprelhigh
 ; CHECK-NEXT: ldq $[[#P:]], .L.alpha.got.ext($[[#R]]) !gprellow
 ; CHECK:      ldq $[[#]], {{0|16}}($[[#P]])
@@ -34,6 +33,8 @@ declare i64 @fn(i64)
 ; CHECK:      hid($[[#]]) !gprellow
 ; CHECK-NOT:  alpha.got
 ; CHECK:      loc($[[#]]) !gprellow
+; CHECK-NOT:  alpha.got
+; CHECK:      lda $16, tls($29) !tlsgd
 ; CHECK-NOT:  alpha.got
 ; CHECK:      ret
 define i64 @data() {

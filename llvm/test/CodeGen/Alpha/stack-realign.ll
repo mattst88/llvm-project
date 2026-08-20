@@ -20,7 +20,7 @@ declare void @llvm.va_start(ptr)
 ; CHECK-NEXT: bic $30, 63, $30
 ; CHECK:      .cfi_offset $26, -16
 ; CHECK:      lda $16, 0($30)
-; CHECK:      jsr $26, ($27)
+; CHECK:      jsr $26, ($27), sink
 ; CHECK:      ldq $26, 48($15)
 ; CHECK-NEXT: bis $31, $15, $30
 ; CHECK:      ldq $15, 56($30)
@@ -47,18 +47,18 @@ define void @align16() {
 ; $14 is saved before it becomes the base pointer, and the over-aligned local
 ; is reached through it after the variable-sized allocation.
 ; CHECK-LABEL: vla:
-; CHECK:      stq $14, [[#BP:]]($15)
-; CHECK-NEXT: stq $26, [[#RA:]]($15)
+; CHECK:      stq $14, 48($15)
+; CHECK-NEXT: stq $26, 40($15)
 ; CHECK-NEXT: bic $30, 63, $30
 ; CHECK-NEXT: bis $31, $30, $14
-; CHECK:      .cfi_offset $14,
-; CHECK-NEXT: .cfi_offset $26,
-; CHECK:      jsr $26, ($27)
-; CHECK:      lda $16, {{[0-9]+}}($14)
-; CHECK:      jsr $26, ($27)
-; CHECK:      ldq $26, [[#RA]]($15)
-; CHECK-NEXT: ldq $14, [[#BP]]($15)
-; CHECK:      bis $31, $15, $30
+; CHECK:      .cfi_offset $14, -16
+; CHECK-NEXT: .cfi_offset $26, -24
+; CHECK:      jsr $26, ($27), sink
+; CHECK:      lda $16, 0($14)
+; CHECK-NEXT: ldq $27, sink($29)
+; CHECK:      ldq $26, 40($15)
+; CHECK-NEXT: ldq $14, 48($15)
+; CHECK-NEXT: bis $31, $15, $30
 define void @vla(i64 %n) {
   %a = alloca i8, align 64
   %v = alloca i8, i64 %n
@@ -77,7 +77,7 @@ define void @vla(i64 %n) {
 ; CHECK-NEXT: bic $30, 127, $30
 ; CHECK:      lda $0, 208($15)
 ; CHECK:      lda $16, 128($30)
-; CHECK:      jsr $26, ($27)
+; CHECK-NEXT: ldq $27, sink($29)
 define void @varargs(i64 %x, ...) {
   %a = alloca i8, align 128
   %l = alloca ptr
