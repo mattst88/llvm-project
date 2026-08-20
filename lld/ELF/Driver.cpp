@@ -1964,8 +1964,8 @@ static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
   // supports.
   ctx.arg.isRela = getZFlag(
       args, "rela", "rel",
-      is_contained({EM_AARCH64, EM_AMDGPU, EM_HEXAGON, EM_LOONGARCH, EM_PPC,
-                    EM_PPC64, EM_RISCV, EM_S390, EM_SPARCV9, EM_X86_64},
+      is_contained({EM_AARCH64, EM_ALPHA, EM_AMDGPU, EM_HEXAGON, EM_LOONGARCH,
+                    EM_PPC, EM_PPC64, EM_RISCV, EM_S390, EM_SPARCV9, EM_X86_64},
                    ctx.arg.emachine));
 
   // If the output uses REL relocations we must store the dynamic relocation
@@ -1973,9 +1973,12 @@ static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
   // if --apply-dynamic-relocs is used.
   // We default to not writing the addends when using RELA relocations since
   // any standard conforming tool can find it in r_addend.
+  // Alpha is an exception: glibc's R_ALPHA_RELATIVE handler adds the load bias
+  // to the value already in place and ignores r_addend, so the addend has to be
+  // written out even though the format is RELA.
   ctx.arg.writeAddends = args.hasFlag(OPT_apply_dynamic_relocs,
                                       OPT_no_apply_dynamic_relocs, false) ||
-                         !ctx.arg.isRela;
+                         !ctx.arg.isRela || ctx.arg.emachine == EM_ALPHA;
   // Validation of dynamic relocation addends is on by default for assertions
   // builds and disabled otherwise. This check is enabled when writeAddends is
   // true.

@@ -1102,6 +1102,16 @@ void RelocScan::processAux(RelExpr expr, RelType type, uint64_t offset,
     // * If a library definition gets preempted to the executable, it will have
     //   the wrong ebx value.
     if (sym.isFunc()) {
+      // Alpha has no PLT: a call loads the callee's address out of the ordinary
+      // GOT and jumps to it, so there is no entry whose address could stand in
+      // for the function's.
+      if (ctx.arg.emachine == EM_ALPHA) {
+        auto diag = Err(ctx);
+        diag << "cannot create a canonical PLT entry for " << &sym
+             << "; recompile with -fPIC";
+        printLocation(diag, *sec, sym, offset);
+        return;
+      }
       if (ctx.arg.pie && ctx.arg.emachine == EM_386) {
         auto diag = Err(ctx);
         diag << "symbol '" << &sym
@@ -1153,7 +1163,8 @@ void elf::scanRelocations(Ctx &ctx) {
   // MIPS modifies MipsGotSection during relocation scanning, and Alpha
   // allocates GOT entries for symbol+addend pairs there, neither of which is
   // suitable for parallelism.
-  size_t numWorkers = ctx.arg.emachine == EM_MIPS ? 1 : ctx.arg.threadCount;
+  bool serial = ctx.arg.emachine == EM_MIPS || ctx.arg.emachine == EM_ALPHA;
+  size_t numWorkers = serial ? 1 : ctx.arg.threadCount;
   // Item 0 scans special sections (claimed first since .eh_frame is large)
   // while item i scans ctx.objectFiles[i - 1].
   parallelForSharded(
