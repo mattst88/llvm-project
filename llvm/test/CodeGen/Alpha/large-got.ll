@@ -6,6 +6,8 @@
 ; RUN:   | FileCheck %s --check-prefixes=CHECK,GPREL,POOL
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -O0 -mattr=+no-large-got < %s \
 ; RUN:   | FileCheck %s --check-prefixes=CHECK,NOOPTNONE,LIT
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -O0 -global-isel \
+; RUN:   -global-isel-abort=1 < %s | FileCheck %s --check-prefixes=CHECK,GPREL,LIT
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -O0 -filetype=obj < %s \
 ; RUN:   | llvm-objdump -dr - | FileCheck %s --check-prefix=OBJ
 
