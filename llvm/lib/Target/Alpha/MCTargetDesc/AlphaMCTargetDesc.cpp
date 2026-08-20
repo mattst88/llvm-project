@@ -73,4 +73,5 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTargetMC() {
   TargetRegistry::RegisterMCSubtargetInfo(T, createAlphaMCSubtargetInfo);
   TargetRegistry::RegisterMCInstPrinter(T, createAlphaMCInstPrinter);
   TargetRegistry::RegisterNullTargetStreamer(T, createNullTargetStreamer);
+  TargetRegistry::RegisterMCCodeEmitter(T, createAlphaMCCodeEmitter);
 }
