@@ -93,11 +93,14 @@ public:
         {"fixup_alpha_gpdisp", 0, 16, 0},
         {"fixup_alpha_tprelhi", 0, 16, 0},
         {"fixup_alpha_tprello", 0, 16, 0},
+        {"fixup_alpha_tprel16", 0, 16, 0},
         {"fixup_alpha_gottprel", 0, 16, 0},
+        {"fixup_alpha_gotdtprel", 0, 16, 0},
         {"fixup_alpha_tlsgd", 0, 16, 0},
         {"fixup_alpha_tlsldm", 0, 16, 0},
         {"fixup_alpha_dtprelhi", 0, 16, 0},
         {"fixup_alpha_dtprello", 0, 16, 0},
+        {"fixup_alpha_dtprel16", 0, 16, 0},
         {"fixup_alpha_hint", 0, 14, 0},
         {"fixup_alpha_lituse_jsr", 0, 0, 0},
         {"fixup_alpha_brsgp", 0, 21, 0},
@@ -132,11 +135,14 @@ public:
                        Kind == MCFixupKind(Alpha::fixup_alpha_gpdisp) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_tprelhi) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_tprello) ||
+                       Kind == MCFixupKind(Alpha::fixup_alpha_tprel16) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_gottprel) ||
+                       Kind == MCFixupKind(Alpha::fixup_alpha_gotdtprel) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_tlsgd) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_tlsldm) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_dtprelhi) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_dtprello) ||
+                       Kind == MCFixupKind(Alpha::fixup_alpha_dtprel16) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_hint) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_lituse_jsr) ||
                        Kind == MCFixupKind(Alpha::fixup_alpha_brsgp) ||

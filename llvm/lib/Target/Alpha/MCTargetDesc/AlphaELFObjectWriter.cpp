@@ -125,11 +125,14 @@ protected:
     switch (unsigned(Fixup.getKind())) {
     case Alpha::fixup_alpha_tprelhi:
     case Alpha::fixup_alpha_tprello:
+    case Alpha::fixup_alpha_tprel16:
     case Alpha::fixup_alpha_gottprel:
+    case Alpha::fixup_alpha_gotdtprel:
     case Alpha::fixup_alpha_tlsgd:
     case Alpha::fixup_alpha_tlsldm:
     case Alpha::fixup_alpha_dtprelhi:
     case Alpha::fixup_alpha_dtprello:
+    case Alpha::fixup_alpha_dtprel16:
       if (auto *SA = const_cast<MCSymbol *>(Target.getAddSym()))
         static_cast<MCSymbolELF *>(SA)->setType(ELF::STT_TLS);
       break;
@@ -161,8 +164,12 @@ protected:
       return ELF::R_ALPHA_TPRELHI;
     case Alpha::fixup_alpha_tprello:
       return ELF::R_ALPHA_TPRELLO;
+    case Alpha::fixup_alpha_tprel16:
+      return ELF::R_ALPHA_TPREL16;
     case Alpha::fixup_alpha_gottprel:
       return ELF::R_ALPHA_GOTTPREL;
+    case Alpha::fixup_alpha_gotdtprel:
+      return ELF::R_ALPHA_GOTDTPREL;
     case Alpha::fixup_alpha_tlsgd:
       return ELF::R_ALPHA_TLSGD;
     case Alpha::fixup_alpha_tlsldm:
@@ -171,6 +178,8 @@ protected:
       return ELF::R_ALPHA_DTPRELHI;
     case Alpha::fixup_alpha_dtprello:
       return ELF::R_ALPHA_DTPRELLO;
+    case Alpha::fixup_alpha_dtprel16:
+      return ELF::R_ALPHA_DTPREL16;
     case Alpha::fixup_alpha_gprel16:
       return ELF::R_ALPHA_GPREL16;
     case Alpha::fixup_alpha_hint:
