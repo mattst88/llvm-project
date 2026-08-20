@@ -37,6 +37,7 @@ static constexpr uint32_t INSN_JSR_MILLI = 0x6afb4000; // jsr $23, ($27)
 static constexpr uint32_t INSN_LDAH_PV = 0x277d0000; // ldah $27, 0($29)
 static constexpr uint32_t INSN_LDA_PV = 0x237b0000;  // lda $27, 0($27)
 
+static constexpr uint32_t INSN_UNOP = 0x2ffe0000;  // ldq_u $31, 0($30)
 namespace {
 class AlphaMCCodeEmitter : public MCCodeEmitter {
   AlphaMCCodeEmitter(const AlphaMCCodeEmitter &) = delete;
@@ -194,8 +195,8 @@ public:
                                    const MCSubtargetInfo &STI) const;
 
   void emitLdgp(unsigned Base, SmallVectorImpl<char> &CB,
-                SmallVectorImpl<MCFixup> &Fixups,
-                const MCSubtargetInfo &STI) const;
+                SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI,
+                bool Split = false) const;
 };
 } // end anonymous namespace
 
@@ -305,9 +306,12 @@ AlphaMCCodeEmitter::getSameGpTargetEncoding(const MCInst &MI, unsigned OpNo,
 // carries the relocation.
 void AlphaMCCodeEmitter::emitLdgp(unsigned Base, SmallVectorImpl<char> &CB,
                                   SmallVectorImpl<MCFixup> &Fixups,
-                                  const MCSubtargetInfo &STI) const {
+                                  const MCSubtargetInfo &STI,
+                                  bool Split) const {
   // The relocation sits on the ldah, whose offset within this instruction's
   // encoding is the current buffer size (0 for ldgp, 4 for the jsr reload).
+  // Its addend is the distance to the lda, which a split load puts a unop in
+  // front of.
   unsigned LdahOffset = CB.size();
   MCInst Ldah;
   Ldah.setOpcode(Alpha::LDAH);
@@ -315,9 +319,12 @@ void AlphaMCCodeEmitter::emitLdgp(unsigned Base, SmallVectorImpl<char> &CB,
   Ldah.addOperand(MCOperand::createImm(0));
   Ldah.addOperand(MCOperand::createReg(Base));
   uint32_t Hi = getBinaryCodeForInstr(Ldah, Fixups, STI);
-  Fixups.push_back(MCFixup::create(LdahOffset, MCConstantExpr::create(4, Ctx),
+  Fixups.push_back(MCFixup::create(LdahOffset,
+                                   MCConstantExpr::create(Split ? 8 : 4, Ctx),
                                    MCFixupKind(Alpha::fixup_alpha_gpdisp)));
   support::endian::write(CB, Hi, llvm::endianness::little);
+  if (Split)
+    support::endian::write<uint32_t>(CB, INSN_UNOP, llvm::endianness::little);
 
   MCInst Lda;
   Lda.setOpcode(Alpha::LDA);
@@ -352,6 +359,8 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
   case Alpha::LDGP:
     // ldgp $29, 0($27): establish the GP from the procedure value.
     return emitLdgp(Alpha::R27, CB, Fixups, STI);
+  case Alpha::LDGPsplit:
+    return emitLdgp(Alpha::R27, CB, Fixups, STI, /*Split=*/true);
   case Alpha::JSR: {
     // jsr $26, ($27) followed by an ldgp reload from the return address.
     uint32_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);

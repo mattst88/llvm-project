@@ -1001,6 +1001,18 @@ def : Pat<(sext_inreg (mul GPRC:$x, 3), i32), (S4SUBL GPRC:$x, GPRC:$x)>;
 let Uses = [R27], Defs = [R29], hasSideEffects = 1, isPseudo = 1, Size = 8 in
 def LDGP : AlphaInst<(outs), (ins), "ldgp $$29, 0($$27)", []>;
 
+// The same gp load with a unop between its halves, for a function that may
+// return on a foreign gp (AlphaTargetLowering::returnsOnForeignGP).  A linker
+// that finds no st_other marking on a callee still treats it as sharing the
+// caller's gp if an R_ALPHA_GPDISP with an addend of 4 sits at its entry --
+// the relocation an adjacent pair carries -- and deletes the caller's gp
+// reload after the call.  Pulling the halves apart gives the relocation an
+// addend of 8.  The textual form needs a !gpdisp sequence number, so
+// AlphaAsmPrinter writes it.
+let Uses = [R27], Defs = [R29], hasSideEffects = 1, isPseudo = 1, Size = 12,
+    isCodeGenOnly = 1 in
+def LDGPsplit : AlphaInst<(outs), (ins), "ldgp $$29, 0($$27)", []>;
+
 // Load a global's address from its GOT slot via an R_ALPHA_LITERAL relocation.
 let mayLoad = 1, hasSideEffects = 0, Uses = [R29] in
 let isCodeGenOnly = 1 in

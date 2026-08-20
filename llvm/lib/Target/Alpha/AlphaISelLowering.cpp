@@ -828,6 +828,17 @@ bool llvm::isAlphaGOTPooled(const GlobalValue &GV, const AlphaSubtarget &STI) {
          !isa<GlobalIFunc>(GV) && !isGprelAddressable(GV);
 }
 
+// A musttail callee's stack arguments cannot go in our outgoing area, which the
+// tail jump tears down.  They go in our incoming one instead: the prototypes
+// match, so it has the same layout, and it belongs to our caller.  Every slot
+// of it is then mutable, since a slot the register allocator believed
+// immutable could be reloaded after the store instead of spilled before it.
+static bool isAlphaIncomingArgAreaWritable(const Function &F) {
+  return any_of(F, [](const BasicBlock &BB) {
+    return BB.getTerminatingMustTailCall() != nullptr;
+  });
+}
+
 const GlobalVariable *llvm::getAlphaGOTPoolEntry(const GlobalValue &GV) {
   // The pointers are ordinary private globals, so AsmPrinter emits them with
   // the rest of the module, into .data.rel.ro since each needs a relocation.
@@ -1189,7 +1200,7 @@ SDValue AlphaTargetLowering::LowerBR_JT(SDValue Op, SelectionDAG &DAG) const {
 bool AlphaTargetLowering::isEligibleForTailCallOptimization(
     CallingConv::ID CallerCC, CallingConv::ID CalleeCC, bool IsVarArg,
     unsigned NumStackBytes, const SmallVectorImpl<ISD::OutputArg> &Outs,
-    SDValue Callee) const {
+    SDValue Callee, bool IsMustTail) const {
   // The tail-callee returns straight to our caller, so it must return the way
   // this function would have: the same convention, and one of the two whose
   // return lowering this backend implements.
@@ -1198,8 +1209,11 @@ bool AlphaTargetLowering::isEligibleForTailCallOptimization(
   if (CalleeCC != CallingConv::C && CalleeCC != CallingConv::Fast)
     return false;
   // A variadic callee, or one that needs outgoing stack arguments, would need
-  // stack space that overlaps the frame we are tearing down.
-  if (IsVarArg || NumStackBytes != 0)
+  // stack space that overlaps the frame we are tearing down.  A musttail call
+  // is the exception for stack arguments: its caller has the same prototype,
+  // so they fit in the caller's incoming argument area (see
+  // isAlphaIncomingArgAreaWritable).
+  if (IsVarArg || (NumStackBytes != 0 && !IsMustTail))
     return false;
   // A byval argument is a copy the caller made in its own frame and passes by
   // address.  The epilogue runs before the jump, so that copy is below the
@@ -1220,11 +1234,57 @@ bool AlphaTargetLowering::isEligibleForTailCallOptimization(
   // shared libc's or libm's.  gcc refuses both in alpha_function_ok_for_sibcall
   // for the same reason.
   auto *G = dyn_cast<GlobalAddressSDNode>(Callee);
-  return G && calleeSharesGP(*G->getGlobal());
+  if (G && calleeSharesGP(*G->getGlobal()) &&
+      !returnsOnForeignGP(G->getGlobal()))
+    return true;
+  // musttail is a guarantee, and a callee on another gp can still be jumped to
+  // as long as no caller of ours counts on finding its gp afterwards; see
+  // returnsOnForeignGP.
+  return IsMustTail && mayReturnOnForeignGP();
 }
 
 bool AlphaTargetLowering::frameAddressFromSP() const {
   return AlphaFrameAddressFromSP;
+}
+
+bool AlphaTargetLowering::mayReturnOnForeignGP() const {
+  // Under -msmall-text a caller in this module reaches us with a bsr and keeps
+  // no gp reload at all, and under -msmall-data every dso-local callee counts
+  // as sharing its caller's gp, including one in another translation unit this
+  // module cannot look into.
+  return !Subtarget.hasSmallText() && !Subtarget.hasSmallData();
+}
+
+bool AlphaTargetLowering::returnsOnForeignGP(const GlobalValue *GV) const {
+  // A function whose musttail callee may run on a different gp returns to its
+  // caller with that gp in $29, and so does one that musttail-calls such a
+  // function.  Nothing else in a body can: only a musttail call is made a tail
+  // jump without first asking this.  A declaration's body is in another
+  // translation unit, but a call to it is never a tail jump unless selection
+  // was allowed to assume it shares our gp, which is refused above whenever
+  // this can happen.
+  const auto *F = dyn_cast_if_present<Function>(GV);
+  if (!F || F->isDeclaration() || !mayReturnOnForeignGP())
+    return false;
+  SmallPtrSet<const Function *, 8> Visited;
+  SmallVector<const Function *, 8> Worklist(1, F);
+  while (!Worklist.empty()) {
+    const Function *Fn = Worklist.pop_back_val();
+    if (Fn->isDeclaration() || !Visited.insert(Fn).second)
+      continue;
+    for (const BasicBlock &BB : *Fn) {
+      // A musttail call is always the instruction before the return, or before
+      // a bitcast of its result that the return then uses.
+      const CallInst *CI = BB.getTerminatingMustTailCall();
+      if (!CI)
+        continue;
+      const Function *Callee = CI->getCalledFunction();
+      if (!Callee || !calleeSharesGP(*Callee))
+        return true;
+      Worklist.push_back(Callee);
+    }
+  }
+  return false;
 }
 
 bool AlphaTargetLowering::supportsTailCallFor(const CallBase *CB) const {
@@ -1255,11 +1315,13 @@ bool AlphaTargetLowering::supportsTailCallFor(const CallBase *CB) const {
   }
 
   // An indirect callee cannot be asked what global pointer it runs on, so a
-  // tail jump to it would leave a foreign gp in $29 for our caller.  This is
-  // the case that matters for a symmetric transfer, which resumes through the
-  // function pointer held in the coroutine frame.
+  // tail jump to it may leave a foreign gp in $29 for our caller.  This is the
+  // case that matters for a symmetric transfer, which resumes through the
+  // function pointer held in the coroutine frame.  The call is made musttail,
+  // which selection honours anyway unless a caller of ours may count on its
+  // gp surviving; see isEligibleForTailCallOptimization.
   const Function *Callee = CB->getCalledFunction();
-  return Callee && calleeSharesGP(*Callee);
+  return (Callee && calleeSharesGP(*Callee)) || mayReturnOnForeignGP();
 }
 
 bool AlphaTargetLowering::calleeSharesGP(const GlobalValue &GV) const {
@@ -1328,18 +1390,32 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
   CCInfo.AnalyzeCallOperands(CLI.Outs, CC_Alpha);
   unsigned NumBytes = CCInfo.getStackSize();
 
-  // A call in tail position is turned into a jump through $27 when it passes
-  // nothing on the stack (so it reuses the caller's frame) and shares the
+  // A call in tail position is turned into a jump through $27 when it reuses
+  // the caller's frame -- it passes nothing on the stack, or is musttail and
+  // passes its stack arguments in the caller's incoming area -- and shares the
   // caller's calling convention.
   bool IsTailCall =
       CLI.IsTailCall && isEligibleForTailCallOptimization(
                             MF.getFunction().getCallingConv(), CLI.CallConv,
-                            CLI.IsVarArg, NumBytes, CLI.Outs, CLI.Callee);
+                            CLI.IsVarArg, NumBytes, CLI.Outs, CLI.Callee,
+                            CLI.CB && CLI.CB->isMustTailCall());
+  // musttail is a guarantee, not a hint: the front end has promised the caller
+  // that this frame goes away.  Emitting an ordinary call instead would let
+  // the stack grow without bound, so say so rather than miscompile silently.
+  if (!IsTailCall && CLI.CB && CLI.CB->isMustTailCall())
+    reportFatalInternalError(
+        "failed to perform tail call elimination on a call "
+        "site marked musttail");
   CLI.IsTailCall = IsTailCall;
 
   SDValue Chain = CLI.Chain;
   if (!IsTailCall)
     Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
+  // A tail call's stack arguments overwrite our own incoming ones, which a
+  // load chained only to the entry node could otherwise still be reading after
+  // the store: passing two of them in swapped slots would copy one twice.
+  else if (NumBytes != 0)
+    Chain = DAG.getStackArgumentTokenFactor(Chain);
 
   // Copy each argument into its assigned register or store it to the outgoing
   // argument area.  The callee address goes in $27 (the procedure value).
@@ -1350,6 +1426,26 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
     const CCValAssign &VA = ArgLocs[I];
     if (VA.isRegLoc()) {
       RegsToPass.emplace_back(VA.getLocReg(), CLI.OutVals[I]);
+      continue;
+    }
+    if (IsTailCall) {
+      // Only a musttail call gets here with stack arguments; they go in our
+      // own incoming area.  An argument we received in the same slot is
+      // already there.
+      MachineFrameInfo &MFI = MF.getFrameInfo();
+      int64_t Offset = VA.getLocMemOffset();
+      SDValue Val = CLI.OutVals[I];
+      if (auto *Load = dyn_cast<LoadSDNode>(Val))
+        if (auto *FIN = dyn_cast<FrameIndexSDNode>(Load->getBasePtr()))
+          if (MFI.isFixedObjectIndex(FIN->getIndex()) &&
+              MFI.getObjectOffset(FIN->getIndex()) == Offset &&
+              Load->getValueType(0) == VA.getLocVT())
+            continue;
+      int FI = MFI.CreateFixedObject(VA.getLocVT().getStoreSize(), Offset,
+                                     /*IsImmutable=*/false);
+      MemOps.push_back(DAG.getStore(Chain, DL, Val,
+                                    DAG.getFrameIndex(FI, MVT::i64),
+                                    MachinePointerInfo::getFixedStack(MF, FI)));
       continue;
     }
     if (!StackPtr.getNode())
@@ -1501,8 +1597,9 @@ SDValue AlphaTargetLowering::LowerFormalArguments(
     } else {
       // The argument was passed on the stack, in the caller's outgoing area.
       unsigned Size = VA.getLocVT().getStoreSize();
-      int FI = MFI.CreateFixedObject(Size, VA.getLocMemOffset(),
-                                     /*IsImmutable=*/true);
+      int FI = MFI.CreateFixedObject(
+          Size, VA.getLocMemOffset(),
+          /*IsImmutable=*/!isAlphaIncomingArgAreaWritable(MF.getFunction()));
       SDValue FIN = DAG.getFrameIndex(FI, MVT::i64);
       SDValue Val = DAG.getLoad(VA.getLocVT(), DL, Chain, FIN,
                                 MachinePointerInfo::getFixedStack(MF, FI));

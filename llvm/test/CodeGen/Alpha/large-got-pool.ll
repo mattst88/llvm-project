@@ -76,6 +76,15 @@ define i64 @call(i64 %x) {
   ret i64 %s
 }
 
+; CHECK-LABEL: must:
+; CHECK:      ldah $[[#R:]], .L.alpha.got.fn($29) !gprelhigh
+; CHECK-NEXT: ldq $27, .L.alpha.got.fn($[[#R]]) !gprellow
+; CHECK:      jmp $31, ($27), 0
+define i64 @must(i64 %x) {
+  %r = musttail call i64 @fn(i64 %x)
+  ret i64 %r
+}
+
 ; One pointer per symbol, shared by every function.
 ; CHECK:      .section .data.rel.ro,"aw",@progbits
 ; CHECK-DAG:  .L.alpha.got.ext:

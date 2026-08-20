@@ -163,7 +163,7 @@ multiclass AlphaInstRW {
   def : InstRW<[Wr_FAdd], (instrs FABSS, FABST, FNEGS, FNEGT, FCPYSS, FCPYST)>;
   def : InstRW<[Wr_JSR], (instrs DIVCALL)>;
   // The gp loads expand to an ldah/lda pair.
-  def : InstRW<[Wr_IALU, Wr_IALU], (instrs LDGP)>;
+  def : InstRW<[Wr_IALU, Wr_IALU], (instrs LDGP, LDGPsplit)>;
   // These expand into a load, a splice and a store held in one bundle, so they
   // occupy the store pipe for at least as long as a store does.
   def : InstRW<[Wr_IStore, Rd_StData],

@@ -124,15 +124,23 @@ void AlphaAsmPrinter::emitFunctionBodyStart() {
   emitArch(MF->getSubtarget<AlphaSubtarget>().getFeatureBits());
 
   bool UsesGP = MF->getInfo<AlphaMachineFunctionInfo>()->usesGP();
+  // A function that may return on a foreign gp claims neither: both markings
+  // let a linker delete a caller's gp reload after relaxing the call to it.
+  bool ForeignGP = MF->getSubtarget<AlphaSubtarget>()
+                       .getTargetLowering()
+                       ->returnsOnForeignGP(&MF->getFunction());
+  unsigned Kind = ForeignGP ? 0
+                  : UsesGP  ? ELF::STO_ALPHA_STD_GPLOAD
+                            : ELF::STO_ALPHA_NOPV;
   auto *Sym = static_cast<MCSymbolELF *>(CurrentFnSym);
-  Sym->setOther((Sym->getOther() & ~ELF::STO_ALPHA_STD_GPLOAD) |
-                (UsesGP ? ELF::STO_ALPHA_STD_GPLOAD : ELF::STO_ALPHA_NOPV));
+  Sym->setOther((Sym->getOther() & ~ELF::STO_ALPHA_STD_GPLOAD) | Kind);
   // For textual output an external assembler sets st_other from .ent/.prologue,
   // so emit those (.prologue 1 = standard gp load, 0 = runs on the caller's
-  // gp).
+  // gp, 2 = neither).
   if (OutStreamer->hasRawTextSupport()) {
     OutStreamer->emitRawText(Twine("\t.ent ") + CurrentFnSym->getName());
-    OutStreamer->emitRawText(Twine("\t.prologue ") + (UsesGP ? "1" : "0"));
+    const char *Prologue = ForeignGP ? "2" : UsesGP ? "1" : "0";
+    OutStreamer->emitRawText(Twine("\t.prologue ") + Prologue);
     // -mieee-conformant sets PDSC_EXC_IEEE in the procedure descriptor, which
     // is what asks the loader for IEEE-conformant math-library routines.  gcc
     // emits this from alpha_start_function, per function and only in textual
@@ -201,6 +209,19 @@ MCOperand AlphaAsmPrinter::lowerOperand(const MachineOperand &MO) const {
 // input for relaxing the pair into a branch.  gcc writes exactly this text.
 bool AlphaAsmPrinter::emitDirectCallText(const MachineInstr &MI) {
   unsigned Opc = MI.getOpcode();
+  if (Opc == Alpha::LDGPsplit) {
+    // ldgp always writes the two halves together, so spell them out.  The
+    // number shares the literal counter, since GNU as keeps a single table.
+    if (!OutStreamer->hasRawTextSupport())
+      return false;
+    unsigned Seq = ++NextLituseSeq;
+    OutStreamer->emitRawText(Twine("\tldah $29, 0($27)\t\t!gpdisp!") +
+                             Twine(Seq));
+    OutStreamer->emitRawText(StringRef("\tunop"));
+    OutStreamer->emitRawText(Twine("\tlda $29, 0($29)\t\t!gpdisp!") +
+                             Twine(Seq));
+    return true;
+  }
   if (Opc == Alpha::LDAtlsgd || Opc == Alpha::LDAtlsldm) {
     // The descriptor address that opens a dynamic TLS sequence.  Its
     // relocation is the one the following call's !lituse_tls* is paired with,

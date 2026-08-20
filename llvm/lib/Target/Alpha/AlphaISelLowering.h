@@ -226,6 +226,19 @@ public:
     return CI->isTailCall();
   }
 
+  // True if GV is a function in this module that may return to its caller
+  // with another module's or another GOT partition's gp in $29, because it
+  // ends in a musttail call to a callee that is not known to share its gp.  A
+  // caller of such a function must reload gp after the call, so it is never a
+  // tail-call target itself except from another musttail call, and it tells
+  // the linker so by advertising no standard gp load.
+  bool returnsOnForeignGP(const GlobalValue *GV) const;
+
+  // Whether this module lets a function return on a foreign gp at all.  Where
+  // it does not, a musttail call to a callee that may not share our gp is
+  // refused.
+  bool mayReturnOnForeignGP() const;
+
   // Whether llvm.frameaddress(0) names the incoming stack pointer through a
   // fixed object, rather than forcing a frame pointer and reading $15; see
   // LowerFRAMEADDR.  -alpha-frame-address-from-sp=0 restores $15.
@@ -248,13 +261,13 @@ public:
 
 private:
   // A call in tail position can reuse the caller's frame and return slot when
-  // it passes nothing on the stack, passes nothing that lives in the frame we
-  // are about to tear down, shares the caller's C calling convention, and runs
-  // on the caller's global pointer.
+  // it passes nothing on the stack (or is musttail), passes nothing that lives
+  // in the frame we are about to tear down, shares the caller's C calling
+  // convention, and runs on the caller's global pointer.
   bool isEligibleForTailCallOptimization(
       CallingConv::ID CallerCC, CallingConv::ID CalleeCC, bool IsVarArg,
       unsigned NumStackBytes, const SmallVectorImpl<ISD::OutputArg> &Outs,
-      SDValue Callee) const;
+      SDValue Callee, bool IsMustTail) const;
 
   // True if a call to GV is known to run on this function's global pointer, so
   // that a tail jump to it returns to our caller with $29 still holding the
