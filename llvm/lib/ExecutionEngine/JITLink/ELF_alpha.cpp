@@ -201,6 +201,26 @@ private:
     case ELF::R_ALPHA_BRADDR:
       Kind = alpha::BranchPCRel21ToPLT;
       break;
+    case ELF::R_ALPHA_BRSGP:
+      // A !samegp call leaves $27 unset and lands past the callee's gp-load
+      // prologue, whose length the callee advertises in st_other. Aiming a
+      // stub at it would run the stub from the middle, and branching past a
+      // prologue a callee never announced leaves gp wrong, so neither is
+      // guessed at -- which is how bfd and lld treat this relocation too.
+      switch ((*ObjSymbol)->st_other & ELF::STO_ALPHA_STD_GPLOAD) {
+      case ELF::STO_ALPHA_NOPV:
+        break;
+      case ELF::STO_ALPHA_STD_GPLOAD:
+        Addend += 8;
+        break;
+      default:
+        return make_error<JITLinkError>(
+            "!samegp relocation against symbol without .prologue: " +
+            (GraphSymbol->hasName() ? *GraphSymbol->getName()
+                                    : StringRef("<anonymous>")));
+      }
+      Kind = alpha::Branch21PCRel;
+      break;
     case ELF::R_ALPHA_HINT:
       Kind = alpha::Hint14PCRel;
       break;

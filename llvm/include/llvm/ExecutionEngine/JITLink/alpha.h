@@ -263,8 +263,8 @@ inline Error applyFixup(LinkGraph &G, Block &B, const Edge &E,
     Ldah = (Ldah & 0xffff0000) | (static_cast<uint32_t>(High) & 0xffff);
     endian::write32le(FixupPtr, Ldah);
 
-    // Block::addEdge bounds-checks the offset, but nothing checks this second
-    // write, which the addend alone places.
+    // The addend alone places this second write, so check that it is within
+    // the block.
     int64_t LdaOff = static_cast<int64_t>(E.getOffset()) + E.getAddend();
     if (LdaOff < 0 || static_cast<uint64_t>(LdaOff) + 4 > B.getSize())
       return make_error<JITLinkError>(
