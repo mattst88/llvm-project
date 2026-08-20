@@ -149,7 +149,7 @@ multiclass AlphaInstRW {
   // A conditional branch tests its first source, which can be forwarded early.
   def : InstRW<[Wr_Br, Rd_ITest],
                (instrs BEQ, BNE, BLT, BLE, BGT, BGE, BLBC, BLBS)>;
-  def : InstRW<[Wr_JSR], (instrs JSR, JSRr, JSRd, JSRdl, JMP, RET)>;
+  def : InstRW<[Wr_JSR], (instrs JSR, JSRr, JSRd, JSRdl, JSRdg, JMP, RET)>;
   def : InstRW<[Wr_Misc], (instrs RPCC, RC, RS, MB, RDUNIQ)>;
   // The immediate forms cost what their register forms do.
   def : InstRW<[Wr_IALU], (instrs
@@ -222,7 +222,7 @@ multiclass AlphaInstRW {
   def : InstRW<[Wr_JSR], (instrs JSRt)>;
   def : InstRW<[Wr_JSR], (instrs RETabh, JSRCO, JSRCOh)>;
   def : InstRW<[Wr_FLoad], (instrs LDSf64, LDSgf64)>;
-  def : InstRW<[Wr_JSR], (instrs JMPt)>;
+  def : InstRW<[Wr_JSR], (instrs JMPt, TCRETURNd, TCRETURNdl, TCRETURNdg)>;
 }
 
 //===----------------------------------------------------------------------===//

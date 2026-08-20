@@ -1,3 +1,4 @@
+; REQUIRES: alpha-registered-target
 ; Tests that Alpha does not turn a symmetric transfer into a musttail call.
 ; The resume function is reached through a pointer in the coroutine frame, and
 ; a tail jump to an indirect callee would leave that callee's global pointer in

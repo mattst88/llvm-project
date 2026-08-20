@@ -5,8 +5,9 @@
 ; RUN:   | llvm-readelf -r - | FileCheck %s --check-prefix=OBJ
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -relocation-model=pic -O0 < %s \
 ; RUN:   | FileCheck %s --check-prefix=NOPOOL
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -relocation-model=pic \
-; RUN:   -mattr=+large-got,+small-data < %s | FileCheck %s --check-prefix=NOPOOL
+; RUN: sed 's/musttail call/call/' %s | llc -mtriple=alpha-unknown-linux-gnu \
+; RUN:   -relocation-model=pic -mattr=+large-got,+small-data \
+; RUN:   | FileCheck %s --check-prefix=NOPOOL
 
 ; One object's GOT holds at most 8192 entries, and a generated source file that
 ; refers to more undefined symbols than that (libc's ctest) cannot link.  There
@@ -14,7 +15,8 @@
 ; -mlarge-got gives each such symbol a private pointer in .data.rel.ro, which
 ; an R_ALPHA_REFQUAD resolves as the GOT entry would have been, and loads it
 ; gp-relative.  The -O0 default only covers local calls, and -msmall-data
-; promises a small GOT.
+; promises a small GOT (a musttail to another gp is refused there, so that run
+; makes it an ordinary call).
 
 ; NOPOOL-NOT: alpha.got
 ; NOPOOL:     ldq {{.*}}!literal
