@@ -799,12 +799,20 @@ const char *AlphaTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "AlphaISD::CALL";
   case AlphaISD::TC_RETURN:
     return "AlphaISD::TC_RETURN";
+  case AlphaISD::TC_RETURN_DIRECT:
+    return "AlphaISD::TC_RETURN_DIRECT";
+  case AlphaISD::TC_RETURN_DIRECT_LOCAL:
+    return "AlphaISD::TC_RETURN_DIRECT_LOCAL";
+  case AlphaISD::TC_RETURN_DIRECT_GPREL:
+    return "AlphaISD::TC_RETURN_DIRECT_GPREL";
   case AlphaISD::TC_RETURN_BR:
     return "AlphaISD::TC_RETURN_BR";
   case AlphaISD::CALL_DIRECT:
     return "AlphaISD::CALL_DIRECT";
   case AlphaISD::CALL_DIRECT_LOCAL:
     return "AlphaISD::CALL_DIRECT_LOCAL";
+  case AlphaISD::CALL_DIRECT_GPREL:
+    return "AlphaISD::CALL_DIRECT_GPREL";
   case AlphaISD::CALL_BSR:
     return "AlphaISD::CALL_BSR";
   case AlphaISD::CALL_TLSGD:
@@ -1981,12 +1989,9 @@ SDValue AlphaTargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
   return DAG.getCopyFromReg(Chain, DL, Alpha::R27, MVT::i64, Glue);
 }
 
-// Whether a global's address can be computed from the global pointer instead
-// of being loaded from the GOT.  A gp-relative address is an ldah/lda pair
-// covering a signed 32-bit displacement, which reaches anywhere in the data
-// segment, so the only question is whether the linker will let this reference
-// see the definition's own address.  This mirrors gcc's local_symbolic_operand.
-static bool isGprelAddressable(const GlobalValue &GV) {
+// Whether a relocation may name a global's definition directly, rather than
+// going through the GOT entry that stands in for it.
+static bool isDirectlyNameable(const GlobalValue &GV) {
   // A preemptible symbol's address is whatever the dynamic linker picks.
   if (!GV.isDSOLocal())
     return false;
@@ -1998,6 +2003,17 @@ static bool isGprelAddressable(const GlobalValue &GV) {
   if (const auto *Var = dyn_cast<GlobalVariable>(&GV))
     if (Var->isAbsoluteSymbolRef())
       return false;
+  return true;
+}
+
+// Whether a global's address can be computed from the global pointer instead
+// of being loaded from the GOT.  A gp-relative address is an ldah/lda pair
+// covering a signed 32-bit displacement, which reaches anywhere in the data
+// segment, so the only question is whether the linker will let this reference
+// see the definition's own address.  This mirrors gcc's local_symbolic_operand.
+static bool isGprelAddressable(const GlobalValue &GV) {
+  if (!isDirectlyNameable(GV))
+    return false;
   // dso_local is not enough on its own.  Under -fno-pic clang marks every
   // symbol dso_local, including a plain `extern` declaration of something that
   // in fact lives in a shared library.  A gp-relative reference is a promise
@@ -2029,6 +2045,17 @@ static bool isGprelAddressable(const GlobalValue &GV) {
 static bool isAlphaGOTPooled(const GlobalValue &GV, const AlphaSubtarget &STI) {
   return STI.hasLargeGOT() && !STI.hasSmallData() && !GV.isThreadLocal() &&
          !isa<GlobalIFunc>(GV) && !isGprelAddressable(GV);
+}
+
+// A musttail callee's stack arguments cannot go in our outgoing area, which the
+// tail jump tears down.  They go in our incoming one instead: the prototypes
+// match, so it has the same layout, and it belongs to our caller.  Every slot
+// of it is then mutable, since a slot the register allocator believed
+// immutable could be reloaded after the store instead of spilled before it.
+static bool isAlphaIncomingArgAreaWritable(const Function &F) {
+  return any_of(F, [](const BasicBlock &BB) {
+    return BB.getTerminatingMustTailCall() != nullptr;
+  });
 }
 
 static const GlobalVariable *getAlphaGOTPoolEntry(const GlobalValue &GV) {
@@ -2383,7 +2410,7 @@ SDValue AlphaTargetLowering::LowerBR_JT(SDValue Op, SelectionDAG &DAG) const {
 bool AlphaTargetLowering::isEligibleForTailCallOptimization(
     CallingConv::ID CallerCC, CallingConv::ID CalleeCC, bool IsVarArg,
     unsigned NumStackBytes, const SmallVectorImpl<ISD::OutputArg> &Outs,
-    SDValue Callee) const {
+    SDValue Callee, bool IsMustTail) const {
   // The tail-callee returns straight to our caller, so it must return the way
   // this function would have: the same convention, and one of the two whose
   // return lowering this backend implements.
@@ -2392,8 +2419,11 @@ bool AlphaTargetLowering::isEligibleForTailCallOptimization(
   if (CalleeCC != CallingConv::C && CalleeCC != CallingConv::Fast)
     return false;
   // A variadic callee, or one that needs outgoing stack arguments, would need
-  // stack space that overlaps the frame we are tearing down.
-  if (IsVarArg || NumStackBytes != 0)
+  // stack space that overlaps the frame we are tearing down.  A musttail call
+  // is the exception for stack arguments: its caller has the same prototype,
+  // so they fit in the caller's incoming argument area (see
+  // isAlphaIncomingArgAreaWritable).
+  if (IsVarArg || (NumStackBytes != 0 && !IsMustTail))
     return false;
   // A byval argument is a copy the caller made in its own frame and passes by
   // address.  The epilogue runs before the jump, so that copy is below the
@@ -2414,7 +2444,53 @@ bool AlphaTargetLowering::isEligibleForTailCallOptimization(
   // shared libc's or libm's.  gcc refuses both in alpha_function_ok_for_sibcall
   // for the same reason.
   auto *G = dyn_cast<GlobalAddressSDNode>(Callee);
-  return G && calleeSharesGP(*G->getGlobal());
+  if (G && calleeSharesGP(*G->getGlobal()) &&
+      !returnsOnForeignGP(G->getGlobal()))
+    return true;
+  // musttail is a guarantee, and a callee on another gp can still be jumped to
+  // as long as no caller of ours counts on finding its gp afterwards; see
+  // returnsOnForeignGP.
+  return IsMustTail && mayReturnOnForeignGP();
+}
+
+bool AlphaTargetLowering::mayReturnOnForeignGP() const {
+  // Under -msmall-text a caller in this module reaches us with a bsr and keeps
+  // no gp reload at all, and under -msmall-data every dso-local callee counts
+  // as sharing its caller's gp, including one in another translation unit this
+  // module cannot look into.
+  return !Subtarget.hasSmallText() && !Subtarget.hasSmallData();
+}
+
+bool AlphaTargetLowering::returnsOnForeignGP(const GlobalValue *GV) const {
+  // A function whose musttail callee may run on a different gp returns to its
+  // caller with that gp in $29, and so does one that musttail-calls such a
+  // function.  Nothing else in a body can: only a musttail call is made a tail
+  // jump without first asking this.  A declaration's body is in another
+  // translation unit, but a call to it is never a tail jump unless selection
+  // was allowed to assume it shares our gp, which is refused above whenever
+  // this can happen.
+  const auto *F = dyn_cast_or_null<Function>(GV);
+  if (!F || F->isDeclaration() || !mayReturnOnForeignGP())
+    return false;
+  SmallPtrSet<const Function *, 8> Visited;
+  SmallVector<const Function *, 8> Worklist(1, F);
+  while (!Worklist.empty()) {
+    const Function *Fn = Worklist.pop_back_val();
+    if (Fn->isDeclaration() || !Visited.insert(Fn).second)
+      continue;
+    for (const BasicBlock &BB : *Fn) {
+      // A musttail call is always the instruction before the return, or before
+      // a bitcast of its result that the return then uses.
+      const CallInst *CI = BB.getTerminatingMustTailCall();
+      if (!CI)
+        continue;
+      const Function *Callee = CI->getCalledFunction();
+      if (!Callee || !calleeSharesGP(*Callee))
+        return true;
+      Worklist.push_back(Callee);
+    }
+  }
+  return false;
 }
 
 bool AlphaTargetLowering::supportsTailCallFor(const CallBase *CB) const {
@@ -2445,11 +2521,13 @@ bool AlphaTargetLowering::supportsTailCallFor(const CallBase *CB) const {
   }
 
   // An indirect callee cannot be asked what global pointer it runs on, so a
-  // tail jump to it would leave a foreign gp in $29 for our caller.  This is
-  // the case that matters for a symmetric transfer, which resumes through the
-  // function pointer held in the coroutine frame.
+  // tail jump to it may leave a foreign gp in $29 for our caller.  This is the
+  // case that matters for a symmetric transfer, which resumes through the
+  // function pointer held in the coroutine frame.  The call is made musttail,
+  // which selection honours anyway unless a caller of ours may count on its
+  // gp surviving; see isEligibleForTailCallOptimization.
   const Function *Callee = CB->getCalledFunction();
-  return Callee && calleeSharesGP(*Callee);
+  return (Callee && calleeSharesGP(*Callee)) || mayReturnOnForeignGP();
 }
 
 bool AlphaTargetLowering::calleeSharesGP(const GlobalValue &GV) const {
@@ -2461,7 +2539,8 @@ bool AlphaTargetLowering::calleeSharesGP(const GlobalValue &GV) const {
   // which the linker aims past the callee's ldgp: it runs on our gp by
   // construction.  -msmall-data is the promise that the module needs only one
   // gp at all; gcc's decl_has_samegp takes it as sufficient too.
-  if (Subtarget.hasSmallData() || Subtarget.hasSmallText())
+  if (Subtarget.hasSmallData() ||
+      (Subtarget.hasSmallText() && isDirectlyNameable(GV)))
     return true;
   // Otherwise only a definition in this module is known to sit in our gp
   // region: the linker may give another translation unit's, even one linked
@@ -2578,19 +2657,32 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
   CCInfo.AnalyzeCallOperands(CLI.Outs, CC_Alpha);
   unsigned NumBytes = CCInfo.getStackSize();
 
-  // A call in tail position is turned into a jump through $27 when it passes
-  // nothing on the stack (so it reuses the caller's frame) and shares the
+  // A call in tail position is turned into a jump through $27 when it reuses
+  // the caller's frame -- it passes nothing on the stack, or is musttail and
+  // passes its stack arguments in the caller's incoming area -- and shares the
   // caller's calling convention.
   // A spilled X_floating argument lives in the frame a tail jump tears down.
-  bool IsTailCall = CLI.IsTailCall && !SpilledF128 &&
-                    isEligibleForTailCallOptimization(
-                        MF.getFunction().getCallingConv(), CLI.CallConv,
-                        CLI.IsVarArg, NumBytes, CLI.Outs, CLI.Callee);
+  bool IsTailCall =
+      CLI.IsTailCall && !SpilledF128 &&
+      isEligibleForTailCallOptimization(
+          MF.getFunction().getCallingConv(), CLI.CallConv, CLI.IsVarArg,
+          NumBytes, CLI.Outs, CLI.Callee, CLI.CB && CLI.CB->isMustTailCall());
+  // musttail is a guarantee, not a hint: the front end has promised the caller
+  // that this frame goes away.  Emitting an ordinary call instead would let
+  // the stack grow without bound, so say so rather than miscompile silently.
+  if (!IsTailCall && CLI.CB && CLI.CB->isMustTailCall())
+    report_fatal_error("failed to perform tail call elimination on a call "
+                       "site marked musttail");
   CLI.IsTailCall = IsTailCall;
 
   SDValue Chain = CLI.Chain;
   if (!IsTailCall)
     Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
+  // A tail call's stack arguments overwrite our own incoming ones, which a
+  // load chained only to the entry node could otherwise still be reading after
+  // the store: passing two of them in swapped slots would copy one twice.
+  else if (NumBytes != 0)
+    Chain = DAG.getStackArgumentTokenFactor(Chain);
 
   // Copy each argument into its assigned register or store it to the outgoing
   // argument area.  The callee address goes in $27 (the procedure value).
@@ -2601,6 +2693,26 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
     const CCValAssign &VA = ArgLocs[I];
     if (VA.isRegLoc()) {
       RegsToPass.emplace_back(VA.getLocReg(), CLI.OutVals[I]);
+      continue;
+    }
+    if (IsTailCall) {
+      // Only a musttail call gets here with stack arguments; they go in our
+      // own incoming area.  An argument we received in the same slot is
+      // already there.
+      MachineFrameInfo &MFI = MF.getFrameInfo();
+      int64_t Offset = VA.getLocMemOffset();
+      SDValue Val = CLI.OutVals[I];
+      if (auto *Load = dyn_cast<LoadSDNode>(Val))
+        if (auto *FIN = dyn_cast<FrameIndexSDNode>(Load->getBasePtr()))
+          if (MFI.isFixedObjectIndex(FIN->getIndex()) &&
+              MFI.getObjectOffset(FIN->getIndex()) == Offset &&
+              Load->getValueType(0) == VA.getLocVT())
+            continue;
+      int FI = MFI.CreateFixedObject(VA.getLocVT().getStoreSize(), Offset,
+                                     /*IsImmutable=*/false);
+      MemOps.push_back(DAG.getStore(Chain, DL, Val,
+                                    DAG.getFrameIndex(FI, MVT::i64),
+                                    MachinePointerInfo::getFixedStack(MF, FI)));
       continue;
     }
     if (!StackPtr.getNode())
@@ -2628,30 +2740,25 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
   SDValue Callee = CLI.Callee;
   SDValue TargetSym;
   bool IsLocal = false;
+  bool IsGPRel = false;
   if (auto *G = dyn_cast<GlobalAddressSDNode>(Callee)) {
     TargetSym = DAG.getTargetGlobalAddress(G->getGlobal(), DL, MVT::i64);
     IsLocal = G->getGlobal()->isDSOLocal();
-    BsrCall = Subtarget.hasSmallText() && IsLocal;
+    IsGPRel = callsThroughGPRel(MF, *G->getGlobal());
+    // A bsr names the definition directly, so it needs the same guarantee a
+    // gp-relative address does: an ifunc must be reached through the GOT so the
+    // resolver's answer is used rather than the resolver itself, and an
+    // undefined weak symbol has no address to branch to at all.
+    BsrCall =
+        Subtarget.hasSmallText() && isDirectlyNameable(*G->getGlobal());
   } else if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee)) {
     // A runtime-library callee has no GlobalValue to ask about preemption, so
     // take the GOT: memcpy and friends are commonly the shared libc's.
     TargetSym = DAG.getTargetExternalSymbol(E->getSymbol(), MVT::i64);
   }
-  // A callee whose procedure value can be formed gp-relative takes no GOT slot
-  // for it (see callsThroughGPRel), and is then called like any other value.
-  if (auto *G = dyn_cast<GlobalAddressSDNode>(CLI.Callee);
-      G && !BsrCall && callsThroughGPRel(MF, *G->getGlobal())) {
-    Callee = getGPRelAddress(DAG, DL, TargetSym);
-    TargetSym = SDValue();
-  }
-  // An indirect callee is already a value, and is its own procedure value.  A
-  // tail call still takes its procedure value in a register: only the direct
-  // call instructions load their own so far.
+  // An indirect callee is already a value, and is its own procedure value.
   if (!TargetSym.getNode())
     RegsToPass.emplace_back(Alpha::R27, Callee);
-  else if (IsTailCall && !BsrCall)
-    RegsToPass.emplace_back(
-        Alpha::R27, DAG.getNode(AlphaISD::LITERAL, DL, MVT::i64, TargetSym));
 
   SDValue Glue;
   for (auto &R : RegsToPass) {
@@ -2659,8 +2766,32 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
     Glue = Chain.getValue(1);
   }
 
-  const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
-  const uint32_t *Mask = TRI->getCallPreservedMask(MF, CLI.CallConv);
+  // Which of the four forms the call takes.  A direct external call passes the
+  // callee symbol as the first operand so the jsr is tagged with the hint and
+  // lituse_jsr relocations; a direct local call carries only lituse_jsr; an
+  // indirect call has neither; a bsr names the symbol on its own; and a
+  // gp-relative call names it for the ldah/lda that form the procedure value
+  // and for the hint.  A tail call makes the same choice, and has its own
+  // opcode for each answer.
+  enum CallForm { BsrForm, HintForm, LocalForm, IndirectForm, GPRelForm };
+  bool IsDirect = TargetSym.getNode() != nullptr;
+  CallForm Form = BsrCall     ? BsrForm
+                  : !IsDirect ? IndirectForm
+                  : IsGPRel   ? GPRelForm
+                  : IsLocal   ? LocalForm
+                              : HintForm;
+  static const unsigned Opcodes[2][5] = {
+      {AlphaISD::CALL_BSR, AlphaISD::CALL_DIRECT, AlphaISD::CALL_DIRECT_LOCAL,
+       AlphaISD::CALL, AlphaISD::CALL_DIRECT_GPREL},
+      {AlphaISD::TC_RETURN_BR, AlphaISD::TC_RETURN_DIRECT,
+       AlphaISD::TC_RETURN_DIRECT_LOCAL, AlphaISD::TC_RETURN,
+       AlphaISD::TC_RETURN_DIRECT_GPREL}};
+
+  SmallVector<SDValue, 8> Ops(1, Chain);
+  if (IsDirect)
+    Ops.push_back(TargetSym);
+  for (auto &R : RegsToPass)
+    Ops.push_back(DAG.getRegister(R.first, R.second.getValueType()));
 
   // A tail call jumps through the procedure value in $27 (already copied
   // above), with the argument registers held live by the glue chain.  The
@@ -2668,44 +2799,23 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
   // time we jump. No register mask is attached: nothing is live past the jump,
   // and jmp (unlike jsr) leaves $26 untouched, so a function whose only call is
   // a tail call does not clobber the return address and needs no frame to
-  // preserve it. Under -msmall-text there is no procedure value at all: the
-  // callee is in range of a PC-relative branch and shares the global pointer,
-  // so the jump is that branch and $27 is never written.
+  // preserve it. A direct tail call carries the callee symbol just as a direct
+  // call does, so the jmp takes the hint and lituse_jsr relocations and the
+  // linker can relax the pair into a br.  Under -msmall-text there is no
+  // procedure value at all and the jump is that br to begin with.
   if (IsTailCall) {
-    SmallVector<SDValue, 8> Ops(1, Chain);
-    if (BsrCall)
-      Ops.push_back(TargetSym);
-    for (auto &R : RegsToPass)
-      Ops.push_back(DAG.getRegister(R.first, R.second.getValueType()));
     if (Glue.getNode())
       Ops.push_back(Glue);
-    return DAG.getNode(BsrCall ? AlphaISD::TC_RETURN_BR : AlphaISD::TC_RETURN,
-                       DL, MVT::Other, Ops);
+    return DAG.getNode(Opcodes[1][Form], DL, MVT::Other, Ops);
   }
 
-  // A direct external call passes the callee symbol as the first operand so the
-  // jsr is tagged with the hint and lituse_jsr relocations; a direct local call
-  // carries only lituse_jsr; an indirect call has neither.
-  bool IsDirect = TargetSym.getNode() != nullptr;
-  bool WithHint = IsDirect && !IsLocal && !BsrCall;
-  SmallVector<SDValue, 8> Ops(1, Chain);
-  if (IsDirect)
-    Ops.push_back(TargetSym);
-  for (auto &R : RegsToPass)
-    Ops.push_back(DAG.getRegister(R.first, R.second.getValueType()));
-
-  Ops.push_back(DAG.getRegisterMask(Mask));
+  const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  Ops.push_back(
+      DAG.getRegisterMask(TRI->getCallPreservedMask(MF, CLI.CallConv)));
   if (Glue.getNode())
     Ops.push_back(Glue);
 
-  unsigned CallOpc = AlphaISD::CALL;
-  if (BsrCall)
-    CallOpc = AlphaISD::CALL_BSR;
-  else if (WithHint)
-    CallOpc = AlphaISD::CALL_DIRECT;
-  else if (IsDirect)
-    CallOpc = AlphaISD::CALL_DIRECT_LOCAL;
-  Chain = DAG.getNode(CallOpc, DL, {MVT::Other, MVT::Glue}, Ops);
+  Chain = DAG.getNode(Opcodes[0][Form], DL, {MVT::Other, MVT::Glue}, Ops);
   Glue = Chain.getValue(1);
 
   Chain = DAG.getCALLSEQ_END(Chain, NumBytes, 0, Glue, DL);
@@ -2754,8 +2864,9 @@ SDValue AlphaTargetLowering::LowerFormalArguments(
     } else {
       // The argument was passed on the stack, in the caller's outgoing area.
       unsigned Size = VA.getLocVT().getStoreSize();
-      int FI = MFI.CreateFixedObject(Size, VA.getLocMemOffset(),
-                                     /*IsImmutable=*/true);
+      int FI = MFI.CreateFixedObject(
+          Size, VA.getLocMemOffset(),
+          /*IsImmutable=*/!isAlphaIncomingArgAreaWritable(MF.getFunction()));
       SDValue FIN = DAG.getFrameIndex(FI, MVT::i64);
       SDValue Val = DAG.getLoad(VA.getLocVT(), DL, Chain, FIN,
                                 MachinePointerInfo::getFixedStack(MF, FI));

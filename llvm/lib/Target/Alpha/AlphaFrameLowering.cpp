@@ -243,7 +243,12 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
   // correct $29 only because they are here.
   if (AFI->usesGP()) {
     MBB.addLiveIn(Alpha::R27);
-    BuildMI(MBB, MBBI, DL, TII.get(Alpha::LDGP));
+    // A function that may hand its caller a foreign gp must not look to the
+    // linker as if it had the standard gp load; see LDGPsplit.
+    const auto &TLI = *MF.getSubtarget<AlphaSubtarget>().getTargetLowering();
+    BuildMI(MBB, MBBI, DL,
+            TII.get(TLI.returnsOnForeignGP(&MF.getFunction()) ? Alpha::LDGPsplit
+                                                              : Alpha::LDGP));
     emitEHPadGPReloads(MF, TII);
   }
 

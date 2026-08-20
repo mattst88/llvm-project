@@ -458,7 +458,7 @@ bool AlphaInstrInfo::isSchedulingBoundary(const MachineInstr &MI,
   // Keep the entry ldgp pinned: its !gpdisp relocation resolves relative to the
   // ldah's own address, which only equals the incoming procedure value ($27)
   // when the ldgp is the first instruction, so nothing may move ahead of it.
-  if (MI.getOpcode() == Alpha::LDGP)
+  if (MI.getOpcode() == Alpha::LDGP || MI.getOpcode() == Alpha::LDGPsplit)
     return true;
   return TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF);
 }

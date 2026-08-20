@@ -149,7 +149,7 @@ multiclass AlphaInstRW {
   // A conditional branch tests its first source, which can be forwarded early.
   def : InstRW<[Wr_Br, Rd_ITest],
                (instrs BEQ, BNE, BLT, BLE, BGT, BGE, BLBC, BLBS)>;
-  def : InstRW<[Wr_JSR], (instrs JSR, JSRr, JSRd, JSRdl, JMP, RET)>;
+  def : InstRW<[Wr_JSR], (instrs JSR, JSRr, JSRd, JSRdl, JSRdg, JMP, RET)>;
   def : InstRW<[Wr_Misc], (instrs RPCC, MB, RDUNIQ)>;
   // The immediate forms cost what their register forms do.
   def : InstRW<[Wr_IALU], (instrs
@@ -163,7 +163,7 @@ multiclass AlphaInstRW {
   def : InstRW<[Wr_FAdd], (instrs FABSS, FABST, FNEGS, FNEGT, FCPYSS, FCPYST)>;
   def : InstRW<[Wr_JSR], (instrs DIVCALL)>;
   // The gp loads expand to an ldah/lda pair.
-  def : InstRW<[Wr_IALU, Wr_IALU], (instrs LDGP)>;
+  def : InstRW<[Wr_IALU, Wr_IALU], (instrs LDGP, LDGPsplit)>;
   // These expand into a load, a splice and a store held in one bundle, so they
   // occupy the store pipe for at least as long as a store does.
   def : InstRW<[Wr_IStore, Rd_StData],
@@ -215,7 +215,7 @@ multiclass AlphaInstRW {
   def : InstRW<[Wr_JSR], (instrs JSRt)>;
   def : InstRW<[Wr_JSR], (instrs RETabh, JSRCO, JSRCOh)>;
   def : InstRW<[Wr_FLoad], (instrs LDSf64, LDSgf64)>;
-  def : InstRW<[Wr_JSR], (instrs JMPt)>;
+  def : InstRW<[Wr_JSR], (instrs JMPt, TCRETURNd, TCRETURNdl, TCRETURNdg)>;
 }
 
 //===----------------------------------------------------------------------===//

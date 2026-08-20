@@ -26,14 +26,20 @@
 
 using namespace llvm;
 
-// The two fixed instruction words a direct call is made of: the load of the
-// procedure value from its GOT slot, and the jsr through it.
+// The three fixed instruction words a direct call is made of: the load of the
+// procedure value from its GOT slot, and the jsr or jmp through it.
 static constexpr uint32_t INSN_LDQ_PV = 0xa77d0000; // ldq $27, 0($29)
 static constexpr uint32_t INSN_JSR_PV = 0x6b5b4000; // jsr $26, ($27)
+static constexpr uint32_t INSN_JMP_PV = 0x6bfb0000; // jmp $31, ($27), 0
+
+// The two halves of a procedure value formed gp-relative instead.
+static constexpr uint32_t INSN_LDAH_PV = 0x277d0000; // ldah $27, 0($29)
+static constexpr uint32_t INSN_LDA_PV = 0x237b0000;  // lda $27, 0($27)
 
 // The branch a landing pad's gp reload is based on.  A zero displacement makes
 // it fall through to the ldah it puts the address of into $29.
 static constexpr uint32_t INSN_BR_GP = 0xc3a00000; // br $29, .+4
+static constexpr uint32_t INSN_UNOP = 0x2ffe0000;  // ldq_u $31, 0($30)
 
 namespace {
 class AlphaMCCodeEmitter : public MCCodeEmitter {
@@ -203,8 +209,8 @@ public:
                                    const MCSubtargetInfo &STI) const;
 
   void emitLdgp(unsigned Base, SmallVectorImpl<char> &CB,
-                SmallVectorImpl<MCFixup> &Fixups,
-                const MCSubtargetInfo &STI) const;
+                SmallVectorImpl<MCFixup> &Fixups, const MCSubtargetInfo &STI,
+                bool Split = false) const;
 };
 } // end anonymous namespace
 
@@ -314,9 +320,12 @@ AlphaMCCodeEmitter::getSameGpTargetEncoding(const MCInst &MI, unsigned OpNo,
 // carries the relocation.
 void AlphaMCCodeEmitter::emitLdgp(unsigned Base, SmallVectorImpl<char> &CB,
                                   SmallVectorImpl<MCFixup> &Fixups,
-                                  const MCSubtargetInfo &STI) const {
+                                  const MCSubtargetInfo &STI,
+                                  bool Split) const {
   // The relocation sits on the ldah, whose offset within this instruction's
   // encoding is the current buffer size (0 for ldgp, 4 for the jsr reload).
+  // Its addend is the distance to the lda, which a split load puts a unop in
+  // front of.
   unsigned LdahOffset = CB.size();
   MCInst Ldah;
   Ldah.setOpcode(Alpha::LDAH);
@@ -324,9 +333,12 @@ void AlphaMCCodeEmitter::emitLdgp(unsigned Base, SmallVectorImpl<char> &CB,
   Ldah.addOperand(MCOperand::createImm(0));
   Ldah.addOperand(MCOperand::createReg(Base));
   uint32_t Hi = getBinaryCodeForInstr(Ldah, Fixups, STI);
-  Fixups.push_back(MCFixup::create(LdahOffset, MCConstantExpr::create(4, Ctx),
+  Fixups.push_back(MCFixup::create(LdahOffset,
+                                   MCConstantExpr::create(Split ? 8 : 4, Ctx),
                                    MCFixupKind(Alpha::fixup_alpha_gpdisp)));
   support::endian::write(CB, Hi, llvm::endianness::little);
+  if (Split)
+    support::endian::write<uint32_t>(CB, INSN_UNOP, llvm::endianness::little);
 
   MCInst Lda;
   Lda.setOpcode(Alpha::LDA);
@@ -361,6 +373,8 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
   case Alpha::LDGP:
     // ldgp $29, 0($27): establish the GP from the procedure value.
     return emitLdgp(Alpha::R27, CB, Fixups, STI);
+  case Alpha::LDGPsplit:
+    return emitLdgp(Alpha::R27, CB, Fixups, STI, /*Split=*/true);
   case Alpha::LDGPself:
     // br $29, .+4 followed by an ldgp reload from the address it just wrote.
     support::endian::write<uint32_t>(CB, INSN_BR_GP, llvm::endianness::little);
@@ -375,11 +389,16 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
   case Alpha::JSRd:
   case Alpha::JSRdl:
   case Alpha::JSRtlsgd:
-  case Alpha::JSRtlsldm: {
-    // A direct call, or the call to __tls_get_addr in a dynamic TLS sequence.
-    // Each loads its own procedure value, so that a linker deleting that load
-    // knows it is deleting the only use of it.
-    unsigned Op = MI.getOpcode();
+  case Alpha::JSRtlsldm:
+  case Alpha::TCRETURNd:
+  case Alpha::TCRETURNdl: {
+    // A direct call, tail call, or the call to __tls_get_addr in a dynamic TLS
+    // sequence.  Each loads its own procedure value, so that a linker deleting
+    // that load knows it is deleting the only use of it.
+    Alpha::DirectCallInfo Info;
+    bool IsDirectCall = Alpha::getDirectCallInfo(MI.getOpcode(), Info);
+    assert(IsDirectCall && "case list disagrees with getDirectCallInfo");
+    (void)IsDirectCall;
     const MCExpr *Callee = MI.getOperand(0).getExpr();
 
     // ldq $27, callee($29) !literal
@@ -393,14 +412,36 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
     // writes the lituse first and bfd only inspects the relocation right after
     // a literal's, so the order is not cosmetic.
     uint32_t At = CB.size();
-    addLituse(Op == Alpha::JSRtlsgd    ? 4
-              : Op == Alpha::JSRtlsldm ? 5
-                                       : 3,
-              Fixups, At);
-    if (Op == Alpha::JSRd)
+    addLituse(Info.LituseType, Fixups, At);
+    if (Info.WantsHint)
       Fixups.push_back(
           MCFixup::create(At, Callee, MCFixupKind(Alpha::fixup_alpha_hint)));
-    support::endian::write<uint32_t>(CB, INSN_JSR_PV, llvm::endianness::little);
+    support::endian::write<uint32_t>(
+        CB, Info.IsTail ? INSN_JMP_PV : INSN_JSR_PV, llvm::endianness::little);
+    if (Info.IsTail)
+      return;
+    return emitLdgp(Alpha::R26, CB, Fixups, STI);
+  }
+  case Alpha::JSRdg:
+  case Alpha::TCRETURNdg: {
+    // A direct call or tail call whose procedure value is formed gp-relative.
+    // Nothing is paired with a literal, so no lituse; the hint is free to go on
+    // the jump.
+    const MCExpr *Callee = MI.getOperand(0).getExpr();
+    bool IsTail = MI.getOpcode() == Alpha::TCRETURNdg;
+    Fixups.push_back(MCFixup::create(
+        CB.size(), Callee, MCFixupKind(Alpha::fixup_alpha_gprelhigh)));
+    support::endian::write<uint32_t>(CB, INSN_LDAH_PV,
+                                     llvm::endianness::little);
+    Fixups.push_back(MCFixup::create(CB.size(), Callee,
+                                     MCFixupKind(Alpha::fixup_alpha_gprellow)));
+    support::endian::write<uint32_t>(CB, INSN_LDA_PV, llvm::endianness::little);
+    Fixups.push_back(MCFixup::create(CB.size(), Callee,
+                                     MCFixupKind(Alpha::fixup_alpha_hint)));
+    support::endian::write<uint32_t>(CB, IsTail ? INSN_JMP_PV : INSN_JSR_PV,
+                                     llvm::endianness::little);
+    if (IsTail)
+      return;
     return emitLdgp(Alpha::R26, CB, Fixups, STI);
   }
   default:

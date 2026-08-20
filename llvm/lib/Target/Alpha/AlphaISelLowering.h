@@ -41,8 +41,12 @@ enum NodeType : unsigned {
   // return address, so it returns straight to our caller.
   TC_RETURN,
 
-  // The -msmall-text form of a tail call: a single PC-relative br to the
-  // callee, which like jmp discards the return address.
+  // The direct forms of a tail call, carrying the callee symbol so the jmp can
+  // take the same hint and lituse_jsr relocations a direct jsr does, and the
+  // -msmall-text form, a single PC-relative br to the callee.
+  TC_RETURN_DIRECT,
+  TC_RETURN_DIRECT_LOCAL,
+  TC_RETURN_DIRECT_GPREL,
   TC_RETURN_BR,
 
   // A direct call: it carries the callee symbol, loads the procedure value from
@@ -55,6 +59,11 @@ enum NodeType : unsigned {
   // A direct call to a dso-local callee: the jsr carries only the lituse_jsr
   // relocation (no hint), which lets the linker relax the call to a bsr.
   CALL_DIRECT_LOCAL,
+
+  // A direct call whose procedure value is formed gp-relative (ldah/lda
+  // !gprelhigh/!gprellow) rather than loaded from the GOT: see
+  // AlphaTargetLowering::callsThroughGPRel.
+  CALL_DIRECT_GPREL,
 
   // A direct call emitted as a single PC-relative bsr under -msmall-text, where
   // the callee is in range and shares the global pointer, so no procedure value
@@ -364,6 +373,19 @@ public:
     return CI->isTailCall();
   }
 
+  // True if GV is a function in this module that may return to its caller
+  // with another module's or another GOT partition's gp in $29, because it
+  // ends in a musttail call to a callee that is not known to share its gp.  A
+  // caller of such a function must reload gp after the call, so it is never a
+  // tail-call target itself except from another musttail call, and it tells
+  // the linker so by advertising no standard gp load.
+  bool returnsOnForeignGP(const GlobalValue *GV) const;
+
+  // Whether this module lets a function return on a foreign gp at all.  Where
+  // it does not, a musttail call to a callee that may not share our gp is
+  // refused.
+  bool mayReturnOnForeignGP() const;
+
   // True if a direct call to GV from MF forms the procedure value gp-relative
   // instead of taking a GOT slot for it (-mlarge-got, and by default a function
   // compiled without optimization).
@@ -381,13 +403,13 @@ public:
 
 private:
   // A call in tail position can reuse the caller's frame and return slot when
-  // it passes nothing on the stack, passes nothing that lives in the frame we
-  // are about to tear down, shares the caller's C calling convention, and runs
-  // on the caller's global pointer.
+  // it passes nothing on the stack (or is musttail), passes nothing that lives
+  // in the frame we are about to tear down, shares the caller's C calling
+  // convention, and runs on the caller's global pointer.
   bool isEligibleForTailCallOptimization(
       CallingConv::ID CallerCC, CallingConv::ID CalleeCC, bool IsVarArg,
       unsigned NumStackBytes, const SmallVectorImpl<ISD::OutputArg> &Outs,
-      SDValue Callee) const;
+      SDValue Callee, bool IsMustTail) const;
 
   // True if a call to GV is known to run on this function's global pointer, so
   // that a tail jump to it returns to our caller with $29 still holding the

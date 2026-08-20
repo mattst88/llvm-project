@@ -71,12 +71,33 @@ def AlphaCallDirectLocal : SDNode<"AlphaISD::CALL_DIRECT_LOCAL",
                                   [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
                                    SDNPVariadic]>;
 
+// A direct call whose procedure value is formed gp-relative, not loaded from
+// the GOT.
+def AlphaCallDirectGPRel : SDNode<"AlphaISD::CALL_DIRECT_GPREL",
+                                  SDT_AlphaCallDirect,
+                                  [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
+                                   SDNPVariadic]>;
+
 // A direct call emitted as a single bsr under -msmall-text.
 def AlphaCallBsr : SDNode<"AlphaISD::CALL_BSR", SDT_AlphaCallDirect,
                           [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
                            SDNPVariadic]>;
 
-// The -msmall-text form of a tail call: a br straight to the callee.
+// The direct forms of a tail call: with the callee symbol, so the jmp can carry
+// the hint and lituse_jsr relocations; without, for a dso-local callee, which
+// takes only the lituse; and the -msmall-text form, a br straight to the
+// callee.
+def AlphaTCReturnDirect : SDNode<"AlphaISD::TC_RETURN_DIRECT",
+                                 SDT_AlphaCallDirect,
+                                 [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+def AlphaTCReturnDirectLocal : SDNode<"AlphaISD::TC_RETURN_DIRECT_LOCAL",
+                                      SDT_AlphaCallDirect,
+                                      [SDNPHasChain, SDNPOptInGlue,
+                                       SDNPVariadic]>;
+def AlphaTCReturnDirectGPRel : SDNode<"AlphaISD::TC_RETURN_DIRECT_GPREL",
+                                      SDT_AlphaCallDirect,
+                                      [SDNPHasChain, SDNPOptInGlue,
+                                       SDNPVariadic]>;
 def AlphaTCReturnBr : SDNode<"AlphaISD::TC_RETURN_BR", SDT_AlphaCallDirect,
                              [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
 
@@ -902,6 +923,18 @@ def : Pat<(sext_inreg (mul GPRC:$x, 3), i32), (S4SUBL GPRC:$x, GPRC:$x)>;
 let Uses = [R27], Defs = [R29], hasSideEffects = 1, isPseudo = 1, Size = 8 in
 def LDGP : AlphaInst<(outs), (ins), "ldgp $$29, 0($$27)", []>;
 
+// The same gp load with a unop between its halves, for a function that may
+// return on a foreign gp (AlphaTargetLowering::returnsOnForeignGP).  A linker
+// that finds no st_other marking on a callee still treats it as sharing the
+// caller's gp if an R_ALPHA_GPDISP with an addend of 4 sits at its entry --
+// the relocation an adjacent pair carries -- and deletes the caller's gp
+// reload after the call.  Pulling the halves apart gives the relocation an
+// addend of 8.  The textual form needs a !gpdisp sequence number, so
+// AlphaAsmPrinter writes it.
+let Uses = [R27], Defs = [R29], hasSideEffects = 1, isPseudo = 1, Size = 12,
+    isCodeGenOnly = 1 in
+def LDGPsplit : AlphaInst<(outs), (ins), "ldgp $$29, 0($$27)", []>;
+
 // Re-establish the global pointer at an exception handler.  A landing pad is
 // entered from the unwinder rather than by falling out of the invoke's jsr, so
 // the ldgp that follows the call never runs on the unwind path and $29 still
@@ -1252,6 +1285,18 @@ def : Pat<(AlphaCallDirect tglobaladdr:$sym), (JSRd tglobaladdr:$sym)>;
 def : Pat<(AlphaCallDirect texternalsym:$sym), (JSRd texternalsym:$sym)>;
 def : Pat<(AlphaCallDirectLocal tglobaladdr:$sym), (JSRdl tglobaladdr:$sym)>;
 def : Pat<(AlphaCallDirectLocal texternalsym:$sym), (JSRdl texternalsym:$sym)>;
+
+// A direct call that forms its procedure value gp-relative instead of taking a
+// GOT slot for it (-mlarge-got, and the default without optimization).  With no
+// literal there is nothing for a linker to relax, so the jsr takes the hint.
+// Size is 4 (ldah) + 4 (lda) + 4 (jsr) + 8 (the ldgp expansion).
+let isCall = 1, Uses = [R29], Defs = [R26, R27, R29], isCodeGenOnly = 1,
+    isPseudo = 1, Size = 20 in
+def JSRdg : AlphaInst<(outs), (ins calltarget:$sym),
+                      "ldah $$27, $sym($$29)\t\t!gprelhigh"
+                      "\n\tlda $$27, $sym($$27)\t\t!gprellow"
+                      "\n\tjsr $$26, ($$27), $sym\n\tldgp $$29, 0($$26)", []>;
+def : Pat<(AlphaCallDirectGPRel tglobaladdr:$sym), (JSRdg tglobaladdr:$sym)>;
 def : Pat<(AlphaCallTlsgd texternalsym:$sym), (JSRtlsgd texternalsym:$sym)>;
 def : Pat<(AlphaCallTlsldm texternalsym:$sym), (JSRtlsldm texternalsym:$sym)>;
 
@@ -2180,6 +2225,37 @@ def TCRETURN : MbrForm<0b00, (outs), (ins), "jmp $$31, ($$27), 0",
   let Ra = 31;
   let Rb = 27;
 }
+
+// The direct tail calls, which load their own procedure value for the same
+// reason a direct call does.  TCRETURNd is tagged with the callee symbol for
+// the hint as well; TCRETURNdl takes only the lituse_jsr, which leaves the
+// linker free to relax the pair into a br.
+let isCall = 1, isTerminator = 1, isReturn = 1, isBarrier = 1, Uses = [R29],
+    Defs = [R27], isCodeGenOnly = 1, isPseudo = 1, Size = 8 in {
+def TCRETURNd : AlphaInst<(outs), (ins calltarget:$sym),
+                        "ldq $$27, $sym($$29)\t\t!literal"
+                        "\n\tjmp $$31, ($$27), 0", []>;
+def TCRETURNdl : AlphaInst<(outs), (ins calltarget:$sym),
+                         "ldq $$27, $sym($$29)\t\t!literal"
+                         "\n\tjmp $$31, ($$27), 0", []>;
+}
+def : Pat<(AlphaTCReturnDirect tglobaladdr:$sym), (TCRETURNd tglobaladdr:$sym)>;
+def : Pat<(AlphaTCReturnDirect texternalsym:$sym),
+          (TCRETURNd texternalsym:$sym)>;
+def : Pat<(AlphaTCReturnDirectLocal tglobaladdr:$sym),
+          (TCRETURNdl tglobaladdr:$sym)>;
+def : Pat<(AlphaTCReturnDirectLocal texternalsym:$sym),
+          (TCRETURNdl texternalsym:$sym)>;
+
+// The tail-call form of JSRdg.
+let isCall = 1, isTerminator = 1, isReturn = 1, isBarrier = 1, Uses = [R29],
+    Defs = [R27], isCodeGenOnly = 1, isPseudo = 1, Size = 12 in
+def TCRETURNdg : AlphaInst<(outs), (ins calltarget:$sym),
+                           "ldah $$27, $sym($$29)\t\t!gprelhigh"
+                           "\n\tlda $$27, $sym($$27)\t\t!gprellow"
+                           "\n\tjmp $$31, ($$27), $sym", []>;
+def : Pat<(AlphaTCReturnDirectGPRel tglobaladdr:$sym),
+          (TCRETURNdg tglobaladdr:$sym)>;
 
 // A direct tail call under -msmall-text: the callee is in range, so no procedure
 // value is loaded and the jump is a plain PC-relative br.  br writes its return

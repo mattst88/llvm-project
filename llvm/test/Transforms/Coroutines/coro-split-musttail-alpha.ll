@@ -1,11 +1,19 @@
-; Tests that Alpha does not turn a symmetric transfer into a musttail call.
-; The resume function is reached through a pointer in the coroutine frame, and
-; a tail jump to an indirect callee would leave that callee's global pointer in
-; $29 for our caller, so instruction selection refuses it.  A musttail call it
-; refuses is a fatal error rather than a missed optimization, so CoroSplit has
-; to return to the ramp function instead.
+; Tests when Alpha turns a symmetric transfer into a musttail call.
+; The resume function is reached through a pointer in the coroutine frame, so
+; the callee may have its own global pointer.  A tail jump to it leaves that
+; value in $29 for our caller, which reloads $29 after every call unless
+; -msmall-text or -msmall-data promised one gp for the whole program.  Without
+; those, instruction selection accepts the tail jump, and so must CoroSplit, or
+; a coroutine loop grows the stack without bound.  With them, a musttail call
+; it refuses is a fatal error, so CoroSplit returns to the ramp function instead.
 ; RUN: opt < %s -passes='cgscc(coro-split),simplifycfg,early-cse' -S \
 ; RUN:     -mtriple=alpha-unknown-linux-gnu | FileCheck %s
+; RUN: opt < %s -passes='cgscc(coro-split),simplifycfg,early-cse' -S \
+; RUN:     -mtriple=alpha-unknown-linux-gnu -mattr=+small-data \
+; RUN:     | FileCheck %s --check-prefix=NOMUST
+; RUN: opt < %s -passes='cgscc(coro-split),simplifycfg,early-cse' -S \
+; RUN:     -mtriple=alpha-unknown-linux-gnu -mattr=+small-text \
+; RUN:     | FileCheck %s --check-prefix=NOMUST
 
 define void @f() #0 {
 entry:
@@ -36,15 +44,21 @@ exit:
   ret void
 }
 
-; Verify that in the initial function resume is not marked with musttail.
+; As on other targets, the initial call in the ramp function stays an ordinary
+; call; only the transfers in the split functions become musttail.
 ; CHECK-LABEL: @f(
 ; CHECK: %[[addr1:.+]] = call ptr @llvm.coro.subfn.addr(ptr null, i8 0)
 ; CHECK-NOT: musttail call void %[[addr1]](ptr null)
-
-; Verify that in the resume part the resume call is not marked with musttail.
 ; CHECK-LABEL: @f.resume(
 ; CHECK: %[[addr2:.+]] = call ptr @llvm.coro.subfn.addr
-; CHECK-NOT: musttail
+; CHECK-NEXT: musttail call void %[[addr2]]
+
+; NOMUST-LABEL: @f(
+; NOMUST: %[[addr1:.+]] = call ptr @llvm.coro.subfn.addr(ptr null, i8 0)
+; NOMUST-NOT: musttail call void %[[addr1]](ptr null)
+; NOMUST-LABEL: @f.resume(
+; NOMUST: %[[addr2:.+]] = call ptr @llvm.coro.subfn.addr
+; NOMUST-NOT: musttail
 
 
 declare token @llvm.coro.id(i32, ptr readnone, ptr nocapture readonly, ptr) #1
