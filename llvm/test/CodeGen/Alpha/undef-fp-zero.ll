@@ -5,6 +5,8 @@
 ; computing a value it never used.  An undefined FP register is given a zero.
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -verify-machineinstrs \
 ; RUN:   < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -O0 \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefix=O0
 
