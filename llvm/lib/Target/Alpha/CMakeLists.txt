@@ -25,6 +25,7 @@ add_llvm_target(AlphaCodeGen
   AlphaSoftwareCompletion.cpp
   AlphaSubtarget.cpp
   AlphaTargetMachine.cpp
+  AlphaTargetObjectFile.cpp
   AlphaVerifyInvariants.cpp
 
   LINK_COMPONENTS
