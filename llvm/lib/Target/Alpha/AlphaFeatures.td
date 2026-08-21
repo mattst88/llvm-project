@@ -35,6 +35,13 @@ def FeatureBuildConstants
     : SubtargetFeature<"build-constants", "HasBuildConstants", "true",
                        "Materialize wide constants inline instead of loading "
                        "them from the constant pool">;
+
+// Gather small, locally-defined globals into .sdata/.sbss near the global
+// pointer.  This is gcc's -msmall-data; the default is -mlarge-data.  It decides
+// placement; addressing does not key on it, but the use of a pooled GOT and of
+// a callee's gp do.
+def FeatureSmallData : SubtargetFeature<"small-data", "HasSmallData", "true",
+    "Place small globals in .sdata and .sbss">;
 // Pre-BWX byte/word store variants: plain read-modify-write vs. lock-based.
 def UnsafeBWStore
     : Predicate<"!Subtarget->hasBWX() && !Subtarget->hasSafeBWA()">;
