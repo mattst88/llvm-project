@@ -206,6 +206,7 @@ multiclass AlphaInstRW {
       TRAPB, WMB, EXCB, ECB, WH64, WH64EN, FETCH, FETCH_M)>;
   def : InstRW<[Wr_JSR], (instrs CALLbsr, TCRETURNbr)>;
   def : InstRW<[Wr_IStore, Rd_StData], (instrs SAFE_USTORE)>;
+  def : InstRW<[Wr_Misc], (instrs WRUNIQ)>;
   def : InstRW<[Wr_FAdd], (instrs CVTQT_D, CVTST_S, CVTTQ_SVID)>;
   // The VAX formats run on the same adder, multiplier and divider as the IEEE
   // ones -- there is no separate VAX unit -- so they cost what their IEEE
