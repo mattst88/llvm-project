@@ -701,6 +701,12 @@ def : Pat<(sub (i64 0), GPRC:$x), (SUBQ R31, GPRC:$x)>;
 // stack_pointer[-oparg] is an lda and a subl on every use.
 def : Pat<(sext_inreg (sub (i64 0), GPRC:$x), i32), (SUBL R31, GPRC:$x)>;
 
+// Multiply by 3 is 4x - x, a single scaled subtract.  (Multiplies by 5, 7 and
+// 9 are split by decomposeMulByConstant into shift+add/sub forms that fold into
+// s4addq/s8subq/s8addq, so they need no pattern here.)
+def : Pat<(mul GPRC:$x, 3), (S4SUBQ GPRC:$x, GPRC:$x)>;
+def : Pat<(sext_inreg (mul GPRC:$x, 3), i32), (S4SUBL GPRC:$x, GPRC:$x)>;
+
 //===----------------------------------------------------------------------===//
 // Global pointer and global addresses.
 //===----------------------------------------------------------------------===//
