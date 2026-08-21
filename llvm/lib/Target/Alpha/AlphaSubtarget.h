@@ -80,6 +80,7 @@ public:
   bool hasSafeBWA() const { return HasSafeBWA; }
   bool hasBuildConstants() const { return HasBuildConstants; }
   bool hasNoFPRegs() const { return HasNoFPRegs; }
+  bool hasIEEEConformant() const { return HasIEEEConformant; }
 
   // Whether physical register PhysReg was reserved with -ffixed-$<n>.
   bool isRegisterReserved(MCPhysReg PhysReg) const {
