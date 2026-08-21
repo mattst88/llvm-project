@@ -22,6 +22,14 @@
 // RUN:   -### -c %s 2>&1 | FileCheck %s --check-prefix=LARGETEXT
 // LARGETEXT-NOT: "+small-text"
 
+// RUN: %clang --target=alpha-unknown-linux-gnu -msafe-bwa \
+// RUN:   -### -c %s 2>&1 | FileCheck %s --check-prefix=SAFEBWA
+// SAFEBWA: "-target-feature" "+safe-bwa"
+
+// RUN: %clang --target=alpha-unknown-linux-gnu -msafe-bwa -mno-safe-bwa \
+// RUN:   -### -c %s 2>&1 | FileCheck %s --check-prefix=NOSAFEBWA
+// NOSAFEBWA: "-target-feature" "-safe-bwa"
+
 // RUN: %clang --target=alpha-unknown-linux-gnu -msafe-partial \
 // RUN:   -### -c %s 2>&1 | FileCheck %s --check-prefix=SAFEPARTIAL
 // SAFEPARTIAL: "-target-feature" "+safe-partial"

@@ -1838,8 +1838,8 @@ def : Pat<(i64 (extloadi16 ADDRr:$a)),  (EXTWL (LDQ_U GPRC:$a), GPRC:$a)>;
 // Pre-BWX byte/word store: read the aligned quadword (ldq_u), clear the target
 // field (mskbl/mskwl), splice in the positioned datum (insbl/inswl) and write
 // the quadword back (stq_u).  This read-modify-write is not atomic with respect
-// to other accesses in the same quadword (see -msafe-bwa); a lock-based variant
-// is a later addition.
+// to other accesses in the same quadword; -msafe-bwa asks for the lock-based
+// stores below instead.
 let hasSideEffects = 0 in {
 def INSBL : OForm<0x12, 0x0b, (outs GPRC:$Rc), (ins GPRC:$Ra, GPRC:$Rb),
                   "insbl $Ra, $Rb, $Rc", []>;

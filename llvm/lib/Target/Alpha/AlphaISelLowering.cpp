@@ -147,9 +147,18 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   setOperationAction(ISD::FP_TO_FP16, MVT::f32, Expand);
   setOperationAction(ISD::FP16_TO_FP, MVT::f64, Expand);
   setOperationAction(ISD::FP_TO_FP16, MVT::f64, Expand);
+  // The same goes for bfloat, except that widening one is exact and needs no
+  // call: its bits are the high half of the f32.  Narrowing has to round, which
+  // the generic expansion does not.
   for (auto VT : {MVT::f32, MVT::f64}) {
-    setLoadExtAction(ISD::EXTLOAD, VT, MVT::f16, Expand);
-    setTruncStoreAction(VT, MVT::f16, Expand);
+    setOperationAction(ISD::BF16_TO_FP, VT, Custom);
+    setOperationAction(ISD::FP_TO_BF16, VT, LibCall);
+  }
+  for (auto VT : {MVT::f32, MVT::f64}) {
+    for (auto MemVT : {MVT::f16, MVT::bf16}) {
+      setLoadExtAction(ISD::EXTLOAD, VT, MemVT, Expand);
+      setTruncStoreAction(VT, MemVT, Expand);
+    }
   }
 
   // With BWX, sextb/sextw sign-extend a byte/word in one instruction; otherwise
@@ -930,6 +939,15 @@ SDValue AlphaTargetLowering::LowerBITCAST(SDValue Op, SelectionDAG &DAG) const {
   return DAG.getNode(AlphaISD::MOVI2F_S, DL, MVT::f32, Src);
 }
 
+SDValue AlphaTargetLowering::LowerBF16_TO_FP(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Bits = DAG.getNode(ISD::SHL, DL, MVT::i64, Op.getOperand(0),
+                             DAG.getShiftAmountConstant(16, MVT::i64, DL));
+  SDValue F32 = DAG.getNode(AlphaISD::MOVI2F_S, DL, MVT::f32, Bits);
+  return DAG.getFPExtendOrRound(F32, DL, Op.getValueType());
+}
+
 // i32 = bitcast f32 (i32 is illegal, so this comes through result
 // legalization). Move the S_floating value into an integer register (ftois,
 // sign-extended).
@@ -1044,6 +1062,8 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return LowerVACOPY(Op, DAG);
   case ISD::BITCAST:
     return LowerBITCAST(Op, DAG);
+  case ISD::BF16_TO_FP:
+    return LowerBF16_TO_FP(Op, DAG);
   case ISD::MULHS:
     return LowerMULHS(Op, DAG);
   case ISD::SDIV:

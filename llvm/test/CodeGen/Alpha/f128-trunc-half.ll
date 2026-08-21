@@ -15,3 +15,12 @@ define void @to_half(fp128 %a, ptr %p) {
   ret void
 }
 
+define void @to_bfloat(fp128 %a, ptr %p) {
+; CHECK-LABEL: to_bfloat:
+; CHECK:         _OtsConvertFloatXT($29)
+; CHECK:         _OtsConvertFloatTX($29)
+; CHECK:         jsr {{.*}}, __truncdfbf2
+  %r = fptrunc fp128 %a to bfloat
+  store bfloat %r, ptr %p
+  ret void
+}
