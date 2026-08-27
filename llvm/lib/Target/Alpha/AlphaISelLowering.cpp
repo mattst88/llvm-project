@@ -1963,133 +1963,74 @@ void AlphaTargetLowering::AdjustInstrPostInstrSelection(MachineInstr &MI,
 MachineBasicBlock *
 AlphaTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                  MachineBasicBlock *MBB) const {
-  switch (MI.getOpcode()) {
-  case Alpha::ATOMIC_ADD_I8:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::ADDQ, 0});
-  case Alpha::ATOMIC_SUB_I8:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::SUBQ, 0});
-  case Alpha::ATOMIC_AND_I8:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::AND, 0});
-  case Alpha::ATOMIC_OR_I8:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::BIS, 0});
-  case Alpha::ATOMIC_XOR_I8:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::XOR, 0});
-  case Alpha::ATOMIC_XCHG_I8:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {0, 0});
-  case Alpha::ATOMIC_ADD_I16:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::ADDQ, 1});
-  case Alpha::ATOMIC_SUB_I16:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::SUBQ, 1});
-  case Alpha::ATOMIC_AND_I16:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::AND, 1});
-  case Alpha::ATOMIC_OR_I16:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::BIS, 1});
-  case Alpha::ATOMIC_XOR_I16:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {Alpha::XOR, 1});
-  case Alpha::ATOMIC_XCHG_I16:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_RMW_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {0, 1});
-  case Alpha::ATOMIC_CMPXCHG_I8:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_CAS_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {0});
-  case Alpha::ATOMIC_CMPXCHG_I16:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_SUBWORD_CAS_LOOP,
-                          /*NumScratch=*/4, /*NumDefs=*/1,
-                          {1});
-  case Alpha::SAFE_STOREI8:
-    return emitAtomicLoop(MI, MBB, Alpha::SAFE_STORE_LOOP,
-                          /*NumScratch=*/3, /*NumDefs=*/0,
-                          {0});
-  case Alpha::SAFE_STOREI16:
-    return emitAtomicLoop(MI, MBB, Alpha::SAFE_STORE_LOOP,
-                          /*NumScratch=*/3, /*NumDefs=*/0,
-                          {1});
-  case Alpha::SAFE_USTORE:
-    return emitAtomicLoop(MI, MBB, Alpha::SAFE_USTORE_LOOP,
-                          /*NumScratch=*/6, /*NumDefs=*/0,
-                          {});
-  case Alpha::ATOMIC_ADD_I64:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::ADDQ, 0});
-  case Alpha::ATOMIC_SUB_I64:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::SUBQ, 0});
-  case Alpha::ATOMIC_AND_I64:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::AND, 0});
-  case Alpha::ATOMIC_OR_I64:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::BIS, 0});
-  case Alpha::ATOMIC_XOR_I64:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::XOR, 0});
-  case Alpha::ATOMIC_XCHG_I64:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {0, 0});
-  case Alpha::ATOMIC_ADD_I32:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::ADDQ, 1});
-  case Alpha::ATOMIC_SUB_I32:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::SUBQ, 1});
-  case Alpha::ATOMIC_AND_I32:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::AND, 1});
-  case Alpha::ATOMIC_OR_I32:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::BIS, 1});
-  case Alpha::ATOMIC_XOR_I32:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {Alpha::XOR, 1});
-  case Alpha::ATOMIC_XCHG_I32:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_RMW_LOOP,
-                          /*NumScratch=*/1, /*NumDefs=*/1,
-                          {0, 1});
-  case Alpha::ATOMIC_CMPXCHG_I64:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_CAS_LOOP,
-                          /*NumScratch=*/2, /*NumDefs=*/1,
-                          {0});
-  case Alpha::ATOMIC_CMPXCHG_I32:
-    return emitAtomicLoop(MI, MBB, Alpha::ATOMIC_CAS_LOOP,
-                          /*NumScratch=*/2, /*NumDefs=*/1,
-                          {1});
-  default:
-    break;
+  // Every pseudo that becomes an ldq_l/stq_c loop, and what emitAtomicLoop
+  // needs to know about it: the loop pseudo it turns into, how many scratch
+  // registers and results that loop wants, and the immediates the expansion
+  // reads off the end.  Alu is the operation applied to the loaded value, and
+  // is 0 for the exchanges, which store their operand as it stands; Width is 0
+  // for the narrower member of a pair (byte, quadword) and 1 for the wider
+  // (word, longword).  Either is -1 where the loop takes no such immediate.
+  struct AtomicLoopDesc {
+    unsigned Pseudo;
+    unsigned LoopOpc;
+    unsigned NumScratch;
+    unsigned NumDefs;
+    int Alu;
+    int Width;
+  };
+  static constexpr AtomicLoopDesc AtomicLoops[] = {
+      {Alpha::ATOMIC_ADD_I8, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::ADDQ,
+       0},
+      {Alpha::ATOMIC_SUB_I8, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::SUBQ,
+       0},
+      {Alpha::ATOMIC_AND_I8, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::AND,
+       0},
+      {Alpha::ATOMIC_OR_I8, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::BIS,
+       0},
+      {Alpha::ATOMIC_XOR_I8, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::XOR,
+       0},
+      {Alpha::ATOMIC_XCHG_I8, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, 0, 0},
+      {Alpha::ATOMIC_ADD_I16, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::ADDQ,
+       1},
+      {Alpha::ATOMIC_SUB_I16, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::SUBQ,
+       1},
+      {Alpha::ATOMIC_AND_I16, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::AND,
+       1},
+      {Alpha::ATOMIC_OR_I16, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::BIS,
+       1},
+      {Alpha::ATOMIC_XOR_I16, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, Alpha::XOR,
+       1},
+      {Alpha::ATOMIC_XCHG_I16, Alpha::ATOMIC_SUBWORD_RMW_LOOP, 4, 1, 0, 1},
+      {Alpha::ATOMIC_CMPXCHG_I8, Alpha::ATOMIC_SUBWORD_CAS_LOOP, 4, 1, -1, 0},
+      {Alpha::ATOMIC_CMPXCHG_I16, Alpha::ATOMIC_SUBWORD_CAS_LOOP, 4, 1, -1, 1},
+      {Alpha::SAFE_STOREI8, Alpha::SAFE_STORE_LOOP, 3, 0, -1, 0},
+      {Alpha::SAFE_STOREI16, Alpha::SAFE_STORE_LOOP, 3, 0, -1, 1},
+      {Alpha::SAFE_USTORE, Alpha::SAFE_USTORE_LOOP, 6, 0, -1, -1},
+      {Alpha::ATOMIC_ADD_I64, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::ADDQ, 0},
+      {Alpha::ATOMIC_SUB_I64, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::SUBQ, 0},
+      {Alpha::ATOMIC_AND_I64, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::AND, 0},
+      {Alpha::ATOMIC_OR_I64, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::BIS, 0},
+      {Alpha::ATOMIC_XOR_I64, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::XOR, 0},
+      {Alpha::ATOMIC_XCHG_I64, Alpha::ATOMIC_RMW_LOOP, 1, 1, 0, 0},
+      {Alpha::ATOMIC_ADD_I32, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::ADDQ, 1},
+      {Alpha::ATOMIC_SUB_I32, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::SUBQ, 1},
+      {Alpha::ATOMIC_AND_I32, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::AND, 1},
+      {Alpha::ATOMIC_OR_I32, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::BIS, 1},
+      {Alpha::ATOMIC_XOR_I32, Alpha::ATOMIC_RMW_LOOP, 1, 1, Alpha::XOR, 1},
+      {Alpha::ATOMIC_XCHG_I32, Alpha::ATOMIC_RMW_LOOP, 1, 1, 0, 1},
+      {Alpha::ATOMIC_CMPXCHG_I64, Alpha::ATOMIC_CAS_LOOP, 2, 1, -1, 0},
+      {Alpha::ATOMIC_CMPXCHG_I32, Alpha::ATOMIC_CAS_LOOP, 2, 1, -1, 1},
+  };
+
+  for (const AtomicLoopDesc &D : AtomicLoops) {
+    if (D.Pseudo != MI.getOpcode())
+      continue;
+    SmallVector<int64_t, 2> Modes;
+    if (D.Alu >= 0)
+      Modes.push_back(D.Alu);
+    if (D.Width >= 0)
+      Modes.push_back(D.Width);
+    return emitAtomicLoop(MI, MBB, D.LoopOpc, D.NumScratch, D.NumDefs, Modes);
   }
 
   if (MI.getOpcode() == Alpha::FCMPRES)
