@@ -19,6 +19,7 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCAsmInfo.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
 
@@ -548,6 +549,65 @@ bool AlphaInstrInfo::shouldOutlineFromFunctionByDefault(
   return MF.getFunction().hasMinSize();
 }
 
+// The outlined call is a bsr, whose displacement reaches +/-4 MiB.  Nothing
+// relaxes it -- BranchRelaxation runs in addPreEmitPass and the outliner runs
+// after that -- so a module whose text approaches that size can produce a call
+// that does not reach.  That is an assembler error rather than a wrong answer
+// (AlphaAsmBackend reports "branch target out of range"), but failing to
+// assemble is not an acceptable outcome for a size optimization, so stop
+// outlining before it can happen.  The default leaves a megabyte of margin for
+// what the estimate below cannot see.
+static cl::opt<uint64_t> OutlinerMaxTextSize(
+    "alpha-outliner-max-text-size", cl::Hidden, cl::init(3 << 20),
+    cl::desc("Do not outline once the module's text is estimated to exceed "
+             "this many bytes, since the outlined call is a bsr"));
+
+// Add up what the functions already through codegen will emit.  Inline
+// assembly is guessed at rather than measured, which is the one thing that can
+// make this an underestimate, and is why the limit is not the hardware's.
+uint64_t
+AlphaInstrInfo::getModuleTextSizeEstimate(const MachineModuleInfo &MMI) const {
+  const Module &M = *MMI.getModule();
+  if (TextSizeModule == &M)
+    return TextSizeEstimate;
+
+  uint64_t Size = 0;
+  for (const Function &F : M)
+    if (MachineFunction *MF = MMI.getMachineFunction(F))
+      for (const MachineBasicBlock &MBB : *MF)
+        for (const MachineInstr &MI : MBB)
+          Size += getInstSizeInBytes(MI);
+
+  TextSizeModule = &M;
+  TextSizeEstimate = Size;
+  return Size;
+}
+
+// Whether GNU ld's default linker script gathers an input section named Sec
+// ahead of the ordinary text.  The script's .text output section starts
+//
+//   *(.text.unlikely .text.*_unlikely .text.unlikely.*)
+//   *(.text.exit .text.exit.*)
+//   *(.text.startup .text.startup.*)
+//   *(.text.hot .text.hot.*)
+//   *(SORT(.text.sorted.*))
+//   *(.text .stub .text.* .gnu.linkonce.t.*)
+//
+// and each of the first five lines collects its sections from every input
+// object before the last line places any.
+static bool isGatheredAheadOfText(StringRef Sec) {
+  if (!Sec.consume_front(".text."))
+    return false;
+  if (Sec.ends_with("_unlikely") || Sec.starts_with("sorted."))
+    return true;
+  for (StringRef Group : {"unlikely", "exit", "startup", "hot"}) {
+    StringRef Rest = Sec;
+    if (Rest.consume_front(Group) && (Rest.empty() || Rest.starts_with(".")))
+      return true;
+  }
+  return false;
+}
+
 bool AlphaInstrInfo::isFunctionSafeToOutlineFrom(
     MachineFunction &MF, bool OutlineFromLinkOnceODRs) const {
   const Function &F = MF.getFunction();
@@ -558,7 +618,26 @@ bool AlphaInstrInfo::isFunctionSafeToOutlineFrom(
     return false;
   if (F.hasSection())
     return false;
-  return true;
+
+  // The module text size limit keeps a bsr in range only while the caller and
+  // the outlined function stay together.  The outlined function goes in .text,
+  // or .text.OUTLINED_FUNCTION_N, which the linker places with the rest of this
+  // object's ordinary text.  A cold function goes in .text.unlikely, and the
+  // linker moves that ahead of every object's ordinary text, so in a large
+  // link it can land well beyond a bsr's 4 MiB of the function it calls: that
+  // happened to rustc's cold minsize functions linking librustc_driver.so.
+  // Build the name TargetLoweringObjectFileELF will give the function, and
+  // refuse any the linker moves.
+  const TargetMachine &TM = MF.getTarget();
+  SmallString<128> Sec(".text");
+  if (std::optional<StringRef> Prefix = F.getSectionPrefix())
+    Sec += ("." + *Prefix + ".").str();
+  if (TM.getFunctionSections() && TM.getUniqueSectionNames()) {
+    if (!Sec.ends_with("."))
+      Sec += ".";
+    Sec += F.getName();
+  }
+  return !isGatheredAheadOfText(Sec);
 }
 
 std::optional<std::unique_ptr<outliner::OutlinedFunction>>
@@ -566,6 +645,9 @@ AlphaInstrInfo::getOutliningCandidateInfo(
     const MachineModuleInfo &MMI,
     std::vector<outliner::Candidate> &RepeatedSequenceLocs,
     unsigned MinRepeats) const {
+  if (getModuleTextSizeEstimate(MMI) > OutlinerMaxTextSize)
+    return std::nullopt;
+
   const TargetRegisterInfo &TRI =
       *RepeatedSequenceLocs[0].getMF()->getSubtarget().getRegisterInfo();
 
