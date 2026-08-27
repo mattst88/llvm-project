@@ -1522,6 +1522,61 @@ emitAtomicLoop(MachineInstr &MI, MachineBasicBlock *BB, unsigned LoopOpc,
   return BB;
 }
 
+// A floating-point compare leaves 2.0 or 0.0 in a floating register, and a
+// setcc wants 1 or 0 in an integer one.  With the FIX extension the bits move
+// directly and a shift finishes the job.  Without it there is no
+// integer/floating move, and going through the bitcast stack slot forces a
+// frame onto a function that would otherwise need none.  Branching on the
+// floating condition instead is a register away from free, and is what gcc
+// emits: materialise 1, branch if the compare was true, materialise 0 on the
+// path that falls through.
+static MachineBasicBlock *emitFCmpRes(MachineInstr &MI, MachineBasicBlock *BB,
+                                      bool HasFIX) {
+  MachineFunction &MF = *BB->getParent();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  const DebugLoc &DL = MI.getDebugLoc();
+  Register Dst = MI.getOperand(0).getReg();
+  Register Src = MI.getOperand(1).getReg();
+
+  if (HasFIX) {
+    Register Bits = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+    BuildMI(*BB, MI, DL, TII.get(Alpha::FTOIT), Bits).addReg(Src);
+    BuildMI(*BB, MI, DL, TII.get(Alpha::SRLi), Dst).addReg(Bits).addImm(62);
+    MI.eraseFromParent();
+    return BB;
+  }
+
+  const BasicBlock *LLVMBB = BB->getBasicBlock();
+  MachineFunction::iterator It = ++BB->getIterator();
+  MachineBasicBlock *FalseBB = MF.CreateMachineBasicBlock(LLVMBB);
+  MachineBasicBlock *SinkBB = MF.CreateMachineBasicBlock(LLVMBB);
+  MF.insert(It, FalseBB);
+  MF.insert(It, SinkBB);
+
+  SinkBB->splice(SinkBB->begin(), BB, std::next(MI.getIterator()), BB->end());
+  SinkBB->transferSuccessorsAndUpdatePHIs(BB);
+
+  Register One = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  Register Zero = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  BuildMI(BB, DL, TII.get(Alpha::LDA), One).addImm(1).addReg(Alpha::R31);
+  BuildMI(BB, DL, TII.get(Alpha::FBNE)).addReg(Src).addMBB(SinkBB);
+  BB->addSuccessor(FalseBB);
+  BB->addSuccessor(SinkBB);
+
+  BuildMI(FalseBB, DL, TII.get(Alpha::LDA), Zero).addImm(0).addReg(Alpha::R31);
+  FalseBB->addSuccessor(SinkBB);
+
+  BuildMI(*SinkBB, SinkBB->begin(), DL, TII.get(Alpha::PHI), Dst)
+      .addReg(One)
+      .addMBB(BB)
+      .addReg(Zero)
+      .addMBB(FalseBB);
+
+  MI.eraseFromParent();
+  return SinkBB;
+}
+
 MachineBasicBlock *
 AlphaTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                  MachineBasicBlock *MBB) const {
@@ -1649,6 +1704,9 @@ AlphaTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   default:
     break;
   }
+
+  if (MI.getOpcode() == Alpha::FCMPRES)
+    return emitFCmpRes(MI, MBB, Subtarget.hasFIX());
 
   // MOVi2f/MOVf2i reinterpret the 64 bits of a value.  The FIX extension moves
   // them directly with itoft/ftoit; otherwise they bounce through an 8-byte
