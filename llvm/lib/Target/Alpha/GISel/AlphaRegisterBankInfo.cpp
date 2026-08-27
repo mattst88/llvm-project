@@ -462,6 +462,19 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
     OperandsMapping = getOperandsMapping(Ops);
     break;
   }
+  case G_INTRINSIC: {
+    // Only the two the selector answers.  Any other intrinsic is left without
+    // a mapping so that the function goes to the SelectionDAG path, which is
+    // where an unhandled one would end up in any case.
+    Intrinsic::ID ID = cast<GIntrinsic>(MI).getIntrinsicID();
+    if (ID != Intrinsic::returnaddress && ID != Intrinsic::frameaddress)
+      return getInvalidInstructionMapping();
+    // Past the destination the operands are the intrinsic's own number and a
+    // depth, neither of which is a register.
+    OperandsMapping = getOperandsMapping(
+        {&Alpha::ValueMappings[Alpha::GPR3OpsIdx], nullptr, nullptr});
+    break;
+  }
   // The ordering carries no register.
   case G_FENCE:
     OperandsMapping = getOperandsMapping({nullptr, nullptr});
