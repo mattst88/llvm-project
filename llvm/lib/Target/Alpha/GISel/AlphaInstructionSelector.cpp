@@ -62,6 +62,7 @@ private:
   bool selectConstant(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectSelect(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectFConstant(MachineInstr &I, MachineRegisterInfo &MRI) const;
+  bool selectBrJT(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectAluImm(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectNarrowArith(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectFieldExtract(MachineInstr &I, MachineRegisterInfo &MRI) const;
@@ -1563,6 +1564,28 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
     I.eraseFromParent();
     return true;
   }
+  case TargetOpcode::G_JUMP_TABLE: {
+    // The table's address is built the way a gp-relative global's is: the
+    // linker resolves both to a fixed distance from the global pointer.
+    MachineFunction &MF = *I.getParent()->getParent();
+    MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+    Register Hi = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+    MachineInstrBuilder HiMIB =
+        BuildMI(*I.getParent(), I, I.getDebugLoc(), TII.get(Alpha::LDAHg), Hi)
+            .add(I.getOperand(1))
+            .addReg(Alpha::R29);
+    MachineInstrBuilder MIB =
+        BuildMI(*I.getParent(), I, I.getDebugLoc(), TII.get(Alpha::LDAg),
+                I.getOperand(0).getReg())
+            .add(I.getOperand(1))
+            .addReg(Hi);
+    constrainSelectedInstRegOperands(*HiMIB, TII, TRI, RBI);
+    I.eraseFromParent();
+    constrainSelectedInstRegOperands(*MIB, TII, TRI, RBI);
+    return true;
+  }
+  case TargetOpcode::G_BRJT:
+    return selectBrJT(I, MRI);
   case TargetOpcode::G_FRAME_INDEX: {
     // The address of a stack slot: an lda whose displacement the frame index
     // elimination fills in.
@@ -1589,6 +1612,52 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
 // one s4addq; load the entry -- ldl, which sign-extends the longword it reads,
 // so the offset arrives already widened -- add the global pointer back to
 // recover the absolute address, and jump to it.
+bool AlphaInstructionSelector::selectBrJT(MachineInstr &I,
+                                          MachineRegisterInfo &MRI) const {
+  MachineBasicBlock &MBB = *I.getParent();
+  MachineFunction &MF = *MBB.getParent();
+  const DebugLoc &DL = I.getDebugLoc();
+
+  Register Table = I.getOperand(0).getReg();
+  Register Index = I.getOperand(2).getReg();
+
+  // The global pointer is live into the jump, and the entries are meaningless
+  // without it.  G_JUMP_TABLE below sets this too, but a G_BRJT whose table
+  // operand was rematerialised elsewhere must not depend on that having run.
+  MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+
+  // The shift-and-add is written as one instruction here rather than left to a
+  // combine, because neither of the GlobalISel combiners does it.
+  Register EntryAddr = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  MachineInstrBuilder Add =
+      BuildMI(MBB, I, DL, TII.get(Alpha::S4ADDQ), EntryAddr)
+          .addUse(Index)
+          .addUse(Table);
+  constrainSelectedInstRegOperands(*Add, TII, TRI, RBI);
+
+  Register Offset = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  MachineInstrBuilder Ld = BuildMI(MBB, I, DL, TII.get(Alpha::LDL), Offset)
+                               .addUse(EntryAddr)
+                               .addImm(0);
+  Ld.addMemOperand(MF.getMachineMemOperand(MachinePointerInfo::getJumpTable(MF),
+                                           MachineMemOperand::MOLoad, 4,
+                                           Align(4)));
+  constrainSelectedInstRegOperands(*Ld, TII, TRI, RBI);
+
+  Register Target = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  MachineInstrBuilder Abs = BuildMI(MBB, I, DL, TII.get(Alpha::ADDQ), Target)
+                                .addUse(Alpha::R29)
+                                .addUse(Offset);
+  constrainSelectedInstRegOperands(*Abs, TII, TRI, RBI);
+
+  MachineInstrBuilder Jmp =
+      BuildMI(MBB, I, DL, TII.get(Alpha::JMP)).addUse(Target);
+  constrainSelectedInstRegOperands(*Jmp, TII, TRI, RBI);
+
+  I.eraseFromParent();
+  return true;
+}
+
 namespace llvm {
 InstructionSelector *
 createAlphaInstructionSelector(const AlphaTargetMachine &TM,
