@@ -10,8 +10,7 @@
 define void @copy65(ptr %a, ptr %r) {
 ; CHECK-LABEL: copy65:
 ; CHECK:      ldq {{\$[0-9]+}}, 0($16)
-; CHECK:      lda [[O:\$[0-9]+]], 8($31)
-; CHECK-NEXT: addq $16, [[O]], [[P:\$[0-9]+]]
+; CHECK:      lda [[P:\$[0-9]+]], 8($16)
 ; CHECK-NEXT: ldq_u [[W:\$[0-9]+]], 0([[P]])
 ; CHECK-NEXT: extbl [[W]], [[P]],
 ; CHECK:      stq {{\$[0-9]+}}, 0($17)
