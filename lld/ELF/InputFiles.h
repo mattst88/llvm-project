@@ -334,7 +334,7 @@ public:
 private:
   // Handle the sections that update global state, e.g. dependent libraries, and
   // diagnose malformed groups. Called by parse() if hasSerialSections is true.
-  void parseSerialSections();
+  void parseSerialSections(bool ignoreComdats);
   void initializeSections();
   Symbol *insertGlobal(size_t i);
   void initializeSymbols();
