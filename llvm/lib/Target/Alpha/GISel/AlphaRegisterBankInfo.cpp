@@ -14,6 +14,7 @@
 #include "AlphaSubtarget.h"
 #include "MCTargetDesc/AlphaMCTargetDesc.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/CodeGen/GlobalISel/GenericMachineInstrs.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -249,11 +250,24 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
   case G_ASHR:
   case G_PTR_ADD:
     break;
+  case G_SEXTLOAD:
+  case G_ZEXTLOAD:
   case G_LOAD:
   case G_STORE: {
     Register ValReg = MI.getOperand(0).getReg();
-    bool IsFP =
-        Opc == G_LOAD ? usedByFP(ValReg, MRI) : definedByFP(ValReg, MRI);
+    // An extending load is always an integer one: the extension is of a field
+    // narrower than the register, and there is no floating operation that
+    // reads such a thing.  Asking usedByFP about it would put a value the
+    // selector reads with ldl or an extract into a floating register.  The
+    // same goes for a store or load narrower than its value, which is what a
+    // truncated bitcast of a double folds into: sts and stt write the whole of
+    // a float or a double, and nothing writes a byte of one.
+    bool FullWidth = cast<GLoadStore>(MI).getMemSizeInBits() ==
+                     MRI.getType(ValReg).getSizeInBits();
+    bool IsFP = !FullWidth       ? false
+                : Opc == G_STORE ? definedByFP(ValReg, MRI)
+                : Opc == G_LOAD  ? usedByFP(ValReg, MRI)
+                                 : false;
     OperandsMapping = getOperandsMapping(
         {&Alpha::ValueMappings[IsFP ? Alpha::FPR3OpsIdx : Alpha::GPR3OpsIdx],
          &Alpha::ValueMappings[Alpha::GPR3OpsIdx]});
