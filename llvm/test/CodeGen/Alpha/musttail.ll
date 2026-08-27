@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel -global-isel-abort=1 < %s \
+; RUN:   | FileCheck %s
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -filetype=obj < %s \
 ; RUN:   | llvm-readelf -rs - | FileCheck --check-prefix=OBJ %s
 ; A caller in this module reaches a function with a bsr under -msmall-text and
