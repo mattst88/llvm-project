@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s | FileCheck %s --check-prefixes=CHECK,DAG
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel < %s | FileCheck %s
 
 ; There is no negate instruction; the zero register is the operand instead, so
 ; a negation is one subq rather than an lda of zero and a subtract.

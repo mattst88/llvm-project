@@ -71,6 +71,11 @@ createAlphaInstructionSelector(const AlphaTargetMachine &TM,
 FunctionPass *createAlphaISelDag(AlphaTargetMachine &TM,
                                  CodeGenOptLevel OptLevel);
 void initializeAlphaDAGToDAGISelLegacyPass(PassRegistry &);
+FunctionPass *createAlphaPreLegalizerCombiner();
+void initializeAlphaPreLegalizerCombinerPass(PassRegistry &);
+
+FunctionPass *createAlphaPostLegalizerCombiner();
+void initializeAlphaPostLegalizerCombinerPass(PassRegistry &);
 
 } // namespace llvm
 

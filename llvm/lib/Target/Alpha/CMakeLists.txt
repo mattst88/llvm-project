@@ -14,6 +14,10 @@ llvm_tablegen(AlphaGenSDNodeInfo.inc -gen-sd-node-info)
 llvm_tablegen(AlphaGenSubtargetInfo.inc -gen-subtarget)
 llvm_tablegen(AlphaGenGlobalISel.inc -gen-global-isel)
 llvm_tablegen(AlphaGenRegisterBank.inc -gen-register-bank)
+llvm_tablegen(AlphaGenPreLegalizeGICombiner.inc -gen-global-isel-combiner
+              -combiners="AlphaPreLegalizerCombiner")
+llvm_tablegen(AlphaGenPostLegalizeGICombiner.inc -gen-global-isel-combiner
+              -combiners="AlphaPostLegalizerCombiner")
 
 add_public_tablegen_target(AlphaCommonTableGen)
 
@@ -36,6 +40,8 @@ add_llvm_target(AlphaCodeGen
   GISel/AlphaCallLowering.cpp
   GISel/AlphaInstructionSelector.cpp
   GISel/AlphaLegalizerInfo.cpp
+  GISel/AlphaPostLegalizerCombiner.cpp
+  GISel/AlphaPreLegalizerCombiner.cpp
   GISel/AlphaRegisterBankInfo.cpp
 
   LINK_COMPONENTS

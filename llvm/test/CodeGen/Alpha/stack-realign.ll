@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s | FileCheck %s
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -O0 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -O0 -global-isel \
+; RUN:   -global-isel-abort=1 < %s | FileCheck %s
 ;
 ; The ABI aligns $30 to 16 bytes.  A local that needs more is aligned by
 ; masking the stack pointer once the frame is allocated, so its address is
