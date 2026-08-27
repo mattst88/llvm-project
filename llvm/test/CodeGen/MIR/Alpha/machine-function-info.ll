@@ -2,6 +2,9 @@
 ; RUN: FileCheck %s --check-prefix=MIR < %t.mir
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -start-after=finalize-isel %t.mir -o - \
 ; RUN:   | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel -stop-after=ir-translator < %s -o %t.gisel.mir
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel -start-after=ir-translator %t.gisel.mir -o - \
+; RUN:   | FileCheck %s
 
 ; A pass that runs on MIR read back from a file has to know that the function
 ; uses the global pointer, or the prologue does not set it up, and where a
