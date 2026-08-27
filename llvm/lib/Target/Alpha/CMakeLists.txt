@@ -38,6 +38,7 @@ add_llvm_target(AlphaCodeGen
   AlphaVerifyInvariants.cpp
   AlphaZeroUndefFP.cpp
   GISel/AlphaCallLowering.cpp
+  GISel/AlphaInlineAsmLowering.cpp
   GISel/AlphaInstructionSelector.cpp
   GISel/AlphaLegalizerInfo.cpp
   GISel/AlphaPostLegalizerCombiner.cpp
