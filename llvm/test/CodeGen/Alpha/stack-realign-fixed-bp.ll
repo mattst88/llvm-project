@@ -1,5 +1,8 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mattr=+reserve-r14 < %s \
 ; RUN:   | FileCheck %s --check-prefix=R13
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -O0 -global-isel \
+; RUN:   -global-isel-abort=1 -mattr=+reserve-r14 < %s \
+; RUN:   | FileCheck %s --check-prefix=R13
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu \
 ; RUN:   -mattr=+reserve-r14,+reserve-r13,+reserve-r12 < %s \
 ; RUN:   | FileCheck %s --check-prefix=R11
