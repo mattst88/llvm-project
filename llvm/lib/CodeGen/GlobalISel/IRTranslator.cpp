@@ -3224,9 +3224,28 @@ bool IRTranslatorImpl::translateKnownIntrinsic(const CallInst &CI,
   case Intrinsic::is_constant:
     llvm_unreachable("llvm.is.constant.* should have been lowered already");
 
-  case Intrinsic::stackguard:
-    getStackGuard(getOrCreateVReg(CI), MIRBuilder);
+  case Intrinsic::stackguard: {
+    const Module &M = *CI.getModule();
+    Register DstReg = getOrCreateVReg(CI);
+    // If useLoadStackGuardNode returns true, generate LOAD_STACK_GUARD.
+    // Otherwise, emit a volatile load of the stack guard global.
+    if (TLI->useLoadStackGuardNode(M)) {
+      getStackGuard(DstReg, MIRBuilder);
+      return true;
+    }
+    const Value *IRGuard = TLI->getSDagStackGuard(M, *Libcalls);
+    if (!IRGuard) {
+      MIRBuilder.getContext().diagnose(
+          DiagnosticInfoGeneric("unable to lower stackguard"));
+      MIRBuilder.buildUndef(DstReg);
+      return true;
+    }
+    MIRBuilder.buildLoad(
+        DstReg, getOrCreateVReg(*IRGuard), MachinePointerInfo(IRGuard, 0),
+        DL->getPrefTypeAlign(IRGuard->getType()),
+        MachineMemOperand::MOLoad | MachineMemOperand::MOVolatile);
     return true;
+  }
   case Intrinsic::stackprotector: {
     LLT PtrTy = getLLTForType(*CI.getArgOperand(0)->getType(), *DL);
     Register GuardVal;
