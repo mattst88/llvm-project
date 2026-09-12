@@ -250,6 +250,10 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
   case G_ADD:
   case G_SUB:
   case G_MUL:
+  case G_SDIV:
+  case G_UDIV:
+  case G_SREM:
+  case G_UREM:
   case G_AND:
   case G_OR:
   case G_XOR:

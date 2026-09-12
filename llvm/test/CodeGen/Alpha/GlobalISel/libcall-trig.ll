@@ -2,7 +2,8 @@
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s
 
 ; The inverse and hyperbolic trigonometric functions and exp10 are libm calls,
-; like sin and exp.  They had no rule, so the function fell back.
+; like sin and exp.  They had no rule, so the function fell back.  An fp128
+; operand goes by reference, as for every libm routine.
 
 define double @asin64(double %a) {
 ; CHECK-LABEL: asin64:
@@ -58,4 +59,14 @@ define float @atan2_32(float %a, float %b) {
 ; CHECK:      jsr $26, ($27), atan2f
   %r = call float @llvm.atan2.f32(float %a, float %b)
   ret float %r
+}
+
+define fp128 @asin128(fp128 %a) {
+; CHECK-LABEL: asin128:
+; CHECK:      lda $17, 16($30)
+; CHECK-NEXT: stq {{\$[0-9]+}}, 0($17)
+; CHECK-NEXT: stq $18, 8($17)
+; CHECK:      jsr $26, ($27), asinl
+  %r = call fp128 @llvm.asin.f128(fp128 %a)
+  ret fp128 %r
 }
