@@ -42,6 +42,19 @@ define i64 @undef_freeze() {
   ret i64 %u
 }
 
+; A freeze becomes a copy, and a copy that survives selection carries a
+; register bank rather than the register class the allocator needs.  Nothing
+; else will supply that class when the only user is another copy -- which is
+; what the dividend of a division is, since the millicode takes it in $24 --
+; so the copy has to be given one where it is selected.
+; CHECK-LABEL: freeze_into_divrem:
+; CHECK:      ldq $27, __remqu($29){{.*}}!literal
+define i64 @freeze_into_divrem(i64 %a, i64 %b) {
+  %f = freeze i64 %a
+  %r = urem i64 %f, %b
+  ret i64 %r
+}
+
 ; CHECK-LABEL: bitcast_i64_f64:
 ; BASE:      lda $30, -16($30)
 ; BASE:      stt $f16, 8($30)

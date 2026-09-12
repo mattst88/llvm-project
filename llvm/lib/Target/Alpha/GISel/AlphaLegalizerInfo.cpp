@@ -61,11 +61,19 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .widenScalarToNextPow2(0)
       .clampScalar(0, s64, s64);
 
-  // There is no divide instruction.  The SelectionDAG path calls __divq and
+  // There is no divide instruction.  A quadword division calls __divq and
   // friends, which take their arguments in $24/$25 and return in $27 rather
   // than in the usual registers, so the generic libcall machinery cannot be
-  // pointed at them.  Hand such a function to that path whole.
-  getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM}).unsupported();
+  // pointed at them: the selector emits that sequence itself.  Anything
+  // narrower is widened to a quadword first, sign- or zero-extending the
+  // operands to match the operation, which is what the millicode expects of a
+  // value that came from a narrower type.  A division wider than a quadword
+  // needs __udivti3 and friends, which the SelectionDAG path calls through the
+  // ordinary ABI; hand such a function to it whole.
+  getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM})
+      .legalFor({s64})
+      .minScalar(0, s64)
+      .unsupported();
 
   // A shift of a scalar wider than a quadword is split into quadwords, which
   // works only when the width is a whole number of them.  clampScalar splits

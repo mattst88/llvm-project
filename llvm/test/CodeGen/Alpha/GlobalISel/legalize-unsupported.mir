@@ -5,10 +5,11 @@
 # RUN: llc -mtriple=alpha-unknown-linux-gnu -mattr=+no-fp-regs \
 # RUN:   -run-pass=legalizer %s -o - | FileCheck %s --check-prefix=NOFP
 
-# The rules that are deliberately `.unsupported()`: the division family, whose
-# lowering the SelectionDAG path builds as a library call with a non-standard
-# convention.  A rule that quietly lowered one of these instead would produce
-# code that looks legal and calls the wrong thing.
+# The rules that are deliberately `.unsupported()`: a division wider than a
+# quadword, which calls __udivti3 and friends through the ordinary ABI rather
+# than the millicode convention the selector builds for the quadword case, and
+# every floating rule under -mno-fp-regs.  A rule that quietly lowered one of
+# these instead would produce code that looks legal and calls the wrong thing.
 #
 # Without -global-isel-abort=1 the function is marked failedISel and handed
 # whole to the SelectionDAG path, which is the arrangement being tested; the
@@ -17,36 +18,48 @@
 # ABORT: LLVM ERROR: unable to legalize instruction: {{.*}}G_SDIV
 
 ---
-name:            sdiv
+name:            sdiv128
 legalized:       false
 tracksRegLiveness: true
 body:             |
   bb.0:
-    liveins: $r16, $r17
-    ; CHECK-LABEL: name: sdiv
+    liveins: $r16, $r17, $r18, $r19
+    ; CHECK-LABEL: name: sdiv128
     ; CHECK: failedISel: true
     ; CHECK: G_SDIV
     %0:_(s64) = COPY $r16
     %1:_(s64) = COPY $r17
-    %2:_(s64) = G_SDIV %0, %1
-    $r0 = COPY %2(s64)
-    RET implicit $r0
+    %2:_(s64) = COPY $r18
+    %3:_(s64) = COPY $r19
+    %4:_(s128) = G_MERGE_VALUES %0(s64), %1(s64)
+    %5:_(s128) = G_MERGE_VALUES %2(s64), %3(s64)
+    %6:_(s128) = G_SDIV %4, %5
+    %7:_(s64), %8:_(s64) = G_UNMERGE_VALUES %6(s128)
+    $r0 = COPY %7(s64)
+    $r1 = COPY %8(s64)
+    RET implicit $r0, implicit $r1
 ...
 ---
-name:            urem
+name:            urem128
 legalized:       false
 tracksRegLiveness: true
 body:             |
   bb.0:
-    liveins: $r16, $r17
-    ; CHECK-LABEL: name: urem
+    liveins: $r16, $r17, $r18, $r19
+    ; CHECK-LABEL: name: urem128
     ; CHECK: failedISel: true
     ; CHECK: G_UREM
     %0:_(s64) = COPY $r16
     %1:_(s64) = COPY $r17
-    %2:_(s64) = G_UREM %0, %1
-    $r0 = COPY %2(s64)
-    RET implicit $r0
+    %2:_(s64) = COPY $r18
+    %3:_(s64) = COPY $r19
+    %4:_(s128) = G_MERGE_VALUES %0(s64), %1(s64)
+    %5:_(s128) = G_MERGE_VALUES %2(s64), %3(s64)
+    %6:_(s128) = G_UREM %4, %5
+    %7:_(s64), %8:_(s64) = G_UNMERGE_VALUES %6(s128)
+    $r0 = COPY %7(s64)
+    $r1 = COPY %8(s64)
+    RET implicit $r0, implicit $r1
 ...
 
 ---

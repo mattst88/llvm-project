@@ -72,6 +72,7 @@ private:
   bool selectByteMaskAnd(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectAluImm(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectNarrowArith(MachineInstr &I, MachineRegisterInfo &MRI) const;
+  bool selectDivRem(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectFieldExtract(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectBrCond(MachineInstr &I, MachineRegisterInfo &MRI) const;
 
@@ -1206,6 +1207,62 @@ static bool isLowBitMask(const MachineInstr &MI,
 // Only a compare with a single use is folded.  Folding one with another user
 // would leave the compare to be computed anyway and add a branch that repeats
 // its work, which is a wash at best.
+// This is LowerDivRem.  There is no divide instruction, and the routines that
+// stand in for one are not ordinary functions: __divq and friends take the
+// dividend in $24 and the divisor in $25, are entered through $23 with their
+// address in $27, and hand the result back in $27.  They also preserve
+// everything else, which is why no call sequence is built around them and no
+// ldgp follows -- the DIVCALL instruction carries that register set as its
+// implicit uses and defs.
+bool AlphaInstructionSelector::selectDivRem(MachineInstr &I,
+                                            MachineRegisterInfo &MRI) const {
+  const char *Name;
+  switch (I.getOpcode()) {
+  case TargetOpcode::G_SDIV:
+    Name = "__divq";
+    break;
+  case TargetOpcode::G_UDIV:
+    Name = "__divqu";
+    break;
+  case TargetOpcode::G_SREM:
+    Name = "__remq";
+    break;
+  case TargetOpcode::G_UREM:
+    Name = "__remqu";
+    break;
+  default:
+    llvm_unreachable("unexpected division");
+  }
+
+  // Loading the routine's address goes through its GOT slot, so the function
+  // needs a global pointer even though the call itself leaves $29 alone.
+  MachineFunction &MF = *I.getParent()->getParent();
+  MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+
+  // A copy with a physical register on one end names no class for the other,
+  // and there is no guarantee anything else will: the value being divided may
+  // be the result of another division, and the result may be returned, both of
+  // which are copies too.  Give all three ends a class here.
+  Register Dst = I.getOperand(0).getReg();
+  Register LHS = I.getOperand(1).getReg();
+  Register RHS = I.getOperand(2).getReg();
+  for (Register Reg : {Dst, LHS, RHS})
+    if (!MRI.getRegClassOrNull(Reg) &&
+        !RBI.constrainGenericRegister(Reg, Alpha::GPRCRegClass, MRI))
+      return false;
+
+  emit(I, TargetOpcode::COPY, Alpha::R24).addUse(LHS);
+  emit(I, TargetOpcode::COPY, Alpha::R25).addUse(RHS);
+  Register Pv = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  emit(I, Alpha::LDQl, Pv).addExternalSymbol(Name);
+  emit(I, TargetOpcode::COPY, Alpha::R27).addUse(Pv);
+  emit(I, Alpha::DIVCALL);
+  emit(I, TargetOpcode::COPY, Dst).addUse(Alpha::R27);
+
+  I.eraseFromParent();
+  return true;
+}
+
 bool AlphaInstructionSelector::selectBrCond(MachineInstr &I,
                                             MachineRegisterInfo &MRI) const {
   Register Cond = I.getOperand(0).getReg();
@@ -1593,6 +1650,11 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
     I.eraseFromParent();
     return true;
   }
+  case TargetOpcode::G_SDIV:
+  case TargetOpcode::G_UDIV:
+  case TargetOpcode::G_SREM:
+  case TargetOpcode::G_UREM:
+    return selectDivRem(I, MRI);
   case TargetOpcode::G_BRCOND: {
     // A branch tests the whole register: the condition holds 0 or 1.
     emit(I, Alpha::BNE)
