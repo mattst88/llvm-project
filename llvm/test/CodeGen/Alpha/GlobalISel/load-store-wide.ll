@@ -1,5 +1,5 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -O0 -global-isel -global-isel-abort=1 \
-; RUN:   -verify-machineinstrs < %s | FileCheck %s
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --implicit-check-not=implicit-def
 
 ; A load or store of an integer wider than a quadword, whose bits are not a
 ; power-of-two number of bytes, was narrowed by clampScalar.  narrowScalar
@@ -37,3 +37,11 @@ define void @copy130(ptr %a, ptr %r) {
   ret void
 }
 
+define i64 @hi130(ptr %a) {
+; CHECK-LABEL: hi130:
+; CHECK:      ldq {{\$[0-9]+}}, 8($16)
+  %x = load i130, ptr %a
+  %s = lshr i130 %x, 64
+  %t = trunc i130 %s to i64
+  ret i64 %t
+}

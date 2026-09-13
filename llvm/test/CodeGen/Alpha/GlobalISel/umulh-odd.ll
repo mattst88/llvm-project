@@ -36,6 +36,16 @@ define i1 @umulo64(i64 %a, i64 %b) {
   ret i1 %o
 }
 
+define i1 @umulo65(i65 %a, i65 %b) {
+; CHECK-LABEL: umulo65:
+; CHECK:      umulh
+; CHECK:      ret
+  %m = call { i65, i1 } @llvm.umul.with.overflow.i65(i65 %a, i65 %b)
+  %o = extractvalue { i65, i1 } %m, 1
+  ret i1 %o
+}
+
 declare { i8, i1 } @llvm.umul.with.overflow.i8(i8, i8)
 declare { i32, i1 } @llvm.umul.with.overflow.i32(i32, i32)
 declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
+declare { i65, i1 } @llvm.umul.with.overflow.i65(i65, i65)

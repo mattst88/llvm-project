@@ -5,8 +5,8 @@
 # RUN: llc -mtriple=alpha-unknown-linux-gnu -mattr=+no-fp-regs \
 # RUN:   -run-pass=legalizer %s -o - | FileCheck %s --check-prefix=NOFP
 
-# The rules that are deliberately `.unsupported()`: a division wider than a
-# quadword that is not the 128 bits __udivti3 and friends take, and every
+# The rules that are deliberately `.unsupported()`: a division wider than the
+# 128 bits __udivti3 and friends take, and every
 # floating rule under -mno-fp-regs.  A rule that quietly lowered one of these
 # instead would produce code that looks legal and calls the wrong thing.
 #
@@ -17,48 +17,48 @@
 # ABORT: LLVM ERROR: unable to legalize instruction: {{.*}}G_SDIV
 
 ---
-name:            sdiv96
+name:            sdiv192
 legalized:       false
 tracksRegLiveness: true
 body:             |
   bb.0:
-    liveins: $r16, $r17, $r18, $r19
-    ; CHECK-LABEL: name: sdiv96
+    liveins: $r16, $r17, $r18, $r19, $r20, $r21
+    ; CHECK-LABEL: name: sdiv192
     ; CHECK: failedISel: true
     ; CHECK: G_SDIV
     %0:_(s64) = COPY $r16
     %1:_(s64) = COPY $r17
     %2:_(s64) = COPY $r18
     %3:_(s64) = COPY $r19
-    %4:_(s128) = G_MERGE_VALUES %0(s64), %1(s64)
-    %5:_(s128) = G_MERGE_VALUES %2(s64), %3(s64)
-    %6:_(s96) = G_TRUNC %4(s128)
-    %7:_(s96) = G_TRUNC %5(s128)
-    %8:_(s96) = G_SDIV %6, %7
-    %9:_(s64) = G_TRUNC %8(s96)
+    %4:_(s64) = COPY $r20
+    %5:_(s64) = COPY $r21
+    %6:_(s192) = G_MERGE_VALUES %0(s64), %1(s64), %2(s64)
+    %7:_(s192) = G_MERGE_VALUES %3(s64), %4(s64), %5(s64)
+    %8:_(s192) = G_SDIV %6, %7
+    %9:_(s64) = G_TRUNC %8(s192)
     $r0 = COPY %9(s64)
     RET implicit $r0
 ...
 ---
-name:            urem96
+name:            urem192
 legalized:       false
 tracksRegLiveness: true
 body:             |
   bb.0:
-    liveins: $r16, $r17, $r18, $r19
-    ; CHECK-LABEL: name: urem96
+    liveins: $r16, $r17, $r18, $r19, $r20, $r21
+    ; CHECK-LABEL: name: urem192
     ; CHECK: failedISel: true
     ; CHECK: G_UREM
     %0:_(s64) = COPY $r16
     %1:_(s64) = COPY $r17
     %2:_(s64) = COPY $r18
     %3:_(s64) = COPY $r19
-    %4:_(s128) = G_MERGE_VALUES %0(s64), %1(s64)
-    %5:_(s128) = G_MERGE_VALUES %2(s64), %3(s64)
-    %6:_(s96) = G_TRUNC %4(s128)
-    %7:_(s96) = G_TRUNC %5(s128)
-    %8:_(s96) = G_UREM %6, %7
-    %9:_(s64) = G_TRUNC %8(s96)
+    %4:_(s64) = COPY $r20
+    %5:_(s64) = COPY $r21
+    %6:_(s192) = G_MERGE_VALUES %0(s64), %1(s64), %2(s64)
+    %7:_(s192) = G_MERGE_VALUES %3(s64), %4(s64), %5(s64)
+    %8:_(s192) = G_UREM %6, %7
+    %9:_(s64) = G_TRUNC %8(s192)
     $r0 = COPY %9(s64)
     RET implicit $r0
 ...
