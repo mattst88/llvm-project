@@ -264,16 +264,21 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .legalFor({{s64, s32}, {s32, s64}});
 
   // A conversion goes through a whole register: the value is moved between the
-  // banks and converted there, so the integer side is always 64 bits.
+  // banks and converted there, so the integer side is always 64 bits.  So it
+  // is for fp128, where the conversion is a call taking or returning a
+  // quadword; see legalizeF128IntConvert.  A 128-bit integer has no such
+  // routine and hands the function to the SelectionDAG path.
   getActionDefinitionsBuilder(G_SITOFP)
       .unsupportedIf(NoFPRegs)
       .legalFor({{s32, s64}, {s64, s64}})
-      .clampScalar(1, s64, s64);
+      .clampScalar(1, s64, s64)
+      .customFor({{s128, s64}});
 
   getActionDefinitionsBuilder(G_FPTOSI)
       .unsupportedIf(NoFPRegs)
       .legalFor({{s64, s32}, {s64, s64}})
-      .clampScalar(0, s64, s64);
+      .clampScalar(0, s64, s64)
+      .customFor({{s64, s128}});
 
   // A conditional move leaves its destination alone when the condition is zero,
   // so the false value is what the destination already holds.
@@ -314,11 +319,13 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   getActionDefinitionsBuilder(G_UITOFP)
       .unsupportedIf(NoFPRegs)
       .clampScalar(1, s64, s64)
+      .customFor({{s128, s64}})
       .lower();
 
   getActionDefinitionsBuilder(G_FPTOUI)
       .unsupportedIf(NoFPRegs)
       .clampScalar(0, s64, s64)
+      .customFor({{s64, s128}})
       .lower();
 
   // The memory intrinsics become libcalls, as they do on the SelectionDAG
@@ -671,6 +678,11 @@ bool AlphaLegalizerInfo::legalizeCustom(
     return legalizeF128Binary(Helper, MI);
   case TargetOpcode::G_FCMP:
     return legalizeF128Compare(Helper, MI);
+  case TargetOpcode::G_SITOFP:
+  case TargetOpcode::G_UITOFP:
+  case TargetOpcode::G_FPTOSI:
+  case TargetOpcode::G_FPTOUI:
+    return legalizeF128IntConvert(Helper, MI);
   case TargetOpcode::G_FNEG:
   case TargetOpcode::G_FABS:
   case TargetOpcode::G_FCOPYSIGN:
@@ -771,6 +783,54 @@ bool AlphaLegalizerInfo::legalizeF128Binary(LegalizerHelper &Helper,
                 {Alpha::R20, Mode.getReg(0)}},
                {{Alpha::R16, Lo}, {Alpha::R17, Hi}});
   MIRBuilder.buildMergeValues(MI.getOperand(0).getReg(), {Lo, Hi});
+  MI.eraseFromParent();
+  return true;
+}
+
+// This is the integer half of LowerF128Convert.  _OtsCvtQX and _OtsCvtQUX take
+// a quadword in $16 and return the fp128 in $16/$17; _OtsCvtXQ takes the fp128
+// in $16/$17 and a rounding mode in $18 and returns a quadword in $0.
+//
+// There is no unsigned routine in that direction, so an unsigned conversion
+// calls the signed one and a value at or above 2^63 does not convert.  That is
+// the platform's behaviour and not an oversight: gcc's alpha_emit_xfloating_cvt
+// turns UNSIGNED_FIX into FIX before it looks for a routine.
+bool AlphaLegalizerInfo::legalizeF128IntConvert(LegalizerHelper &Helper,
+                                                MachineInstr &MI) const {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  const LLT s64 = LLT::scalar(64);
+  Register Dst = MI.getOperand(0).getReg();
+  Register Src = MI.getOperand(1).getReg();
+
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_SITOFP:
+  case TargetOpcode::G_UITOFP: {
+    Register Lo = MIRBuilder.getMRI()->createGenericVirtualRegister(s64);
+    Register Hi = MIRBuilder.getMRI()->createGenericVirtualRegister(s64);
+    buildOtsCall(MIRBuilder,
+                 MI.getOpcode() == TargetOpcode::G_SITOFP ? "_OtsCvtQX"
+                                                          : "_OtsCvtQUX",
+                 {{Alpha::R16, Src}}, {{Alpha::R16, Lo}, {Alpha::R17, Hi}});
+    MIRBuilder.buildMergeValues(Dst, {Lo, Hi});
+    break;
+  }
+  case TargetOpcode::G_FPTOSI:
+  case TargetOpcode::G_FPTOUI: {
+    auto Parts = MIRBuilder.buildUnmerge(s64, Src);
+    // C truncates a conversion to integer whatever the ambient rounding mode,
+    // so this one is always chopped, as it is in alpha_emit_xfloating_cvt.
+    auto Mode = MIRBuilder.buildConstant(
+        s64, Alpha::getOtsRoundModeArg(Alpha::FPRoundChopped));
+    buildOtsCall(MIRBuilder, "_OtsCvtXQ",
+                 {{Alpha::R16, Parts.getReg(0)},
+                  {Alpha::R17, Parts.getReg(1)},
+                  {Alpha::R18, Mode.getReg(0)}},
+                 {{Alpha::R0, Dst}});
+    break;
+  }
+  default:
+    llvm_unreachable("unexpected fp128 conversion");
+  }
   MI.eraseFromParent();
   return true;
 }
