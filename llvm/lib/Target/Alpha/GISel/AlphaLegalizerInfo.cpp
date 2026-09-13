@@ -587,7 +587,9 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
                                G_INTRINSIC_CONVERGENT,
                                G_INTRINSIC_CONVERGENT_W_SIDE_EFFECTS})
       .alwaysLegal();
-  getActionDefinitionsBuilder({G_TRAP, G_DEBUGTRAP}).alwaysLegal();
+  // Alpha has no trap instruction for these to become.  The SelectionDAG path
+  // lowers both to a call to abort, and so does legalizeTrap.
+  getActionDefinitionsBuilder({G_TRAP, G_DEBUGTRAP}).custom();
 
   // A classification is a set of integer tests on the bits of the value.  The
   // generic lowering takes those bits with a copy, since a float and the
@@ -625,15 +627,32 @@ bool AlphaLegalizerInfo::legalizeIntrinsic(LegalizerHelper &Helper,
   }
 }
 
-bool AlphaLegalizerInfo::legalizeCustom(LegalizerHelper &Helper,
-                                        MachineInstr &MI,
-                                        LostDebugLocObserver &) const {
+bool AlphaLegalizerInfo::legalizeCustom(
+    LegalizerHelper &Helper, MachineInstr &MI,
+    LostDebugLocObserver &LocObserver) const {
   switch (MI.getOpcode()) {
   case TargetOpcode::G_VASTART:
     return legalizeVAStart(Helper, MI);
+  case TargetOpcode::G_TRAP:
+  case TargetOpcode::G_DEBUGTRAP:
+    return legalizeTrap(Helper, MI, LocObserver);
   default:
     return false;
   }
+}
+
+// This is what LegalizeDAG does with an ISD::TRAP the target leaves alone,
+// which on Alpha is every one.  Like that call, this one is not a tail call, so
+// the return address still says where the trap was.
+bool AlphaLegalizerInfo::legalizeTrap(LegalizerHelper &Helper, MachineInstr &MI,
+                                      LostDebugLocObserver &LocObserver) const {
+  LLVMContext &Ctx = MI.getMF()->getFunction().getContext();
+  if (Helper.createLibcall("abort", {{}, Type::getVoidTy(Ctx), 0}, {},
+                           CallingConv::C,
+                           LocObserver) != LegalizerHelper::Legalized)
+    return false;
+  MI.eraseFromParent();
+  return true;
 }
 
 // This is LowerVASTART, field for field.  The va_list is gcc's
