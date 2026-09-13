@@ -1,5 +1,8 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -mattr=+large-got < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -relocation-model=pic -O0 \
+; RUN:   -global-isel -global-isel-abort=1 -mattr=+large-got < %s \
+; RUN:   | FileCheck %s
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -mattr=+large-got -filetype=obj < %s \
 ; RUN:   | llvm-readelf -r - | FileCheck %s --check-prefix=OBJ

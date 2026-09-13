@@ -73,6 +73,9 @@ private:
   bool selectAluImm(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectNarrowArith(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectDivRem(MachineInstr &I, MachineRegisterInfo &MRI) const;
+  Register emitTLSAddress(MachineInstr &I, const MachineOperand &Sym,
+                          Register Dst, MachineRegisterInfo &MRI,
+                          bool LeaveLow = false) const;
   bool selectFieldExtract(MachineInstr &I, MachineRegisterInfo &MRI) const;
   bool selectBrCond(MachineInstr &I, MachineRegisterInfo &MRI) const;
 
@@ -453,6 +456,43 @@ bool AlphaInstructionSelector::selectLoadStore(MachineInstr &I,
         GMIB.addUse(ValReg);
       GMIB.add(AddrDef->getOperand(1)).addUse(Hi);
       GMIB.setMemRefs(I.memoperands());
+
+      I.eraseFromParent();
+      return true;
+    }
+  }
+
+  // The same fold for the !dtprello and !tprello halves of a local-dynamic or
+  // local-exec thread-local address, which the SelectionDAG path's patterns
+  // fold as well.
+  if (Disp == 0 && AddrDef &&
+      AddrDef->getOpcode() == TargetOpcode::G_GLOBAL_VALUE &&
+      AddrDef->getOperand(1).getGlobal()->isThreadLocal() &&
+      MRI.hasOneNonDBGUse(AddrReg) && (Size == 32 || Size == 64)) {
+    const MachineOperand &Sym = AddrDef->getOperand(1);
+    if (Register Hi = emitTLSAddress(I, Sym, Register(), MRI,
+                                     /*LeaveLow=*/true)) {
+      bool IsLD = I.getParent()->getParent()->getTarget().getTLSModel(
+                      Sym.getGlobal()) == TLSModel::LocalDynamic;
+      unsigned TOpc;
+      if (Size == 64)
+        TOpc = IsLoad ? (IsFP ? (IsLD ? Alpha::LDTd : Alpha::LDTt)
+                              : (IsLD ? Alpha::LDQd : Alpha::LDQt))
+                      : (IsFP ? (IsLD ? Alpha::STTd : Alpha::STTt)
+                              : (IsLD ? Alpha::STQd : Alpha::STQt));
+      else
+        TOpc = IsLoad ? (IsFP ? (IsLD ? Alpha::LDSd : Alpha::LDSt)
+                              : (IsLD ? Alpha::LDLd : Alpha::LDLt))
+                      : (IsFP ? (IsLD ? Alpha::STSd : Alpha::STSt)
+                              : (IsLD ? Alpha::STLd : Alpha::STLt));
+
+      MachineInstrBuilder TMIB = emit(I, TOpc);
+      if (IsLoad)
+        TMIB.addDef(ValReg);
+      else
+        TMIB.addUse(ValReg);
+      TMIB.add(Sym).addUse(Hi);
+      TMIB.setMemRefs(I.memoperands());
 
       I.eraseFromParent();
       return true;
@@ -1263,6 +1303,86 @@ bool AlphaInstructionSelector::selectDivRem(MachineInstr &I,
   return true;
 }
 
+// This is LowerGlobalTLSAddress, in front of I.  The dynamic models get an
+// address back from __tls_get_addr -- the variable's own for general-dynamic,
+// the module's block for local-dynamic, which the variable's dtprel offset is
+// then added to -- and the exec models start from the thread pointer, which
+// call_pal rduniq writes to $0.
+//
+// Local-dynamic and local-exec end in an ldah/lda pair whose lda, like the
+// !gprellow half of a gp-relative address, is a displacement a load or store
+// can carry itself.  With LeaveLow the pair is left unfinished and the high
+// half is returned for the caller to build its access against; for the two
+// models that have no such half nothing is built and no register is returned.
+// Without it the whole address is built into Dst.
+Register AlphaInstructionSelector::emitTLSAddress(MachineInstr &I,
+                                                  const MachineOperand &Sym,
+                                                  Register Dst,
+                                                  MachineRegisterInfo &MRI,
+                                                  bool LeaveLow) const {
+  MachineFunction &MF = *I.getParent()->getParent();
+  TLSModel::Model Model = MF.getTarget().getTLSModel(Sym.getGlobal());
+  if (LeaveLow && Model != TLSModel::LocalDynamic &&
+      Model != TLSModel::LocalExec)
+    return Register();
+
+  auto EmitPair = [&](unsigned HiOpc, unsigned LoOpc, Register Base) {
+    Register Hi = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+    emit(I, HiOpc, Hi).add(Sym).addUse(Base);
+    if (LeaveLow)
+      return Hi;
+    emit(I, LoOpc, Dst).add(Sym).addUse(Hi);
+    return Dst;
+  };
+
+  if (Model == TLSModel::GeneralDynamic || Model == TLSModel::LocalDynamic) {
+    bool IsGD = Model == TLSModel::GeneralDynamic;
+    MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+
+    // The descriptor and the call are paired by the AsmPrinter, which gives
+    // the call the sequence number the descriptor was written with, so nothing
+    // that prints a relocation of its own may come between them.  The copy
+    // into $16 and the stack adjustment print nothing.
+    Register Arg = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+    emit(I, IsGD ? Alpha::LDAtlsgd : Alpha::LDAtlsldm, Arg).add(Sym);
+    emit(I, Alpha::ADJCALLSTACKDOWN).addImm(0).addImm(0);
+    emit(I, TargetOpcode::COPY, Alpha::R16).addUse(Arg);
+    emit(I, IsGD ? Alpha::JSRtlsgd : Alpha::JSRtlsldm)
+        .addExternalSymbol("__tls_get_addr")
+        .addRegMask(MF.getSubtarget<AlphaSubtarget>()
+                        .getRegisterInfo()
+                        ->getCallPreservedMask(MF, CallingConv::C))
+        .addUse(Alpha::R16, RegState::Implicit)
+        .addDef(Alpha::R0, RegState::Implicit);
+    emit(I, Alpha::ADJCALLSTACKUP).addImm(0).addImm(0);
+
+    if (IsGD) {
+      emit(I, TargetOpcode::COPY, Dst).addUse(Alpha::R0);
+      return Dst;
+    }
+    Register Base = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+    emit(I, TargetOpcode::COPY, Base).addUse(Alpha::R0);
+    return EmitPair(Alpha::LDAHd, Alpha::LDAd, Base);
+  }
+
+  Register TP = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  emit(I, Alpha::RDUNIQ);
+  emit(I, TargetOpcode::COPY, TP).addUse(Alpha::R0);
+
+  if (Model == TLSModel::InitialExec) {
+    // The offset from the thread pointer is loaded from the GOT.
+    MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+    Register Off = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+    emit(I, Alpha::LDQtp, Off).add(Sym);
+    emit(I, Alpha::ADDQ, Dst).addUse(TP).addUse(Off);
+    return Dst;
+  }
+
+  // Local-exec: the offset is a link-time constant.
+  assert(Model == TLSModel::LocalExec && "unexpected TLS model");
+  return EmitPair(Alpha::LDAHt, Alpha::LDAt, TP);
+}
+
 bool AlphaInstructionSelector::selectBrCond(MachineInstr &I,
                                             MachineRegisterInfo &MRI) const {
   Register Cond = I.getOperand(0).getReg();
@@ -1477,6 +1597,21 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
   case TargetOpcode::G_FCONSTANT:
     return selectFConstant(I, MRI);
   case TargetOpcode::G_GLOBAL_VALUE: {
+    // A thread-local global's address is not the address of the template in
+    // .tdata but an offset into the running thread's block, and small data
+    // has nothing to do with how that is reached.
+    if (I.getOperand(1).getGlobal()->isThreadLocal()) {
+      // Dst is only ever written by a copy or by an instruction built here,
+      // and a copy from a physical register names no class for it.
+      Register Dst = I.getOperand(0).getReg();
+      if (!MRI.getRegClassOrNull(Dst) &&
+          !RBI.constrainGenericRegister(Dst, Alpha::GPRCRegClass, MRI))
+        return false;
+      emitTLSAddress(I, I.getOperand(1), Dst, MRI);
+      I.eraseFromParent();
+      return true;
+    }
+
     // Small-data addressing is not selected here.
     if (I.getParent()
             ->getParent()
@@ -1484,13 +1619,6 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
             .hasSmallData())
       return false;
 
-    // Nor is a thread-local one.  Its address is not the address of the
-    // template in .tdata but an offset into the running thread's block, which
-    // takes the tlsgd/tlsldm/gottprel/tprel sequences the SelectionDAG path
-    // builds; addressing it as an ordinary global would silently read the
-    // template.
-    if (I.getOperand(1).getGlobal()->isThreadLocal())
-      return false;
     I.getParent()
         ->getParent()
         ->getInfo<AlphaMachineFunctionInfo>()
