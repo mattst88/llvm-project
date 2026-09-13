@@ -125,6 +125,16 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .legalFor({{s64, p0}})
       .clampScalar(0, s64, s64);
 
+  // A value wider than both a quadword and the memory it is loaded from or
+  // stored to, and the width to narrow it to first.  See G_LOAD below.
+  auto WiderThanMemory = [=](const LegalityQuery &Q) {
+    unsigned Mem = Q.MMODescrs[0].MemoryTy.getSizeInBits();
+    return Q.Types[0].getScalarSizeInBits() > std::max(Mem, 64u);
+  };
+  auto ToMemoryWidth = [=](const LegalityQuery &Q) {
+    return std::make_pair(0,
+                          LLT::scalar(Q.MMODescrs[0].MemoryTy.getSizeInBits()));
+  };
   getActionDefinitionsBuilder({G_LOAD, G_STORE})
       // The s32 entry is what lets a float stay in the floating-point bank: a
       // register is a quadword, so an integer load widens to s64, but lds and
@@ -156,6 +166,18 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
                                  {s32, p0, s32, 8},
                                  {p0, p0, s64, 8}})
       .scalarize(0)
+      // Narrowing a wide access that is not a power-of-two number of bytes
+      // would be wrong, not merely slow: narrowScalar truncates the value and
+      // keeps the memory size, so an i65 stored or loaded that way loses its
+      // top byte.  Lowering splits it into accesses that are.
+      .lowerIf([=](const LegalityQuery &Q) {
+        return Q.Types[0].getScalarSizeInBits() > 64 &&
+               LegalityPredicates::memSizeNotByteSizePow2(0)(Q);
+      })
+      // What that lowering leaves is a value wider than the bytes it names, and
+      // narrowing it to a quadword would keep the width of the memory it names
+      // too.  Narrow it to that width first, where the two agree.
+      .narrowScalarIf(WiderThanMemory, ToMemoryWidth)
       .clampScalar(0, s64, s64)
       .lower();
 
@@ -213,6 +235,9 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   getActionDefinitionsBuilder({G_ZEXTLOAD, G_SEXTLOAD})
       .legalForTypesWithMemDesc(
           {{s64, p0, s8, 8}, {s64, p0, s16, 8}, {s64, p0, s32, 8}})
+      // Lowering a wide load of an odd number of bytes extends from the width
+      // of each piece; see G_LOAD.
+      .narrowScalarIf(WiderThanMemory, ToMemoryWidth)
       .clampScalar(0, s64, s64)
       .lower();
 
