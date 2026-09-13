@@ -1795,8 +1795,18 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
   case TargetOpcode::G_BLOCK_ADDR:
   case TargetOpcode::G_CONSTANT_POOL:
     return selectGprelAddress(I, MRI);
-  case TargetOpcode::G_INTRINSIC:
-    return selectFrameOrReturnAddress(I, MRI);
+  case TargetOpcode::G_INTRINSIC: {
+    if (cast<GIntrinsic>(I).getIntrinsicID() != Intrinsic::thread_pointer)
+      return selectFrameOrReturnAddress(I, MRI);
+    // The rduniq PALcall leaves the thread pointer in $0, as
+    // LowerINTRINSIC_WO_CHAIN reads it.
+    Register Dst = I.getOperand(0).getReg();
+    emit(I, Alpha::RDUNIQ);
+    emit(I, TargetOpcode::COPY, Dst).addUse(Alpha::R0);
+    I.eraseFromParent();
+    RBI.constrainGenericRegister(Dst, Alpha::GPRCRegClass, MRI);
+    return true;
+  }
   case TargetOpcode::G_INTRINSIC_W_SIDE_EFFECTS: {
     // The one Alpha intrinsic with no pattern to import: the new thread
     // pointer goes to $0 for the wrunique PALcall, as LowerINTRINSIC_VOID

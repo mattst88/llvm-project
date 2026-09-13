@@ -494,6 +494,12 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
       OperandsMapping = getOperandsMapping(Ops);
       break;
     }
+    if (MI.getOpcode() == G_INTRINSIC && ID == Intrinsic::thread_pointer) {
+      // The destination, and the intrinsic's number.
+      OperandsMapping = getOperandsMapping(
+          {&Alpha::ValueMappings[Alpha::GPR3OpsIdx], nullptr});
+      break;
+    }
     if (MI.getOpcode() != G_INTRINSIC ||
         (ID != Intrinsic::returnaddress && ID != Intrinsic::frameaddress))
       return getInvalidInstructionMapping();
