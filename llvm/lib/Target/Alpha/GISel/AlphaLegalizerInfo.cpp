@@ -259,9 +259,11 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .unsupportedIf(NoFPRegs)
       .legalFor({s32, s64});
 
+  // A conversion to or from fp128 is a call; see legalizeF128FloatConvert.
   getActionDefinitionsBuilder({G_FPEXT, G_FPTRUNC})
       .unsupportedIf(NoFPRegs)
-      .legalFor({{s64, s32}, {s32, s64}});
+      .legalFor({{s64, s32}, {s32, s64}})
+      .customFor({{s128, s32}, {s128, s64}, {s32, s128}, {s64, s128}});
 
   // A conversion goes through a whole register: the value is moved between the
   // banks and converted there, so the integer side is always 64 bits.  So it
@@ -683,6 +685,9 @@ bool AlphaLegalizerInfo::legalizeCustom(
   case TargetOpcode::G_FPTOSI:
   case TargetOpcode::G_FPTOUI:
     return legalizeF128IntConvert(Helper, MI);
+  case TargetOpcode::G_FPEXT:
+  case TargetOpcode::G_FPTRUNC:
+    return legalizeF128FloatConvert(Helper, MI);
   case TargetOpcode::G_FNEG:
   case TargetOpcode::G_FABS:
   case TargetOpcode::G_FCOPYSIGN:
@@ -783,6 +788,55 @@ bool AlphaLegalizerInfo::legalizeF128Binary(LegalizerHelper &Helper,
                 {Alpha::R20, Mode.getReg(0)}},
                {{Alpha::R16, Lo}, {Alpha::R17, Hi}});
   MIRBuilder.buildMergeValues(MI.getOperand(0).getReg(), {Lo, Hi});
+  MI.eraseFromParent();
+  return true;
+}
+
+// This is the floating half of LowerF128Convert.  _OtsConvertFloatTX takes a
+// double in $f16 and returns the fp128 in $16/$17; _OtsConvertFloatXT takes the
+// fp128 in $16/$17 and a rounding mode in $18 and returns a double in $f0.
+// There is no routine for a float either way, so a float goes through a double
+// in hardware first or afterwards, as it does in gcc.
+bool AlphaLegalizerInfo::legalizeF128FloatConvert(LegalizerHelper &Helper,
+                                                  MachineInstr &MI) const {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  MachineFunction &MF = MIRBuilder.getMF();
+  const LLT s32 = LLT::scalar(32);
+  const LLT s64 = LLT::scalar(64);
+  Register Dst = MI.getOperand(0).getReg();
+  Register Src = MI.getOperand(1).getReg();
+
+  if (MI.getOpcode() == TargetOpcode::G_FPEXT) {
+    if (MIRBuilder.getMRI()->getType(Src) == s32)
+      Src = MIRBuilder.buildFPExt(s64, Src).getReg(0);
+    Register Lo = MIRBuilder.getMRI()->createGenericVirtualRegister(s64);
+    Register Hi = MIRBuilder.getMRI()->createGenericVirtualRegister(s64);
+    buildOtsCall(MIRBuilder, "_OtsConvertFloatTX", {{Alpha::F16, Src}},
+                 {{Alpha::R16, Lo}, {Alpha::R17, Hi}});
+    MIRBuilder.buildMergeValues(Dst, {Lo, Hi});
+  } else {
+    // A narrowing conversion rounds, so it follows -mfp-rounding-mode, and gcc
+    // sets bit 16 as well when neither -mieee nor -mfp-trap-mode=u asked for
+    // trapping arithmetic.
+    const auto &STI = MF.getSubtarget<AlphaSubtarget>();
+    unsigned ModeArg = Alpha::getOtsRoundModeArg(getFPRoundMode(STI));
+    if (!STI.hasFeature(Alpha::FeatureIEEE) &&
+        !STI.hasFeature(Alpha::FeatureFPTrapU))
+      ModeArg |= 0x10000;
+
+    auto Parts = MIRBuilder.buildUnmerge(s64, Src);
+    auto Mode = MIRBuilder.buildConstant(s64, ModeArg);
+    bool ToFloat = MIRBuilder.getMRI()->getType(Dst) == s32;
+    Register Res =
+        ToFloat ? MIRBuilder.getMRI()->createGenericVirtualRegister(s64) : Dst;
+    buildOtsCall(MIRBuilder, "_OtsConvertFloatXT",
+                 {{Alpha::R16, Parts.getReg(0)},
+                  {Alpha::R17, Parts.getReg(1)},
+                  {Alpha::R18, Mode.getReg(0)}},
+                 {{Alpha::F0, Res}});
+    if (ToFloat)
+      MIRBuilder.buildFPTrunc(Dst, Res);
+  }
   MI.eraseFromParent();
   return true;
 }

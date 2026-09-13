@@ -32,6 +32,8 @@ public:
 private:
   bool legalizeF128Binary(LegalizerHelper &Helper, MachineInstr &MI) const;
   bool legalizeF128Compare(LegalizerHelper &Helper, MachineInstr &MI) const;
+  bool legalizeF128FloatConvert(LegalizerHelper &Helper,
+                                MachineInstr &MI) const;
   bool legalizeF128IntConvert(LegalizerHelper &Helper, MachineInstr &MI) const;
   bool legalizeF128Sign(LegalizerHelper &Helper, MachineInstr &MI) const;
   bool legalizeSMulH(LegalizerHelper &Helper, MachineInstr &MI) const;
