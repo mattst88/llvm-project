@@ -457,6 +457,18 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   getActionDefinitionsBuilder({G_FMINNUM, G_FMAXNUM})
       .unsupportedIf(NoFPRegs)
       .libcall();
+  // fminimum and fmaximum have no generic libcall.  A compare and select
+  // gives them in float and double, since the float compares are instructions;
+  // fp128 compares are themselves calls, so it calls fminimuml instead, as the
+  // SelectionDAG path does.
+  getActionDefinitionsBuilder({G_FMINIMUM, G_FMAXIMUM})
+      .unsupportedIf(NoFPRegs)
+      .lowerFor({s32, s64})
+      .customFor({s128})
+      .scalarize(0);
+  // Nor does frexp, which returns the exponent through a pointer.
+  getActionDefinitionsBuilder(G_FFREXP).unsupportedIf(NoFPRegs).customFor(
+      {{s32, s32}, {s64, s32}, {s128, s32}});
   // No instruction rounds to an integer in the current mode either; cvttq
   // chops.  The exponent of powi and ldexp is an int, sign-extended for the
   // call.
@@ -701,9 +713,58 @@ bool AlphaLegalizerInfo::legalizeCustom(
   case TargetOpcode::G_FABS:
   case TargetOpcode::G_FCOPYSIGN:
     return legalizeF128Sign(Helper, MI);
+  case TargetOpcode::G_FMINIMUM:
+  case TargetOpcode::G_FMAXIMUM:
+  case TargetOpcode::G_FFREXP:
+    return legalizeMathLibcall(Helper, MI, LocObserver);
   default:
     return false;
   }
+}
+
+// The libcalls the generic rules do not know.  frexp writes the exponent
+// through its second argument, so it gets a slot and a load afterwards, the way
+// the generic modf libcall handles the integral part.
+bool AlphaLegalizerInfo::legalizeMathLibcall(
+    LegalizerHelper &Helper, MachineInstr &MI,
+    LostDebugLocObserver &LocObserver) const {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  MachineFunction &MF = MIRBuilder.getMF();
+  LLVMContext &Ctx = MF.getFunction().getContext();
+  Register Dst = MI.getOperand(0).getReg();
+  unsigned Size = MF.getRegInfo().getType(Dst).getSizeInBits();
+  Type *Ty = Size == 32   ? Type::getFloatTy(Ctx)
+             : Size == 64 ? Type::getDoubleTy(Ctx)
+                          : Type::getFP128Ty(Ctx);
+
+  if (MI.getOpcode() != TargetOpcode::G_FFREXP) {
+    RTLIB::Libcall LC = MI.getOpcode() == TargetOpcode::G_FMINIMUM
+                            ? RTLIB::FMINIMUM_F128
+                            : RTLIB::FMAXIMUM_F128;
+    if (Helper.createLibcall(LC, {Dst, Ty, 0},
+                             {{MI.getOperand(1).getReg(), Ty, 0},
+                              {MI.getOperand(2).getReg(), Ty, 1}},
+                             LocObserver, &MI) != LegalizerHelper::Legalized)
+      return false;
+    MI.eraseFromParent();
+    return true;
+  }
+
+  RTLIB::Libcall LC = Size == 32   ? RTLIB::FREXP_F32
+                      : Size == 64 ? RTLIB::FREXP_F64
+                                   : RTLIB::FREXP_F128;
+  MachinePointerInfo PtrInfo;
+  Register Slot =
+      Helper.createStackTemporary(TypeSize::getFixed(4), Align(4), PtrInfo)
+          .getReg(0);
+  if (Helper.createLibcall(LC, {Dst, Ty, 0},
+                           {{MI.getOperand(2).getReg(), Ty, 0},
+                            {Slot, PointerType::get(Ctx, 0), 1}},
+                           LocObserver, &MI) != LegalizerHelper::Legalized)
+    return false;
+  MIRBuilder.buildLoad(MI.getOperand(1).getReg(), Slot, PtrInfo, Align(4));
+  MI.eraseFromParent();
+  return true;
 }
 
 // This is LowerMULHS.  umulh gives the high half of the unsigned product, and
