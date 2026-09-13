@@ -232,8 +232,12 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // given holds 0 or 1, so no narrowing is needed.
   getActionDefinitionsBuilder(G_BRCOND).legalFor({s64}).minScalar(0, s64);
 
-  getActionDefinitionsBuilder(G_PHI).legalFor({s64, p0}).clampScalar(0, s64,
-                                                                     s64);
+  // A vector has no register of its own either, so a phi of one becomes a phi
+  // per element, the way the operations that feed it are split.
+  getActionDefinitionsBuilder(G_PHI)
+      .legalFor({s64, p0})
+      .scalarize(0)
+      .clampScalar(0, s64, s64);
   getActionDefinitionsBuilder(G_BR).alwaysLegal();
 
   // fp128 is X_floating, which has no instructions: it is arithmetic in the
