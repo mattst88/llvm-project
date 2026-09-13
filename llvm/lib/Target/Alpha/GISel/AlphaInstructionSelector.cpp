@@ -1807,6 +1807,38 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
     return selectAtomic(I, MRI);
   case TargetOpcode::G_BRJT:
     return selectBrJT(I, MRI);
+  case TargetOpcode::G_PREFETCH: {
+    // A load whose destination is R31 or F31, and the pair of hints picks which
+    // of the four; the table is at PREFR in AlphaInstrInfo.td.  Before the
+    // 21264 such a load is an ordinary one that can fault, so the prefetch is
+    // dropped there, as the SelectionDAG path drops it.
+    const AlphaSubtarget &STI =
+        I.getParent()->getParent()->getSubtarget<AlphaSubtarget>();
+    if (!STI.hasPrefetch()) {
+      I.eraseFromParent();
+      return true;
+    }
+    bool IsWrite = I.getOperand(1).getImm() != 0;
+    bool EvictNext = I.getOperand(2).getImm() == 0;
+    unsigned Opc = IsWrite ? (EvictNext ? Alpha::PREFWEN : Alpha::PREFW)
+                           : (EvictNext ? Alpha::PREFREN : Alpha::PREFR);
+
+    Register AddrReg = I.getOperand(0).getReg();
+    int64_t Disp = 0;
+    if (MachineInstr *AddrDef = getDefIgnoringCopies(AddrReg, MRI);
+        AddrDef && AddrDef->getOpcode() == TargetOpcode::G_PTR_ADD) {
+      if (auto Offset =
+              getIConstantVRegSExtVal(AddrDef->getOperand(2).getReg(), MRI)) {
+        if (isInt<16>(*Offset)) {
+          Disp = *Offset;
+          AddrReg = AddrDef->getOperand(1).getReg();
+        }
+      }
+    }
+    emit(I, Opc).addUse(AddrReg).addImm(Disp).setMemRefs(I.memoperands());
+    I.eraseFromParent();
+    return true;
+  }
   case TargetOpcode::G_BRINDIRECT: {
     // An indirect branch jumps to whatever address it is given; the only thing
     // that produces one is an indirectbr, whose target is a block address.

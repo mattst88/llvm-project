@@ -309,6 +309,12 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
     OperandsMapping =
         getOperandsMapping({&Alpha::ValueMappings[Alpha::GPR3OpsIdx], nullptr});
     break;
+  case G_PREFETCH:
+    // The address, then the read/write, locality and cache-type hints, which
+    // are immediates.
+    OperandsMapping = getOperandsMapping(
+        {&Alpha::ValueMappings[Alpha::GPR3OpsIdx], nullptr, nullptr, nullptr});
+    break;
   case G_BRJT:
     // The table address and the index are both integers; the jump-table index
     // in between them is not a register.

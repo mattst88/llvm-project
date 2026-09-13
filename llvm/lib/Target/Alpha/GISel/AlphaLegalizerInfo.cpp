@@ -597,6 +597,11 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // that copy into the move between the banks a bitcast would have been.
   getActionDefinitionsBuilder(G_IS_FPCLASS).lower();
 
+  // A prefetch names an address and three hints.  Whether it becomes anything
+  // at all is the selector's to say, since that depends on the processor.
+  getActionDefinitionsBuilder(G_PREFETCH)
+      .legalIf(LegalityPredicates::typeIs(0, p0));
+
   // The marker the translator puts at the head of a block that an invoke may
   // throw out of.  It has no operands and produces nothing; the selector
   // erases it once it has served its purpose of keeping the two edges out of
