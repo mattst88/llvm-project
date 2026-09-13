@@ -13,6 +13,7 @@
 #include "AlphaLegalizerInfo.h"
 #include "AlphaMachineFunctionInfo.h"
 #include "AlphaSubtarget.h"
+#include "MCTargetDesc/AlphaMCTargetDesc.h"
 #include "llvm/CodeGen/GlobalISel/GenericMachineInstrs.h"
 #include "llvm/CodeGen/GlobalISel/LegalizerHelper.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
@@ -235,9 +236,12 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
                                                                      s64);
   getActionDefinitionsBuilder(G_BR).alwaysLegal();
 
+  // fp128 is X_floating, which has no instructions: it is arithmetic in the
+  // OTS runtime, called as legalizeF128Binary describes.
   getActionDefinitionsBuilder({G_FADD, G_FSUB, G_FMUL, G_FDIV})
       .unsupportedIf(NoFPRegs)
       .legalFor({s32, s64})
+      .customFor({s128})
       .scalarize(0);
 
   // A floating compare leaves its answer in an integer register, the way an
@@ -654,6 +658,11 @@ bool AlphaLegalizerInfo::legalizeCustom(
     return legalizeTrap(Helper, MI, LocObserver);
   case TargetOpcode::G_SMULH:
     return legalizeSMulH(Helper, MI);
+  case TargetOpcode::G_FADD:
+  case TargetOpcode::G_FSUB:
+  case TargetOpcode::G_FMUL:
+  case TargetOpcode::G_FDIV:
+    return legalizeF128Binary(Helper, MI);
   default:
     return false;
   }
@@ -677,6 +686,79 @@ bool AlphaLegalizerInfo::legalizeSMulH(LegalizerHelper &Helper,
   auto TA = MIRBuilder.buildAnd(s64, MIRBuilder.buildAShr(s64, A, Sixty3), B);
   auto TB = MIRBuilder.buildAnd(s64, MIRBuilder.buildAShr(s64, B, Sixty3), A);
   MIRBuilder.buildSub(Dst, MIRBuilder.buildSub(s64, Hi, TA), TB);
+  MI.eraseFromParent();
+  return true;
+}
+
+// This is emitOtsCall in AlphaISelLowering.cpp.  The X_floating routines in
+// the OTS runtime have a calling sequence of their own -- an fp128 is a pair of
+// registers on the way in and, for arithmetic, on the way out, where the C ABI
+// would return it in memory -- so the call is built here rather than through
+// CallLowering.  It is an ordinary jsr through $27 otherwise, preserving what a
+// C call preserves.
+static void buildOtsCall(MachineIRBuilder &MIRBuilder, const char *Name,
+                         ArrayRef<std::pair<MCRegister, Register>> Args,
+                         ArrayRef<std::pair<MCRegister, Register>> Results) {
+  MachineFunction &MF = MIRBuilder.getMF();
+  MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+
+  for (auto [PhysReg, Val] : Args)
+    MIRBuilder.buildCopy(Register(PhysReg), Val);
+  auto MIB =
+      MIRBuilder.buildInstr(Alpha::JSRd)
+          .addExternalSymbol(Name)
+          .addRegMask(MF.getSubtarget().getRegisterInfo()->getCallPreservedMask(
+              MF, CallingConv::C));
+  for (auto [PhysReg, Val] : Args)
+    MIB.addUse(PhysReg, RegState::Implicit);
+  for (auto [PhysReg, Val] : Results)
+    MIB.addDef(PhysReg, RegState::Implicit);
+  for (auto [PhysReg, Val] : Results)
+    MIRBuilder.buildCopy(Val, Register(PhysReg));
+}
+
+// This is LowerF128Binary.  _OtsAddX and the rest take the two operands as
+// low/high quadword pairs in $16-$19 and the rounding mode in $20, and leave
+// the result in $16/$17.
+bool AlphaLegalizerInfo::legalizeF128Binary(LegalizerHelper &Helper,
+                                            MachineInstr &MI) const {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  const LLT s64 = LLT::scalar(64);
+
+  const char *Name;
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_FADD:
+    Name = "_OtsAddX";
+    break;
+  case TargetOpcode::G_FSUB:
+    Name = "_OtsSubX";
+    break;
+  case TargetOpcode::G_FMUL:
+    Name = "_OtsMulX";
+    break;
+  case TargetOpcode::G_FDIV:
+    Name = "_OtsDivX";
+    break;
+  default:
+    llvm_unreachable("unexpected fp128 binary operation");
+  }
+
+  auto A = MIRBuilder.buildUnmerge(s64, MI.getOperand(1).getReg());
+  auto B = MIRBuilder.buildUnmerge(s64, MI.getOperand(2).getReg());
+  // The mode is the ambient one, as in gcc's alpha_emit_xfloating_arith.
+  auto Mode =
+      MIRBuilder.buildConstant(s64, Alpha::getOtsRoundModeArg(getFPRoundMode(
+                                        MIRBuilder.getMF().getSubtarget())));
+  Register Lo = MIRBuilder.getMRI()->createGenericVirtualRegister(s64);
+  Register Hi = MIRBuilder.getMRI()->createGenericVirtualRegister(s64);
+  buildOtsCall(MIRBuilder, Name,
+               {{Alpha::R16, A.getReg(0)},
+                {Alpha::R17, A.getReg(1)},
+                {Alpha::R18, B.getReg(0)},
+                {Alpha::R19, B.getReg(1)},
+                {Alpha::R20, Mode.getReg(0)}},
+               {{Alpha::R16, Lo}, {Alpha::R17, Hi}});
+  MIRBuilder.buildMergeValues(MI.getOperand(0).getReg(), {Lo, Hi});
   MI.eraseFromParent();
   return true;
 }
