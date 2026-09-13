@@ -251,7 +251,9 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .legalFor({{s64, s32}, {s64, s64}})
       .scalarize(1)
       .scalarize(0)
-      .clampScalar(0, s64, s64);
+      .clampScalar(0, s64, s64)
+      // An fp128 comparison is a call; see legalizeF128Compare.
+      .customFor({{s64, s128}});
 
   getActionDefinitionsBuilder(G_FCONSTANT)
       .unsupportedIf(NoFPRegs)
@@ -667,6 +669,8 @@ bool AlphaLegalizerInfo::legalizeCustom(
   case TargetOpcode::G_FMUL:
   case TargetOpcode::G_FDIV:
     return legalizeF128Binary(Helper, MI);
+  case TargetOpcode::G_FCMP:
+    return legalizeF128Compare(Helper, MI);
   case TargetOpcode::G_FNEG:
   case TargetOpcode::G_FABS:
   case TargetOpcode::G_FCOPYSIGN:
@@ -767,6 +771,96 @@ bool AlphaLegalizerInfo::legalizeF128Binary(LegalizerHelper &Helper,
                 {Alpha::R20, Mode.getReg(0)}},
                {{Alpha::R16, Lo}, {Alpha::R17, Hi}});
   MIRBuilder.buildMergeValues(MI.getOperand(0).getReg(), {Lo, Hi});
+  MI.eraseFromParent();
+  return true;
+}
+
+// This is LowerF128Compare.  The X_floating comparison routines take the
+// operands in $16-$19 and return -1 when they are unordered, 0 when the
+// relation does not hold and 1 when it does, so the answer is that result
+// compared against zero.  Which comparison decides where the unordered case
+// goes, as in gcc's alpha_emit_xfloating_compare: an ordered predicate is
+// `> 0', its unordered complement `<= 0', and _OtsEqlX's sign alone says
+// whether the operands are ordered.
+bool AlphaLegalizerInfo::legalizeF128Compare(LegalizerHelper &Helper,
+                                             MachineInstr &MI) const {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  const LLT s64 = LLT::scalar(64);
+  Register Dst = MI.getOperand(0).getReg();
+  auto Pred = static_cast<CmpInst::Predicate>(MI.getOperand(1).getPredicate());
+
+  const char *Name;
+  CmpInst::Predicate ResPred = CmpInst::ICMP_SGT;
+  switch (Pred) {
+  case CmpInst::FCMP_FALSE:
+  case CmpInst::FCMP_TRUE:
+    MIRBuilder.buildConstant(Dst, Pred == CmpInst::FCMP_TRUE);
+    MI.eraseFromParent();
+    return true;
+  case CmpInst::FCMP_OEQ:
+    Name = "_OtsEqlX";
+    break;
+  case CmpInst::FCMP_OLT:
+    Name = "_OtsLssX";
+    break;
+  case CmpInst::FCMP_OLE:
+    Name = "_OtsLeqX";
+    break;
+  case CmpInst::FCMP_OGT:
+    Name = "_OtsGtrX";
+    break;
+  case CmpInst::FCMP_OGE:
+    Name = "_OtsGeqX";
+    break;
+  case CmpInst::FCMP_ONE:
+    Name = "_OtsNeqX";
+    break;
+  case CmpInst::FCMP_UNE:
+    Name = "_OtsEqlX";
+    ResPred = CmpInst::ICMP_SLE;
+    break;
+  case CmpInst::FCMP_UGT:
+    Name = "_OtsLeqX";
+    ResPred = CmpInst::ICMP_SLE;
+    break;
+  case CmpInst::FCMP_UGE:
+    Name = "_OtsLssX";
+    ResPred = CmpInst::ICMP_SLE;
+    break;
+  case CmpInst::FCMP_ULT:
+    Name = "_OtsGeqX";
+    ResPred = CmpInst::ICMP_SLE;
+    break;
+  case CmpInst::FCMP_ULE:
+    Name = "_OtsGtrX";
+    ResPred = CmpInst::ICMP_SLE;
+    break;
+  case CmpInst::FCMP_UEQ:
+    Name = "_OtsNeqX";
+    ResPred = CmpInst::ICMP_SLE;
+    break;
+  case CmpInst::FCMP_UNO:
+    Name = "_OtsEqlX";
+    ResPred = CmpInst::ICMP_SLT;
+    break;
+  case CmpInst::FCMP_ORD:
+    Name = "_OtsEqlX";
+    ResPred = CmpInst::ICMP_SGE;
+    break;
+  default:
+    llvm_unreachable("unexpected floating-point predicate");
+  }
+
+  auto A = MIRBuilder.buildUnmerge(s64, MI.getOperand(2).getReg());
+  auto B = MIRBuilder.buildUnmerge(s64, MI.getOperand(3).getReg());
+  Register Res = MIRBuilder.getMRI()->createGenericVirtualRegister(s64);
+  buildOtsCall(MIRBuilder, Name,
+               {{Alpha::R16, A.getReg(0)},
+                {Alpha::R17, A.getReg(1)},
+                {Alpha::R18, B.getReg(0)},
+                {Alpha::R19, B.getReg(1)}},
+               {{Alpha::R0, Res}});
+  MIRBuilder.buildICmp(ResPred, Dst, Res, MIRBuilder.buildConstant(s64, 0));
   MI.eraseFromParent();
   return true;
 }
