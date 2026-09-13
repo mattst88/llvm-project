@@ -36,6 +36,8 @@ private:
                                 MachineInstr &MI) const;
   bool legalizeF128IntConvert(LegalizerHelper &Helper, MachineInstr &MI) const;
   bool legalizeF128Sign(LegalizerHelper &Helper, MachineInstr &MI) const;
+  bool legalizeMathLibcall(LegalizerHelper &Helper, MachineInstr &MI,
+                           LostDebugLocObserver &LocObserver) const;
   bool legalizeSMulH(LegalizerHelper &Helper, MachineInstr &MI) const;
   bool legalizeTrap(LegalizerHelper &Helper, MachineInstr &MI,
                     LostDebugLocObserver &LocObserver) const;
