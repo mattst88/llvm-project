@@ -469,11 +469,19 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       {G_SADDSAT, G_SSUBSAT, G_UADDSAT, G_USUBSAT, G_SSHLSAT, G_USHLSAT})
       .lower();
   getActionDefinitionsBuilder({G_FSHL, G_FSHR, G_ROTL, G_ROTR}).lower();
-  // umulh is an instruction; there is no signed counterpart.  The SelectionDAG
-  // path builds one out of umulh and two corrections, which the selector has no
-  // case for, so a signed high multiply goes to that path instead.
-  getActionDefinitionsBuilder(G_UMULH).legalFor({s64}).clampScalar(0, s64, s64);
-  getActionDefinitionsBuilder(G_SMULH).unsupported();
+  // umulh is an instruction; there is no signed counterpart, and
+  // legalizeSMulH builds one out of umulh and two corrections.  A multiple of
+  // a quadword is split.  Any other width takes the generic lowering, a full
+  // multiply at twice the width and a shift, which is a quadword multiply for
+  // the longword that the overflow check of an int multiply asks for.
+  getActionDefinitionsBuilder(G_UMULH)
+      .legalFor({s64})
+      .lowerIf([=](const LegalityQuery &Q) {
+        unsigned Size = Q.Types[0].getScalarSizeInBits();
+        return Size < 64 || Size % 64 != 0;
+      })
+      .clampScalar(0, s64, s64);
+  getActionDefinitionsBuilder(G_SMULH).customFor({s64}).lower();
   getActionDefinitionsBuilder({G_SMULO, G_UMULO}).lower();
   getActionDefinitionsBuilder(G_BITREVERSE).lower();
 
@@ -641,9 +649,33 @@ bool AlphaLegalizerInfo::legalizeCustom(
   case TargetOpcode::G_TRAP:
   case TargetOpcode::G_DEBUGTRAP:
     return legalizeTrap(Helper, MI, LocObserver);
+  case TargetOpcode::G_SMULH:
+    return legalizeSMulH(Helper, MI);
   default:
     return false;
   }
+}
+
+// This is LowerMULHS.  umulh gives the high half of the unsigned product, and
+// reading an operand as signed subtracts 2^64 from it when it is negative, so
+//   smulh(a, b) = umulh(a, b) - (a < 0 ? b : 0) - (b < 0 ? a : 0).
+// An arithmetic shift by 63 is all ones exactly when the operand is negative,
+// which makes each term a mask of the other operand.
+bool AlphaLegalizerInfo::legalizeSMulH(LegalizerHelper &Helper,
+                                       MachineInstr &MI) const {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  const LLT s64 = LLT::scalar(64);
+  Register Dst = MI.getOperand(0).getReg();
+  Register A = MI.getOperand(1).getReg();
+  Register B = MI.getOperand(2).getReg();
+
+  auto Sixty3 = MIRBuilder.buildConstant(s64, 63);
+  auto Hi = MIRBuilder.buildUMulH(s64, A, B);
+  auto TA = MIRBuilder.buildAnd(s64, MIRBuilder.buildAShr(s64, A, Sixty3), B);
+  auto TB = MIRBuilder.buildAnd(s64, MIRBuilder.buildAShr(s64, B, Sixty3), A);
+  MIRBuilder.buildSub(Dst, MIRBuilder.buildSub(s64, Hi, TA), TB);
+  MI.eraseFromParent();
+  return true;
 }
 
 // This is what LegalizeDAG does with an ISD::TRAP the target leaves alone,
