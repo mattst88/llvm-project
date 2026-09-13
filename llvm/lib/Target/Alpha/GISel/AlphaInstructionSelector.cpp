@@ -1797,6 +1797,18 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
     return selectGprelAddress(I, MRI);
   case TargetOpcode::G_INTRINSIC:
     return selectFrameOrReturnAddress(I, MRI);
+  case TargetOpcode::G_INTRINSIC_W_SIDE_EFFECTS: {
+    // The one Alpha intrinsic with no pattern to import: the new thread
+    // pointer goes to $0 for the wrunique PALcall, as LowerINTRINSIC_VOID
+    // does it.  rpcc, the other with side effects, is matched above.
+    if (cast<GIntrinsic>(I).getIntrinsicID() !=
+        Intrinsic::alpha_set_thread_pointer)
+      return false;
+    emit(I, TargetOpcode::COPY, Alpha::R0).addUse(I.getOperand(1).getReg());
+    emit(I, Alpha::WRUNIQ).addUse(Alpha::R0, RegState::Implicit);
+    I.eraseFromParent();
+    return true;
+  }
   case TargetOpcode::G_ATOMICRMW_XCHG:
   case TargetOpcode::G_ATOMICRMW_ADD:
   case TargetOpcode::G_ATOMICRMW_SUB:

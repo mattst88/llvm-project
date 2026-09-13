@@ -477,12 +477,25 @@ AlphaRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
     OperandsMapping = getOperandsMapping(Ops);
     break;
   }
-  case G_INTRINSIC: {
-    // Only the two the selector answers.  Any other intrinsic is left without
+  case G_INTRINSIC:
+  case G_INTRINSIC_W_SIDE_EFFECTS: {
+    // Only the ones the selector answers.  Any other intrinsic is left without
     // a mapping so that the function goes to the SelectionDAG path, which is
     // where an unhandled one would end up in any case.
     Intrinsic::ID ID = cast<GIntrinsic>(MI).getIntrinsicID();
-    if (ID != Intrinsic::returnaddress && ID != Intrinsic::frameaddress)
+    if (Intrinsic::getBaseName(ID).starts_with("llvm.alpha.")) {
+      // Alpha's own, which name an instruction each.  Every register operand
+      // is a quadword or a pointer, and the intrinsic's number is not a
+      // register.
+      SmallVector<const ValueMapping *, 4> Ops;
+      for (const MachineOperand &MO : MI.operands())
+        Ops.push_back(MO.isReg() ? &Alpha::ValueMappings[Alpha::GPR3OpsIdx]
+                                 : nullptr);
+      OperandsMapping = getOperandsMapping(Ops);
+      break;
+    }
+    if (MI.getOpcode() != G_INTRINSIC ||
+        (ID != Intrinsic::returnaddress && ID != Intrinsic::frameaddress))
       return getInvalidInstructionMapping();
     // Past the destination the operands are the intrinsic's own number and a
     // depth, neither of which is a register.
