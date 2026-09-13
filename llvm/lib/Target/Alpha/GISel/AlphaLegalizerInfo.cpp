@@ -255,9 +255,12 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       // An fp128 comparison is a call; see legalizeF128Compare.
       .customFor({{s64, s128}});
 
+  // An fp128 lives in two integer registers, so its constant is the integer
+  // with the same bits, which is then split like any other.
   getActionDefinitionsBuilder(G_FCONSTANT)
       .unsupportedIf(NoFPRegs)
-      .legalFor({s32, s64});
+      .legalFor({s32, s64})
+      .customFor({s128});
 
   // A conversion to or from fp128 is a call; see legalizeF128FloatConvert.
   getActionDefinitionsBuilder({G_FPEXT, G_FPTRUNC})
@@ -673,6 +676,12 @@ bool AlphaLegalizerInfo::legalizeCustom(
     return legalizeTrap(Helper, MI, LocObserver);
   case TargetOpcode::G_SMULH:
     return legalizeSMulH(Helper, MI);
+  case TargetOpcode::G_FCONSTANT:
+    Helper.MIRBuilder.buildConstant(
+        MI.getOperand(0).getReg(),
+        MI.getOperand(1).getFPImm()->getValueAPF().bitcastToAPInt());
+    MI.eraseFromParent();
+    return true;
   case TargetOpcode::G_FADD:
   case TargetOpcode::G_FSUB:
   case TargetOpcode::G_FMUL:
