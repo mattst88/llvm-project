@@ -391,15 +391,19 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
 
   // cpys and cpysn set the sign bit of a copy, so these are single
   // instructions rather than the mask-and-or lowering would give.
+  // fp128 has no register to copy the sign in; legalizeF128Sign changes the
+  // sign bit with integer operations instead.
   getActionDefinitionsBuilder({G_FNEG, G_FABS})
       .unsupportedIf(NoFPRegs)
       .legalFor({s32, s64})
+      .customFor({s128})
       .scalarize(0);
   // cpys takes the sign from one register and the rest from another, so both
   // operands are named.
   getActionDefinitionsBuilder(G_FCOPYSIGN)
       .unsupportedIf(NoFPRegs)
       .legalFor({{s32, s32}, {s64, s64}})
+      .customFor({{s128, s128}})
       .lower();
 
   // sqrts and sqrtt are FIX instructions; everything else is a libcall.
@@ -663,6 +667,10 @@ bool AlphaLegalizerInfo::legalizeCustom(
   case TargetOpcode::G_FMUL:
   case TargetOpcode::G_FDIV:
     return legalizeF128Binary(Helper, MI);
+  case TargetOpcode::G_FNEG:
+  case TargetOpcode::G_FABS:
+  case TargetOpcode::G_FCOPYSIGN:
+    return legalizeF128Sign(Helper, MI);
   default:
     return false;
   }
@@ -759,6 +767,45 @@ bool AlphaLegalizerInfo::legalizeF128Binary(LegalizerHelper &Helper,
                 {Alpha::R20, Mode.getReg(0)}},
                {{Alpha::R16, Lo}, {Alpha::R17, Hi}});
   MIRBuilder.buildMergeValues(MI.getOperand(0).getReg(), {Lo, Hi});
+  MI.eraseFromParent();
+  return true;
+}
+
+// This is LowerF128Bitwise.  The sign is the top bit of the high quadword, so
+// only that half is touched, and only the high half of copysign's sign operand
+// is read.  The generic lowering works on all 128 bits, and narrowing it leaves
+// instructions behind for the low half that do nothing.
+bool AlphaLegalizerInfo::legalizeF128Sign(LegalizerHelper &Helper,
+                                          MachineInstr &MI) const {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  const LLT s64 = LLT::scalar(64);
+
+  auto Src = MIRBuilder.buildUnmerge(s64, MI.getOperand(1).getReg());
+  auto SignMask = MIRBuilder.buildConstant(s64, APInt::getSignMask(64));
+  Register Hi;
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_FNEG:
+    Hi = MIRBuilder.buildXor(s64, Src.getReg(1), SignMask).getReg(0);
+    break;
+  case TargetOpcode::G_FABS:
+    Hi = MIRBuilder
+             .buildAnd(s64, Src.getReg(1), MIRBuilder.buildNot(s64, SignMask))
+             .getReg(0);
+    break;
+  case TargetOpcode::G_FCOPYSIGN: {
+    auto Sign = MIRBuilder.buildUnmerge(s64, MI.getOperand(2).getReg());
+    auto Mag = MIRBuilder.buildAnd(s64, Src.getReg(1),
+                                   MIRBuilder.buildNot(s64, SignMask));
+    Hi = MIRBuilder
+             .buildOr(s64, Mag,
+                      MIRBuilder.buildAnd(s64, Sign.getReg(1), SignMask))
+             .getReg(0);
+    break;
+  }
+  default:
+    llvm_unreachable("unexpected fp128 sign operation");
+  }
+  MIRBuilder.buildMergeValues(MI.getOperand(0).getReg(), {Src.getReg(0), Hi});
   MI.eraseFromParent();
   return true;
 }
