@@ -658,6 +658,11 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // it beyond that it is not an obstacle, which is what AArch64 and X86 say.
   getActionDefinitionsBuilder(G_INVOKE_REGION_START).alwaysLegal();
 
+  // FLT_ROUNDS.  Neither this path nor the SelectionDAG one reads the dynamic
+  // rounding mode out of the FPCR; the SelectionDAG path's generic expansion
+  // answers round-to-nearest, and so does this, so the two agree.
+  getActionDefinitionsBuilder(G_GET_ROUNDING).customFor({s32});
+
   // Note what this does not check.  verify() confirms that the rules written
   // above mention every type index they use; an opcode with no rules at all has
   // an empty rule set and passes it vacuously, so it says nothing about
@@ -721,6 +726,11 @@ bool AlphaLegalizerInfo::legalizeCustom(
   case TargetOpcode::G_FMAXIMUM:
   case TargetOpcode::G_FFREXP:
     return legalizeMathLibcall(Helper, MI, LocObserver);
+  case TargetOpcode::G_GET_ROUNDING:
+    Helper.MIRBuilder.setInstrAndDebugLoc(MI);
+    Helper.MIRBuilder.buildConstant(MI.getOperand(0).getReg(), 1);
+    MI.eraseFromParent();
+    return true;
   default:
     return false;
   }
