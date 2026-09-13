@@ -29,6 +29,7 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   const LLT s16 = LLT::scalar(16);
   const LLT s32 = LLT::scalar(32);
   const LLT s64 = LLT::scalar(64);
+  const LLT s128 = LLT::scalar(128);
   const LLT p0 = LLT::pointer(0, 64);
 
   // Without floating-point registers there is nothing for a floating operation
@@ -67,12 +68,14 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // pointed at them: the selector emits that sequence itself.  Anything
   // narrower is widened to a quadword first, sign- or zero-extending the
   // operands to match the operation, which is what the millicode expects of a
-  // value that came from a narrower type.  A division wider than a quadword
-  // needs __udivti3 and friends, which the SelectionDAG path calls through the
-  // ordinary ABI; hand such a function to it whole.
+  // value that came from a narrower type.  A 128-bit division is __udivti3 and
+  // friends, which are called through the ordinary ABI like any other libcall
+  // and return their result in memory.  Any other width hands the function to
+  // the SelectionDAG path whole.
   getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM})
       .legalFor({s64})
       .minScalar(0, s64)
+      .libcallFor({s128})
       .unsupported();
 
   // A shift of a scalar wider than a quadword is split into quadwords, which
@@ -344,7 +347,7 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
         .widenScalarToNextPow2(LitTy, 8)
         .widenScalarToNextPow2(BigTy, 32)
         .clampScalar(LitTy, s8, s64)
-        .clampScalar(BigTy, s16, LLT::scalar(128))
+        .clampScalar(BigTy, s16, s128)
         .lower();
   }
   getActionDefinitionsBuilder({G_EXTRACT, G_INSERT}).lower();

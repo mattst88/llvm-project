@@ -510,6 +510,51 @@ bool AlphaCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
   // prologue has to establish one.
   MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
 
+  // A call from the IR has already been asked whether its value comes back in
+  // memory, and the buffer put at the head of its arguments.  A libcall the
+  // legalizer builds has not: CanLowerReturn keeps its default, and an i128 or
+  // fp128 result then fails to assign.  Make the same decision for it here, as
+  // the SelectionDAG path makes for every call.
+  if (!Info.CB && Info.CanLowerReturn && !Info.OrigRet.Ty->isVoidTy()) {
+    SmallVector<BaseArgInfo, 4> RetInfo;
+    getReturnInfo(Info.CallConv, Info.OrigRet.Ty, AttributeList(), RetInfo, DL);
+    if (!canLowerReturn(MF, Info.CallConv, RetInfo, Info.IsVarArg)) {
+      int FI = MF.getFrameInfo().CreateStackObject(
+          DL.getTypeAllocSize(Info.OrigRet.Ty),
+          DL.getPrefTypeAlign(Info.OrigRet.Ty), false);
+      Register DemoteReg =
+          MIRBuilder.buildFrameIndex(LLT::pointer(0, 64), FI).getReg(0);
+      ArgInfo DemoteArg(DemoteReg, PointerType::get(F.getContext(), 0),
+                        ArgInfo::NoArgIndex);
+      DemoteArg.Flags[0].setSRet();
+      Info.OrigArgs.insert(Info.OrigArgs.begin(), DemoteArg);
+      Info.CanLowerReturn = false;
+      Info.DemoteStackIndex = FI;
+      Info.DemoteRegister = DemoteReg;
+      Info.IsTailCall = false;
+    }
+  }
+
+  // The same libcall passes an fp128 operand the way libm's long double
+  // routines take it, by reference to a 16-byte slot, as the SelectionDAG path
+  // and gcc's alpha_emit_xfloating_libcall do.  A call from the IR already
+  // spells that out with a pointer; a by-value fp128 there is two registers.
+  if (!Info.CB) {
+    for (ArgInfo &Arg : Info.OrigArgs) {
+      if (!Arg.Ty->isFP128Ty())
+        continue;
+      assert(Arg.Regs.size() == 1 && "fp128 split before the call");
+      int FI = MF.getFrameInfo().CreateStackObject(16, Align(8), false);
+      Register Slot =
+          MIRBuilder.buildFrameIndex(LLT::pointer(0, 64), FI).getReg(0);
+      MIRBuilder.buildStore(Arg.Regs[0], Slot,
+                            MachinePointerInfo::getFixedStack(MF, FI),
+                            Align(8));
+      Arg =
+          ArgInfo(Slot, PointerType::get(F.getContext(), 0), Arg.OrigArgIndex);
+    }
+  }
+
   SmallVector<ArgInfo, 8> OutArgs;
   for (auto &OrigArg : Info.OrigArgs)
     splitToValueTypes(OrigArg, OutArgs, DL, Info.CallConv);
