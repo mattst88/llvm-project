@@ -488,6 +488,14 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // expansions apply, as they do on the SelectionDAG path.
   getActionDefinitionsBuilder({G_CTLZ, G_CTTZ, G_CTPOP})
       .legalFor(ST.hasCIX(), {{s64, s64}})
+      .narrowScalarIf(
+          [=](const LegalityQuery &Query) {
+            return Query.Types[1].getSizeInBits() > 128;
+          },
+          [=](const LegalityQuery &Query) {
+            return std::make_pair(
+                1, LLT::scalar(Query.Types[1].getSizeInBits() / 2));
+          })
       .clampScalar(0, s64, s64)
       .clampScalar(1, s64, s64)
       .lower();
