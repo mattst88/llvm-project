@@ -71,40 +71,44 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // operands to match the operation, which is what the millicode expects of a
   // value that came from a narrower type.  A 128-bit division is __udivti3 and
   // friends, which are called through the ordinary ABI like any other libcall
-  // and return their result in memory.  Any other width hands the function to
-  // the SelectionDAG path whole.
+  // and return their result in memory; a width between the two is extended to
+  // 128 bits to reach them.  Anything wider hands the function to the
+  // SelectionDAG path whole.
   getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM})
       .legalFor({s64})
       .minScalar(0, s64)
+      .widenScalarIf(
+          [=](const LegalityQuery &Query) {
+            return Query.Types[0].getSizeInBits() < 128;
+          },
+          LegalizeMutations::changeTo(0, s128))
       .libcallFor({s128})
       .unsupported();
 
-  // A shift of a scalar wider than a quadword is split into quadwords, which
-  // works only when the width is a whole number of them.  clampScalar splits
-  // in half and half of an s120 is an s60, whose own legalization goes looking
-  // for the pieces 60 and 8 have in common: legalizing one such shift spends
-  // millions of virtual registers unmerging s60s into s4s and does not finish.
-  // Two csmith programs in a forty-seed census stopped compiling on this once
-  // the loads above them became legal enough to reach it.  Hand such a
-  // function to the SelectionDAG path, which expands the shift itself.
+  // A value wider than a quadword is split in half by clampScalar, which is a
+  // legalization only when the width is a whole number of quadwords: half of
+  // an s120 is an s60, whose own legalization goes looking for the pieces 60
+  // and 8 have in common and spends millions of virtual registers unmerging
+  // s60s into s4s, and half of an s65 is an s64 and an s1, which the artifact
+  // combiner merges back into a quadword a bit at a time.  So any width that is
+  // not a whole number of quadwords is rounded up to one first -- here, and in
+  // the compare, phi, constant and bit-count rules below, which are the ones
+  // such a value otherwise reaches with its width intact.  Rounding up to the
+  // next power of two is not the same thing: an s129 would become an s256.
   //
-  // Rounding the width up to the next power of two first is the obvious
-  // alternative and it is not one: an s65 shift widened to s128 makes the
-  // legalizer and the artifact combiner pass an unmerge of a quadword into 64
-  // booleans back and forth forever.  The one that has been measured to
-  // terminate is the one that refuses.
+  // The amount is clamped to a quadword before the value is widened.  Left at
+  // s65, it takes the generic shift expansion's constants and subtractions to
+  // s65 with it, and they split into booleans in turn.
   getActionDefinitionsBuilder({G_SHL, G_LSHR, G_ASHR})
       .legalFor({{s64, s64}})
-      .unsupportedIf([=](const LegalityQuery &Query) {
-        const unsigned Bits = Query.Types[0].getSizeInBits();
-        return Bits > 64 && Bits % 64 != 0;
-      })
+      .clampScalar(1, s64, s64)
+      .widenScalarToNextMultipleOf(0, 64)
       .scalarize(0)
-      .clampScalar(0, s64, s64)
-      .clampScalar(1, s64, s64);
+      .clampScalar(0, s64, s64);
 
   getActionDefinitionsBuilder(G_CONSTANT)
       .legalFor({s64, p0})
+      .widenScalarToNextMultipleOf(0, 64)
       .clampScalar(0, s64, s64);
 
   getActionDefinitionsBuilder({G_FRAME_INDEX, G_GLOBAL_VALUE}).legalFor({p0});
@@ -225,6 +229,7 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
       .legalFor({{s64, s64}, {s64, p0}})
       .scalarize(1)
       .scalarize(0)
+      .widenScalarToNextMultipleOf(1, 64)
       .clampScalar(0, s64, s64)
       .clampScalar(1, s64, s64);
 
@@ -237,6 +242,7 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   getActionDefinitionsBuilder(G_PHI)
       .legalFor({s64, p0})
       .scalarize(0)
+      .widenScalarToNextMultipleOf(0, 64)
       .clampScalar(0, s64, s64);
   getActionDefinitionsBuilder(G_BR).alwaysLegal();
 
@@ -398,14 +404,23 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // fallback instead, which is what unsupported() promises.
   getActionDefinitionsBuilder({G_BUILD_VECTOR, G_CONCAT_VECTORS}).unsupported();
 
-  // G_SEXT_INREG is deliberately left without a rule.  Nothing produces it for
-  // this target today, and giving it one enables a combine that rewrites the
-  // narrowing of a boolean into it: that lowers to an sll/sra pair, where the
-  // selector's own handling and the SelectionDAG path both produce a mask and
-  // a negate.  Both are two instructions and both correct, so adding the rule
-  // buys nothing and costs agreement between the two paths, which is the
-  // property worth having.  Give it one together with a custom lowering that
-  // keeps the existing sequence, if something ever needs it.
+  // G_SEXT_INREG is deliberately left without a rule up to a quadword.  Giving
+  // it one enables a combine that rewrites the narrowing of a boolean into it:
+  // that lowers to an sll/sra pair, where the selector's own handling and the
+  // SelectionDAG path both produce a mask and a negate.  Both are two
+  // instructions and both correct, so the rule buys nothing there and costs
+  // agreement between the two paths, which is the property worth having.
+  //
+  // Wider than a quadword it is needed.  An s65 sign-extended to s128 is
+  // otherwise legalized by splitting the source into an s64 and an s1 and
+  // merging 64 copies of the s1 back together; the combine that folds the
+  // extension of a truncate into a G_SEXT_INREG, which lowers to a pair of
+  // 128-bit shifts, is enabled only for a width that has a rule.
+  getActionDefinitionsBuilder(G_SEXT_INREG)
+      .lowerIf([=](const LegalityQuery &Query) {
+        return Query.Types[0].getSizeInBits() > 64;
+      })
+      .unsupported();
 
   // cpys and cpysn set the sign bit of a copy, so these are single
   // instructions rather than the mask-and-or lowering would give.
@@ -488,6 +503,7 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // expansions apply, as they do on the SelectionDAG path.
   getActionDefinitionsBuilder({G_CTLZ, G_CTTZ, G_CTPOP})
       .legalFor(ST.hasCIX(), {{s64, s64}})
+      .widenScalarToNextMultipleOf(1, 64)
       .narrowScalarIf(
           [=](const LegalityQuery &Query) {
             return Query.Types[1].getSizeInBits() > 128;

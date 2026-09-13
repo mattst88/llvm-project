@@ -203,6 +203,12 @@ body:             |
 # build a G_ZEXT from s1 to s1 and assert "invalid narrowing extend" -- a crash
 # no -global-isel-abort=0 can catch, because it happens inside the legalizer
 # rather than at a decision to leave it.
+#
+# The compare of the s65 and the extensions around it are widened to s128 the
+# same way.  Split into a quadword and a bit instead, they come back together
+# as a merge of 64 one-bit values, which the artifact combiner and the legalizer
+# used to pass back and forth without end.  What comes out is quadword code
+# with no one-bit value left in it.
 name:            add_s65
 legalized:       false
 tracksRegLiveness: true
@@ -210,7 +216,11 @@ body:             |
   bb.0:
     liveins: $r16, $r17
     ; CHECK-LABEL: name: add_s65
-    ; CHECK: %{{[0-9]+}}:_(s64), %{{[0-9]+}}:_(s64) = G_UNMERGE_VALUES %{{[0-9]+}}(s128)
+    ; CHECK:       failedISel: false
+    ; CHECK-NOT:   (s1)
+    ; CHECK-NOT:   (s65)
+    ; CHECK:       G_ICMP intpred(ne), %{{[0-9]+}}(s64), %{{[0-9]+}}
+    ; CHECK-NEXT:  $r0 = COPY
     %0:_(s64) = COPY $r16
     %1:_(s65) = G_ZEXT %0(s64)
     %2:_(s65) = G_CONSTANT i65 32
