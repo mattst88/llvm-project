@@ -30,6 +30,7 @@ public:
                          MachineInstr &MI) const override;
 
 private:
+  bool legalizeF128Binary(LegalizerHelper &Helper, MachineInstr &MI) const;
   bool legalizeSMulH(LegalizerHelper &Helper, MachineInstr &MI) const;
   bool legalizeTrap(LegalizerHelper &Helper, MachineInstr &MI,
                     LostDebugLocObserver &LocObserver) const;
