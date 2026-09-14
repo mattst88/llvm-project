@@ -306,19 +306,25 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // A conversion goes through a whole register: the value is moved between the
   // banks and converted there, so the integer side is always 64 bits.  So it
   // is for fp128, where the conversion is a call taking or returning a
-  // quadword; see legalizeF128IntConvert.  A 128-bit integer has no such
-  // routine and hands the function to the SelectionDAG path.
+  // quadword; see legalizeF128IntConvert.  A 128-bit integer has no
+  // instruction and no OTS routine either, and is converted by libgcc's
+  // __floatti* and __fix*ti, as it is on the SelectionDAG path.  An integer
+  // between the two widths is extended to 128 bits first.
   getActionDefinitionsBuilder(G_SITOFP)
       .unsupportedIf(NoFPRegs)
       .legalFor({{s32, s64}, {s64, s64}})
-      .clampScalar(1, s64, s64)
-      .customFor({{s128, s64}});
+      .customFor({{s128, s64}})
+      .libcallFor({{s32, s128}, {s64, s128}, {s128, s128}})
+      .widenScalarToNextPow2(1)
+      .clampScalar(1, s64, s128);
 
   getActionDefinitionsBuilder(G_FPTOSI)
       .unsupportedIf(NoFPRegs)
       .legalFor({{s64, s32}, {s64, s64}})
-      .clampScalar(0, s64, s64)
-      .customFor({{s64, s128}});
+      .customFor({{s64, s128}})
+      .libcallFor({{s128, s32}, {s128, s64}, {s128, s128}})
+      .widenScalarToNextPow2(0)
+      .clampScalar(0, s64, s128);
 
   // A conditional move leaves its destination alone when the condition is zero,
   // so the false value is what the destination already holds.
@@ -358,14 +364,18 @@ AlphaLegalizerInfo::AlphaLegalizerInfo(const AlphaSubtarget &ST) {
   // of the signed one.
   getActionDefinitionsBuilder(G_UITOFP)
       .unsupportedIf(NoFPRegs)
-      .clampScalar(1, s64, s64)
       .customFor({{s128, s64}})
+      .libcallFor({{s32, s128}, {s64, s128}, {s128, s128}})
+      .widenScalarToNextPow2(1)
+      .clampScalar(1, s64, s128)
       .lower();
 
   getActionDefinitionsBuilder(G_FPTOUI)
       .unsupportedIf(NoFPRegs)
-      .clampScalar(0, s64, s64)
       .customFor({{s64, s128}})
+      .libcallFor({{s128, s32}, {s128, s64}, {s128, s128}})
+      .widenScalarToNextPow2(0)
+      .clampScalar(0, s64, s128)
       .lower();
 
   // The memory intrinsics become libcalls, as they do on the SelectionDAG
