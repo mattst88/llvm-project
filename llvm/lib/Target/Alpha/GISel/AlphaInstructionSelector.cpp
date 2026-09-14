@@ -436,8 +436,7 @@ bool AlphaInstructionSelector::selectLoadStore(MachineInstr &I,
   // longer than the same load on the other path.
   if (Disp == 0 && AddrDef &&
       AddrDef->getOpcode() == TargetOpcode::G_GLOBAL_VALUE &&
-      MRI.hasOneNonDBGUse(AddrReg) && (Size == 32 || Size == 64) &&
-      !STI.hasSmallData()) {
+      MRI.hasOneNonDBGUse(AddrReg) && (Size == 32 || Size == 64)) {
     const GlobalValue &GV = *AddrDef->getOperand(1).getGlobal();
     if (!GV.isThreadLocal() && isAlphaGprelAddressable(GV)) {
       unsigned GOpc;
@@ -1598,8 +1597,7 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
     return selectFConstant(I, MRI);
   case TargetOpcode::G_GLOBAL_VALUE: {
     // A thread-local global's address is not the address of the template in
-    // .tdata but an offset into the running thread's block, and small data
-    // has nothing to do with how that is reached.
+    // .tdata but an offset into the running thread's block.
     if (I.getOperand(1).getGlobal()->isThreadLocal()) {
       // Dst is only ever written by a copy or by an instruction built here,
       // and a copy from a physical register names no class for it.
@@ -1611,13 +1609,6 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
       I.eraseFromParent();
       return true;
     }
-
-    // Small-data addressing is not selected here.
-    if (I.getParent()
-            ->getParent()
-            ->getSubtarget<AlphaSubtarget>()
-            .hasSmallData())
-      return false;
 
     I.getParent()
         ->getParent()
