@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mattr=+small-data < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mattr=+small-data -global-isel \
+; RUN:   -global-isel-abort=1 < %s | FileCheck %s
 
 ; With -msmall-data, a small locally-defined global is placed in .sdata/.sbss
 ; and addressed relative to the global pointer; large, external, or explicitly
@@ -9,6 +11,9 @@
 ; picks, so it has to come from the GOT.  gcc does the same: built
 ; -fPIC -msmall-data, a default-visibility global lands in .sbss and is still
 ; loaded with !literal.
+;
+; GlobalISel addresses them the same way: -msmall-data changes where a global
+; is placed and nothing about how its address is formed.
 
 @small = dso_local global i64 7
 @smallbss = dso_local global i64 0
