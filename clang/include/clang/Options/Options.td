@@ -7335,6 +7335,14 @@ def msmall_text : Flag<["-"], "msmall-text">, Group<m_alpha_Features_Group>,
            "making a direct call a single bsr (Alpha)">;
 def mlarge_text : Flag<["-"], "mlarge-text">, Group<m_alpha_Features_Group>,
   HelpText<"Reach a call target through the GOT (the default) (Alpha)">;
+def mlarge_got : Flag<["-"], "mlarge-got">, Group<m_alpha_Features_Group>,
+  HelpText<"Keep the GOT small: form the address of a local call target "
+           "gp-relative (the default at -O0), and load an external symbol's "
+           "address from a pointer in .data.rel.ro (Alpha)">;
+def mno_large_got : Flag<["-"], "mno-large-got">,
+  Group<m_alpha_Features_Group>,
+  HelpText<"Load the address of every direct call target from the GOT "
+           "(the default when optimizing) (Alpha)">;
 def mfp_regs : Flag<["-"], "mfp-regs">, Group<m_alpha_Features_Group>,
   HelpText<"Use the floating-point registers (Alpha)">;
 def mno_fp_regs : Flag<["-"], "mno-fp-regs">, Group<m_alpha_Features_Group>,

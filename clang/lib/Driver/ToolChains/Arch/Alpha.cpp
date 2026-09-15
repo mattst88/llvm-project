@@ -57,6 +57,18 @@ void alpha::getAlphaTargetFeatures(const Driver &D, const ArgList &Args,
   // jsr, assuming the whole program is in range and shares the global pointer.
   Handle(options::OPT_msmall_text, options::OPT_mlarge_text, "small-text");
 
+  // -mlarge-got keeps direct calls to local functions out of the GOT, which one
+  // object can only fill with 8192 entries, and loads external symbols'
+  // addresses from pointers of the object's own.  With neither flag the backend
+  // turns the first half on for unoptimized code, so each flag names its own
+  // feature and clears the other.
+  if (Arg *A = Args.getLastArg(options::OPT_mlarge_got,
+                               options::OPT_mno_large_got)) {
+    bool Large = A->getOption().matches(options::OPT_mlarge_got);
+    Features.push_back(Large ? "+large-got" : "-large-got");
+    Features.push_back(Large ? "-no-large-got" : "+no-large-got");
+  }
+
   // -mno-fp-regs keeps the floating-point registers out of use entirely; the
   // kernel is built this way so it need not save FP state on kernel entry.
   Handle(options::OPT_mno_fp_regs, options::OPT_mfp_regs, "no-fp-regs");
