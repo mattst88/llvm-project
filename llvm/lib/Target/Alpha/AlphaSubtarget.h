@@ -80,6 +80,8 @@ public:
   bool hasSafeBWA() const { return HasSafeBWA; }
   bool hasSmallData() const { return HasSmallData; }
   bool hasSmallText() const { return HasSmallText; }
+  bool hasLargeGOT() const { return HasLargeGOT; }
+  bool hasNoLargeGOT() const { return HasNoLargeGOT; }
   bool hasBuildConstants() const { return HasBuildConstants; }
   bool hasNoFPRegs() const { return HasNoFPRegs; }
 

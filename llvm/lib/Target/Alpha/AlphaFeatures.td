@@ -34,6 +34,20 @@ def FeatureSafeBWA : SubtargetFeature<"safe-bwa", "HasSafeBWA", "true",
 def FeatureSmallText : SubtargetFeature<"small-text", "HasSmallText", "true",
     "Assume all code is within branch range of a single global pointer">;
 
+// -mlarge-got / -mno-large-got: whether a direct call to a callee the linker
+// resolves itself forms the procedure value gp-relative (ldah/lda) instead of
+// loading it from a GOT slot.  One object's GOT is reached through a 16-bit
+// displacement, so it holds at most 8192 entries, and unoptimized C++ spends
+// one on every inline function it calls.  It is on by default for a function
+// compiled without optimization, so there are two features: neither one leaves
+// that default in place.  Asking for it explicitly also moves every symbol only
+// the dynamic linker resolves out of the GOT: its address is loaded with an
+// ldah/ldq pair from a private pointer in .data.rel.ro.
+def FeatureLargeGOT : SubtargetFeature<"large-got", "HasLargeGOT", "true",
+    "Keep local functions and external symbols out of the GOT">;
+def FeatureNoLargeGOT : SubtargetFeature<"no-large-got", "HasNoLargeGOT",
+    "true", "Load every direct call's procedure value from the GOT">;
+
 // Build every wide integer constant with code instead of loading it from the
 // constant pool.  This is gcc's -mbuild-constants; the dynamic loader needs it
 // because it must relocate itself before it can reach its own data segment.

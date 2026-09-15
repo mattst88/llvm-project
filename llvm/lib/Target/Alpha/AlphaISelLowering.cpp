@@ -22,6 +22,7 @@
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/IntrinsicsAlpha.h"
+#include "llvm/IR/Module.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
@@ -848,6 +849,59 @@ static bool isGprelAddressable(const GlobalValue &GV) {
   return !GV.isDeclarationForLinker() || !GV.hasDefaultVisibility();
 }
 
+// Whether GV's address is loaded from a pointer of this module's own rather
+// than from the GOT.  A GOT entry is reached through a 16-bit displacement, so
+// one object's references fit in 8192 entries, and -mlarge-got keeps calls to
+// local functions out of them; what is left are the symbols only the dynamic
+// linker can resolve, and a generated source file referring to more than that
+// many (Rust's libc ctest, which declares every symbol in libc) cannot link.
+// No relocation splits a GOT load across an ldah and an ldq, but an
+// R_ALPHA_REFQUAD in .data.rel.ro is resolved exactly as the GOT entry would
+// be, and the pointer it initializes is at a gp-relative address.  The cost is
+// an instruction per reference, a pointer per object rather than per GOT, eager
+// binding, and a call the linker cannot relax, so this is only done when asked
+// for -- not in the unoptimized code -mlarge-got is on by default for.
+// Under -msmall-data the module has promised it needs one small GOT.  A
+// thread-local variable's address is not a pointer to resolve, and an ifunc
+// would need an R_ALPHA_IRELATIVE in data.
+static bool isAlphaGOTPooled(const GlobalValue &GV, const AlphaSubtarget &STI) {
+  return STI.hasLargeGOT() && !STI.hasSmallData() && !GV.isThreadLocal() &&
+         !isa<GlobalIFunc>(GV) && !isGprelAddressable(GV);
+}
+
+static const GlobalVariable *getAlphaGOTPoolEntry(const GlobalValue &GV) {
+  // The pointers are ordinary private globals, so AsmPrinter emits them with
+  // the rest of the module, into .data.rel.ro since each needs a relocation.
+  // Code generation runs one function at a time and emits globals only once it
+  // is done, so adding one here is safe.
+  Module &M = *const_cast<Module *>(GV.getParent());
+  auto *Target = const_cast<GlobalValue *>(&GV);
+  // The name is only a hint: the module may already have a global of that
+  // name, which is then not ours even if it points at the symbol -- a writable
+  // one could be changed at run time -- and ours was renamed when created.  So
+  // an entry is recognized by what it is, and a miss by name falls back to
+  // looking through the symbol's users, which is rare enough to afford.
+  auto IsEntry = [&](const GlobalVariable *Existing) {
+    return Existing && Existing->hasPrivateLinkage() &&
+           Existing->isConstant() && Existing->hasGlobalUnnamedAddr() &&
+           !Existing->hasSection() && Existing->hasInitializer() &&
+           Existing->getInitializer() == Target &&
+           Existing->getName().starts_with(".alpha.got.");
+  };
+  std::string Name = (".alpha.got." + GV.getName()).str();
+  if (auto *Existing = M.getNamedGlobal(Name); IsEntry(Existing))
+    return Existing;
+  if (M.getNamedGlobal(Name) || GV.getName().empty())
+    for (User *U : Target->users())
+      if (auto *Existing = dyn_cast<GlobalVariable>(U); IsEntry(Existing))
+        return Existing;
+  auto *Entry = new GlobalVariable(M, Target->getType(), /*isConstant=*/true,
+                                   GlobalValue::PrivateLinkage, Target, Name);
+  Entry->setUnnamedAddr(GlobalValue::UnnamedAddr::Global);
+  Entry->setAlignment(Align(8));
+  return Entry;
+}
+
 // The address of something the linker places in this link unit's gp region:
 // ldah/lda over $29 with !gprelhigh/!gprellow.  Forming one is what makes the
 // function need a global pointer, so that is recorded here rather than left to
@@ -886,6 +940,18 @@ SDValue AlphaTargetLowering::LowerGlobalAddress(SDValue Op,
     SDValue GP = DAG.getRegister(Alpha::R29, MVT::i64);
     SDValue Hi = DAG.getNode(AlphaISD::GPREL_HI, DL, MVT::i64, TGA, GP);
     return DAG.getNode(AlphaISD::GPREL_LO, DL, MVT::i64, TGA, Hi);
+  }
+  if (isAlphaGOTPooled(*N->getGlobal(), Subtarget)) {
+    SDValue Entry = DAG.getTargetGlobalAddress(
+        getAlphaGOTPoolEntry(*N->getGlobal()), DL, MVT::i64);
+    MachineFunction &MF = DAG.getMachineFunction();
+    SDValue Addr = DAG.getLoad(MVT::i64, DL, DAG.getEntryNode(),
+                               getGPRelAddress(DAG, DL, Entry),
+                               MachinePointerInfo::getGOT(MF));
+    if (N->getOffset())
+      Addr = DAG.getNode(ISD::ADD, DL, MVT::i64, Addr,
+                         DAG.getConstant(N->getOffset(), DL, MVT::i64));
+    return Addr;
   }
   return DAG.getNode(AlphaISD::LITERAL, DL, MVT::i64, TGA);
 }
@@ -1234,6 +1300,28 @@ bool AlphaTargetLowering::calleeSharesGP(const GlobalValue &GV) const {
   return !GV.isDeclarationForLinker();
 }
 
+bool AlphaTargetLowering::callsThroughGPRel(const MachineFunction &MF,
+                                            const GlobalValue &GV) const {
+  // The procedure value is the callee's address, so this needs exactly what
+  // forming that address gp-relative needs.  Nothing else changes: the callee
+  // still derives its own gp from $27, so it is right even when the linker
+  // gives the callee's definition a different GOT from ours.
+  if (!isGprelAddressable(GV))
+    return false;
+  if (Subtarget.hasLargeGOT())
+    return true;
+  if (Subtarget.hasNoLargeGOT())
+    return false;
+  // The cost is an instruction per call, and a linker can no longer turn the
+  // call into a bsr.  Unoptimized code does not care about either, and it is
+  // the code that needs this: with nothing inlined, a C++ translation unit
+  // calls thousands of distinct inline functions and overflows its GOT.  An
+  // optnone function counts as unoptimized too, so objects built -O0 keep this
+  // when they are code-generated again under LTO.
+  return getTargetMachine().getOptLevel() == CodeGenOptLevel::None ||
+         MF.getFunction().hasOptNone();
+}
+
 SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
                                        SmallVectorImpl<SDValue> &InVals) const {
   SelectionDAG &DAG = CLI.DAG;
@@ -1245,6 +1333,12 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
   // such load, but the caller still needs a correct gp: the branch lands past
   // the callee's own prologue and the callee runs on ours.
   MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+
+  // A callee whose address comes from this module's own pointer is called
+  // through that pointer, like any other function pointer.
+  if (auto *G = dyn_cast<GlobalAddressSDNode>(CLI.Callee))
+    if (isAlphaGOTPooled(*G->getGlobal(), Subtarget))
+      CLI.Callee = LowerGlobalAddress(CLI.Callee, DAG);
 
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CLI.CallConv, CLI.IsVarArg, MF, ArgLocs, *DAG.getContext());
@@ -1310,6 +1404,13 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
     // take the GOT: memcpy and friends are commonly the shared libc's.
     TargetSym = DAG.getTargetExternalSymbol(E->getSymbol(), MVT::i64);
     Callee = DAG.getNode(AlphaISD::LITERAL, DL, MVT::i64, TargetSym);
+  }
+  // A callee whose procedure value can be formed gp-relative takes no GOT slot
+  // for it (see callsThroughGPRel), and is then called like any other value.
+  if (auto *G = dyn_cast<GlobalAddressSDNode>(CLI.Callee);
+      G && !BsrCall && callsThroughGPRel(MF, *G->getGlobal())) {
+    Callee = getGPRelAddress(DAG, DL, TargetSym);
+    TargetSym = SDValue();
   }
   // Otherwise the callee address is already a value; use it directly as the
   // procedure value for an indirect call.  A bsr call needs no procedure value.

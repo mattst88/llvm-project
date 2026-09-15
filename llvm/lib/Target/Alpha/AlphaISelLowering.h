@@ -331,6 +331,12 @@ public:
     return CI->isTailCall();
   }
 
+  // True if a direct call to GV from MF forms the procedure value gp-relative
+  // instead of taking a GOT slot for it (-mlarge-got, and by default a function
+  // compiled without optimization).
+  bool callsThroughGPRel(const MachineFunction &MF,
+                         const GlobalValue &GV) const;
+
   // True if a call in tail position could be selected as a tail jump.  This
   // answers for the IR call site, before instruction selection makes the real
   // decision in isEligibleForTailCallOptimization, so that CoroSplit can tell
