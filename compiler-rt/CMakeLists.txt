@@ -612,6 +612,20 @@ endif()
 # overflowed a cast, say -- so it cannot afford to fault on one of those.
 if("${COMPILER_RT_DEFAULT_TARGET_ARCH}" MATCHES "alpha")
   list(APPEND SANITIZER_COMMON_CFLAGS -mieee)
+
+  # Alpha has to walk a stack with unwind tables, and libgcc's unwinder hangs
+  # doing it from inside a sanitizer runtime, so the runtimes are only built
+  # with the LLVM one.  COMPILER_RT_USE_LLVM_UNWINDER links the libunwind built
+  # in the same tree; a build against an installed one can name it in
+  # COMPILER_RT_UNWINDER_LINK_LIBS instead.
+  if(COMPILER_RT_BUILD_SANITIZERS AND NOT COMPILER_RT_USE_LLVM_UNWINDER
+     AND NOT COMPILER_RT_UNWINDER_LINK_LIBS)
+    message(WARNING
+      "Not building the sanitizer runtimes: on Alpha they need the LLVM "
+      "unwinder. Configure with -DCOMPILER_RT_USE_LLVM_UNWINDER=ON, or point "
+      "-DCOMPILER_RT_UNWINDER_LINK_LIBS at an installed libunwind.")
+    set(COMPILER_RT_BUILD_SANITIZERS OFF)
+  endif()
 endif()
 
 if (COMPILER_RT_USE_BUILTINS_LIBRARY)
