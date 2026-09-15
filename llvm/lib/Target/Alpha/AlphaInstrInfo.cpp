@@ -372,7 +372,18 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     DebugLoc DL = MI.getDebugLoc();
     Register Dst = MI.getOperand(0).getReg();
     const auto *GV = cast<GlobalValue>((*MI.memoperands_begin())->getValue());
-    BuildMI(MBB, MI, DL, get(Alpha::LDQl), Dst).addGlobalAddress(GV);
+    if (isAlphaGOTPooled(*GV,
+                         MBB.getParent()->getSubtarget<AlphaSubtarget>())) {
+      const GlobalVariable *Entry = getAlphaGOTPoolEntry(*GV);
+      BuildMI(MBB, MI, DL, get(Alpha::LDAHg), Dst)
+          .addGlobalAddress(Entry)
+          .addReg(Alpha::R29);
+      BuildMI(MBB, MI, DL, get(Alpha::LDQg), Dst)
+          .addGlobalAddress(Entry)
+          .addReg(Dst, RegState::Kill);
+    } else {
+      BuildMI(MBB, MI, DL, get(Alpha::LDQl), Dst).addGlobalAddress(GV);
+    }
     BuildMI(MBB, MI, DL, get(Alpha::LDQ), Dst)
         .addReg(Dst, RegState::Kill)
         .addImm(0)

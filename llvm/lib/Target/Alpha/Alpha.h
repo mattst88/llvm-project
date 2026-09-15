@@ -19,6 +19,9 @@
 
 namespace llvm {
 
+class AlphaSubtarget;
+class GlobalValue;
+class GlobalVariable;
 class MachineFunction;
 class MachineMemOperand;
 class PassRegistry;
@@ -32,6 +35,10 @@ void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
 FunctionPass *createAlphaVerifyInvariants();
 void initializeAlphaVerifyInvariantsPass(PassRegistry &);
 
+/// Whether references to GV go through a pointer this module keeps for it,
+/// rather than through a GOT entry, and that pointer.
+bool isAlphaGOTPooled(const GlobalValue &GV, const AlphaSubtarget &STI);
+const GlobalVariable *getAlphaGOTPoolEntry(const GlobalValue &GV);
 /// The memory operand a prefetch is selected with: MMO, made a load if it was
 /// a store.  A prefetch with modify intent writes nothing, but the IR gives it
 /// a store operand, and a store whose address alias analysis cannot follow is
