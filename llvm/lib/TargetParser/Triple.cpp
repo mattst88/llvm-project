@@ -69,6 +69,10 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
     return "dxil";
   case hexagon:
     return "hexagon";
+  case hppa:
+    return "hppa";
+  case hppa64:
+    return "hppa64";
   case hsail64:
     return "hsail64";
   case hsail:
@@ -295,6 +299,10 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
   case hexagon:
     return "hexagon";
 
+  case hppa64:
+  case hppa:
+    return "hppa";
+
   // Intrinsics use amdgcn prefix.
   case amdgpu:
     return "amdgcn";
@@ -487,6 +495,8 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
       .Case("riscv32be", riscv32be)
       .Case("riscv64be", riscv64be)
       .Case("hexagon", hexagon)
+      .Cases({"hppa", "hppa1.1", "hppa2.0", "parisc"}, hppa)
+      .Cases({"hppa64", "hppa2.0w", "parisc64"}, hppa64)
       .Case("sparc", sparc)
       .Case("sparcel", sparcel)
       .Case("sparcv9", sparcv9)
@@ -641,6 +651,8 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
           .Case("riscv32be", Triple::riscv32be)
           .Case("riscv64be", Triple::riscv64be)
           .Case("hexagon", Triple::hexagon)
+          .Cases({"hppa", "hppa1.1", "hppa2.0", "parisc"}, Triple::hppa)
+          .Cases({"hppa64", "hppa2.0w", "parisc64"}, Triple::hppa64)
           .Cases({"s390x", "systemz"}, Triple::systemz)
           .Case("sparc", Triple::sparc)
           .Case("sparcel", Triple::sparcel)
@@ -973,6 +985,8 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::bpfel:
   case Triple::csky:
   case Triple::hexagon:
+  case Triple::hppa:
+  case Triple::hppa64:
   case Triple::hsail64:
   case Triple::hsail:
   case Triple::kalimba:
@@ -1747,6 +1761,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   case llvm::Triple::csky:
   case llvm::Triple::dxil:
   case llvm::Triple::hexagon:
+  case llvm::Triple::hppa:
   case llvm::Triple::hsail:
   case llvm::Triple::kalimba:
   case llvm::Triple::lanai:
@@ -1790,6 +1805,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   case llvm::Triple::ppc64:
   case llvm::Triple::ppc64le:
   case llvm::Triple::renderscript64:
+  case llvm::Triple::hppa64:
   case llvm::Triple::riscv64:
   case llvm::Triple::riscv64be:
   case llvm::Triple::sparcv9:
@@ -1858,6 +1874,7 @@ Triple Triple::get32BitArchVariant() const {
   case Triple::csky:
   case Triple::dxil:
   case Triple::hexagon:
+  case Triple::hppa:
   case Triple::hsail:
   case Triple::kalimba:
   case Triple::lanai:
@@ -1927,6 +1944,9 @@ Triple Triple::get32BitArchVariant() const {
   case Triple::riscv64be:
     T.setArch(Triple::riscv32be);
     break;
+  case Triple::hppa64:
+    T.setArch(Triple::hppa);
+    break;
   case Triple::sparcv9:
     T.setArch(Triple::sparc);
     break;
@@ -1978,6 +1998,7 @@ Triple Triple::get64BitArchVariant() const {
   case Triple::amdil64:
   case Triple::bpfeb:
   case Triple::bpfel:
+  case Triple::hppa64:
   case Triple::hsail64:
   case Triple::loongarch64:
   case Triple::mips64:
@@ -2010,6 +2031,9 @@ Triple Triple::get64BitArchVariant() const {
     break;
   case Triple::armeb:
     T.setArch(Triple::aarch64_be);
+    break;
+  case Triple::hppa:
+    T.setArch(Triple::hppa64);
     break;
   case Triple::hsail:
     T.setArch(Triple::hsail64);
@@ -2160,6 +2184,8 @@ Triple Triple::getLittleEndianArchVariant() const {
 
   switch (getArch()) {
   case Triple::UnknownArch:
+  case Triple::hppa:
+  case Triple::hppa64:
   case Triple::lanai:
   case Triple::sparcv9:
   case Triple::systemz:
@@ -2499,6 +2525,8 @@ ExceptionHandling Triple::getDefaultExceptionHandling() const {
   case Triple::arc:
   case Triple::csky:
   case Triple::hexagon:
+  case Triple::hppa:
+  case Triple::hppa64:
   case Triple::lanai:
   case Triple::m68k:
   case Triple::msp430:
@@ -2551,6 +2579,7 @@ ThreadModel Triple::getDefaultThreadModel() const {
 
 LongDoubleFormat Triple::getDefaultLongDoubleFormat() const {
   switch (getArch()) {
+  case hppa64:
   case loongarch64:
   case riscv32:
   case riscv64:

@@ -617,6 +617,14 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
     return "e-m:e-p:32:32:32-a:0-n16:32-"
            "i64:64:64-i32:32:32-i16:16:16-i1:8:8-f32:32:32-f64:64:64-"
            "v32:32:32-v64:64:64-v512:512:512-v1024:1024:1024-v2048:2048:2048";
+  case Triple::hppa:
+    // Big-endian ILP32.  8-byte alignment for i64/f64 per PA-RISC ABI;
+    // 64-byte natural stack alignment (PA-RISC ABI frame alignment).
+    return "E-m:e-p:32:32-i64:64-f64:64-n32-S64";
+  case Triple::hppa64:
+    // Big-endian LP64 (PA-RISC 2.0 wide).  64-bit pointers, native i32 and
+    // i64, 16-byte-aligned long double (i128), 16-byte stack alignment.
+    return "E-m:e-p:64:64-i64:64-i128:128-f64:64-f128:128-n32:64-S128";
   case Triple::loongarch32:
   case Triple::loongarch64:
     return computeLoongArchDataLayout(*this);

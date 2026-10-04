@@ -62,6 +62,8 @@ public:
     csky,        // CSKY: csky
     dxil,        // DXIL 32-bit DirectX bytecode
     hexagon,     // Hexagon: hexagon
+    hppa,        // PA-RISC (32-bit, big endian): hppa, hppa1.1, hppa2.0, parisc
+    hppa64,      // PA-RISC 2.0 wide (64-bit, big endian): hppa64, parisc64
     loongarch32, // LoongArch (32-bit): loongarch32
     loongarch64, // LoongArch (64-bit): loongarch64
     m68k,        // M68k: Motorola 680x0 family
@@ -1192,6 +1194,12 @@ public:
 
   /// Tests whether the target is SystemZ.
   bool isSystemZ() const { return getArch() == Triple::systemz; }
+
+  /// Tests whether the target is PA-RISC.
+  bool isHPPA() const { return getArch() == Triple::hppa; }
+
+  /// Tests whether the target is 64-bit PA-RISC (PA2.0 wide).
+  bool isHPPA64() const { return getArch() == Triple::hppa64; }
 
   /// Tests whether the target is x86 (32- or 64-bit).
   bool isX86() const {

@@ -86,6 +86,33 @@ TEST(TripleTest, ParsedIDs) {
   EXPECT_EQ(Triple::Darwin, T.getOS());
   EXPECT_EQ(Triple::UnknownEnvironment, T.getEnvironment());
 
+  T = Triple("hppa-unknown-linux-gnu");
+  EXPECT_EQ(Triple::hppa, T.getArch());
+  EXPECT_EQ(Triple::UnknownVendor, T.getVendor());
+  EXPECT_EQ(Triple::Linux, T.getOS());
+  EXPECT_EQ(Triple::GNU, T.getEnvironment());
+  EXPECT_TRUE(T.isHPPA());
+  EXPECT_TRUE(T.isArch32Bit());
+  EXPECT_FALSE(T.isLittleEndian());
+
+  T = Triple("hppa2.0-unknown-linux-gnu");
+  EXPECT_EQ(Triple::hppa, T.getArch());
+
+  T = Triple("parisc-unknown-linux-gnu");
+  EXPECT_EQ(Triple::hppa, T.getArch());
+
+  T = Triple("hppa64-unknown-linux-gnu");
+  EXPECT_EQ(Triple::hppa64, T.getArch());
+  EXPECT_EQ(Triple::UnknownVendor, T.getVendor());
+  EXPECT_EQ(Triple::Linux, T.getOS());
+  EXPECT_EQ(Triple::GNU, T.getEnvironment());
+  EXPECT_TRUE(T.isHPPA64());
+  EXPECT_TRUE(T.isArch64Bit());
+  EXPECT_FALSE(T.isLittleEndian());
+
+  T = Triple("parisc64-unknown-linux-gnu");
+  EXPECT_EQ(Triple::hppa64, T.getArch());
+
   T = Triple("i386-pc-elfiamcu");
   EXPECT_EQ(Triple::x86, T.getArch());
   EXPECT_EQ(Triple::PC, T.getVendor());
@@ -1804,6 +1831,8 @@ TEST(TripleTest, DefaultLongDoubleFormat) {
 
   // Targets that use IEEE quad, independent of the environment.
   EXPECT_EQ(LongDoubleFormat::IEEEquad,
+            Triple("hppa64-unknown-linux-gnu").getDefaultLongDoubleFormat());
+  EXPECT_EQ(LongDoubleFormat::IEEEquad,
             Triple("s390x-unknown-linux-gnu").getDefaultLongDoubleFormat());
   EXPECT_EQ(LongDoubleFormat::IEEEquad,
             Triple("s390x-unknown-linux").getDefaultLongDoubleFormat());
@@ -2427,6 +2456,14 @@ TEST(TripleTest, BitWidthArchVariants) {
   T.setArch(Triple::sparc);
   EXPECT_EQ(Triple::sparc, T.get32BitArchVariant().getArch());
   EXPECT_EQ(Triple::sparcv9, T.get64BitArchVariant().getArch());
+
+  T.setArch(Triple::hppa);
+  EXPECT_EQ(Triple::hppa, T.get32BitArchVariant().getArch());
+  EXPECT_EQ(Triple::hppa64, T.get64BitArchVariant().getArch());
+
+  T.setArch(Triple::hppa64);
+  EXPECT_EQ(Triple::hppa, T.get32BitArchVariant().getArch());
+  EXPECT_EQ(Triple::hppa64, T.get64BitArchVariant().getArch());
 
   T.setArch(Triple::x86);
   EXPECT_EQ(Triple::x86, T.get32BitArchVariant().getArch());
