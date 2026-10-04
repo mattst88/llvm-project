@@ -33,6 +33,7 @@ public:
   }
 
   void Select(SDNode *Node) override;
+  void PreprocessISelDAG() override;
 
   bool SelectInlineAsmMemoryOperand(const SDValue &Op,
                                     InlineAsm::ConstraintCode ConstraintID,
@@ -193,6 +194,59 @@ static std::pair<unsigned, unsigned> getFCMPOpcodes(ISD::CondCode CC) {
   default:
     llvm_unreachable("Unhandled FP condition code in getFCMPOpcodes");
   }
+}
+
+// The combiner turns a table index, (x >> C) & M scaled by the element size
+// 1 << S, into (x >> (C - S)) & (M << S), which selectAddrIndexed cannot fold:
+// that took an and with a materialized mask where gcc takes an extru and the
+// load's ,s.  Now that nothing combines, turn it back.
+void PARISCDAGToDAGISel::PreprocessISelDAG() {
+  bool Changed = false;
+  for (SDNode &N : llvm::make_early_inc_range(CurDAG->allnodes())) {
+    auto *LD = dyn_cast<LoadSDNode>(&N);
+    if (!LD || !LD->isUnindexed())
+      continue;
+    SDValue Addr = LD->getBasePtr();
+    uint64_t Size = LD->getMemoryVT().getStoreSize();
+    if (Addr.getOpcode() != ISD::ADD || !Addr.hasOneUse() ||
+        (Size != 2 && Size != 4 && Size != 8))
+      continue;
+    unsigned S = Log2_64(Size);
+    EVT VT = Addr.getValueType();
+    for (unsigned I = 0; I != 2; ++I) {
+      SDValue X = Addr.getOperand(I);
+      if (X.getOpcode() != ISD::AND || !X.hasOneUse())
+        continue;
+      auto *MC = dyn_cast<ConstantSDNode>(X.getOperand(1));
+      if (!MC)
+        continue;
+      uint64_t M = MC->getZExtValue();
+      if (llvm::countr_zero(M) != S || !isMask_64(M >> S))
+        continue;
+      SDValue Y = X.getOperand(0);
+      uint64_t C = 0;
+      if (Y.getOpcode() == ISD::SRL && Y.hasOneUse() &&
+          isa<ConstantSDNode>(Y.getOperand(1))) {
+        C = Y.getConstantOperandVal(1);
+        Y = Y.getOperand(0);
+      }
+      if (C + S + llvm::popcount(M) > VT.getSizeInBits())
+        continue;
+      SDLoc DL(X);
+      SDValue Idx = CurDAG->getNode(
+          ISD::AND, DL, VT,
+          CurDAG->getNode(ISD::SRL, DL, VT, Y,
+                          CurDAG->getShiftAmountConstant(C + S, VT, DL)),
+          CurDAG->getConstant(M >> S, DL, VT));
+      SDValue Scaled = CurDAG->getNode(
+          ISD::SHL, DL, VT, Idx, CurDAG->getShiftAmountConstant(S, VT, DL));
+      CurDAG->ReplaceAllUsesOfValueWith(X, Scaled);
+      Changed = true;
+      break;
+    }
+  }
+  if (Changed)
+    CurDAG->RemoveDeadNodes();
 }
 
 void PARISCDAGToDAGISel::Select(SDNode *Node) {

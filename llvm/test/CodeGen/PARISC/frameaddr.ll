@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefix=WIDE
 
 ; Taking the frame address forces a frame pointer, so the answer is %r3 and
 ; not the stack pointer.  It has to be: getFrameRegister() hands out %r30 when
@@ -15,6 +17,8 @@
 define ptr @frame_address() nounwind {
 ; CHECK-LABEL: frame_address:
 ; CHECK: copy %r3, %r28
+; WIDE-LABEL: frame_address:
+; WIDE: copy %r3, %r28
 entry:
   %0 = tail call ptr @llvm.frameaddress.p0(i32 0)
   ret ptr %0
@@ -27,6 +31,9 @@ define ptr @return_slot() nounwind {
 ; CHECK: ldw 8(%r3), %r28
 ; A wide pointer is eight bytes, so the third one is at 16; at align 4 it is
 ; read as two words.
+; WIDE-LABEL: return_slot:
+; WIDE-DAG: ldw 16(%r3), [[HI:%r[0-9]+]]
+; WIDE-DAG: ldw 20(%r3), [[LO:%r[0-9]+]]
 entry:
   %0 = tail call ptr @llvm.frameaddress.p0(i32 0)
   %slot = getelementptr inbounds ptr, ptr %0, i32 2

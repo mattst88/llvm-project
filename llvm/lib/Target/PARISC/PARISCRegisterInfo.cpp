@@ -156,18 +156,50 @@ bool PARISCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   }
 
   // PA-RISC FP load/store instructions (FLDWS/FSTWS/FLDDS/FSTDS) use a 5-bit
-  // signed displacement, not the 14-bit form used by integer LDW/STW.
-  bool IsFPMemInstr =
-      (MI.getOpcode() == PARISC::FLDWS || MI.getOpcode() == PARISC::FSTWS ||
-       MI.getOpcode() == PARISC::FLDDS || MI.getOpcode() == PARISC::FSTDS);
+  // signed displacement, not the 14-bit form used by integer LDW/STW.  Wide,
+  // an aligned 14-bit one takes the long forms, as gcc's does; a five-bit one
+  // keeps the short form GNU as would pick for it.
+  unsigned ShortOpc = 0, LongOpc = 0, Align = 0;
+  switch (MI.getOpcode()) {
+  case PARISC::FLDWS:
+  case PARISC::FLDW:
+    ShortOpc = PARISC::FLDWS, LongOpc = PARISC::FLDW, Align = 4;
+    break;
+  case PARISC::FSTWS:
+  case PARISC::FSTW:
+    ShortOpc = PARISC::FSTWS, LongOpc = PARISC::FSTW, Align = 4;
+    break;
+  case PARISC::FLDDS:
+  case PARISC::FLDD:
+    ShortOpc = PARISC::FLDDS, LongOpc = PARISC::FLDD, Align = 8;
+    break;
+  case PARISC::FSTDS:
+  case PARISC::FSTD:
+    ShortOpc = PARISC::FSTDS, LongOpc = PARISC::FSTD, Align = 8;
+    break;
+  }
+  bool IsFPMemInstr = ShortOpc != 0;
+  bool LongFP = IsFPMemInstr && MF.getSubtarget<PARISCSubtarget>().isWide();
+  auto SetFPForm = [&](int64_t Off) {
+    if (!IsFPMemInstr)
+      return;
+    MI.setDesc(TII.get(isInt<5>(Off) ? ShortOpc : LongOpc));
+  };
+  // ldd and std encode their displacement in units of eight bytes.
+  bool IsDoubleword =
+      MI.getOpcode() == PARISC::LDD || MI.getOpcode() == PARISC::STD;
   // A GR64 pair's pseudo becomes two word accesses, the second four bytes on.
   bool IsPair =
       MI.getOpcode() == PARISC::STW_PAIR || MI.getOpcode() == PARISC::LDW_PAIR;
+  auto Fits = [&](int64_t Off) {
+    if (IsFPMemInstr)
+      return isInt<5>(Off) || (LongFP && isInt<14>(Off) && Off % Align == 0);
+    return isInt<14>(Off) && (!IsDoubleword || Off % 8 == 0) &&
+           (!IsPair || isInt<14>(Off + 4));
+  };
 
-  if (!IsFPMemInstr && isInt<14>(Offset)) {
-    MI.getOperand(FIOperandNum).ChangeToRegister(BaseReg, false);
-    MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
-  } else if (IsFPMemInstr && isInt<5>(Offset)) {
+  if (Fits(Offset)) {
+    SetFPForm(Offset);
     MI.getOperand(FIOperandNum).ChangeToRegister(BaseReg, false);
     MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
   } else {
@@ -175,11 +207,13 @@ bool PARISCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     DebugLoc DL = MI.getDebugLoc();
 
     if (isInt<14>(Offset)) {
-      // FP instruction with offset in 14-bit range but outside simm5.
-      // Materialize the address into R1: ldo Offset(BaseReg), R1
+      // An FP access outside simm5, or a doubleword one that is not a
+      // multiple of eight.  Materialize the address into R1: ldo
+      // Offset(BaseReg), R1
       BuildMI(MBB, II, DL, TII.get(PARISC::LDO), PARISC::R1)
           .addReg(BaseReg)
           .addImm(Offset);
+      SetFPForm(0);
       MI.getOperand(FIOperandNum).ChangeToRegister(PARISC::R1, false);
       MI.getOperand(FIOperandNum + 1).ChangeToImmediate(0);
     } else {
@@ -193,14 +227,16 @@ bool PARISCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
 
       BuildMI(MBB, II, DL, TII.get(PARISC::ADDIL)).addImm(Hi).addReg(BaseReg);
 
-      if (IsFPMemInstr && !isInt<5>(Lo)) {
-        // Lo still doesn't fit in simm5: fold into R1 with another ldo.
+      if (!Fits(Lo)) {
+        // Lo still doesn't fit: fold into R1 with another ldo.
         BuildMI(MBB, II, DL, TII.get(PARISC::LDO), PARISC::R1)
             .addReg(PARISC::R1)
             .addImm(Lo);
+        SetFPForm(0);
         MI.getOperand(FIOperandNum).ChangeToRegister(PARISC::R1, false);
         MI.getOperand(FIOperandNum + 1).ChangeToImmediate(0);
       } else {
+        SetFPForm(Lo);
         MI.getOperand(FIOperandNum).ChangeToRegister(PARISC::R1, false);
         MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Lo);
       }

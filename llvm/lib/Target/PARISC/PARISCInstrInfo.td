@@ -365,8 +365,32 @@ def addr14     : ComplexPattern<i32, 2, "selectAddrImm<14, 1>",
                                 [add, or, frameindex]>;
 def addr5      : ComplexPattern<i32, 2, "selectAddrImm<5, 1, false>",
                                 [add, or, frameindex]>;
+def addr14_64  : ComplexPattern<i64, 2, "selectAddrImm<14, 1>",
+                                [add, or, frameindex]>;
 def addr14d_64 : ComplexPattern<i64, 2, "selectAddrImm<14, 8>",
                                 [add, or, frameindex]>;
+def addr5_64   : ComplexPattern<i64, 2, "selectAddrImm<5, 1, false>",
+                                [add, or]>;
+// Wide, the long floating-point forms reach fourteen bits, which a stack slot
+// is within, as gcc uses them.
+def addrfpw_64 : ComplexPattern<i64, 2, "selectAddrFPLong<4>",
+                                [add, or, frameindex]>;
+def addrfpd_64 : ComplexPattern<i64, 2, "selectAddrFPLong<8>",
+                                [add, or, frameindex]>;
+
+// An address that is the sum of two registers, for the indexed loads: a base
+// plus an index shifted left by Shift, which the ,s forms scale by the access
+// size, or with Shift 0 any two registers.  A constant addend is left to the
+// displacement forms.
+def addrx0 : ComplexPattern<i32, 2, "selectAddrIndexed<0>", [add]>;
+def addrx1 : ComplexPattern<i32, 2, "selectAddrIndexed<1>", [add]>;
+def addrx2 : ComplexPattern<i32, 2, "selectAddrIndexed<2>", [add]>;
+def addrx3 : ComplexPattern<i32, 2, "selectAddrIndexed<3>", [add]>;
+def addrx0_64 : ComplexPattern<i64, 2, "selectAddrIndexed<0>", [add]>;
+def addrx1_64 : ComplexPattern<i64, 2, "selectAddrIndexed<1>", [add]>;
+def addrx2_64 : ComplexPattern<i64, 2, "selectAddrIndexed<2>", [add]>;
+def addrx3_64 : ComplexPattern<i64, 2, "selectAddrIndexed<3>", [add]>;
+
 //===----------------------------------------------------------------------===//
 // SDNode definitions
 //===----------------------------------------------------------------------===//
@@ -3594,6 +3618,60 @@ def : Pat<(truncstorei8  i32:$rs, i64:$addr),
 def : Pat<(truncstorei16 i32:$rs, i64:$addr),
           (STH64 (COPY_TO_REGCLASS GPRC:$rs, GPRC64), GPRC64:$addr, 0)>;
 
+// The same, with a displacement.
+def : Pat<(i64 (zextloadi1  (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (LDB64 GPRC64:$base, simm14_64:$off)>;
+def : Pat<(i64 (extloadi1   (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (LDB64 GPRC64:$base, simm14_64:$off)>;
+def : Pat<(i32 (zextloadi1  (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (COPY_TO_REGCLASS (LDB64 GPRC64:$base, simm14_64:$off), GPRC)>;
+def : Pat<(i32 (extloadi1   (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (COPY_TO_REGCLASS (LDB64 GPRC64:$base, simm14_64:$off), GPRC)>;
+def : Pat<(i64 (zextloadi8  (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (LDB64 GPRC64:$base, simm14_64:$off)>;
+def : Pat<(i64 (extloadi8   (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (LDB64 GPRC64:$base, simm14_64:$off)>;
+def : Pat<(i64 (zextloadi16 (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (LDH64 GPRC64:$base, simm14_64:$off)>;
+def : Pat<(i64 (extloadi16  (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (LDH64 GPRC64:$base, simm14_64:$off)>;
+def : Pat<(i64 (zextloadi32 (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (LDW64 GPRC64:$base, simm14_64:$off)>;
+def : Pat<(i64 (extloadi32  (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (LDW64 GPRC64:$base, simm14_64:$off)>;
+def : Pat<(i64 (sextloadi8  (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (SEXTD8  (LDB64 GPRC64:$base, simm14_64:$off))>;
+def : Pat<(i64 (sextloadi16 (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (SEXTD16 (LDH64 GPRC64:$base, simm14_64:$off))>;
+def : Pat<(i64 (sextloadi32 (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (SEXTD32 (LDW64 GPRC64:$base, simm14_64:$off))>;
+def : Pat<(truncstorei8  i64:$rs, (addr14_64 GPRC64:$base, simm14_64:$off)),
+          (STB64 GPRC64:$rs, GPRC64:$base, simm14_64:$off)>;
+def : Pat<(truncstorei16 i64:$rs, (addr14_64 GPRC64:$base, simm14_64:$off)),
+          (STH64 GPRC64:$rs, GPRC64:$base, simm14_64:$off)>;
+def : Pat<(truncstorei32 i64:$rs, (addr14_64 GPRC64:$base, simm14_64:$off)),
+          (STW64 GPRC64:$rs, GPRC64:$base, simm14_64:$off)>;
+def : Pat<(i32 (load (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (COPY_TO_REGCLASS (LDW64 GPRC64:$base, simm14_64:$off), GPRC)>;
+def : Pat<(i32 (zextloadi8  (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (COPY_TO_REGCLASS (LDB64 GPRC64:$base, simm14_64:$off), GPRC)>;
+def : Pat<(i32 (extloadi8   (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (COPY_TO_REGCLASS (LDB64 GPRC64:$base, simm14_64:$off), GPRC)>;
+def : Pat<(i32 (zextloadi16 (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (COPY_TO_REGCLASS (LDH64 GPRC64:$base, simm14_64:$off), GPRC)>;
+def : Pat<(i32 (extloadi16  (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (COPY_TO_REGCLASS (LDH64 GPRC64:$base, simm14_64:$off), GPRC)>;
+def : Pat<(i32 (sextloadi8  (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (COPY_TO_REGCLASS (SEXTD8  (LDB64 GPRC64:$base, simm14_64:$off)), GPRC)>;
+def : Pat<(i32 (sextloadi16 (addr14_64 GPRC64:$base, simm14_64:$off))),
+          (COPY_TO_REGCLASS (SEXTD16 (LDH64 GPRC64:$base, simm14_64:$off)), GPRC)>;
+def : Pat<(store GPRC:$rs, (addr14_64 GPRC64:$base, simm14_64:$off)),
+          (STW64 (COPY_TO_REGCLASS GPRC:$rs, GPRC64), GPRC64:$base, simm14_64:$off)>;
+def : Pat<(truncstorei8  i32:$rs, (addr14_64 GPRC64:$base, simm14_64:$off)),
+          (STB64 (COPY_TO_REGCLASS GPRC:$rs, GPRC64), GPRC64:$base, simm14_64:$off)>;
+def : Pat<(truncstorei16 i32:$rs, (addr14_64 GPRC64:$base, simm14_64:$off)),
+          (STH64 (COPY_TO_REGCLASS GPRC:$rs, GPRC64), GPRC64:$base, simm14_64:$off)>;
+
 //===----------------------------------------------------------------------===//
 // Constant materialisation
 //===----------------------------------------------------------------------===//
@@ -3810,6 +3888,73 @@ def LDWX64_S : LoadIdx<2, 1, "ldwx,s", GPRC64>;
 // No lddx: the doubleword form only has the PA 2.0 name.
 def LDDX     : LoadIdx<3, 0, "ldd", GPRC64>;
 def LDDX_S   : LoadIdx<3, 1, "ldd,s", GPRC64>;
+
+let AddedComplexity = 1 in {
+def : Pat<(i32 (load (addrx2 GPRC:$b, GPRC:$x))), (LDWX_S GPRC:$x, GPRC:$b)>;
+def : Pat<(i32 (zextloadi16 (addrx1 GPRC:$b, GPRC:$x))),
+          (LDHX_S GPRC:$x, GPRC:$b)>;
+def : Pat<(i32 (extloadi16 (addrx1 GPRC:$b, GPRC:$x))),
+          (LDHX_S GPRC:$x, GPRC:$b)>;
+def : Pat<(i32 (sextloadi16 (addrx1 GPRC:$b, GPRC:$x))),
+          (EXTR (LDHX_S GPRC:$x, GPRC:$b), 31, 16)>;
+}
+def : Pat<(i32 (load (addrx0 GPRC:$b, GPRC:$x))), (LDWX GPRC:$x, GPRC:$b)>;
+def : Pat<(i32 (zextloadi16 (addrx0 GPRC:$b, GPRC:$x))),
+          (LDHX GPRC:$x, GPRC:$b)>;
+def : Pat<(i32 (extloadi16 (addrx0 GPRC:$b, GPRC:$x))),
+          (LDHX GPRC:$x, GPRC:$b)>;
+def : Pat<(i32 (sextloadi16 (addrx0 GPRC:$b, GPRC:$x))),
+          (EXTR (LDHX GPRC:$x, GPRC:$b), 31, 16)>;
+def : Pat<(i32 (zextloadi8 (addrx0 GPRC:$b, GPRC:$x))),
+          (LDBX GPRC:$x, GPRC:$b)>;
+def : Pat<(i32 (extloadi8 (addrx0 GPRC:$b, GPRC:$x))),
+          (LDBX GPRC:$x, GPRC:$b)>;
+def : Pat<(i32 (sextloadi8 (addrx0 GPRC:$b, GPRC:$x))),
+          (EXTR (LDBX GPRC:$x, GPRC:$b), 31, 8)>;
+
+// The same through a 64-bit pointer.  An i32 result is the low word of the
+// loaded register, as for the displacement forms.
+multiclass WideIdxLoad<PatFrag ld, ComplexPattern am, Instruction I,
+                       Instruction Ext = COPY> {
+  if !eq(Ext, COPY) then {
+    def : Pat<(i64 (ld (am GPRC64:$b, GPRC64:$x))), (I GPRC64:$x, GPRC64:$b)>;
+    def : Pat<(i32 (ld (am GPRC64:$b, GPRC64:$x))),
+              (COPY_TO_REGCLASS (I GPRC64:$x, GPRC64:$b), GPRC)>;
+  } else {
+    def : Pat<(i64 (ld (am GPRC64:$b, GPRC64:$x))),
+              (Ext (I GPRC64:$x, GPRC64:$b))>;
+    def : Pat<(i32 (ld (am GPRC64:$b, GPRC64:$x))),
+              (COPY_TO_REGCLASS (Ext (I GPRC64:$x, GPRC64:$b)), GPRC)>;
+  }
+}
+let AddedComplexity = 1 in {
+def : Pat<(i64 (load (addrx3_64 GPRC64:$b, GPRC64:$x))),
+          (LDDX_S GPRC64:$x, GPRC64:$b)>;
+def : Pat<(i32 (load (addrx2_64 GPRC64:$b, GPRC64:$x))),
+          (COPY_TO_REGCLASS (LDWX64_S GPRC64:$x, GPRC64:$b), GPRC)>;
+defm : WideIdxLoad<zextloadi32, addrx2_64, LDWX64_S>;
+defm : WideIdxLoad<extloadi32, addrx2_64, LDWX64_S>;
+defm : WideIdxLoad<sextloadi32, addrx2_64, LDWX64_S, SEXTD32>;
+defm : WideIdxLoad<zextloadi16, addrx1_64, LDHX64_S>;
+defm : WideIdxLoad<extloadi16, addrx1_64, LDHX64_S>;
+defm : WideIdxLoad<sextloadi16, addrx1_64, LDHX64_S, SEXTD16>;
+}
+def : Pat<(i64 (load (addrx0_64 GPRC64:$b, GPRC64:$x))),
+          (LDDX GPRC64:$x, GPRC64:$b)>;
+def : Pat<(i32 (load (addrx0_64 GPRC64:$b, GPRC64:$x))),
+          (COPY_TO_REGCLASS (LDWX64 GPRC64:$x, GPRC64:$b), GPRC)>;
+defm : WideIdxLoad<zextloadi32, addrx0_64, LDWX64>;
+defm : WideIdxLoad<extloadi32, addrx0_64, LDWX64>;
+defm : WideIdxLoad<sextloadi32, addrx0_64, LDWX64, SEXTD32>;
+defm : WideIdxLoad<zextloadi16, addrx0_64, LDHX64>;
+defm : WideIdxLoad<extloadi16, addrx0_64, LDHX64>;
+defm : WideIdxLoad<sextloadi16, addrx0_64, LDHX64, SEXTD16>;
+defm : WideIdxLoad<zextloadi8, addrx0_64, LDBX64>;
+defm : WideIdxLoad<extloadi8, addrx0_64, LDBX64>;
+defm : WideIdxLoad<sextloadi8, addrx0_64, LDBX64, SEXTD8>;
+defm : WideIdxLoad<zextloadi1, addrx0_64, LDBX64>;
+defm : WideIdxLoad<extloadi1, addrx0_64, LDBX64>;
+
 //===----------------------------------------------------------------------===//
 // Floating-Point Instructions
 //===----------------------------------------------------------------------===//
@@ -4143,6 +4288,29 @@ def : Pat<(f32 (load i32:$addr)), (FLDWS GPRC:$addr, 0)>;
 def : Pat<(f64 (load (addr5 GPRC:$base, simm5:$off))),
           (FLDDS GPRC:$base, simm5:$off)>;
 def : Pat<(f64 (load i32:$addr)), (FLDDS GPRC:$addr, 0)>;
+let AddedComplexity = 1 in {
+def : Pat<(f32 (load (addrx2 GPRC:$b, GPRC:$x))),
+          (FLDWX_S GPRC:$x, -1, GPRC:$b)>;
+def : Pat<(f64 (load (addrx3 GPRC:$b, GPRC:$x))),
+          (FLDDX_S GPRC:$x, -1, GPRC:$b)>;
+}
+def : Pat<(f32 (load (addrx0 GPRC:$b, GPRC:$x))), (FLDWX GPRC:$x, -1, GPRC:$b)>;
+def : Pat<(f64 (load (addrx0 GPRC:$b, GPRC:$x))), (FLDDX GPRC:$x, -1, GPRC:$b)>;
+// Wide, the index and base are reinterpreted as GPRC, as for fldws above.
+let AddedComplexity = 1 in {
+def : Pat<(f32 (load (addrx2_64 GPRC64:$b, GPRC64:$x))),
+          (FLDWX_S (COPY_TO_REGCLASS GPRC64:$x, GPRC), -1,
+                   (COPY_TO_REGCLASS GPRC64:$b, GPRC))>;
+def : Pat<(f64 (load (addrx3_64 GPRC64:$b, GPRC64:$x))),
+          (FLDDX_S (COPY_TO_REGCLASS GPRC64:$x, GPRC), -1,
+                   (COPY_TO_REGCLASS GPRC64:$b, GPRC))>;
+}
+def : Pat<(f32 (load (addrx0_64 GPRC64:$b, GPRC64:$x))),
+          (FLDWX (COPY_TO_REGCLASS GPRC64:$x, GPRC), -1,
+                 (COPY_TO_REGCLASS GPRC64:$b, GPRC))>;
+def : Pat<(f64 (load (addrx0_64 GPRC64:$b, GPRC64:$x))),
+          (FLDDX (COPY_TO_REGCLASS GPRC64:$x, GPRC), -1,
+                 (COPY_TO_REGCLASS GPRC64:$b, GPRC))>;
 
 // FP store patterns
 def : Pat<(store FPR32:$rs, (addr5 GPRC:$base, simm5:$off)),
@@ -4164,6 +4332,22 @@ def : Pat<(store FPR32:$rs, i64:$addr),
           (FSTWS FPR32:$rs, (COPY_TO_REGCLASS GPRC64:$addr, GPRC), 0)>;
 def : Pat<(store FPR64:$rs, i64:$addr),
           (FSTDS FPR64:$rs, (COPY_TO_REGCLASS GPRC64:$addr, GPRC), 0)>;
+def : Pat<(f32 (load (addr5_64 GPRC64:$base, simm5:$off))),
+          (FLDWS (COPY_TO_REGCLASS GPRC64:$base, GPRC), simm5:$off)>;
+def : Pat<(f64 (load (addr5_64 GPRC64:$base, simm5:$off))),
+          (FLDDS (COPY_TO_REGCLASS GPRC64:$base, GPRC), simm5:$off)>;
+def : Pat<(store FPR32:$rs, (addr5_64 GPRC64:$base, simm5:$off)),
+          (FSTWS FPR32:$rs, (COPY_TO_REGCLASS GPRC64:$base, GPRC), simm5:$off)>;
+def : Pat<(store FPR64:$rs, (addr5_64 GPRC64:$base, simm5:$off)),
+          (FSTDS FPR64:$rs, (COPY_TO_REGCLASS GPRC64:$base, GPRC), simm5:$off)>;
+def : Pat<(f32 (load (addrfpw_64 GPRC:$base, disp16_w:$off))),
+          (FLDW GPRC:$base, disp16_w:$off)>;
+def : Pat<(f64 (load (addrfpd_64 GPRC:$base, disp16_d:$off))),
+          (FLDD GPRC:$base, disp16_d:$off)>;
+def : Pat<(store FPR32:$rs, (addrfpw_64 GPRC:$base, disp16_w:$off)),
+          (FSTW FPR32:$rs, GPRC:$base, disp16_w:$off)>;
+def : Pat<(store FPR64:$rs, (addrfpd_64 GPRC:$base, disp16_d:$off)),
+          (FSTD FPR64:$rs, GPRC:$base, disp16_d:$off)>;
 
 // FP arithmetic (3-operand: src1, src2, dst)
 // FP two-source arithmetic: opcode 0x0C, r1[25:21], r2[20:16], sub-op [15:13]

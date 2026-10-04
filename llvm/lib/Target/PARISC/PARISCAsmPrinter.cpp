@@ -73,6 +73,8 @@ public:
 private:
   bool lowerOperand(const MachineOperand &MO, MCOperand &MCOp) const;
   void lowerMachineInstrToMCInst(const MachineInstr *MI, MCInst &OutMI) const;
+  // Emit Inst, a load or store in the short form when it has one.
+  void emitMC(MCInst Inst);
 };
 } // end anonymous namespace
 
@@ -209,6 +211,63 @@ bool PARISCAsmPrinter::lowerOperand(const MachineOperand &MO,
   }
 }
 
+// A load or store whose displacement is a constant from -16 to 15 in the
+// short form (major 0x03), as GNU as writes it -- and as our assembler does --
+// rather than the long form that is selected: the same access, but a different
+// word.  Returns false for anything else.
+static bool shortenDisplacement(MCInst &Inst) {
+  int Ext4 = -1;
+  bool Store = false;
+  switch (Inst.getOpcode()) {
+  case PARISC::LDB:
+  case PARISC::LDB64:
+    Ext4 = 0;
+    break;
+  case PARISC::LDH:
+  case PARISC::LDH64:
+    Ext4 = 1;
+    break;
+  case PARISC::LDW:
+  case PARISC::LDW64:
+    Ext4 = 2;
+    break;
+  case PARISC::LDD:
+    Ext4 = 3;
+    break;
+  case PARISC::STB:
+  case PARISC::STB64:
+    Ext4 = 0, Store = true;
+    break;
+  case PARISC::STH:
+  case PARISC::STH64:
+    Ext4 = 1, Store = true;
+    break;
+  case PARISC::STW:
+  case PARISC::STW64:
+    Ext4 = 2, Store = true;
+    break;
+  case PARISC::STD:
+    Ext4 = 3, Store = true;
+    break;
+  default:
+    return false;
+  }
+  // (rd, base, off) for a load, (rs, base, off) for a store.
+  const MCOperand &Off = Inst.getOperand(2);
+  if (!Off.isImm() || !isInt<5>(Off.getImm()))
+    return false;
+  MCInst Short;
+  Short.setOpcode(Store ? PARISC::STORE_SHORT : PARISC::LOAD_SHORT);
+  Short.addOperand(Inst.getOperand(0));
+  Short.addOperand(MCOperand::createImm(-1));
+  Short.addOperand(Inst.getOperand(1));
+  Short.addOperand(Off);
+  Short.addOperand(MCOperand::createImm((1u << 12) | (Store ? 1u << 9 : 0) |
+                                        (unsigned(Ext4) << 6)));
+  Inst = Short;
+  return true;
+}
+
 void PARISCAsmPrinter::lowerMachineInstrToMCInst(const MachineInstr *MI,
                                                  MCInst &OutMI) const {
   OutMI.setOpcode(MI->getOpcode());
@@ -217,6 +276,11 @@ void PARISCAsmPrinter::lowerMachineInstrToMCInst(const MachineInstr *MI,
     if (lowerOperand(MO, MCOp))
       OutMI.addOperand(MCOp);
   }
+}
+
+void PARISCAsmPrinter::emitMC(MCInst Inst) {
+  shortenDisplacement(Inst);
+  OutStreamer->emitInstruction(Inst, getSubtargetInfo());
 }
 
 bool PARISCAsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
@@ -423,19 +487,19 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     LDO1.addOperand(MCOperand::createReg(DstReg));
     LDO1.addOperand(MCOperand::createReg(PARISC::R0));
     LDO1.addOperand(MCOperand::createImm(1));
-    OutStreamer->emitInstruction(LDO1, getSubtargetInfo());
+    emitMC(LDO1);
 
     // fcmp,cond LHS, RHS
     MCInst FCmp;
     FCmp.setOpcode(CmpOpc);
     FCmp.addOperand(MCOperand::createReg(LhsReg));
     FCmp.addOperand(MCOperand::createReg(RhsReg));
-    OutStreamer->emitInstruction(FCmp, getSubtargetInfo());
+    emitMC(FCmp);
 
     // ftest
     MCInst FTest;
     FTest.setOpcode(PARISC::FTEST);
-    OutStreamer->emitInstruction(FTest, getSubtargetInfo());
+    emitMC(FTest);
 
     // ldo 0(%r0), DST  (nullified by ftest when condition true)
     MCInst LDO0;
@@ -443,7 +507,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     LDO0.addOperand(MCOperand::createReg(DstReg));
     LDO0.addOperand(MCOperand::createReg(PARISC::R0));
     LDO0.addOperand(MCOperand::createImm(0));
-    OutStreamer->emitInstruction(LDO0, getSubtargetInfo());
+    emitMC(LDO0);
     return;
   }
 
@@ -476,7 +540,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.addOperand(MCOperand::createReg(
         TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
                                                          : PARISC::R19));
-    OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+    emitMC(AddIL);
 
     // ldw/ldd RT'.LPL_N(%r1), rd  -- rd = address of the plabel slot
     MCInst Load;
@@ -485,7 +549,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     Load.addOperand(MCOperand::createReg(PARISC::R1));
     Load.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND14R, Ctx)));
-    OutStreamer->emitInstruction(Load, getSubtargetInfo());
+    emitMC(Load);
 
     // ldw/ldd 0(rd), rd  -- rd = plabel value (descriptor address | bit)
     MCInst Deref;
@@ -493,7 +557,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     Deref.addOperand(MCOperand::createReg(DstReg));
     Deref.addOperand(MCOperand::createReg(DstReg));
     Deref.addOperand(MCOperand::createImm(0));
-    OutStreamer->emitInstruction(Deref, getSubtargetInfo());
+    emitMC(Deref);
     return;
   }
 
@@ -535,7 +599,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.addOperand(MCOperand::createReg(
         TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
                                                          : PARISC::R19));
-    OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+    emitMC(AddIL);
 
     MCInst Load;
     Load.setOpcode(Wide ? PARISC::LDD : PARISC::LDW);
@@ -543,7 +607,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     Load.addOperand(MCOperand::createReg(PARISC::R1));
     Load.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND14R, Ctx)));
-    OutStreamer->emitInstruction(Load, getSubtargetInfo());
+    emitMC(Load);
     return;
   }
 
@@ -553,14 +617,14 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   if (MI->getOpcode() == PARISC::FTESTBR) {
     MCInst Test;
     Test.setOpcode(PARISC::FTEST);
-    OutStreamer->emitInstruction(Test, getSubtargetInfo());
+    emitMC(Test);
 
     MCOperand Target;
     if (lowerOperand(MI->getOperand(0), Target)) {
       MCInst Br;
       Br.setOpcode(PARISC::BRANCH);
       Br.addOperand(Target);
-      OutStreamer->emitInstruction(Br, getSubtargetInfo());
+      emitMC(Br);
     }
     return;
   }
@@ -581,7 +645,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.addOperand(MCOperand::createReg(
         TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
                                                          : PARISC::R19));
-    OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+    emitMC(AddIL);
 
     MCInst Load;
     Load.setOpcode(PARISC::LDW);
@@ -589,7 +653,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     Load.addOperand(MCOperand::createReg(PARISC::R1));
     Load.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_LTOFF_TP14R, Ctx)));
-    OutStreamer->emitInstruction(Load, getSubtargetInfo());
+    emitMC(Load);
     return;
   }
 
@@ -612,7 +676,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.addOperand(MCOperand::createReg(
         TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
                                                          : PARISC::R19));
-    OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+    emitMC(AddIL);
 
     MCInst Ldo;
     Ldo.setOpcode(PARISC::LDO);
@@ -621,7 +685,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     Ldo.addOperand(MCOperand::createExpr(MCSpecifierExpr::create(
         SymExpr, IsGD ? ELF::R_PARISC_TLS_GD14R : ELF::R_PARISC_TLS_LDM14R,
         Ctx)));
-    OutStreamer->emitInstruction(Ldo, getSubtargetInfo());
+    emitMC(Ldo);
     return;
   }
 
@@ -643,7 +707,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     Ldil.addOperand(MCOperand::createReg(PARISC::R1));
     Ldil.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DIR21L, Ctx)));
-    OutStreamer->emitInstruction(Ldil, getSubtargetInfo());
+    emitMC(Ldil);
 
     MCInst Ldo;
     Ldo.setOpcode(PARISC::LDO);
@@ -651,12 +715,12 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     Ldo.addOperand(MCOperand::createReg(PARISC::R1));
     Ldo.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DIR14R, Ctx)));
-    OutStreamer->emitInstruction(Ldo, getSubtargetInfo());
+    emitMC(Ldo);
 
     MCInst Bve;
     Bve.setOpcode(PARISC::BVE_L);
     Bve.addOperand(MCOperand::createReg(PARISC::R1));
-    OutStreamer->emitInstruction(Bve, getSubtargetInfo());
+    emitMC(Bve);
 
     // The delay-slot filler may bundle a real instruction with this call to run
     // in the bve,l delay slot; if so, the bundle walker emits it next, so do
@@ -665,7 +729,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     if (!MI->isBundledWithSucc()) {
       MCInst Nop;
       Nop.setOpcode(PARISC::NOP);
-      OutStreamer->emitInstruction(Nop, getSubtargetInfo());
+      emitMC(Nop);
     }
     return;
   }
@@ -700,7 +764,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
       MCInst Mfia;
       Mfia.setOpcode(PARISC::MFIA);
       Mfia.addOperand(MCOperand::createReg(PARISC::R1));
-      OutStreamer->emitInstruction(Mfia, getSubtargetInfo());
+      emitMC(Mfia);
 
       MCInst AddIL;
       AddIL.setOpcode(PARISC::ADDIL);
@@ -709,7 +773,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
                                   Ctx),
           ELF::R_PARISC_PCREL21L, Ctx)));
       AddIL.addOperand(MCOperand::createReg(PARISC::R1));
-      OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+      emitMC(AddIL);
 
       MCInst Ldo;
       Ldo.setOpcode(PARISC::LDO);
@@ -719,14 +783,14 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
           MCBinaryExpr::createAdd(SymExpr, MCConstantExpr::create(16, Ctx),
                                   Ctx),
           ELF::R_PARISC_PCREL14R, Ctx)));
-      OutStreamer->emitInstruction(Ldo, getSubtargetInfo());
+      emitMC(Ldo);
     } else {
       MCInst Ldil;
       Ldil.setOpcode(PARISC::LDIL);
       Ldil.addOperand(MCOperand::createReg(PARISC::R1));
       Ldil.addOperand(MCOperand::createExpr(
           MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DIR21L, Ctx)));
-      OutStreamer->emitInstruction(Ldil, getSubtargetInfo());
+      emitMC(Ldil);
 
       MCInst Ldo;
       Ldo.setOpcode(PARISC::LDO);
@@ -734,7 +798,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
       Ldo.addOperand(MCOperand::createReg(PARISC::R1));
       Ldo.addOperand(MCOperand::createExpr(
           MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DIR14R, Ctx)));
-      OutStreamer->emitInstruction(Ldo, getSubtargetInfo());
+      emitMC(Ldo);
     }
 
     MCInst Bve;
@@ -747,7 +811,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     if (!MI->isBundledWithSucc()) {
       MCInst Nop;
       Nop.setOpcode(PARISC::NOP);
-      OutStreamer->emitInstruction(Nop, getSubtargetInfo());
+      emitMC(Nop);
     }
     return;
   }
@@ -771,12 +835,12 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     Ldd.addOperand(MCOperand::createReg(PARISC::R1));
     Ldd.addOperand(MCOperand::createReg(Tgt));
     Ldd.addOperand(MCOperand::createImm(16));
-    OutStreamer->emitInstruction(Ldd, getSubtargetInfo());
+    emitMC(Ldd);
 
     MCInst Bve;
     Bve.setOpcode(PARISC::BVE_L);
     Bve.addOperand(MCOperand::createReg(PARISC::R1));
-    OutStreamer->emitInstruction(Bve, getSubtargetInfo());
+    emitMC(Bve);
 
     // Delay slot: switch %dp to the callee's gp (descriptor offset 24).
     MCInst LddGp;
@@ -784,7 +848,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     LddGp.addOperand(MCOperand::createReg(PARISC::R27));
     LddGp.addOperand(MCOperand::createReg(Tgt));
     LddGp.addOperand(MCOperand::createImm(24));
-    OutStreamer->emitInstruction(LddGp, getSubtargetInfo());
+    emitMC(LddGp);
     return;
   }
 
@@ -796,7 +860,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
 
   MCInst TmpInst;
   lowerMachineInstrToMCInst(MI, TmpInst);
-  OutStreamer->emitInstruction(TmpInst, getSubtargetInfo());
+  emitMC(TmpInst);
 
   // PA-RISC has mandatory delay slots after calls and conditional branches.
   // The R_PARISC_PCREL17F relocation overwrites bit 1 (the null modifier),
@@ -819,11 +883,11 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
       CopyRP.addOperand(MCOperand::createReg(PARISC::R2));
       CopyRP.addOperand(MCOperand::createReg(PARISC::R0));
       CopyRP.addOperand(MCOperand::createReg(PARISC::R31));
-      OutStreamer->emitInstruction(CopyRP, getSubtargetInfo());
+      emitMC(CopyRP);
     } else {
       MCInst Nop;
       Nop.setOpcode(PARISC::NOP);
-      OutStreamer->emitInstruction(Nop, getSubtargetInfo());
+      emitMC(Nop);
     }
   }
 }
