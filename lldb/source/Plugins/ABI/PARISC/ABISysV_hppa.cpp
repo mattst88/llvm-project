@@ -46,7 +46,7 @@ enum dwarf_regnums {
   dwarf_r29 = 29,
   dwarf_r30 = 30,
   dwarf_r31 = 31,
-  dwarf_sar = 88,
+  dwarf_sar = 32,
   dwarf_pc = 89,
 };
 
