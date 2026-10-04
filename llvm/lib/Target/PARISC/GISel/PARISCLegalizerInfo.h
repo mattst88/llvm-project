@@ -22,6 +22,9 @@ class PARISCSubtarget;
 class PARISCLegalizerInfo : public LegalizerInfo {
 public:
   PARISCLegalizerInfo(const PARISCSubtarget &ST);
+
+  bool legalizeCustom(LegalizerHelper &Helper, MachineInstr &MI,
+                      LostDebugLocObserver &LocObserver) const override;
 };
 
 } // end namespace llvm

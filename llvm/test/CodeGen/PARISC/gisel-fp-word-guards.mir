@@ -1,0 +1,42 @@
+# RUN: llc -mtriple=hppa-unknown-linux-gnu -run-pass=legalizer \
+# RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=NARROW
+# RUN: llc -mtriple=hppa64-unknown-linux-gnu -run-pass=legalizer \
+# RUN:   -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=WIDE
+
+# A word goes to the FP unit straight from a load only when the load reads the
+# whole word, and only narrow: a halfword read into a word, or a word in the
+# wide ABI, crosses through a stack slot.  IR reaches neither here.
+---
+name: anyext_load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r26
+    ; NARROW-LABEL: name: anyext_load
+    ; NARROW:      [[L:%[0-9]+]]:_(s32) = G_LOAD {{.*}} :: (load (s16))
+    ; NARROW:      G_STORE [[L]](s32)
+    ; NARROW:      [[B:%[0-9]+]]:_(s32) = G_LOAD
+    ; NARROW-NEXT: G_PARISC_FCNVXF [[B]](s32)
+    %0:_(p0) = COPY $r26
+    %1:_(s32) = G_LOAD %0(p0) :: (load (s16))
+    %2:_(s32) = G_SITOFP %1(s32)
+    $fr4l = COPY %2
+    RET implicit $r2, implicit $fr4l
+...
+---
+name: wide_word_load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r26
+    ; WIDE-LABEL: name: wide_word_load
+    ; WIDE:      [[L:%[0-9]+]]:_(s32) = G_LOAD {{.*}} :: (load (s32))
+    ; WIDE:      G_STORE [[L]](s32)
+    ; WIDE:      [[B:%[0-9]+]]:_(s32) = G_LOAD
+    ; WIDE-NEXT: G_PARISC_FCNVXF [[B]](s32)
+    %0:_(p0) = COPY $r26
+    %1:_(s32) = G_LOAD %0(p0) :: (load (s32))
+    %2:_(s32) = G_SITOFP %1(s32)
+    $fr4l = COPY %2
+    RET implicit $r2, implicit $fr4l
+...

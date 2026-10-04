@@ -11,8 +11,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "PARISCLegalizerInfo.h"
+#include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "PARISC.h"
 #include "PARISCMulSynthesis.h"
+#include "PARISCRegisterBankInfo.h"
 #include "PARISCSubtarget.h"
 #include "llvm/CodeGen/GlobalISel/LegalizerHelper.h"
 #include "llvm/CodeGen/RuntimeLibcallUtil.h"
@@ -35,6 +37,7 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   const LLT s16 = LLT::scalar(16);
   const LLT s32 = LLT::scalar(32);
   const LLT s64 = LLT::scalar(64);
+  const LLT s128 = LLT::scalar(128);
   const LLT sNat = IsWide ? s64 : s32;
 
   // An integer of no power-of-two width, an i40 or an i72, is widened to the
@@ -60,6 +63,16 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
       .clampScalar(0, sNat, sNat)
       .clampScalar(1, sNat, sNat);
 
+  // PA-RISC has no integer multiply or divide in the general registers.  A
+  // word multiply is done on the floating-point unit, as the SelectionDAG
+  // path does, and a doubleword one goes to libgcc's __muldi3 (libgcc has no
+  // __mulsi3).
+  getActionDefinitionsBuilder(G_MUL)
+      .customFor({s32})
+      .libcallFor({s64})
+      .libcallFor(IsWide, {s128})
+      .widenScalarToNextPow2(0)
+      .clampScalar(0, s32, s64);
   // The combiner divides by a constant through a multiply-high.  A word's is
   // the high word of xmpyu's product, as gcc's is; a doubleword's is put
   // together from words, narrow, and is the high half of a quadword multiply,
@@ -81,6 +94,15 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
       .lowerFor({s64})
       .scalarize(0)
       .clampScalar(0, s32, s32);
+  // Doubleword division goes to libgcc's __divdi3 and friends, and word
+  // division to millicode ($$divI and friends), inline through the MILLI_*
+  // pseudos.  Wide, a quadword one goes to __divti3 and friends.
+  getActionDefinitionsBuilder({G_SDIV, G_UDIV, G_SREM, G_UREM})
+      .legalFor({s32})
+      .libcallFor({s64})
+      .libcallFor(IsWide, {s128})
+      .widenScalarToNextPow2(0)
+      .clampScalar(0, s32, s64);
   // A quotient and remainder together are the two operations apart.
   getActionDefinitionsBuilder({G_SDIVREM, G_UDIVREM}).lower();
 
@@ -158,10 +180,24 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
                                  {sNat, p0, s16, 16},
                                  {sNat, p0, s32, 32},
                                  {p0, p0, sNat, sNat.getSizeInBits()}})
+      // Wide, a 32-bit access also keeps an s32 value, so that a float's can
+      // be an fldw/fstw rather than an integer load widened into a GR.
+      .legalIf([=](const LegalityQuery &Q) {
+        return IsWide && Q.Types[0] == s32 && Q.Types[1] == p0 &&
+               Q.MMODescrs[0].MemoryTy == s32 &&
+               Q.MMODescrs[0].AlignInBits >= 32;
+      })
       // Wide, a doubleword fills a register of either file: ldd/std for an
       // integer, fldd/fstd for a double.
       .legalIf([=](const LegalityQuery &Q) {
         return IsWide && Q.Types[0] == s64 && Q.Types[1] == p0 &&
+               Q.MMODescrs[0].MemoryTy == s64 &&
+               Q.MMODescrs[0].AlignInBits >= 64;
+      })
+      // Narrow, a double is still one fldd/fstd, but an integer doubleword
+      // has no register and splits into words; legalizeCustom tells which.
+      .customIf([=](const LegalityQuery &Q) {
+        return !IsWide && Q.Types[0] == s64 && Q.Types[1] == p0 &&
                Q.MMODescrs[0].MemoryTy == s64 &&
                Q.MMODescrs[0].AlignInBits >= 64;
       })
@@ -210,6 +246,12 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
 
   getActionDefinitionsBuilder(G_TRUNC).alwaysLegal();
 
+  // fcmp sets the status register's C bit, which ftest turns into 0 or 1.
+  getActionDefinitionsBuilder(G_FCMP)
+      .legalFor({{sNat, s32}, {sNat, s64}})
+      .libcallFor({{sNat, s128}})
+      .clampScalar(0, sNat, sNat);
+
   // The compare-and-clear instructions compare whole registers, so narrower
   // operands are extended (by the predicate's signedness) and wider ones split.
   getActionDefinitionsBuilder(G_ICMP)
@@ -219,11 +261,15 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
       .clampScalar(1, sNat, sNat);
 
   // The condition arrives as an s1 from a comparison; there is no one-bit
-  // register, so widen it to the natural width and test it against zero.
+  // register, so widen it to the natural width and test it against zero.  As
+  // with a phi, an s32 result stays s32 wide so that a float can stay put.
+  // Narrow, a doubleword stays whole when it is a double, as a load does.
   getActionDefinitionsBuilder(G_SELECT)
-      .legalFor({{sNat, sNat}, {p0, sNat}})
-      .clampScalar(0, sNat, sNat)
-      .minScalar(1, sNat);
+      .legalFor({{s32, sNat}, {sNat, sNat}, {p0, sNat}})
+      .minScalar(1, sNat)
+      .customFor(!IsWide, {{s64, s32}})
+      .widenScalarToNextPow2(0)
+      .clampScalar(0, s32, sNat);
 
   // There is no min or max instruction; a compare and a select do it.  A
   // narrower operand is extended by the operation's signedness first.
@@ -269,13 +315,191 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
 
   getActionDefinitionsBuilder(G_BRINDIRECT).legalFor({p0});
 
+  // A float is an s32 in either ABI, and widening its phi to s64 would move it
+  // into the general registers; wide, a phi keeps s32 and the bank decides.
+  // Narrow, a doubleword stays whole when it is a double, as a select does.
+  getActionDefinitionsBuilder(G_PHI)
+      .legalFor({s32, sNat, p0})
+      .customFor(!IsWide, {s64})
+      .widenScalarToNextPow2(0)
+      .clampScalar(0, s32, sNat);
+  // A freeze moves its value as a phi does, and is a copy once selected.
+  getActionDefinitionsBuilder(G_FREEZE)
+      .legalFor({s32, sNat, p0})
+      .customFor(!IsWide, {s64})
+      .widenScalarToNextPow2(0)
+      .clampScalar(0, s32, sNat);
 
   // Floating point: f32 lives in the left half of a floating-point register
   // and f64 in the whole of one.
-  getActionDefinitionsBuilder({G_FADD, G_FSUB, G_FMUL, G_FDIV})
-      .legalFor({s32, s64});
+  // An fp128 has no hardware support and goes to libgcc's quad routines, as
+  // it does on the other path; its sign is cleared in a general register.
+  getActionDefinitionsBuilder({G_FADD, G_FSUB, G_FMUL, G_FDIV, G_FSQRT})
+      .legalFor({s32, s64})
+      .libcallFor({s128});
+  getActionDefinitionsBuilder(G_FABS).legalFor({s32, s64}).lowerFor({s128});
 
-  getActionDefinitionsBuilder(G_FCONSTANT).legalFor({s32, s64});
+  // PA 2.0 has fneg and fmpyfadd.  Before it, a negation flips the sign bit in
+  // memory and a fused multiply-add goes out of line, as on the other path.
+  getActionDefinitionsBuilder(G_FNEG)
+      .legalFor(ST.hasPA20Insns(), {s32, s64})
+      .customFor({s32, s64});
+  getActionDefinitionsBuilder(G_FMA)
+      .legalFor(ST.hasPA20Insns(), {s32, s64})
+      .libcallFor({s32, s64});
+
+  // G_FREM is C's fmod; the frem instruction is the IEEE remainder.
+  getActionDefinitionsBuilder(G_FREM).libcallFor({s32, s64});
+
+  // The rest of libm is calls, as on the other path.  Wide, an fp128 is a long
+  // double and has the l-suffixed routines; narrow, a long double is a double
+  // and nothing takes an fp128, so the other path refuses these too.
+  getActionDefinitionsBuilder({G_FPOW,
+                               G_FEXP,
+                               G_FEXP2,
+                               G_FEXP10,
+                               G_FLOG,
+                               G_FLOG2,
+                               G_FLOG10,
+                               G_FSIN,
+                               G_FCOS,
+                               G_FTAN,
+                               G_FASIN,
+                               G_FACOS,
+                               G_FATAN,
+                               G_FATAN2,
+                               G_FSINH,
+                               G_FCOSH,
+                               G_FTANH,
+                               G_FCEIL,
+                               G_FFLOOR,
+                               G_FRINT,
+                               G_FNEARBYINT,
+                               G_INTRINSIC_TRUNC,
+                               G_INTRINSIC_ROUND,
+                               G_INTRINSIC_ROUNDEVEN,
+                               G_FMINNUM,
+                               G_FMAXNUM,
+                               G_FMODF})
+      .libcallFor({s32, s64})
+      .libcallFor(IsWide, {s128})
+      .scalarize(0);
+  // powi is libgcc's, not libm's, and the other path calls __powitf2 for an
+  // fp128 in either ABI, as it calls the fp128 arithmetic.
+  getActionDefinitionsBuilder(G_FPOWI)
+      .libcallFor({{s32, s32}, {s64, s32}, {s128, s32}})
+      .scalarize(0);
+  getActionDefinitionsBuilder(G_FLDEXP)
+      .libcallFor({{s32, s32}, {s64, s32}})
+      .libcallFor(IsWide, {{s128, s32}})
+      .scalarize(0);
+  getActionDefinitionsBuilder(
+      {G_LROUND, G_LLROUND, G_INTRINSIC_LRINT, G_INTRINSIC_LLRINT})
+      .libcallFor({{sNat, s32}, {sNat, s64}, {s64, s32}, {s64, s64}})
+      .libcallFor(IsWide, {{s64, s128}})
+      .scalarize(0);
+  // frexp returns the exponent through a pointer, which the generic libcall
+  // does not know; legalizeCustom gives it a slot.
+  getActionDefinitionsBuilder(G_FFREXP)
+      .customFor({{s32, s32}, {s64, s32}})
+      .customFor(IsWide, {{s128, s32}})
+      .scalarize(0);
+
+  // The IEEE 754-2019 minimum and maximum have no instruction, and inline
+  // they are compares and selects.  An fp128 compare is itself a call, so
+  // wide calls the library instead, as the other path does; fminimuml has no
+  // generic libcall, so legalizeCustom makes it.
+  getActionDefinitionsBuilder({G_FMINIMUM, G_FMAXIMUM})
+      .lowerFor({s32, s64})
+      .customFor(IsWide, {s128})
+      .scalarize(0);
+  // The generic lowering of minimumnum is minnum, which may return either
+  // zero; legalizeCustom expands it as the other path does instead.
+  getActionDefinitionsBuilder({G_FMINIMUMNUM, G_FMAXIMUMNUM})
+      .customFor({s32, s64})
+      .libcallFor(IsWide, {s128})
+      .scalarize(0);
+  getActionDefinitionsBuilder(G_IS_FPCLASS).lower();
+  // A copysign is integer operations on the sign bit.  Canonicalize multiplies
+  // by one, which quiets a signalling NaN; the multiply is a strict one, as on
+  // the other path, so that the combiner does not fold it away.
+  getActionDefinitionsBuilder(G_FCOPYSIGN)
+      .lowerFor({{s32, s32}, {s64, s64}, {s128, s128}})
+      .scalarize(0);
+  getActionDefinitionsBuilder(G_FCANONICALIZE)
+      .customFor({s32, s64, s128})
+      .scalarize(0);
+  // The strict operations are the ordinary instructions: selection makes them
+  // so, as the other path does, once nothing can reorder or fold them.  An
+  // fp128 one becomes the ordinary operation here, which is a libcall.
+  getActionDefinitionsBuilder(
+      {G_STRICT_FADD, G_STRICT_FSUB, G_STRICT_FMUL, G_STRICT_FDIV})
+      .legalFor({s32, s64})
+      .customFor({s128})
+      .scalarize(0);
+  // There is no sincos in the library, so it is a sin and a cos, as on the
+  // other path.
+  getActionDefinitionsBuilder(G_FSINCOS)
+      .customFor({s32, s64})
+      .customFor(IsWide, {s128})
+      .scalarize(0);
+
+  // There is no floating-point immediate, and no move from the general
+  // registers: a constant is stored to the stack a word at a time and loaded,
+  // as on the other path.
+  getActionDefinitionsBuilder(G_FCONSTANT).customFor({s32, s64, s128});
+
+  // A half goes through the runtime, as on the other path: widened to single
+  // and then to double, but rounded straight from double so as not to round
+  // twice.
+  getActionDefinitionsBuilder(G_FPEXT)
+      .legalFor({{s64, s32}})
+      .libcallFor({{s32, s16}, {s128, s32}, {s128, s64}})
+      .narrowScalarFor({{s64, s16}}, LegalizeMutations::changeTo(0, s32));
+  getActionDefinitionsBuilder(G_FPTRUNC)
+      .legalFor({{s32, s64}})
+      .libcallFor({{s16, s32}, {s16, s64}, {s32, s128}, {s64, s128}});
+
+  // fcnvxf and fcnvfxt convert a word, or wide a doubleword, held in a
+  // floating-point register; the integer reaches it through memory.  Narrow, a
+  // doubleword conversion goes out of line as it does on the other path.
+  getActionDefinitionsBuilder(G_SITOFP)
+      .customFor({{s32, s32}, {s64, s32}})
+      .customFor(IsWide, {{s32, s64}, {s64, s64}})
+      .libcallFor(!IsWide, {{s32, s64}, {s64, s64}})
+      .libcallFor(
+          {{s32, s128}, {s64, s128}, {s128, s32}, {s128, s64}, {s128, s128}})
+      .widenScalarToNextPow2(1)
+      .minScalar(1, sNat);
+
+  getActionDefinitionsBuilder(G_FPTOSI)
+      .customFor({{s32, s32}, {s32, s64}})
+      .customFor(IsWide, {{s64, s32}, {s64, s64}})
+      .libcallFor(!IsWide, {{s64, s32}, {s64, s64}})
+      .libcallFor(
+          {{s32, s128}, {s64, s128}, {s128, s32}, {s128, s64}, {s128, s128}})
+      .widenScalarToNextPow2(0)
+      .minScalar(0, sNat);
+
+  // An unsigned conversion is built from the signed one.
+  // Narrow, a doubleword one goes out of line.
+  getActionDefinitionsBuilder(G_UITOFP)
+      .customFor({{s32, s32}, {s64, s32}})
+      .customFor(IsWide, {{s32, s64}, {s64, s64}})
+      .libcallFor(!IsWide, {{s32, s64}, {s64, s64}})
+      .libcallFor(
+          {{s32, s128}, {s64, s128}, {s128, s32}, {s128, s64}, {s128, s128}})
+      .widenScalarToNextPow2(1)
+      .minScalar(1, sNat);
+
+  getActionDefinitionsBuilder(G_FPTOUI)
+      .lowerFor({{s32, s32}, {s32, s64}})
+      .lowerFor(IsWide, {{s64, s32}, {s64, s64}})
+      .libcallFor(!IsWide, {{s64, s32}, {s64, s64}})
+      .libcallFor(
+          {{s32, s128}, {s64, s128}, {s128, s32}, {s128, s64}, {s128, s128}})
+      .widenScalarToNextPow2(0)
+      .minScalar(0, sNat);
 
   // A saturating conversion is the plain one of an operand clamped to the
   // range, with a NaN giving zero.
@@ -292,6 +516,12 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   // to nearest and the cycle counter is zero.
   getActionDefinitionsBuilder(G_GET_ROUNDING).customFor({s32});
   getActionDefinitionsBuilder(G_READCYCLECOUNTER).customFor({s64});
+
+  // Narrow, a doubleword left whole is a double in a floating-point register,
+  // so what the artifact combiner cannot fold away joins or splits the words
+  // of one.  The selector takes them through memory.
+  getActionDefinitionsBuilder(G_MERGE_VALUES).legalFor(!IsWide, {{s64, s32}});
+  getActionDefinitionsBuilder(G_UNMERGE_VALUES).legalFor(!IsWide, {{s32, s64}});
 
   // A fence is ldcw.  Anything else atomic that writes is a call to libgcc's
   // __sync routine of its size, as in the SelectionDAG; an atomic load is a
@@ -311,6 +541,7 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
 
   verify(*ST.getInstrInfo());
 }
+
 // A slot that only carries a value between a general and a floating-point
 // register, which may share the one at -16(%sp) once registers are allocated.
 static void markTransferSlot(MachineInstrBuilder &Slot) {
@@ -356,6 +587,48 @@ static bool buildPairMulByConst(Register Dst, Register X, const APInt &C,
     MIRBuilder.buildSub(Dst, MIRBuilder.buildConstant(Ty, 0), P);
   else
     MIRBuilder.buildCopy(Dst, P);
+  return true;
+}
+
+static bool legalizeFConstant(LegalizerHelper &Helper, MachineInstr &MI) {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  Register Dst = MI.getOperand(0).getReg();
+  LLT DstTy = MIRBuilder.getMRI()->getType(Dst);
+  const LLT S32 = LLT::scalar(32);
+  APInt Bits = MI.getOperand(1).getFPImm()->getValueAPF().bitcastToAPInt();
+  // Only stored or otherwise used as bits, the constant is an integer one.  So
+  // is an fp128, which lives in general registers and memory.
+  if (DstTy.getSizeInBits() == 128 ||
+      !PARISCGISel::hasFPUse(Dst, *MIRBuilder.getMRI())) {
+    MIRBuilder.buildConstant(Dst, Bits);
+    MI.eraseFromParent();
+    return true;
+  }
+  // +0.0 is a copy of %fr0 (FZERO_*), selected from the constant itself.
+  if (MI.getOperand(1).getFPImm()->isZero() &&
+      !MI.getOperand(1).getFPImm()->isNegative())
+    return true;
+  unsigned Size = DstTy.getSizeInBytes();
+  Align A(Size);
+  MachinePointerInfo PtrInfo;
+  auto Slot = Helper.createStackTemporary(TypeSize::getFixed(Size), A, PtrInfo);
+  markTransferSlot(Slot);
+  MIRBuilder.buildStore(
+      MIRBuilder.buildConstant(S32,
+                               Bits.extractBitsAsZExtValue(32, Size * 8 - 32)),
+      Slot, PtrInfo, A);
+  // Big-endian: a double's high word is at the lower address.
+  if (Size == 8) {
+    LLT PtrTy = MIRBuilder.getMRI()->getType(Slot.getReg(0));
+    auto Lo = MIRBuilder.buildPtrAdd(
+        PtrTy, Slot,
+        MIRBuilder.buildConstant(LLT::scalar(PtrTy.getSizeInBits()), 4));
+    MIRBuilder.buildStore(
+        MIRBuilder.buildConstant(S32, Bits.extractBitsAsZExtValue(32, 0)), Lo,
+        PtrInfo.getWithOffset(4), Align(4));
+  }
+  MIRBuilder.buildLoad(Dst, Slot, PtrInfo, A);
+  MI.eraseFromParent();
   return true;
 }
 
@@ -427,6 +700,49 @@ static bool legalizeVAArg(LegalizerHelper &Helper, MachineInstr &MI) {
   return true;
 }
 
+// The libcalls the generic rules do not know.  frexp writes the exponent
+// through its second argument, so it gets a slot and a load afterwards, the way
+// the generic modf libcall handles the integral part.
+static bool legalizeMathLibcall(LegalizerHelper &Helper, MachineInstr &MI,
+                                LostDebugLocObserver &LocObserver) {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  LLVMContext &Ctx = MIRBuilder.getMF().getFunction().getContext();
+  Register Dst = MI.getOperand(0).getReg();
+  unsigned Size = MIRBuilder.getMRI()->getType(Dst).getSizeInBits();
+  Type *Ty = Size == 32   ? Type::getFloatTy(Ctx)
+             : Size == 64 ? Type::getDoubleTy(Ctx)
+                          : Type::getFP128Ty(Ctx);
+
+  if (MI.getOpcode() != TargetOpcode::G_FFREXP) {
+    RTLIB::Libcall LC = MI.getOpcode() == TargetOpcode::G_FMINIMUM
+                            ? RTLIB::FMINIMUM_F128
+                            : RTLIB::FMAXIMUM_F128;
+    if (Helper.createLibcall(LC, {Dst, Ty, 0},
+                             {{MI.getOperand(1).getReg(), Ty, 0},
+                              {MI.getOperand(2).getReg(), Ty, 1}},
+                             LocObserver, &MI) != LegalizerHelper::Legalized)
+      return false;
+    MI.eraseFromParent();
+    return true;
+  }
+
+  RTLIB::Libcall LC = Size == 32   ? RTLIB::FREXP_F32
+                      : Size == 64 ? RTLIB::FREXP_F64
+                                   : RTLIB::FREXP_F128;
+  MachinePointerInfo PtrInfo;
+  Register Slot =
+      Helper.createStackTemporary(TypeSize::getFixed(4), Align(4), PtrInfo)
+          .getReg(0);
+  if (Helper.createLibcall(LC, {Dst, Ty, 0},
+                           {{MI.getOperand(2).getReg(), Ty, 0},
+                            {Slot, PointerType::get(Ctx, 0), 1}},
+                           LocObserver, &MI) != LegalizerHelper::Legalized)
+    return false;
+  MIRBuilder.buildLoad(MI.getOperand(1).getReg(), Slot, PtrInfo, Align(4));
+  MI.eraseFromParent();
+  return true;
+}
+
 // __sync_<op>_<size>(ptr, [expected,] value), which returns the old value.
 static bool legalizeSyncLibcall(LegalizerHelper &Helper, MachineInstr &MI,
                                 LostDebugLocObserver &LocObserver) {
@@ -460,3 +776,379 @@ static bool legalizeSyncLibcall(LegalizerHelper &Helper, MachineInstr &MI,
   return true;
 }
 
+bool PARISCLegalizerInfo::legalizeCustom(
+    LegalizerHelper &Helper, MachineInstr &MI,
+    LostDebugLocObserver &LocObserver) const {
+  if (MI.getOpcode() == TargetOpcode::G_FFREXP ||
+      MI.getOpcode() == TargetOpcode::G_FMINIMUM ||
+      MI.getOpcode() == TargetOpcode::G_FMAXIMUM)
+    return legalizeMathLibcall(Helper, MI, LocObserver);
+
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_PTRMASK: {
+    MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+    auto [Dst, Src, Mask] = MI.getFirst3Regs();
+    LLT MaskTy = MIRBuilder.getMRI()->getType(Mask);
+    MIRBuilder.buildIntToPtr(
+        Dst, MIRBuilder.buildAnd(MaskTy, MIRBuilder.buildPtrToInt(MaskTy, Src),
+                                 Mask));
+    MI.eraseFromParent();
+    return true;
+  }
+  case TargetOpcode::G_GET_ROUNDING:
+  case TargetOpcode::G_READCYCLECOUNTER:
+    Helper.MIRBuilder.buildConstant(
+        MI.getOperand(0),
+        MI.getOpcode() == TargetOpcode::G_GET_ROUNDING ? 1 : 0);
+    MI.eraseFromParent();
+    return true;
+  case TargetOpcode::G_FCANONICALIZE: {
+    // Quieting a signalling NaN is multiplying by 1.0, which a combine would
+    // fold away were the operation not strict.
+    MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+    auto [Dst, DstTy, Src, SrcTy] = MI.getFirst2RegLLTs();
+    MIRBuilder.buildInstr(TargetOpcode::G_STRICT_FMUL, {Dst},
+                          {Src, MIRBuilder.buildFConstant(DstTy, 1.0)});
+    MI.eraseFromParent();
+    return true;
+  }
+  case TargetOpcode::G_STRICT_FADD:
+  case TargetOpcode::G_STRICT_FSUB:
+  case TargetOpcode::G_STRICT_FMUL:
+  case TargetOpcode::G_STRICT_FDIV: {
+    static const DenseMap<unsigned, unsigned> Plain = {
+        {TargetOpcode::G_STRICT_FADD, TargetOpcode::G_FADD},
+        {TargetOpcode::G_STRICT_FSUB, TargetOpcode::G_FSUB},
+        {TargetOpcode::G_STRICT_FMUL, TargetOpcode::G_FMUL},
+        {TargetOpcode::G_STRICT_FDIV, TargetOpcode::G_FDIV}};
+    Helper.Observer.changingInstr(MI);
+    MI.setDesc(Helper.MIRBuilder.getTII().get(Plain.at(MI.getOpcode())));
+    Helper.Observer.changedInstr(MI);
+    return true;
+  }
+  case TargetOpcode::G_FMINIMUMNUM:
+  case TargetOpcode::G_FMAXIMUMNUM: {
+    // This is expandFMINIMUMNUM_FMAXIMUMNUM: a NaN operand takes the other's
+    // value, the compare prefers the second operand when they are equal, and a
+    // zero result takes the first operand if it is the zero of the right sign.
+    MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+    auto [Dst, Src0, Src1] = MI.getFirst3Regs();
+    LLT Ty = MIRBuilder.getMRI()->getType(Dst);
+    const LLT S1 = LLT::scalar(1);
+    bool IsMax = MI.getOpcode() == TargetOpcode::G_FMAXIMUMNUM;
+    auto L = MIRBuilder.buildSelect(
+        Ty, MIRBuilder.buildFCmp(CmpInst::FCMP_UNO, S1, Src0, Src0), Src1,
+        Src0);
+    auto R = MIRBuilder.buildSelect(
+        Ty, MIRBuilder.buildFCmp(CmpInst::FCMP_UNO, S1, Src1, Src1), L, Src1);
+    auto MinMax = MIRBuilder.buildSelect(
+        Ty,
+        MIRBuilder.buildFCmp(IsMax ? CmpInst::FCMP_OGT : CmpInst::FCMP_OLT, S1,
+                             L, R),
+        L, R);
+    auto IsZero = MIRBuilder.buildFCmp(CmpInst::FCMP_OEQ, S1, MinMax,
+                                       MIRBuilder.buildFConstant(Ty, 0.0));
+    auto IsSpecificZero =
+        MIRBuilder.buildIsFPClass(S1, L, IsMax ? fcPosZero : fcNegZero);
+    MIRBuilder.buildSelect(
+        Dst, IsZero, MIRBuilder.buildSelect(Ty, IsSpecificZero, L, MinMax),
+        MinMax);
+    MI.eraseFromParent();
+    return true;
+  }
+  case TargetOpcode::G_FSINCOS: {
+    MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+    Register Src = MI.getOperand(2).getReg();
+    MIRBuilder.buildInstr(TargetOpcode::G_FSIN, {MI.getOperand(0)}, {Src});
+    MIRBuilder.buildInstr(TargetOpcode::G_FCOS, {MI.getOperand(1)}, {Src});
+    MI.eraseFromParent();
+    return true;
+  }
+  default:
+    break;
+  }
+  if (MI.getOpcode() == TargetOpcode::G_FCONSTANT)
+    return legalizeFConstant(Helper, MI);
+  if (MI.getOpcode() == TargetOpcode::G_VASTART)
+    return legalizeVAStart(Helper, MI);
+  if (MI.getOpcode() == TargetOpcode::G_VAARG)
+    return legalizeVAArg(Helper, MI);
+
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  auto [Dst, DstTy, Src, SrcTy] = MI.getFirst2RegLLTs();
+
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_LOAD:
+  case TargetOpcode::G_STORE: {
+    // A narrow doubleword stays whole in a floating-point register when a
+    // floating-point instruction produces or consumes it.  A store's value may
+    // come from a load not yet legalized, which stays whole for the same
+    // reason, or from a constant not yet legalized, which becomes an integer
+    // for the opposite one.  Anything else is an integer pair: split it into
+    // words.
+    const MachineRegisterInfo &MRI = *MIRBuilder.getMRI();
+    bool IsFP;
+    if (MI.getOpcode() == TargetOpcode::G_LOAD) {
+      IsFP = PARISCGISel::hasFPUse(Dst, MRI);
+    } else {
+      const MachineInstr *Def = MRI.getVRegDef(Dst);
+      unsigned DefOpc = Def ? Def->getOpcode() : 0;
+      if (DefOpc == TargetOpcode::G_LOAD || DefOpc == TargetOpcode::G_FCONSTANT)
+        IsFP = PARISCGISel::hasFPUse(Dst, MRI);
+      else
+        IsFP = PARISCGISel::isFPDef(Dst, MRI);
+    }
+    if (IsFP)
+      return true;
+    return Helper.narrowScalar(MI, 0, LLT::scalar(32)) ==
+           LegalizerHelper::Legalized;
+  }
+  case TargetOpcode::G_ATOMICRMW_XCHG:
+  case TargetOpcode::G_ATOMICRMW_ADD:
+  case TargetOpcode::G_ATOMICRMW_SUB:
+  case TargetOpcode::G_ATOMICRMW_AND:
+  case TargetOpcode::G_ATOMICRMW_OR:
+  case TargetOpcode::G_ATOMICRMW_XOR:
+  case TargetOpcode::G_ATOMICRMW_NAND:
+  case TargetOpcode::G_ATOMIC_CMPXCHG:
+    return legalizeSyncLibcall(Helper, MI, LocObserver);
+  case TargetOpcode::G_SELECT: {
+    // Keep a doubleword whole in a floating-point register when either value
+    // chosen comes from one, or the result goes to one; otherwise choose each
+    // word separately.  Loads not yet legalized decide by the same test.
+    const MachineRegisterInfo &MRI = *MIRBuilder.getMRI();
+    if (PARISCGISel::isFPDef(MI.getOperand(2).getReg(), MRI) ||
+        PARISCGISel::isFPDef(MI.getOperand(3).getReg(), MRI) ||
+        PARISCGISel::hasFPUse(Dst, MRI))
+      return true;
+    return Helper.narrowScalar(MI, 0, LLT::scalar(32)) ==
+           LegalizerHelper::Legalized;
+  }
+  case TargetOpcode::G_FREEZE:
+    // Likewise for a freeze.
+    if (PARISCGISel::isFPDef(Src, *MIRBuilder.getMRI()) ||
+        PARISCGISel::hasFPUse(Dst, *MIRBuilder.getMRI()))
+      return true;
+    return Helper.narrowScalar(MI, 0, LLT::scalar(32)) ==
+           LegalizerHelper::Legalized;
+  case TargetOpcode::G_PHI: {
+    // Likewise for a phi, over each incoming value.
+    const MachineRegisterInfo &MRI = *MIRBuilder.getMRI();
+    for (unsigned I = 1, E = MI.getNumOperands(); I < E; I += 2)
+      if (PARISCGISel::isFPDef(MI.getOperand(I).getReg(), MRI))
+        return true;
+    if (PARISCGISel::hasFPUse(Dst, MRI))
+      return true;
+    return Helper.narrowScalar(MI, 0, LLT::scalar(32)) ==
+           LegalizerHelper::Legalized;
+  }
+  case TargetOpcode::G_FNEG: {
+    // The sign is the top bit of the byte at the lowest address.
+    const LLT S8 = LLT::scalar(8);
+    Align A(DstTy.getSizeInBytes());
+    MachinePointerInfo PtrInfo;
+    auto Slot = Helper.createStackTemporary(
+        TypeSize::getFixed(DstTy.getSizeInBytes()), A, PtrInfo);
+    markTransferSlot(Slot);
+    MIRBuilder.buildStore(Src, Slot, PtrInfo, A);
+    auto Top = MIRBuilder.buildLoad(S8, Slot, PtrInfo, A);
+    MIRBuilder.buildStore(
+        MIRBuilder.buildXor(S8, Top, MIRBuilder.buildConstant(S8, 0x80)), Slot,
+        PtrInfo, A);
+    MIRBuilder.buildLoad(Dst, Slot, PtrInfo, A);
+    MI.eraseFromParent();
+    return true;
+  }
+  case TargetOpcode::G_SMULH: {
+    // xmpyu is unsigned.  Read as signed, a negative operand is 2^N less, so
+    // the signed high half is the unsigned one less the other operand for
+    // each operand that is negative.
+    Register Src2 = MI.getOperand(2).getReg();
+    auto Amt = MIRBuilder.buildConstant(DstTy, DstTy.getSizeInBits() - 1);
+    auto High = MIRBuilder.buildUMulH(DstTy, Src, Src2);
+    auto Fix1 =
+        MIRBuilder.buildAnd(DstTy, MIRBuilder.buildAShr(DstTy, Src, Amt), Src2);
+    auto Fix2 =
+        MIRBuilder.buildAnd(DstTy, MIRBuilder.buildAShr(DstTy, Src2, Amt), Src);
+    MIRBuilder.buildSub(Dst, MIRBuilder.buildSub(DstTy, High, Fix1), Fix2);
+    MI.eraseFromParent();
+    return true;
+  }
+  case TargetOpcode::G_MUL:
+  case TargetOpcode::G_UMULH: {
+    bool High = MI.getOpcode() == TargetOpcode::G_UMULH;
+    unsigned Bits = DstTy.getSizeInBits();
+    bool Pair = Bits == 64 &&
+                !MIRBuilder.getMF().getSubtarget<PARISCSubtarget>().isWide();
+    // Both words cross into floating-point registers through a stack slot,
+    // xmpyu forms their 64-bit product there, and the low word -- at the
+    Register Src2 = MI.getOperand(2).getReg();
+    // higher address -- the high word, or the whole product comes back the
+    // same way.
+    const LLT S32 = LLT::scalar(32), S64 = LLT::scalar(64);
+    auto Xmpyu = [&](Register Res, Register X, Register Y, bool Whole) {
+      Align A(8);
+      MachinePointerInfo PtrInfo;
+      auto Slot =
+          Helper.createStackTemporary(TypeSize::getFixed(8), A, PtrInfo);
+      markTransferSlot(Slot);
+      LLT PtrTy = MIRBuilder.getMRI()->getType(Slot.getReg(0));
+      auto Hi = MIRBuilder.buildPtrAdd(
+          PtrTy, Slot,
+          MIRBuilder.buildConstant(LLT::scalar(PtrTy.getSizeInBits()), 4));
+      MIRBuilder.buildStore(X, Slot, PtrInfo, A);
+      MIRBuilder.buildStore(Y, Hi, PtrInfo.getWithOffset(4), Align(4));
+      auto FA = MIRBuilder.buildLoad(S32, Slot, PtrInfo, A);
+      auto FB =
+          MIRBuilder.buildLoad(S32, Hi, PtrInfo.getWithOffset(4), Align(4));
+      auto Prod =
+          MIRBuilder.buildInstr(PARISC::G_PARISC_XMPYU, {S64}, {FA, FB});
+      MIRBuilder.buildStore(Prod, Slot, PtrInfo, A);
+      if (Whole || High)
+        MIRBuilder.buildLoad(Res, Slot, PtrInfo, A);
+      else
+        MIRBuilder.buildLoad(Res, Hi, PtrInfo.getWithOffset(4), Align(4));
+    };
+    if (DstTy.getSizeInBits() == 32) {
+      Xmpyu(Dst, Src, Src2, false);
+      MI.eraseFromParent();
+      return true;
+    }
+
+    // A doubleword's is the product of the low words, plus the low words of
+    // the two cross products in the high word, as gcc does it.  An operand
+    // whose high word is known zero adds nothing, and a sign-extended word
+    // subtracts the other's low word when it is negative: always, when its
+    // sign is known, as a negative constant's is.
+    GISelValueTracking *VT = Helper.getValueTracking();
+    auto C32 = MIRBuilder.buildConstant(S64, 32);
+    // A constant's low word is a word constant: a truncated doubleword one
+    // would be built whole.
+    auto Lo = [&](Register V) {
+      if (auto C = getIConstantVRegValWithLookThrough(V, *MIRBuilder.getMRI()))
+        return MIRBuilder.buildConstant(S32, C->Value.trunc(32));
+      return MIRBuilder.buildTrunc(S32, V);
+    };
+    auto HiW = [&](Register V) {
+      return MIRBuilder.buildTrunc(S32, MIRBuilder.buildLShr(S64, V, C32));
+    };
+    Register Prod = MIRBuilder.getMRI()->createGenericVirtualRegister(S64);
+    Xmpyu(Prod, Lo(Src).getReg(0), Lo(Src2).getReg(0), true);
+    Register Add, Sub;
+    auto Accum = [&](Register &Sum, Register T) {
+      Sum = Sum ? MIRBuilder.buildAdd(S32, Sum, T).getReg(0) : T;
+    };
+    for (auto [V, W] : {std::pair(Src, Src2), std::pair(Src2, Src)}) {
+      if (VT && VT->maskedValueIsZero(V, APInt::getHighBitsSet(64, 32)))
+        continue;
+      if (VT && VT->computeNumSignBits(V) > 32 &&
+          VT->getKnownBits(V).isNegative())
+        Accum(Sub, Lo(W).getReg(0));
+      else if (VT && VT->computeNumSignBits(V) > 32)
+        Accum(Sub,
+              MIRBuilder
+                  .buildAnd(S32,
+                            MIRBuilder.buildAShr(
+                                S32, Lo(V), MIRBuilder.buildConstant(S32, 31)),
+                            Lo(W))
+                  .getReg(0));
+      else
+        Accum(Add, MIRBuilder.buildMul(S32, HiW(V), Lo(W)).getReg(0));
+    }
+    if (!MIRBuilder.getMF().getSubtarget<PARISCSubtarget>().isWide()) {
+      // Narrow, the corrections go straight into the product's high word.
+      auto Words = MIRBuilder.buildUnmerge(S32, Prod);
+      Register H = Words.getReg(1);
+      if (Add)
+        H = MIRBuilder.buildAdd(S32, H, Add).getReg(0);
+      if (Sub)
+        H = MIRBuilder.buildSub(S32, H, Sub).getReg(0);
+      MIRBuilder.buildMergeLikeInstr(Dst, {Words.getReg(0), H});
+    } else {
+      auto Shifted = [&](Register T) {
+        return MIRBuilder.buildShl(S64, MIRBuilder.buildAnyExt(S64, T), C32);
+      };
+      if (Add)
+        Prod = MIRBuilder.buildAdd(S64, Prod, Shifted(Add)).getReg(0);
+      if (Sub)
+        Prod = MIRBuilder.buildSub(S64, Prod, Shifted(Sub)).getReg(0);
+      MIRBuilder.buildCopy(Dst, Prod);
+    }
+    MI.eraseFromParent();
+    return true;
+  }
+  case TargetOpcode::G_SITOFP:
+  case TargetOpcode::G_FPTOSI: {
+    // The integer crosses between the register files through a stack slot of
+    // its own width: stored from a general register and reloaded into a
+    // floating-point one, or the other way round.
+    bool ToFP = MI.getOpcode() == TargetOpcode::G_SITOFP;
+    LLT IntTy = ToFP ? SrcTy : DstTy;
+    Align A(IntTy.getSizeInBytes());
+    MachinePointerInfo PtrInfo;
+    auto Slot = Helper.createStackTemporary(IntTy.getSizeInBytes(), A, PtrInfo);
+    markTransferSlot(Slot);
+    if (ToFP) {
+      MIRBuilder.buildStore(Src, Slot, PtrInfo, A);
+      auto Bits = MIRBuilder.buildLoad(IntTy, Slot, PtrInfo, A);
+      MIRBuilder.buildInstr(PARISC::G_PARISC_FCNVXF, {Dst}, {Bits});
+    } else {
+      auto Bits =
+          MIRBuilder.buildInstr(PARISC::G_PARISC_FCNVFXT, {IntTy}, {Src});
+      MIRBuilder.buildStore(Bits, Slot, PtrInfo, A);
+      MIRBuilder.buildLoad(Dst, Slot, PtrInfo, A);
+    }
+    MI.eraseFromParent();
+    return true;
+  }
+  case TargetOpcode::G_UITOFP: {
+    const LLT S64 = LLT::scalar(64);
+    const LLT S1 = LLT::scalar(1);
+    if (SrcTy == LLT::scalar(32) &&
+        MIRBuilder.getMF().getSubtarget<PARISCSubtarget>().isWide()) {
+      // Zero-extended, a word is a doubleword the signed conversion takes.
+      MIRBuilder.buildSITOFP(Dst, MIRBuilder.buildZExt(S64, Src));
+    } else if (SrcTy == LLT::scalar(32)) {
+      // 0x43300000:x is the double 2^52 + x; take the 2^52 away.  The high
+      // word is at the lower address.
+      Align A(8);
+      MachinePointerInfo PtrInfo;
+      auto Slot =
+          Helper.createStackTemporary(TypeSize::getFixed(8), A, PtrInfo);
+      markTransferSlot(Slot);
+      auto Four = MIRBuilder.buildConstant(LLT::scalar(32), 4);
+      auto Lo = MIRBuilder.buildPtrAdd(
+          MIRBuilder.getMRI()->getType(Slot.getReg(0)), Slot, Four);
+      MIRBuilder.buildStore(
+          MIRBuilder.buildConstant(LLT::scalar(32), 0x43300000), Slot, PtrInfo,
+          A);
+      MIRBuilder.buildStore(Src, Lo, PtrInfo.getWithOffset(4), Align(4));
+      auto Biased = MIRBuilder.buildLoad(S64, Slot, PtrInfo, A);
+      auto TwoP52 = MIRBuilder.buildFConstant(S64, 0x1p52);
+      if (DstTy == S64) {
+        MIRBuilder.buildFSub(Dst, Biased, TwoP52);
+      } else {
+        auto D = MIRBuilder.buildFSub(S64, Biased, TwoP52);
+        MIRBuilder.buildFPTrunc(Dst, D);
+      }
+    } else {
+      // Below 2^63 the signed conversion is right.  Above, halve the value,
+      // keeping the low bit so that it still rounds the same, and double the
+      // result.
+      auto One = MIRBuilder.buildConstant(S64, 1);
+      auto Small = MIRBuilder.buildSITOFP(DstTy, Src);
+      auto Halved = MIRBuilder.buildOr(S64, MIRBuilder.buildLShr(S64, Src, One),
+                                       MIRBuilder.buildAnd(S64, Src, One));
+      auto HalfFP = MIRBuilder.buildSITOFP(DstTy, Halved);
+      auto Large = MIRBuilder.buildFAdd(DstTy, HalfFP, HalfFP);
+      auto IsLarge = MIRBuilder.buildICmp(CmpInst::ICMP_SLT, S1, Src,
+                                          MIRBuilder.buildConstant(S64, 0));
+      MIRBuilder.buildSelect(Dst, IsLarge, Large, Small);
+    }
+    MI.eraseFromParent();
+    return true;
+  }
+  default:
+    return false;
+  }
+}

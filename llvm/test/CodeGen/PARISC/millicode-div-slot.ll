@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -O0 -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -O0 -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -O0 -filetype=obj < %s \
 ; RUN:   | llvm-objdump -d -r - | FileCheck %s --check-prefix=OBJ
 

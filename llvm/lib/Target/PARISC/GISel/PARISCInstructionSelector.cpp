@@ -21,6 +21,7 @@
 #include "llvm/CodeGen/GlobalISel/InstructionSelector.h"
 #include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
 #include "llvm/CodeGen/GlobalISel/Utils.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/Support/Debug.h"
@@ -58,6 +59,8 @@ private:
   /// they need takes its shape from the value rather than from the operands.
   bool selectConstant(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectFrameIndex(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectCopyAcrossFiles(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectWords(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectPtrAdd(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectICmp(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectSelect(MachineInstr &MI, MachineRegisterInfo &MRI) const;
@@ -68,6 +71,7 @@ private:
   bool selectFunnelShift(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectGlobalValue(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectCarryOp(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectFCmp(MachineInstr &MI, MachineRegisterInfo &MRI) const;
 
   /// Materialize \p Val into a fresh register, using the shortest form that
   /// holds it.  Returns the register.
@@ -357,7 +361,11 @@ bool PARISCInstructionSelector::selectConstant(MachineInstr &MI,
       constrainSelectedInstRegOperands(*Add, TII, TRI, RBI);
     }
   }
-  MIB.buildCopy(MI.getOperand(0).getReg(), Src);
+  // The result may have been left with only a bank by a user that was turned
+  // into a copy in place, such as a G_TRUNC; the copy folding at the end of
+  // selection needs a class on both sides.
+  auto Copy = MIB.buildCopy(MI.getOperand(0).getReg(), Src);
+  constrainGenericOperands(*Copy);
   MI.eraseFromParent();
   return true;
 }
@@ -369,6 +377,109 @@ bool PARISCInstructionSelector::selectFrameIndex(
   MI.setDesc(TII.get(STI.isWide() ? PARISC::LDO64 : PARISC::LDO));
   MI.addOperand(MachineOperand::CreateImm(0));
   return constrainGenericOperands(MI);
+}
+
+bool PARISCInstructionSelector::selectCopyAcrossFiles(
+    MachineInstr &MI, MachineRegisterInfo &MRI) const {
+  // There is no move between the general and the floating-point registers, so
+  // the value is stored from one file and loaded into the other, as the
+  // SelectionDAG path does a bitcast between them.
+  Register Dst = MI.getOperand(0).getReg();
+  Register Src = MI.getOperand(1).getReg();
+  Register V = Dst.isVirtual() ? Dst : Src;
+  if (!V.isVirtual() || !MRI.getType(V).isValid())
+    return false;
+  unsigned Size = MRI.getType(V).getSizeInBits();
+  const bool IsWide = STI.isWide();
+  if (Size != 32 && !(Size == 64 && (IsWide || isFPR(V))))
+    return false;
+
+  auto Access = [&](bool FP, bool Store, const TargetRegisterClass *&RC) {
+    if (FP) {
+      RC = Size == 64 ? &PARISC::FPR64RegClass : &PARISC::FPR32RegClass;
+      if (Size == 64)
+        return Store ? PARISC::FSTDS : PARISC::FLDDS;
+      return Store ? PARISC::FSTWS : PARISC::FLDWS;
+    }
+    if (!IsWide) {
+      RC = &PARISC::GPRCRegClass;
+      return Store ? PARISC::STW : PARISC::LDW;
+    }
+    RC = &PARISC::GPRC64RegClass;
+    if (Size == 64)
+      return Store ? PARISC::STD : PARISC::LDD;
+    return Store ? PARISC::STW64 : PARISC::LDW64;
+  };
+  const TargetRegisterClass *SrcRC, *DstRC;
+  unsigned StOpc = Access(isFPR(Src), /*Store=*/true, SrcRC);
+  unsigned LdOpc = Access(isFPR(Dst), /*Store=*/false, DstRC);
+  if (Src.isVirtual() && !RBI.constrainGenericRegister(Src, *SrcRC, MRI))
+    return false;
+  if (Dst.isVirtual() && !RBI.constrainGenericRegister(Dst, *DstRC, MRI))
+    return false;
+
+  MachineFunction &MF = *MI.getMF();
+  Align A(Size / 8);
+  int FI = MF.getFrameInfo().CreateStackObject(Size / 8, A, false);
+  MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
+  MachinePointerInfo PtrInfo = MachinePointerInfo::getFixedStack(MF, FI);
+  MachineBasicBlock &MBB = *MI.getParent();
+  const DebugLoc &DL = MI.getDebugLoc();
+  BuildMI(MBB, MI, DL, TII.get(StOpc))
+      .addReg(Src)
+      .addFrameIndex(FI)
+      .addImm(0)
+      .addMemOperand(MF.getMachineMemOperand(
+          PtrInfo, MachineMemOperand::MOStore, LLT::scalar(Size), A));
+  BuildMI(MBB, MI, DL, TII.get(LdOpc), Dst)
+      .addFrameIndex(FI)
+      .addImm(0)
+      .addMemOperand(MF.getMachineMemOperand(PtrInfo, MachineMemOperand::MOLoad,
+                                             LLT::scalar(Size), A));
+  MI.eraseFromParent();
+  return true;
+}
+
+bool PARISCInstructionSelector::selectWords(MachineInstr &MI,
+                                            MachineRegisterInfo &MRI) const {
+  // The words of a double meet the general registers in memory, the high word
+  // at the lower address.
+  bool Merge = MI.getOpcode() == TargetOpcode::G_MERGE_VALUES;
+  Register Whole = MI.getOperand(Merge ? 0 : 2).getReg();
+  Register Lo = MI.getOperand(Merge ? 1 : 0).getReg();
+  Register Hi = MI.getOperand(Merge ? 2 : 1).getReg();
+  if (!isFPR(Whole) || isFPR(Lo) || isFPR(Hi) ||
+      !RBI.constrainGenericRegister(Whole, PARISC::FPR64RegClass, MRI) ||
+      !RBI.constrainGenericRegister(Lo, PARISC::GPRCRegClass, MRI) ||
+      !RBI.constrainGenericRegister(Hi, PARISC::GPRCRegClass, MRI))
+    return false;
+
+  MachineFunction &MF = *MI.getMF();
+  int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
+  MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
+  MachinePointerInfo PtrInfo = MachinePointerInfo::getFixedStack(MF, FI);
+  MachineBasicBlock &MBB = *MI.getParent();
+  const DebugLoc &DL = MI.getDebugLoc();
+  auto Access = [&](unsigned Opc, Register Reg, bool Store, unsigned Offset) {
+    unsigned Size = Offset || Opc == PARISC::STW || Opc == PARISC::LDW ? 4 : 8;
+    auto MIB = Store ? BuildMI(MBB, MI, DL, TII.get(Opc)).addReg(Reg)
+                     : BuildMI(MBB, MI, DL, TII.get(Opc), Reg);
+    MIB.addFrameIndex(FI).addImm(Offset).addMemOperand(MF.getMachineMemOperand(
+        PtrInfo.getWithOffset(Offset),
+        Store ? MachineMemOperand::MOStore : MachineMemOperand::MOLoad,
+        LLT::scalar(Size * 8), Align(Size)));
+  };
+  if (Merge) {
+    Access(PARISC::STW, Hi, /*Store=*/true, 0);
+    Access(PARISC::STW, Lo, /*Store=*/true, 4);
+    Access(PARISC::FLDDS, Whole, /*Store=*/false, 0);
+  } else {
+    Access(PARISC::FSTDS, Whole, /*Store=*/true, 0);
+    Access(PARISC::LDW, Hi, /*Store=*/false, 0);
+    Access(PARISC::LDW, Lo, /*Store=*/false, 4);
+  }
+  MI.eraseFromParent();
+  return true;
 }
 
 bool PARISCInstructionSelector::selectPtrAdd(MachineInstr &MI,
@@ -657,15 +768,16 @@ bool PARISCInstructionSelector::selectSelect(MachineInstr &MI,
                                              MachineRegisterInfo &MRI) const {
   // The condition is a value, not a flag: compare it against zero and pick.
   // Values in floating-point registers are chosen by the pseudos that keep
-  // them there; those compare 32-bit general registers only.
+  // them there; those compare 32-bit general registers only, which is enough
+  // wide too, since the condition is a zero-extended boolean.
   Register Dst = MI.getOperand(0).getReg();
   const bool Wide = STI.isWide();
   unsigned Opc = Wide ? PARISC::PARISC_SELECT_D : PARISC::PARISC_SELECT;
+  unsigned Comb = Wide ? PARISC::CMPB_D_NE : PARISC::COMB_NE;
   if (RBI.getRegBank(Dst, MRI, TRI)->getID() == PARISC::FPRRegBankID) {
-    if (Wide)
-      return false;
     Opc = MRI.getType(Dst).getSizeInBits() == 64 ? PARISC::PARISC_SELECT_F64
                                                  : PARISC::PARISC_SELECT_F32;
+    Comb = PARISC::COMB_NE;
   }
   MachineIRBuilder MIB(MI);
   Register Zero = materializeConstant(MIB, 0);
@@ -673,7 +785,7 @@ bool PARISCInstructionSelector::selectSelect(MachineInstr &MI,
       MIB.buildInstr(Opc, {Dst},
                      {MI.getOperand(1).getReg(), Zero,
                       MI.getOperand(2).getReg(), MI.getOperand(3).getReg()})
-          .addImm(Wide ? PARISC::CMPB_D_NE : PARISC::COMB_NE);
+          .addImm(Comb);
   constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
   MI.eraseFromParent();
   return true;
@@ -778,6 +890,89 @@ bool PARISCInstructionSelector::selectCarryOp(MachineInstr &MI,
   }
   MI.eraseFromParent();
   return true;
+}
+
+// The fcmp condition for a predicate, single and double.  Each condition
+// includes or excludes unordered on its own, except that there is no unordered
+// or equal, nor its opposite ordered and not equal, so those two are the
+// complements of <> and = respectively.
+static std::pair<unsigned, unsigned> fcmpForPredicate(CmpInst::Predicate Pred,
+                                                      bool &Invert) {
+  Invert = false;
+  switch (Pred) {
+  case CmpInst::FCMP_UNE:
+    Invert = true;
+    [[fallthrough]];
+  case CmpInst::FCMP_OEQ:
+    return {PARISC::FCMP_EQ_SGL, PARISC::FCMP_EQ_DBL};
+  case CmpInst::FCMP_UEQ:
+    Invert = true;
+    [[fallthrough]];
+  case CmpInst::FCMP_ONE:
+    return {PARISC::FCMP_NE_SGL, PARISC::FCMP_NE_DBL};
+  case CmpInst::FCMP_OLT:
+    return {PARISC::FCMP_LT_SGL, PARISC::FCMP_LT_DBL};
+  case CmpInst::FCMP_OLE:
+    return {PARISC::FCMP_LE_SGL, PARISC::FCMP_LE_DBL};
+  case CmpInst::FCMP_OGT:
+    return {PARISC::FCMP_GT_SGL, PARISC::FCMP_GT_DBL};
+  case CmpInst::FCMP_OGE:
+    return {PARISC::FCMP_GE_SGL, PARISC::FCMP_GE_DBL};
+  case CmpInst::FCMP_ORD:
+    return {PARISC::FCMP_ORD_SGL, PARISC::FCMP_ORD_DBL};
+  case CmpInst::FCMP_UNO:
+    return {PARISC::FCMP_UNO_SGL, PARISC::FCMP_UNO_DBL};
+  case CmpInst::FCMP_ULE:
+    return {PARISC::FCMP_NOT_GT_SGL, PARISC::FCMP_NOT_GT_DBL};
+  case CmpInst::FCMP_UGE:
+    return {PARISC::FCMP_NOT_LT_SGL, PARISC::FCMP_NOT_LT_DBL};
+  case CmpInst::FCMP_ULT:
+    return {PARISC::FCMP_NOT_GE_SGL, PARISC::FCMP_NOT_GE_DBL};
+  case CmpInst::FCMP_UGT:
+    return {PARISC::FCMP_NOT_LE_SGL, PARISC::FCMP_NOT_LE_DBL};
+  default:
+    return {0, 0};
+  }
+}
+
+// The set-on-condition pseudos write 0 or 1 to a word register, which wide is
+// the low half of the doubleword one.
+bool PARISCInstructionSelector::selectFCmp(MachineInstr &MI,
+                                           MachineRegisterInfo &MRI) const {
+  auto Pred = static_cast<CmpInst::Predicate>(MI.getOperand(1).getPredicate());
+  Register Dst = MI.getOperand(0).getReg();
+  Register LHS = MI.getOperand(2).getReg();
+  Register RHS = MI.getOperand(3).getReg();
+  const TargetRegisterClass *DstRC =
+      STI.isWide() ? &PARISC::GPRC64RegClass : &PARISC::GPRCRegClass;
+  MachineIRBuilder MIB(MI);
+
+  if (Pred == CmpInst::FCMP_FALSE || Pred == CmpInst::FCMP_TRUE) {
+    MIB.buildCopy(Dst, materializeConstant(MIB, Pred == CmpInst::FCMP_TRUE));
+    MI.eraseFromParent();
+    return RBI.constrainGenericRegister(Dst, *DstRC, MRI);
+  }
+
+  bool Invert;
+  auto [Sgl, Dbl] = fcmpForPredicate(Pred, Invert);
+  if (!Sgl)
+    return false;
+  bool IsDbl = MRI.getType(LHS).getSizeInBits() == 64;
+  Register Res = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+  auto I =
+      MIB.buildInstr(IsDbl ? PARISC::PARISC_FSETCC64 : PARISC::PARISC_FSETCC32,
+                     {Res}, {LHS, RHS})
+          .addImm(IsDbl ? Dbl : Sgl);
+  constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+  if (Invert) {
+    Register Not = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+    auto N = MIB.buildInstr(PARISC::SUBI, {Not}, {}).addImm(1).addUse(Res);
+    constrainSelectedInstRegOperands(*N, TII, TRI, RBI);
+    Res = Not;
+  }
+  MIB.buildCopy(Dst, Res);
+  MI.eraseFromParent();
+  return RBI.constrainGenericRegister(Dst, *DstRC, MRI);
 }
 
 void PARISCInstructionSelector::foldAddressOffset(
@@ -966,12 +1161,10 @@ void PARISCInstructionSelector::foldAddressIndex(
 bool PARISCInstructionSelector::select(MachineInstr &MI) {
   if (!MI.isPreISelOpcode()) {
     // Copies and other already-real instructions only need their operands
-    // constrained.  There is no move between the general and the
-    // floating-point registers, so a copy from one file to the other cannot
-    // be selected; it has to go through memory, which is not done here.
+    // constrained, except a copy from one register file to the other.
     if (MI.isCopy()) {
       if (isFPR(MI.getOperand(0).getReg()) != isFPR(MI.getOperand(1).getReg()))
-        return false;
+        return selectCopyAcrossFiles(MI, MI.getMF()->getRegInfo());
       return constrainGenericOperands(MI);
     }
     return true;
@@ -993,6 +1186,25 @@ bool PARISCInstructionSelector::select(MachineInstr &MI) {
     MI.getOperand(0).setReg(Val);
     RBI.constrainGenericRegister(
         Val, STI.isWide() ? PARISC::GPRC64RegClass : PARISC::GPRCRegClass, MRI);
+  }
+
+  // Nothing reorders or folds an instruction from here on, so a strict
+  // operation is the ordinary one, as the other path makes it.
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_STRICT_FADD:
+    MI.setDesc(TII.get(TargetOpcode::G_FADD));
+    break;
+  case TargetOpcode::G_STRICT_FSUB:
+    MI.setDesc(TII.get(TargetOpcode::G_FSUB));
+    break;
+  case TargetOpcode::G_STRICT_FMUL:
+    MI.setDesc(TII.get(TargetOpcode::G_FMUL));
+    break;
+  case TargetOpcode::G_STRICT_FDIV:
+    MI.setDesc(TII.get(TargetOpcode::G_FDIV));
+    break;
+  default:
+    break;
   }
 
   // The imported patterns only ever address a register, since G_PTR_ADD is not
@@ -1041,6 +1253,10 @@ bool PARISCInstructionSelector::select(MachineInstr &MI) {
   case TargetOpcode::G_FRAME_INDEX:
     Selected = selectFrameIndex(MI, MRI);
     break;
+  case TargetOpcode::G_MERGE_VALUES:
+  case TargetOpcode::G_UNMERGE_VALUES:
+    Selected = selectWords(MI, MRI);
+    break;
   case TargetOpcode::G_PTR_ADD:
     Selected = selectPtrAdd(MI, MRI);
     break;
@@ -1068,6 +1284,9 @@ bool PARISCInstructionSelector::select(MachineInstr &MI) {
     break;
   case TargetOpcode::G_GLOBAL_VALUE:
     Selected = selectGlobalValue(MI, MRI);
+    break;
+  case TargetOpcode::G_FCMP:
+    Selected = selectFCmp(MI, MRI);
     break;
   case TargetOpcode::G_UADDO:
   case TargetOpcode::G_UADDE:

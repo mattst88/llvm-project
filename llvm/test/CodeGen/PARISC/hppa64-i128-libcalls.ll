@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s
 
 ; The wide libgcc has __multi3, and gcc multiplies quadwords with it; the
 ; SelectionDAG made six __muldi3 calls of it instead, and GlobalISel could not

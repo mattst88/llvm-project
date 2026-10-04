@@ -1,0 +1,24 @@
+# RUN: llc -mtriple=hppa64-unknown-linux-gnu -run-pass=legalizer \
+# RUN:   -verify-machineinstrs %s -o - | FileCheck %s
+
+# Masking a pointer is masking its integer.  The mask is the width of an
+# index, so the two ABIs cannot share a test.
+---
+name: ptrmask
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r26, $r25
+    ; CHECK-LABEL: name: ptrmask
+    ; CHECK:      [[P:%[0-9]+]]:_(p0) = COPY $r26
+    ; CHECK-NEXT: [[M:%[0-9]+]]:_(s64) = COPY $r25
+    ; CHECK-NEXT: [[I:%[0-9]+]]:_(s64) = G_PTRTOINT [[P]](p0)
+    ; CHECK-NEXT: [[A:%[0-9]+]]:_(s64) = G_AND [[I]], [[M]]
+    ; CHECK-NEXT: [[R:%[0-9]+]]:_(p0) = G_INTTOPTR [[A]](s64)
+    ; CHECK-NEXT: $r28 = COPY [[R]](p0)
+    %0:_(p0) = COPY $r26
+    %1:_(s64) = COPY $r25
+    %2:_(p0) = G_PTRMASK %0, %1
+    $r28 = COPY %2
+    RET implicit $r2, implicit $r28
+...

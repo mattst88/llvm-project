@@ -21,7 +21,16 @@
 
 namespace llvm {
 
+class MachineRegisterInfo;
+class Register;
 class TargetRegisterInfo;
+
+namespace PARISCGISel {
+// Whether the instruction defining Reg leaves it in a floating-point register.
+bool isFPDef(Register Reg, const MachineRegisterInfo &MRI);
+// Whether some instruction using Reg wants it in a floating-point register.
+bool hasFPUse(Register Reg, const MachineRegisterInfo &MRI);
+} // end namespace PARISCGISel
 
 class PARISCGenRegisterBankInfo : public RegisterBankInfo {
 protected:

@@ -1,7 +1,12 @@
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -mattr=+long-calls \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefix=LONG
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -mattr=+long-calls -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefix=LONG
 
 ; A wide word divide is a b,l into millicode that clobbers only %r1, %r2,
 ; %r25, %r26 and %r29, as gcc's divsi3, so a value live across it stays where

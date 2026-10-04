@@ -13,6 +13,8 @@
 #include "PARISCRegisterBankInfo.h"
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "PARISCRegisterInfo.h"
+#include "PARISCSubtarget.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -87,12 +89,20 @@ bool isFPOpcode(unsigned Opc) {
   case TargetOpcode::G_FSUB:
   case TargetOpcode::G_FMUL:
   case TargetOpcode::G_FDIV:
+  case TargetOpcode::G_STRICT_FADD:
+  case TargetOpcode::G_STRICT_FSUB:
+  case TargetOpcode::G_STRICT_FMUL:
+  case TargetOpcode::G_STRICT_FDIV:
   case TargetOpcode::G_FNEG:
   case TargetOpcode::G_FABS:
   case TargetOpcode::G_FSQRT:
+  case TargetOpcode::G_FMA:
   case TargetOpcode::G_FCONSTANT:
   case TargetOpcode::G_FPEXT:
   case TargetOpcode::G_FPTRUNC:
+  case PARISC::G_PARISC_FCNVXF:
+  case PARISC::G_PARISC_FCNVFXT:
+  case PARISC::G_PARISC_XMPYU:
     return true;
   default:
     return false;
@@ -121,8 +131,10 @@ bool isFPRPhysReg(Register Reg) {
                               PARISC::FPR64RegClass.contains(Reg));
 }
 
+} // end anonymous namespace
+
 // Whether the instruction defining Reg leaves it in a floating-point register.
-bool isFPDef(Register Reg, const MachineRegisterInfo &MRI) {
+bool PARISCGISel::isFPDef(Register Reg, const MachineRegisterInfo &MRI) {
   if (!Reg.isVirtual())
     return isFPRPhysReg(Reg);
   if (const RegisterBank *RB = MRI.getRegBankOrNull(Reg))
@@ -132,19 +144,55 @@ bool isFPDef(Register Reg, const MachineRegisterInfo &MRI) {
     return false;
   if (Def->isCopy())
     return isFPRPhysReg(Def->getOperand(1).getReg());
+  if (Def->getOpcode() == TargetOpcode::G_FREEZE)
+    return isFPDef(Def->getOperand(1).getReg(), MRI);
   return isFPOpcode(Def->getOpcode());
 }
 
 // Whether some instruction using Reg wants it in a floating-point register.
-bool hasFPUse(Register Reg, const MachineRegisterInfo &MRI) {
+// Visited holds the phis and selects already followed, which can form a cycle.
+static bool hasFPUse(Register Reg, const MachineRegisterInfo &MRI,
+                     SmallPtrSetImpl<const MachineInstr *> &Visited) {
   for (const MachineInstr &Use : MRI.use_nodbg_instructions(Reg)) {
-    if (isFPOpcode(Use.getOpcode()))
+    // A compare's answer is an integer, but what it compares is not.
+    if (isFPOpcode(Use.getOpcode()) || Use.getOpcode() == TargetOpcode::G_FCMP)
       return true;
     if (Use.isCopy() && isFPRPhysReg(Use.getOperand(0).getReg()))
+      return true;
+    // A select or a phi only moves the value: it goes where the other values
+    // moved with it come from or where the result goes.
+    unsigned First;
+    if (Use.getOpcode() == TargetOpcode::G_SELECT &&
+        Use.getOperand(1).getReg() != Reg)
+      First = 2;
+    else if (Use.getOpcode() == TargetOpcode::G_PHI ||
+             Use.getOpcode() == TargetOpcode::G_FREEZE)
+      First = 1;
+    else
+      continue;
+    if (!Visited.insert(&Use).second)
+      continue;
+    unsigned Step = Use.getOpcode() == TargetOpcode::G_PHI ? 2 : 1;
+    for (unsigned I = First, E = Use.getNumOperands(); I < E; I += Step) {
+      Register Other = Use.getOperand(I).getReg();
+      if (Other != Reg && PARISCGISel::isFPDef(Other, MRI))
+        return true;
+    }
+    if (hasFPUse(Use.getOperand(0).getReg(), MRI, Visited))
       return true;
   }
   return false;
 }
+
+bool PARISCGISel::hasFPUse(Register Reg, const MachineRegisterInfo &MRI) {
+  SmallPtrSet<const MachineInstr *, 8> Visited;
+  return ::hasFPUse(Reg, MRI, Visited);
+}
+
+namespace {
+
+using PARISCGISel::hasFPUse;
+using PARISCGISel::isFPDef;
 
 // Whether the value a load, store, phi, select or freeze moves belongs in the
 // floating-point registers: whether what produces it or what consumes it works
@@ -154,6 +202,12 @@ bool movesFPValue(const MachineInstr &MI, const MachineRegisterInfo &MRI) {
   auto Reg = [&](unsigned I) { return MI.getOperand(I).getReg(); };
   switch (MI.getOpcode()) {
   case TargetOpcode::G_STORE:
+    // A floating-point store writes the whole register; the byte or halfword
+    // stores the legalizer splits an unaligned float into come from a general
+    // register.
+    if ((*MI.memoperands_begin())->getSizeInBits() !=
+        MRI.getType(Reg(0)).getSizeInBits())
+      return false;
     return isFPDef(Reg(0), MRI);
   case TargetOpcode::G_LOAD:
     return hasFPUse(Reg(0), MRI);
@@ -196,7 +250,7 @@ PARISCRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
 
   // Try the default mapping first: it handles the instructions whose operands
   // already have register classes.
-  if (!isPreISelGenericOpcode(Opc)) {
+  if (!MI.isPreISelOpcode()) {
     const InstructionMapping &Mapping = getInstrMappingImpl(MI);
     if (Mapping.isValid())
       return Mapping;
@@ -208,7 +262,7 @@ PARISCRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
   // Size and bank come from the first typed operand: every generic instruction
   // handled here has operands of a single type.
   unsigned Size = 32;
-  bool IsFP = isFPOpcode(Opc);
+  bool IsFP = isFPOpcode(Opc) || Opc == TargetOpcode::G_FCMP;
   for (const MachineOperand &MO : MI.operands()) {
     if (!MO.isReg() || !MO.getReg())
       continue;
@@ -219,7 +273,9 @@ PARISCRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
     if (Ty.isPointer())
       IsFP = false;
     else if (movesValue(Opc))
-      IsFP = movesFPValue(MI, MRI);
+      // Narrow, a doubleword left whole has no general register to go to.
+      IsFP = (Size == 64 && !MF.getSubtarget<PARISCSubtarget>().isWide()) ||
+             movesFPValue(MI, MRI);
     break;
   }
 
@@ -243,7 +299,10 @@ PARISCRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
   // Otherwise each operand is mapped by its own size: in the wide ABI a
   // pointer is 64 bits wide while the value a load or store moves may be 32,
   // and an extension's source is narrower than its result.  A pointer always
-  // lives in a general register.
+  // lives in a general register.  A merge or unmerge joins the words of a
+  // double, which is in a floating-point register while they are not.
+  bool Words = Opc == TargetOpcode::G_MERGE_VALUES ||
+               Opc == TargetOpcode::G_UNMERGE_VALUES;
   for (unsigned I = 0; I != NumOperands; ++I) {
     const MachineOperand &MO = MI.getOperand(I);
     if (!MO.isReg() || !MO.getReg())
@@ -262,8 +321,14 @@ PARISCRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
       continue;
     }
     bool Wide = Ty.getSizeInBits() == 64;
-    // A select's condition is an integer whatever it chooses between.
-    bool IsCond = Opc == TargetOpcode::G_SELECT && I == 1;
+    if (Words) {
+      OpdsMapping[I] = &ValueMappings[Wide ? FPR64Idx : GPR32Idx];
+      continue;
+    }
+    // A select's condition is an integer whatever it chooses between, and a
+    // floating-point compare's answer is an integer too.
+    bool IsCond = (Opc == TargetOpcode::G_SELECT && I == 1) ||
+                  (Opc == TargetOpcode::G_FCMP && I == 0);
     if (IsFP && !Ty.isPointer() && !IsCond)
       OpdsMapping[I] = &ValueMappings[Wide ? FPR64Idx : FPR32Idx];
     else

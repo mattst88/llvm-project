@@ -1,3 +1,5 @@
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,NARROW
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,WIDE
 
@@ -8,6 +10,8 @@
 ; lower address.
 
 ; CHECK-LABEL:  ldi:
+; NARROW-DAG:     ldw 4(%r26), %r29
+; NARROW-DAG:     ldw 0(%r26), %r28
 ; WIDE:           ldd 0(%r26), %r28
 define i64 @ldi(ptr %p) {
   %v = load i64, ptr %p
@@ -15,6 +19,8 @@ define i64 @ldi(ptr %p) {
 }
 
 ; CHECK-LABEL:  sti:
+; NARROW-DAG:     stw %r24, 4(%r26)
+; NARROW-DAG:     stw %r23, 0(%r26)
 ; WIDE:           std %r25, 0(%r26)
 define void @sti(ptr %p, i64 %v) {
   store i64 %v, ptr %p
@@ -29,6 +35,7 @@ define double @ldf(ptr %p) {
 }
 
 ; CHECK-LABEL:  stf:
+; NARROW:         fstds %fr7, 0(%r26)
 ; WIDE:           fstds %fr5, 0(%r26)
 define void @stf(ptr %p, double %v) {
   store double %v, ptr %p
@@ -37,6 +44,8 @@ define void @stf(ptr %p, double %v) {
 
 ; CHECK-LABEL:  ldf_add:
 ; CHECK:          fldds 0(%r26), [[V:%fr[0-9]+]]
+; NARROW-NEXT:    bv %r0(%r2)
+; NARROW-NEXT:    fadd,dbl [[V]], %fr7, %fr4
 ; WIDE-NEXT:      bve (%r2)
 ; WIDE-NEXT:      fadd,dbl [[V]], %fr5, %fr4
 define double @ldf_add(ptr %p, double %x) {
@@ -47,6 +56,10 @@ define double @ldf_add(ptr %p, double %x) {
 
 ; A double copied through a general register pair is still copied whole.
 ; CHECK-LABEL:  cpyf:
+; NARROW-DAG:     ldw 0(%r26), [[HI:%r[0-9]+]]
+; NARROW-DAG:     ldw 4(%r26), [[LO:%r[0-9]+]]
+; NARROW-DAG:     stw [[HI]], 0(%r25)
+; NARROW-DAG:     stw [[LO]], 4(%r25)
 ; WIDE:           ldd 0(%r26), [[V:%r[0-9]+]]
 ; WIDE:           std [[V]], 0(%r25)
 define void @cpyf(ptr %p, ptr %q) {
@@ -71,6 +84,8 @@ define void @ldf_both(ptr %p, ptr %q, ptr %r) {
 }
 
 ; CHECK-LABEL:  ldi_a4:
+; NARROW-DAG:     ldw 4(%r26), %r29
+; NARROW-DAG:     ldw 0(%r26), %r28
 ; WIDE-DAG:       ldw 0(%r26), [[HI:%r[0-9]+]]
 ; WIDE-DAG:       ldw 4(%r26), [[LO:%r[0-9]+]]
 ; WIDE:           depd,z [[HI]], 31, 32, [[HS:%r[0-9]+]]
@@ -82,6 +97,8 @@ define i64 @ldi_a4(ptr %p) {
 }
 
 ; CHECK-LABEL:  sti_a4:
+; NARROW-DAG:     stw %r24, 4(%r26)
+; NARROW-DAG:     stw %r23, 0(%r26)
 ; WIDE-DAG:       extrd,u %r25, 31, 32, [[HI:%r[0-9]+]]
 ; WIDE-DAG:       stw [[HI]], 0(%r26)
 ; WIDE-DAG:       stw %r25, 4(%r26)

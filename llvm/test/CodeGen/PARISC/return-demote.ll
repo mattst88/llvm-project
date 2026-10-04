@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs < %s | FileCheck %s --check-prefix=NARROW
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s | FileCheck %s --check-prefix=WIDE
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs -global-isel \
+; RUN:   -global-isel-abort=1 < %s | FileCheck %s --check-prefix=NARROW
 
 ; A return value too wide for %r28/%r29 is demoted to a hidden sret pointer,
 ; passed in %r28 as gcc passes a struct-return buffer, so the first real
