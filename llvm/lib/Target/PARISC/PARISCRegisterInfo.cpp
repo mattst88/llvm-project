@@ -58,6 +58,9 @@ BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   Reserved.set(PARISC::R30);
   // r31 is the millicode return pointer.
   Reserved.set(PARISC::R31);
+  for (MCRegister Reg :
+       {PARISC::FR0R, PARISC::FR1R, PARISC::FR2R, PARISC::FR3R})
+    markSuperRegs(Reserved, Reg);
   const TargetFrameLowering *TFI = MF.getSubtarget().getFrameLowering();
   if (TFI->hasFP(MF))
     Reserved.set(PARISC::R3);

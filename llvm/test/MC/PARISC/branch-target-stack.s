@@ -2,6 +2,8 @@
 // RUN: llvm-mc -triple=hppa-unknown-linux-gnu -show-encoding %s | FileCheck %s
 // RUN: llvm-mc -triple=hppa64-unknown-linux-gnu -filetype=obj %s -o - \
 // RUN:   | llvm-objdump -d --no-show-raw-insn - | FileCheck %s --check-prefix=DIS
+// RUN: not llvm-mc -triple=hppa64-unknown-linux-gnu --defsym ERR=1 %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=ERR --implicit-check-not=error:
 
 // mtsarcm, which gcc writes for a wide variable shift, and the PA2.0 branch
 // target stack.  pushbts %r0 is pushnom and popbts 0 is clrbts, the names
@@ -67,9 +69,14 @@
 tgt:
 
 .ifdef ERR
+// ERR: :[[@LINE+1]]:2: error: popbts takes a count from 1 to 511
 	popbts 0
+// ERR: :[[@LINE+1]]:2: error: popbts takes a count from 1 to 511
 	popbts 512
+// ERR: :[[@LINE+1]]:2: error: pushnom takes no operands
 	pushnom %r5
+// ERR: :[[@LINE+1]]:2: error: expected: b,l,push target, %r2
 	b,l,push tgt,%r31
+// ERR: :[[@LINE+1]]:2: error: branch displacement must be in the range [-8388608, 8388604]
 	b,l,push 8388608,%r2
 .endif

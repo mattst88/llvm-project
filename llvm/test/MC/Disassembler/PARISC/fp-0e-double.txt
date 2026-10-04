@@ -1,0 +1,78 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s 2>/dev/null \
+# RUN:   | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s 2>/dev/null \
+# RUN:   | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s 2>&1 \
+# RUN:   >/dev/null | FileCheck %s --check-prefix=ERR
+
+# The double-precision operations in opcode 0x0e, with the format bit (11)
+# set, as qemu decodes them.  GNU as writes them in 0x0c, so the assembler
+# does too, and a word here reassembles to its 0x0c twin.  A half bit
+# (12, 7 or 6), bit 8 or bit 5 set is invalid, as in qemu.
+
+# CHECK: fadd,dbl %fr4, %fr5, %fr3
+0x38 0x85 0x0e 0x03
+# CHECK: fsub,dbl %fr4, %fr5, %fr3
+0x38 0x85 0x2e 0x03
+# CHECK: fmpy,dbl %fr4, %fr5, %fr3
+0x38 0x85 0x4e 0x03
+# CHECK: fdiv,dbl %fr4, %fr5, %fr3
+0x38 0x85 0x6e 0x03
+# CHECK: frem,dbl %fr4, %fr5, %fr3
+0x38 0x85 0x8e 0x03
+# CHECK: fadd,dbl %fr31, %fr31, %fr31
+0x3b 0xff 0x0e 0x1f
+
+# CHECK: fcpy,dbl %fr4, %fr3
+0x38 0x80 0x48 0x03
+# CHECK: fabs,dbl %fr4, %fr3
+0x38 0x80 0x68 0x03
+# CHECK: fsqrt,dbl %fr4, %fr3
+0x38 0x80 0x88 0x03
+# CHECK: frnd,dbl %fr4, %fr3
+0x38 0x80 0xa8 0x03
+# CHECK: fneg,dbl %fr4, %fr3
+0x38 0x80 0xc8 0x03
+# CHECK: fnegabs,dbl %fr4, %fr3
+0x38 0x80 0xe8 0x03
+
+# CHECK: fcmp,dbl,= %fr4, %fr5
+0x38 0x85 0x0c 0x04
+# CHECK: fcmp,dbl,?>= %fr4, %fr5
+0x38 0x85 0x0c 0x16
+# CHECK: fcmp,dbl,= %fr4, %fr5, 0
+0x38 0x85 0x2c 0x04
+# CHECK: fcmp,dbl,?= %fr23, %fr15, 4
+0x3a 0xef 0xac 0x06
+
+# CHECK: fcnvxf,dbl,dbl %fr4, %fr3
+0x38 0x80 0xaa 0x03
+# CHECK: fcnvfx,dbl,dbl %fr4, %fr3
+0x38 0x81 0x2a 0x03
+# CHECK: fcnvfxt,dbl,dbl %fr4, %fr3
+0x38 0x81 0xaa 0x03
+# CHECK: fcnv,udw,dbl %fr4, %fr3
+0x38 0x82 0xaa 0x03
+# CHECK: fcnv,dbl,udw %fr4, %fr3
+0x38 0x83 0x2a 0x03
+# CHECK: fcnv,t,dbl,udw %fr4, %fr3
+0x38 0x83 0xaa 0x03
+
+0x38 0x85 0x1e 0x03
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x38 0x85 0x0e 0x83
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x38 0x85 0x0e 0x43
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x38 0x85 0x0f 0x03
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x38 0x85 0x0e 0x23
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x38 0x80 0x68 0x83
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x38 0x80 0xaa 0x43
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x38 0x85 0x1c 0x04
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x38 0x85 0x2c 0x84
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding

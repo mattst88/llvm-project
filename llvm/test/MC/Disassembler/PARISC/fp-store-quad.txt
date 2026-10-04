@@ -1,0 +1,10 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s 2>&1 | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s 2>&1 | FileCheck %s
+
+# The quad stores decode as MC/PARISC/fp-store-quad.s shows.  Opcode 0x0f
+# has no loads, and the stores no cache hint.  (A short store's bit 13
+# without bit 5 is in short-ignored-bit13.txt.)
+0x3c 0x6a 0x10 0x04
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x3c 0x6a 0x16 0x04
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding

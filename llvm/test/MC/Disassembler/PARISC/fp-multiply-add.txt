@@ -1,0 +1,29 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s | FileCheck %s
+
+# The multiply-adds as GNU as encodes them.  GNU objdump drops the half from
+# fmpyadd and fmpysub's single-precision fields; the right half is bit 4.
+
+# CHECK: fmpyfadd,dbl %fr4, %fr5, %fr6, %fr7
+0xb8 0x85 0x2c 0x07
+# CHECK: fmpyfadd,dbl %fr31, %fr31, %fr31, %fr31
+0xbb 0xff 0xee 0x1f
+# CHECK: fmpynfadd,dbl %fr1, %fr2, %fr3, %fr4
+0xb8 0x22 0x0e 0x24
+# CHECK: fmpyfadd,sgl %fr4L, %fr5R, %fr6L, %fr7R
+0xb8 0x85 0x34 0x47
+# CHECK: fmpynfadd,sgl %fr4R, %fr5L, %fr6R, %fr7L
+0xb8 0x85 0x25 0xa7
+# CHECK: fmpyfadd,sgl %fr31R, %fr31R, %fr31R, %fr31R
+0xbb 0xff 0xf7 0xdf
+# CHECK: fmpyfadd,sgl %fr4L, %fr5L, %fr6L, %fr7L
+0xb8 0x85 0x24 0x07
+# CHECK: fmpyadd,dbl %fr4, %fr5, %fr6, %fr7, %fr8
+0x18 0x85 0x41 0xc6
+# CHECK: fmpysub,dbl %fr16, %fr1, %fr2, %fr3, %fr31
+0x9a 0x01 0xf8 0xc2
+# CHECK: fmpyadd,sgl %fr16L, %fr17L, %fr18L, %fr19L, %fr20L
+0x18 0x01 0x20 0xe2
+# CHECK: fmpysub,sgl %fr16R, %fr17R, %fr18R, %fr19R, %fr20R
+0x9a 0x11 0xa4 0xf2
+# CHECK: fmpysub,sgl %fr31L, %fr30R, %fr29L, %fr28R, %fr27L
+0x99 0xfe 0x5f 0x2d

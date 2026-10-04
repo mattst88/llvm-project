@@ -120,6 +120,23 @@ void PARISCInstPrinter::printOperand(const MCInst *MI, int OpNum,
 // A PC-relative target.  A number is a byte displacement from the branch plus
 // 8: objdump prints the address it reaches, and otherwise it prints as the
 // assembler reads it.
+// fcmp's conditions, in the order of the field, as GNU as names them.
+void PARISCInstPrinter::printFCmpCond(const MCInst *MI, int OpNum,
+                                      raw_ostream &O) {
+  static const char *const Names[32] = {
+      "false?", "false", "?",  "!<=>", "=",   "=t",  "?=",    "!<>",
+      "!?>=",   "<",     "?<", "!>=",  "!?>", "<=",  "?<=",   "!>",
+      "!?<=",   ">",     "?>", "!<=",  "!?<", ">=",  "?>=",   "!<",
+      "!?=",    "<>",    "!=", "!=t",  "!?",  "<=>", "true?", "true"};
+  O << Names[MI->getOperand(OpNum).getImm() & 31];
+}
+
+// The compare-queue bit is held as its field, one more than the c written.
+void PARISCInstPrinter::printFCmpQueue(const MCInst *MI, int OpNum,
+                                       raw_ostream &O) {
+  O << MI->getOperand(OpNum).getImm() - 1;
+}
+
 void PARISCInstPrinter::printBranchTarget(const MCInst *MI, uint64_t Address,
                                           int OpNum, raw_ostream &O) {
   const MCOperand &MO = MI->getOperand(OpNum);
@@ -427,8 +444,8 @@ void PARISCInstPrinter::printIndexedLoadOp(const MCInst *MI, int OpNum,
                                         "ldda", "ldcd", "ldwax", "ldcwx"};
   O << Widths[(Ext >> 6) & 7];
   if ((Ext >> 13) & 1)
-    O << ",s";
-  if ((Ext >> 5) & 1)
+    O << ((Ext >> 5) & 1 ? ",sm" : ",s");
+  else if ((Ext >> 5) & 1)
     O << ",m";
   printCacheHint(Ext, /*Store=*/false, O);
 }
@@ -446,6 +463,17 @@ void PARISCInstPrinter::printFPModify(const MCInst *MI, int OpNum,
   int64_t M = MI->getOperand(OpNum).getImm();
   if (M & 2)
     O << (M & 1 ? ",mb" : ",ma");
+  printCacheHint((M & 0xc) << 8, MII.get(MI->getOpcode()).mayStore(), O);
+}
+
+// The completers of an indexed FP load or store with a cache hint: bit 0 of
+// the operand scales the index, bit 1 modifies the base, bits 3-2 the hint.
+void PARISCInstPrinter::printFPIdxModify(const MCInst *MI, int OpNum,
+                                         raw_ostream &O) {
+  int64_t M = MI->getOperand(OpNum).getImm();
+  static const char *const Forms[] = {"", ",s", ",m", ",sm"};
+  O << Forms[M & 3];
+  printCacheHint((M & 0xc) << 8, MII.get(MI->getOpcode()).mayStore(), O);
 }
 
 void PARISCInstPrinter::printSpaceReg(const MCInst *MI, int OpNum,

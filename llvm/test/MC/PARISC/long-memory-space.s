@@ -1,5 +1,7 @@
 // RUN: llvm-mc -triple=hppa-unknown-linux-gnu --show-encoding %s \
 // RUN:   | FileCheck %s
+// RUN: llvm-mc -triple=hppa-unknown-linux-gnu -filetype=obj %s \
+// RUN:   | llvm-objdump -d --no-show-raw-insn - | FileCheck --check-prefix=DIS %s
 
 // A long load or store at off(sr,base) keeps the space register in [15:14],
 // above the 14-bit displacement.  A displacement that fits in five bits takes
@@ -48,3 +50,16 @@
 // CHECK: std %r5, 800(%sr2,%r3)
 // CHECK-SAME: encoding: [0x70,0x65,0x86,0x40]
 
+// DIS: 0: ldw 6400(%sr1,%r3), %r5
+// DIS: 4: ldh -100(%sr2,%r4), %r6
+// DIS: 8: ldb 16(%sr3,%r7), %r8
+// DIS: c: stw %r1, 6400(%sr1,%r3)
+// DIS: 10: sth %r1, -8192(%sr2,%r3)
+// DIS: 14: stb %r1, 8191(%sr3,%r3)
+// DIS: 18: ldw 6400(%r3), %r5
+// DIS: 1c: ldw 15(%sr1,%r3), %r5
+// DIS: 20: ldw -17(%sr1,%r3), %r5
+// DIS: 24: ldo 8191(%r3), %r4
+// DIS: 28: ldo -8192(%r0), %r4
+// DIS: 2c: ldd 800(%sr1,%r3), %r5
+// DIS: 30: std %r5, 800(%sr2,%r3)

@@ -16,6 +16,7 @@
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCParser/AsmLexer.h"
 #include "llvm/MC/MCParser/MCAsmParser.h"
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
@@ -27,6 +28,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/raw_ostream.h"
+#include <optional>
 
 using namespace llvm;
 
@@ -255,6 +257,10 @@ class PARISCAsmParser : public MCTargetAsmParser {
 
   // Deposit ,z (zero-fill) completer, captured while building the mnemonic.
   bool DepZero = false;
+
+  // Whether an FP load or store was spelled without its "s", which lets a
+  // displacement too wide for the short form pick the long one.
+  bool FPMemAnyForm = false;
 
   // movb/movib condition (3-bit field) and nullify, captured while building the
   // mnemonic.  -1 = none.
@@ -566,7 +572,17 @@ private:
   bool getMemBase(const OperandVector &Ops, unsigned Idx, MCRegister &Reg);
 
   void addImmOp(MCInst &Inst, const MCExpr *E);
+  bool validateImmediates(const MCInst &Inst, SMLoc IDLoc);
+  bool fixFPRegisters(MCInst &Inst, SMLoc IDLoc);
   bool applyCacheHint(MCInst &Inst, SMLoc IDLoc);
+  std::optional<bool> applyFPCacheHint(MCInst &Inst);
+  // Whether an FP load or store needs PA 2.0's 14-bit displacement form: one
+  // that does not fit in five bits, or a symbol, which only the long form can
+  // relocate.
+  bool needsLongFPForm(const MCExpr *Off) const {
+    int64_t D;
+    return FPMemAnyForm && !(Off->evaluateAsAbsolute(D) && isInt<5>(D));
+  }
 };
 
 } // end anonymous namespace
@@ -587,6 +603,36 @@ static MCRegister gprByNum(unsigned N) {
       PARISC::R30, PARISC::R31,
   };
   return RegTable[N];
+}
+
+// A register-indexed address: x(b), x(sr,b), or GNU as's plain number for
+// the index register, so 5(%r3) is %r5(%r3) and 0(%r3) is %r0(%r3).  SR is -1
+// when no space register is named.
+static bool getIndexedAddress(const PARISCOperand &Op, MCRegister &X, int &SR,
+                              MCRegister &Base) {
+  const MCExpr *Off;
+  if (Op.isMemIndex()) {
+    X = Op.getMemIdxIndex();
+    SR = Op.getMemIdxSR();
+    Base = Op.getMemIdxBase();
+    return true;
+  }
+  if (Op.isMemSR()) {
+    Off = Op.getMemSROff();
+    SR = (int)Op.getMemSRNum();
+    Base = Op.getMemSRBase();
+  } else if (Op.isMem()) {
+    Off = Op.getMemOff();
+    SR = -1;
+    Base = Op.getMemBase();
+  } else {
+    return false;
+  }
+  auto *CE = dyn_cast<MCConstantExpr>(Off);
+  if (!CE || CE->getValue() < 0 || CE->getValue() > 31)
+    return false;
+  X = gprByNum(CE->getValue());
+  return true;
 }
 
 bool PARISCAsmParser::matchGPRByName(StringRef Name, MCRegister &Reg) {
@@ -650,8 +696,9 @@ bool PARISCAsmParser::matchFPRByName(StringRef Name, MCRegister &Reg) {
   if (!Name.starts_with("fr"))
     return false;
   StringRef Rest = Name.drop_front(2);
-  bool IsLeft = Rest.ends_with("L");
-  if (IsLeft)
+  bool IsLeft = Rest.ends_with("l");
+  bool IsRight = Rest.ends_with("r");
+  if (IsLeft || IsRight)
     Rest = Rest.drop_back(1);
   unsigned N;
   if (Rest.getAsInteger(10, N) || N > 31)
@@ -674,7 +721,16 @@ bool PARISCAsmParser::matchFPRByName(StringRef Name, MCRegister &Reg) {
       PARISC::FR25L, PARISC::FR26L, PARISC::FR27L, PARISC::FR28L, PARISC::FR29L,
       PARISC::FR30L, PARISC::FR31L,
   };
-  Reg = IsLeft ? FR32Table[N] : FR64Table[N];
+  static const MCRegister FR32RTable[32] = {
+      PARISC::FR0R,  PARISC::FR1R,  PARISC::FR2R,  PARISC::FR3R,  PARISC::FR4R,
+      PARISC::FR5R,  PARISC::FR6R,  PARISC::FR7R,  PARISC::FR8R,  PARISC::FR9R,
+      PARISC::FR10R, PARISC::FR11R, PARISC::FR12R, PARISC::FR13R, PARISC::FR14R,
+      PARISC::FR15R, PARISC::FR16R, PARISC::FR17R, PARISC::FR18R, PARISC::FR19R,
+      PARISC::FR20R, PARISC::FR21R, PARISC::FR22R, PARISC::FR23R, PARISC::FR24R,
+      PARISC::FR25R, PARISC::FR26R, PARISC::FR27R, PARISC::FR28R, PARISC::FR29R,
+      PARISC::FR30R, PARISC::FR31R,
+  };
+  Reg = IsLeft ? FR32Table[N] : IsRight ? FR32RTable[N] : FR64Table[N];
   return true;
 }
 
@@ -716,11 +772,19 @@ void PARISCAsmParser::addImmOp(MCInst &Inst, const MCExpr *E) {
 // The encoder keeps only as many bits as a field holds, so a value too big for
 // it would silently become another one.  Check every immediate against its
 // operand's field, the way GNU as does.
+// An FP register operand may be spelled %frN or %frNL whichever width the
+// instruction takes, as GNU as allows; name the register the operand's class
+// holds, and refuse anything that is not an FP register.  The word loads and
+// stores reaching here all have a bit for the half, so they take %frNR too.
 // Put the cache hint in bits 11:10 of a short or indexed load or store's
 // sub-opcode operand.  A load takes ",sl" (2), ldcw/ldcd ",co" (1), and a store
 // ",bc" (1) or ",sl" (2).
 bool PARISCAsmParser::applyCacheHint(MCInst &Inst, SMLoc IDLoc) {
   unsigned Opc = Inst.getOpcode();
+  if (std::optional<bool> R = applyFPCacheHint(Inst))
+    return *R ? Error(IDLoc,
+                      Twine("this instruction does not take ,") + CacheHint)
+              : false;
   if (Opc != PARISC::LOAD_SHORT && Opc != PARISC::STORE_SHORT &&
       Opc != PARISC::LOAD_INDEXED)
     return Error(IDLoc, "a cache hint needs the short or indexed form, with a "
@@ -742,6 +806,237 @@ bool PARISCAsmParser::applyCacheHint(MCInst &Inst, SMLoc IDLoc) {
   return false;
 }
 
+// Only the carriers name an FP load or store's hint: FLDWS_SR and the rest
+// for the short forms, FLDWX_H and the rest for the indexed ones.  Move a
+// short or indexed form to its carrier with the hint in bits 3:2 of the
+// completer operand, and say whether the hint is refused; say nothing for an
+// instruction that is not one of those forms.
+std::optional<bool> PARISCAsmParser::applyFPCacheHint(MCInst &Inst) {
+  // The carrier of each, and its completer bits: the short forms' modify and
+  // before, the indexed forms' scale and modify.
+  static const unsigned Forms[][3] = {{PARISC::FLDWS, PARISC::FLDWS_SR, 0},
+                                      {PARISC::FLDW_MA, PARISC::FLDWS_SR, 2},
+                                      {PARISC::FLDW_MB, PARISC::FLDWS_SR, 3},
+                                      {PARISC::FLDDS, PARISC::FLDDS_SR, 0},
+                                      {PARISC::FLDD_MA, PARISC::FLDDS_SR, 2},
+                                      {PARISC::FLDD_MB, PARISC::FLDDS_SR, 3},
+                                      {PARISC::FSTWS, PARISC::FSTWS_SR, 0},
+                                      {PARISC::FSTW_MA, PARISC::FSTWS_SR, 2},
+                                      {PARISC::FSTW_MB, PARISC::FSTWS_SR, 3},
+                                      {PARISC::FSTDS, PARISC::FSTDS_SR, 0},
+                                      {PARISC::FSTD_MA, PARISC::FSTDS_SR, 2},
+                                      {PARISC::FSTD_MB, PARISC::FSTDS_SR, 3},
+                                      {PARISC::FLDWS_SR, PARISC::FLDWS_SR, 0},
+                                      {PARISC::FLDDS_SR, PARISC::FLDDS_SR, 0},
+                                      {PARISC::FSTWS_SR, PARISC::FSTWS_SR, 0},
+                                      {PARISC::FSTDS_SR, PARISC::FSTDS_SR, 0},
+                                      {PARISC::FLDWX, PARISC::FLDWX_H, 0},
+                                      {PARISC::FLDWX_S, PARISC::FLDWX_H, 1},
+                                      {PARISC::FLDWX_M, PARISC::FLDWX_H, 2},
+                                      {PARISC::FLDWX_SM, PARISC::FLDWX_H, 3},
+                                      {PARISC::FLDDX, PARISC::FLDDX_H, 0},
+                                      {PARISC::FLDDX_S, PARISC::FLDDX_H, 1},
+                                      {PARISC::FLDDX_M, PARISC::FLDDX_H, 2},
+                                      {PARISC::FLDDX_SM, PARISC::FLDDX_H, 3},
+                                      {PARISC::FSTWX, PARISC::FSTWX_H, 0},
+                                      {PARISC::FSTWX_S, PARISC::FSTWX_H, 1},
+                                      {PARISC::FSTWX_M, PARISC::FSTWX_H, 2},
+                                      {PARISC::FSTWX_SM, PARISC::FSTWX_H, 3},
+                                      {PARISC::FSTDX, PARISC::FSTDX_H, 0},
+                                      {PARISC::FSTDX_S, PARISC::FSTDX_H, 1},
+                                      {PARISC::FSTDX_M, PARISC::FSTDX_H, 2},
+                                      {PARISC::FSTDX_SM, PARISC::FSTDX_H, 3}};
+  unsigned Opc = Inst.getOpcode();
+  const unsigned *F = nullptr;
+  for (const auto &Form : Forms)
+    if (Form[0] == Opc)
+      F = Form;
+  if (!F)
+    return std::nullopt;
+  bool Store = MII.get(F[1]).mayStore();
+  unsigned Hint = CacheHint == "sl" ? 2 : Store && CacheHint == "bc" ? 1 : 0;
+  if (!Hint)
+    return true;
+  unsigned M = F[2] | Hint << 2;
+  if (Opc == F[1]) {
+    // A carrier already, with its modify.
+    MCOperand &MO = Inst.getOperand(Inst.getNumOperands() - 1);
+    MO.setImm(MO.getImm() | M);
+  } else if (F[1] == PARISC::FLDWS_SR || F[1] == PARISC::FLDDS_SR ||
+             F[1] == PARISC::FSTWS_SR || F[1] == PARISC::FSTDS_SR) {
+    // fr, base, off: the carrier puts no space register before the base.
+    MCInst C;
+    C.setOpcode(F[1]);
+    C.addOperand(Inst.getOperand(0));
+    C.addOperand(MCOperand::createImm(-1));
+    C.addOperand(Inst.getOperand(1));
+    C.addOperand(Inst.getOperand(2));
+    C.addOperand(MCOperand::createImm(M));
+    Inst = C;
+  } else {
+    Inst.setOpcode(F[1]);
+    Inst.addOperand(MCOperand::createImm(M));
+  }
+  return false;
+}
+
+bool PARISCAsmParser::fixFPRegisters(MCInst &Inst, SMLoc IDLoc) {
+  const MCInstrDesc &Desc = MII.get(Inst.getOpcode());
+  const MCRegisterInfo *MRI = getContext().getRegisterInfo();
+  const MCRegisterClass &FPR32 = MRI->getRegClass(PARISC::FPR32LRRegClassID);
+  const MCRegisterClass &FPR64 = MRI->getRegClass(PARISC::FPR64RegClassID);
+  const MCRegisterClass &GPR = MRI->getRegClass(PARISC::GPRCRegClassID);
+  unsigned N = std::min<unsigned>(Inst.getNumOperands(), Desc.getNumOperands());
+  for (unsigned I = 0; I != N; ++I) {
+    MCOperand &MO = Inst.getOperand(I);
+    if (!MO.isReg())
+      continue;
+    MCRegister R = MO.getReg();
+    int16_t RC = Desc.operands()[I].RegClass;
+    // An FP register where a general one belongs would otherwise encode as
+    // the general register its number happens to share.
+    if (RC == PARISC::GPRCRegClassID || RC == PARISC::GPRC64RegClassID) {
+      if (!GPR.contains(R))
+        return Error(IDLoc, "expected a general register");
+      continue;
+    }
+    if (RC == PARISC::FPR32RegClassID) {
+      if (FPR64.contains(R))
+        R = MRI->getSubReg(R, FPSub);
+      if (!FPR32.contains(R))
+        return Error(IDLoc, "expected an FP register");
+    } else if (RC == PARISC::FPR64RegClassID) {
+      if (FPR32.contains(R))
+        R = MRI->getMatchingSuperReg(R, FPSub, &FPR64);
+      if (!FPR64.contains(R))
+        return Error(IDLoc, "expected an FP register");
+    } else {
+      continue;
+    }
+    MO.setReg(R);
+  }
+  return false;
+}
+
+bool PARISCAsmParser::validateImmediates(const MCInst &Inst, SMLoc IDLoc) {
+  const MCInstrDesc &Desc = MII.get(Inst.getOpcode());
+  unsigned N = std::min<unsigned>(Inst.getNumOperands(), Desc.getNumOperands());
+  for (unsigned I = 0; I != N; ++I) {
+    const MCOperand &MO = Inst.getOperand(I);
+    // No relocation reaches these fields, as none reaches them in GNU as.
+    if (MO.isExpr()) {
+      switch (Desc.operands()[I].OperandType) {
+      case PARISCOp::OPERAND_SIMM5:
+      case PARISCOp::OPERAND_SIMM11:
+      case PARISCOp::OPERAND_LEN32:
+      case PARISCOp::OPERAND_POS32:
+      case PARISCOp::OPERAND_LEN64:
+      case PARISCOp::OPERAND_POS64:
+        return Error(IDLoc, "this field takes only a constant");
+      }
+      continue;
+    }
+    if (!MO.isImm())
+      continue;
+    int64_t Lo, Hi;
+    switch (Desc.operands()[I].OperandType) {
+    case PARISCOp::OPERAND_SIMM5:
+      Lo = -16, Hi = 15;
+      break;
+    case PARISCOp::OPERAND_SIMM11:
+      Lo = -1024, Hi = 1023;
+      break;
+    case PARISCOp::OPERAND_SIMM14:
+      Lo = -8192, Hi = 8191;
+      break;
+    case PARISCOp::OPERAND_LEN32:
+      Lo = 1, Hi = 32;
+      break;
+    case PARISCOp::OPERAND_POS32:
+      Lo = 0, Hi = 31;
+      break;
+    case PARISCOp::OPERAND_LEN64:
+      Lo = 1, Hi = 64;
+      break;
+    case PARISCOp::OPERAND_POS64:
+      Lo = 0, Hi = 63;
+      break;
+    case PARISCOp::OPERAND_SIMM14_D8:
+      // The low three bits of the field say something else.
+      if (MO.getImm() % 8)
+        return Error(IDLoc, "displacement must be a multiple of 8");
+      Lo = -8192, Hi = 8184;
+      break;
+    case PARISCOp::OPERAND_SIMM14_D4:
+      if (MO.getImm() % 4)
+        return Error(IDLoc, "displacement must be a multiple of 4");
+      Lo = -8192, Hi = 8188;
+      break;
+    // Wide mode spends the space-register field on the displacement.
+    case PARISCOp::OPERAND_DISP16:
+      if (isWide())
+        Lo = -32768, Hi = 32767;
+      else
+        Lo = -8192, Hi = 8191;
+      break;
+    case PARISCOp::OPERAND_DISP16_D4:
+      if (MO.getImm() % 4)
+        return Error(IDLoc, "displacement must be a multiple of 4");
+      if (isWide())
+        Lo = -32768, Hi = 32764;
+      else
+        Lo = -8192, Hi = 8188;
+      break;
+    case PARISCOp::OPERAND_DISP16_D8:
+      if (MO.getImm() % 8)
+        return Error(IDLoc, "displacement must be a multiple of 8");
+      if (isWide())
+        Lo = -32768, Hi = 32760;
+      else
+        Lo = -8192, Hi = 8184;
+      break;
+    case MCOI::OPERAND_PCREL: {
+      // A byte displacement from the branch plus 8, held in words.
+      if (MO.getImm() % 4)
+        return Error(IDLoc, "branch displacement must be a multiple of 4");
+      unsigned Bits;
+      switch (Inst.getOpcode()) {
+      case PARISC::BL22:
+      case PARISC::BL22_N:
+      case PARISC::BL22_PUSH:
+      case PARISC::BL22_PUSH_N:
+        Bits = 22;
+        break;
+      case PARISC::BRANCH:
+      case PARISC::BRANCH_NN:
+      case PARISC::BL:
+      case PARISC::BL_MILLICODE:
+      case PARISC::TAIL_CALL_DIRECT:
+      case PARISC::BL_LINK:
+      case PARISC::BL_LINK_N:
+      case PARISC::GATE:
+      case PARISC::GATE_N:
+        Bits = 17;
+        break;
+      default:
+        Bits = 12;
+        break;
+      }
+      Lo = -(INT64_C(1) << (Bits + 1)), Hi = (INT64_C(1) << (Bits + 1)) - 4;
+      if (MO.getImm() < Lo || MO.getImm() > Hi)
+        return Error(IDLoc, "branch displacement must be in the range [" +
+                                Twine(Lo) + ", " + Twine(Hi) + "]");
+      continue;
+    }
+    default:
+      continue;
+    }
+    if (MO.getImm() < Lo || MO.getImm() > Hi)
+      return Error(IDLoc, "immediate must be an integer in the range [" +
+                              Twine(Lo) + ", " + Twine(Hi) + "]");
+  }
+  return false;
+}
 
 // Map a field selector, plus the magic TLS or PIC symbol that may follow the
 // symbol it selects from, to the relocation the expression carries.  Returns 0
@@ -1138,6 +1433,7 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
   AluCond = -1;
   AluWide = false;
   DepZero = false;
+  FPMemAnyForm = false;
   MovbCond = -1;
   MovbNullify = false;
   CacheHint = StringRef();
@@ -1145,8 +1441,10 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
   // fstd/fldd/fstw/fldw are the (short-displacement) spelling of the
   // fstds/fldds/fstws/fldws forms the parser already handles.
   if (MnemonicBuf == "fstd" || MnemonicBuf == "fldd" || MnemonicBuf == "fstw" ||
-      MnemonicBuf == "fldw")
+      MnemonicBuf == "fldw") {
     MnemonicBuf += "s";
+    FPMemAnyForm = true;
+  }
 
   // Extract completers: an optional signedness (extrw,u / extrw,s) followed by
   // an optional condition (extru,<).  The 3-bit condition code goes in
@@ -1450,6 +1748,38 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
   if (Bvb)
     MnemonicBuf.insert(MnemonicBuf.begin() + 1, 'v');
 
+  // Floating-point completers: the format (fadd,dbl; fcnvff,sgl,dbl) and
+  // fcmp's condition (fcmp,dbl,!<=).  The tables spell every combination as a
+  // mnemonic of its own, so fold the completers into the mnemonic.  A format
+  // is an identifier; a condition is one or more operator tokens (!<=, <>,
+  // ?).  Either runs to the next comma or to the first operand, a register.
+  // The '!' of a negated condition is also the statement separator, which the
+  // lexer has already turned into an end of statement; take it back.
+  auto IsNot = [&] {
+    return getLexer().is(AsmToken::EndOfStatement) &&
+           getLexer().getTok().getString() == "!" &&
+           StringRef(MnemonicBuf).starts_with("fcmp");
+  };
+  if (is_contained({"fadd",    "fsub",     "fmpy",      "fdiv",    "frem",
+                    "fcpy",    "fabs",     "fsqrt",     "frnd",    "fneg",
+                    "fnegabs", "fcmp",     "fcnvff",    "fcnvxf",  "fcnvfx",
+                    "fcnvfxt", "fmpyfadd", "fmpynfadd", "fmpyadd", "fmpysub"},
+                   StringRef(MnemonicBuf))) {
+    while (getLexer().is(AsmToken::Comma)) {
+      getParser().Lex(); // eat ','
+      size_t Len = MnemonicBuf.size();
+      MnemonicBuf += ',';
+      while (IsNot() || (!getLexer().is(AsmToken::Comma) &&
+                         !getLexer().is(AsmToken::Percent) &&
+                         !getLexer().is(AsmToken::EndOfStatement))) {
+        MnemonicBuf += getLexer().getTok().getString().lower();
+        getParser().Lex();
+      }
+      if (MnemonicBuf.size() == Len + 1)
+        return Error(getLexer().getLoc(), "expected completer after ','");
+    }
+  }
+
   // ",o" orders the access.  It is ",ma" by a displacement of 0, which GNU as
   // writes for it and objdump prints it for, so it is taken as that; the
   // displacement is checked once the operands are in.
@@ -1536,9 +1866,10 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
         MnemonicBuf = "gate,n";
       }
     }
-    // "fstds,ma", "fldds,ma", "fstws,ma", "fldws,ma"
+    // "fstds,ma", "fldds,ma", "fstws,ma", "fldws,ma", "fstqs,ma"
     else if ((MnemonicBuf == "fstds" || MnemonicBuf == "fldds" ||
-              MnemonicBuf == "fstws" || MnemonicBuf == "fldws") &&
+              MnemonicBuf == "fstws" || MnemonicBuf == "fldws" ||
+              MnemonicBuf == "fstqs") &&
              NextKind == AsmToken::Identifier &&
              (NextStr == "ma" || NextStr == "mb")) {
       getParser().Lex(); // eat ','
@@ -1596,26 +1927,40 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
         MnemonicBuf += ",m";
       }
     }
-    // Indexed loads "...,s" (shift) / "...,m" (modify).
+    // Indexed loads and stores "...,s" (shift), "...,m" (modify) and both,
+    // "...,sm", which GNU as also takes as "...,s,m".
     else if ((MnemonicBuf == "ldwx" || MnemonicBuf == "ldbx" ||
               MnemonicBuf == "lddx" || MnemonicBuf == "ldhx" ||
-              MnemonicBuf == "ldwax") &&
+              MnemonicBuf == "ldwax" || MnemonicBuf == "ldcwx" ||
               MnemonicBuf == "ldwa" || MnemonicBuf == "ldcw" ||
               MnemonicBuf == "ldda" || MnemonicBuf == "ldcd" ||
+              MnemonicBuf == "fldwx" || MnemonicBuf == "flddx" ||
+              MnemonicBuf == "fstwx" || MnemonicBuf == "fstdx" ||
+              MnemonicBuf == "fstqx") &&
              NextKind == AsmToken::Identifier &&
-             (NextStr == "s" || NextStr == "m")) {
+             (NextStr == "s" || NextStr == "m" || NextStr == "sm")) {
       getParser().Lex(); // eat ','
-      StringRef Mod = getLexer().getTok().getString();
-      getParser().Lex(); // eat 's'/'m'
+      std::string Mod = getLexer().getTok().getString().str();
+      getParser().Lex(); // eat 's'/'m'/'sm'
+      if (Mod == "s" && getLexer().is(AsmToken::Comma) &&
+          getLexer().peekTok().is(AsmToken::Identifier) &&
+          getLexer().peekTok().getString() == "m") {
+        getParser().Lex(); // eat ','
+        getParser().Lex(); // eat 'm'
+        Mod = "sm";
+      }
       MnemonicBuf += ",";
       MnemonicBuf += Mod;
     }
     // "ldw,s" / "ldb,m" / "ldd,sm" are the indexed loads (ldwx,s etc.),
     // which PA 2.0 spells without the x and GNU as prints that way.
+    // The FP loads and stores are the same, fldw,s for fldwx,s.
     else if ((MnemonicBuf == "ldw" || MnemonicBuf == "ldb" ||
-              MnemonicBuf == "ldh" || MnemonicBuf == "ldd") &&
+              MnemonicBuf == "ldh" || MnemonicBuf == "ldd" || FPMemAnyForm) &&
              NextKind == AsmToken::Identifier &&
              (NextStr == "s" || NextStr == "m" || NextStr == "sm")) {
+      if (FPMemAnyForm)
+        MnemonicBuf.pop_back(); // the "s" of fldws
       getParser().Lex(); // eat ','
       std::string Mod = getLexer().getTok().getString().str();
       getParser().Lex(); // eat the completer
@@ -1803,6 +2148,8 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
                     "stwas", "stda"},
                    true)
             .Cases({"stby", "stbys", "stdby", "stdbys"}, true)
+            .Cases({"fldws", "fldds", "fstws", "fstds"}, true)
+            .Cases({"fldwx", "flddx", "fstwx", "fstdx"}, true)
             .Default(false);
     if (Mem && (Hint == "sl" || Hint == "bc" || Hint == "co")) {
       getParser().Lex(); // eat ','
@@ -2000,6 +2347,8 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   auto emit = [&](MCInst &I) {
     if (!CacheHint.empty() && applyCacheHint(I, IDLoc))
       return true;
+    if (validateImmediates(I, IDLoc) || fixFPRegisters(I, IDLoc))
+      return true;
     I.setLoc(IDLoc);
     Out.emitInstruction(I, getSTI());
     return false;
@@ -2015,7 +2364,8 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
 
   MCInst Inst;
 
-  // Without a completer the same spellings take a register index too.
+  // Without a completer the same spellings take a register index too, fldw
+  // and the rest having been read as fldws.
   std::string IndexedName;
   if ((Mnemonic == "ldb" || Mnemonic == "ldh" || Mnemonic == "ldw" ||
        Mnemonic == "ldd") &&
@@ -2023,6 +2373,13 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       static_cast<PARISCOperand &>(*Operands[1]).isMemIndex()) {
     IndexedName = (Mnemonic + "x").str();
     Mnemonic = IndexedName;
+  } else if (FPMemAnyForm && Mnemonic.size() == 5) {
+    unsigned AddrOp = Mnemonic.starts_with("fst") ? 2 : 1;
+    if (Operands.size() > AddrOp &&
+        static_cast<PARISCOperand &>(*Operands[AddrOp]).isMemIndex()) {
+      IndexedName = (Mnemonic.drop_back() + "x").str();
+      Mnemonic = IndexedName;
+    }
   }
 
   // The carry, borrow and trap completers each name a sub-opcode of their own;
@@ -2162,14 +2519,66 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
         // 14-bit ldwm/stwm encoding, as GNU as does, when its sign says the
         // same as the completer (>= 0 for ,ma, < 0 for ,mb), and PA 2.0's
         // form, which reads the sign the other way, when it does not.
+        // A word naming a space register takes the long form with it in
+        // [15:14] whenever the short form will not do.
+        auto &WMem = static_cast<PARISCOperand &>(*Operands[IsLoad ? 1 : 2]);
+        int64_t WD;
+        MCRegister WR;
+        if (Sz == 3 && WMem.isMemSR() &&
+            WMem.getMemSROff()->evaluateAsAbsolute(WD) && !isInt<5>(WD) &&
+            getRegOp(Operands, IsLoad ? 2 : 1, WR)) {
+          unsigned Opc =
+              IsLoad ? (Pre ? PARISC::LDD_MB_LONG : PARISC::LDD_MA_LONG)
+                     : (Pre ? PARISC::STD_MB_LONG : PARISC::STD_MA_LONG);
+          unsigned OpcSR = IsLoad
+                               ? (Pre ? PARISC::LDD_MB_SR : PARISC::LDD_MA_SR)
+                               : (Pre ? PARISC::STD_MB_SR : PARISC::STD_MA_SR);
+          return buildLongMemSR(Inst, Opc, OpcSR, WR, WMem, IDLoc) ||
+                 emit(Inst);
+        }
+        if (Sz == 2 && WMem.isMemSR() &&
+            WMem.getMemSROff()->evaluateAsAbsolute(WD) && !isInt<5>(WD) &&
+            getRegOp(Operands, IsLoad ? 2 : 1, WR)) {
+          bool SignSays = Pre == (WD < 0);
+          unsigned Opc = IsLoad ? (SignSays ? PARISC::LDWM : PARISC::LDW_M20)
+                                : (SignSays ? PARISC::STWM : PARISC::STW_M20);
+          unsigned OpcSR =
+              IsLoad ? (SignSays ? PARISC::LDWM_SR : PARISC::LDW_M20_SR)
+                     : (SignSays ? PARISC::STWM_SR : PARISC::STW_M20_SR);
+          return buildLongMemSR(Inst, Opc, OpcSR, WR, WMem, IDLoc) ||
+                 emit(Inst);
+        }
         const MCExpr *WOff =
             static_cast<PARISCOperand &>(*Operands[IsLoad ? 1 : 2]).isMem()
                 ? static_cast<PARISCOperand &>(*Operands[IsLoad ? 1 : 2])
                       .getMemOff()
                 : nullptr;
         auto *WCE = WOff ? dyn_cast<MCConstantExpr>(WOff) : nullptr;
-        bool NeedsLong =
-            Sz == 2 && WCE && (WCE->getValue() < -16 || WCE->getValue() > 15);
+        bool NeedsLong = (Sz == 2 || Sz == 3) && WCE &&
+                         (WCE->getValue() < -16 || WCE->getValue() > 15);
+        if (NeedsLong && Sz == 3) {
+          // The doubleword forms keep their opcode and say "modify" in the
+          // displacement field, which is free to because the displacement is
+          // doubleword aligned.
+          if (IsLoad) {
+            MCRegister BASE, T;
+            if (!getMemBase(Operands, 1, BASE) || !getRegOp(Operands, 2, T))
+              return err("expected: ldd,ma off(base), t");
+            Inst.setOpcode(Pre ? PARISC::LDD_MB_LONG : PARISC::LDD_MA_LONG);
+            Inst.addOperand(MCOperand::createReg(T));
+            Inst.addOperand(MCOperand::createReg(BASE));
+            Inst.addOperand(MCOperand::createImm(WCE->getValue()));
+          } else {
+            MCRegister RS, BASE;
+            if (!getRegOp(Operands, 1, RS) || !getMemBase(Operands, 2, BASE))
+              return err("expected: std,ma rs, off(base)");
+            Inst.setOpcode(Pre ? PARISC::STD_MB_LONG : PARISC::STD_MA_LONG);
+            Inst.addOperand(MCOperand::createReg(RS));
+            Inst.addOperand(MCOperand::createReg(BASE));
+            Inst.addOperand(MCOperand::createImm(WCE->getValue()));
+          }
+          return emit(Inst);
+        }
         if (NeedsLong) {
           bool SignSays = Pre == (WCE->getValue() < 0);
           if (IsLoad) {
@@ -2292,28 +2701,11 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                        .Default(0xffffffff);
     if (Ext != 0xffffffff) {
       NEED(1);
-      // Accept the register-indexed form `x(sr,b)` or a zero-displacement
-      // `0(b)` / `0(sr,b)` (index defaults to %r0), as `fdc 0(%0)` in the boot
-      // decompressor uses.
+      // A number where the index goes is a register (`fdc 0(%0)` in the boot
+      // decompressor names %r0), except that from .level 2.0 on GNU as reads
+      // it in fdc without ,m as the displacement of PA2.0's form, zero too,
+      // and falls back to the register for 16 to 31, which do not fit.
       auto &Op = static_cast<PARISCOperand &>(*Operands[1]);
-      MCRegister X = PARISC::R0, MBase;
-      int MSR = -1;
-      if (Op.isMemIndex()) {
-        X = Op.getMemIdxIndex();
-        MSR = Op.getMemIdxSR();
-        MBase = Op.getMemIdxBase();
-      } else if (Op.isMemSR()) {
-        auto *CE = dyn_cast<MCConstantExpr>(Op.getMemSROff());
-        if (!CE || CE->getValue() != 0)
-          return err("expected: register-indexed address x(base)");
-        MSR = (int)Op.getMemSRNum();
-        MBase = Op.getMemSRBase();
-      } else if (Op.isMem()) {
-        auto *CE = dyn_cast<MCConstantExpr>(Op.getMemOff());
-        if (!CE || CE->getValue() != 0)
-          return err("expected: register-indexed address x(base)");
-        MBase = Op.getMemBase();
-      } else {
       int64_t D;
       if (Base == "fdc" && !Modify && PA20 && !Op.isMemIndex() &&
           (Op.isMem() || Op.isMemSR()) &&
@@ -2328,8 +2720,10 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                                                           : Op.getMemBase()));
         return emit(Inst);
       }
+      MCRegister X, MBase;
+      int MSR;
+      if (!getIndexedAddress(Op, X, MSR, MBase))
         return err("expected: register-indexed address x(base)");
-      }
       Inst.setOpcode(PARISC::CACHE_OP);
       Inst.addOperand(MCOperand::createReg(X));
       Inst.addOperand(MCOperand::createImm(MSR));
@@ -2421,20 +2815,9 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(2);
     auto &MOp = static_cast<PARISCOperand &>(*Operands[1]);
     MCRegister X, MBase;
-    int MSR = -1;
-    if (MOp.isMemIndex()) {
-      X = MOp.getMemIdxIndex();
-      MSR = MOp.getMemIdxSR();
-      MBase = MOp.getMemIdxBase();
-    } else if (MOp.isMem()) {
-      auto *CE = dyn_cast<MCConstantExpr>(MOp.getMemOff());
-      if (!CE || CE->getValue() != 0)
-        return err("expected: lci x(base), t");
-      X = PARISC::R0;
-      MBase = MOp.getMemBase();
-    } else {
+    int MSR;
+    if (!getIndexedAddress(MOp, X, MSR, MBase))
       return err("expected: lci x(base), t");
-    }
     MCRegister T;
     if (!getRegOp(Operands, 2, T))
       return err("expected: lci x(base), t");
@@ -2649,21 +3032,10 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       // displacement form `0(sr,b)`; both share the opcode-0x01 encoding with
       // the index (r0 for the displacement form) in [20:16].
       auto &Op = static_cast<PARISCOperand &>(*Operands[1]);
-      MCRegister X = PARISC::R0, BASE;
+      MCRegister X, BASE;
       int SR;
-      if (Op.isMemIndex()) {
-        X = Op.getMemIdxIndex();
-        SR = Op.getMemIdxSR();
-        BASE = Op.getMemIdxBase();
-      } else if (Op.isMemSR()) {
-        auto *CE = dyn_cast<MCConstantExpr>(Op.getMemSROff());
-        if (!CE || CE->getValue() != 0)
-          return err("TLB purge displacement must be 0");
-        SR = (int)Op.getMemSRNum();
-        BASE = Op.getMemSRBase();
-      } else {
+      if (!getIndexedAddress(Op, X, SR, BASE))
         return err("expected: TLB purge %rX(sr,base)");
-      }
       Inst.setOpcode(PARISC::CACHE_OP);
       Inst.addOperand(MCOperand::createReg(X));
       Inst.addOperand(MCOperand::createImm(SR));
@@ -3215,44 +3587,58 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     }
   }
 
-  // ---- flddx x(b),fr / fstdx fr,x(b) -- indexed FP double load/store --------
-  if (Mnemonic == "flddx" || Mnemonic == "fstdx") {
-    bool Store = Mnemonic == "fstdx";
-    NEED(2);
-    unsigned MemIdx = Store ? 2 : 1, FrIdx = Store ? 1 : 2;
-    auto &MOp = static_cast<PARISCOperand &>(*Operands[MemIdx]);
-    MCRegister X, MBase;
-    int MSR = -1;
-    if (MOp.isMemIndex()) {
-      X = MOp.getMemIdxIndex();
-      MSR = MOp.getMemIdxSR();
-      MBase = MOp.getMemIdxBase();
-    } else if (MOp.isMem()) {
-      auto *CE = dyn_cast<MCConstantExpr>(MOp.getMemOff());
-      if (!CE || CE->getValue() != 0)
-        return err("expected: flddx x(base), fr");
-      X = PARISC::R0;
-      MBase = MOp.getMemBase();
-    } else {
-      return err("expected: flddx x(base), fr");
+  // ---- fldwx/flddx [,s/,m/,sm] x(b),fr and fstwx/fstdx fr,x(b) ----------
+  {
+    unsigned FPX = StringSwitch<unsigned>(Mnemonic)
+                       .Case("fldwx", PARISC::FLDWX)
+                       .Case("fldwx,s", PARISC::FLDWX_S)
+                       .Case("fldwx,m", PARISC::FLDWX_M)
+                       .Case("fldwx,sm", PARISC::FLDWX_SM)
+                       .Case("flddx", PARISC::FLDDX)
+                       .Case("flddx,s", PARISC::FLDDX_S)
+                       .Case("flddx,m", PARISC::FLDDX_M)
+                       .Case("flddx,sm", PARISC::FLDDX_SM)
+                       .Case("fstwx", PARISC::FSTWX)
+                       .Case("fstwx,s", PARISC::FSTWX_S)
+                       .Case("fstwx,m", PARISC::FSTWX_M)
+                       .Case("fstwx,sm", PARISC::FSTWX_SM)
+                       .Case("fstdx", PARISC::FSTDX)
+                       .Case("fstdx,s", PARISC::FSTDX_S)
+                       .Case("fstdx,m", PARISC::FSTDX_M)
+                       .Case("fstdx,sm", PARISC::FSTDX_SM)
+                       .Default(0);
+    if (FPX) {
+      NEED(2);
+      bool Store = Mnemonic.starts_with("fst");
+      unsigned MemIdx = Store ? 2 : 1, FrIdx = Store ? 1 : 2;
+      auto &MOp = static_cast<PARISCOperand &>(*Operands[MemIdx]);
+      MCRegister X, MBase;
+      int MSR;
+      if (!getIndexedAddress(MOp, X, MSR, MBase))
+        return err("expected: register-indexed address x(base)");
+      MCRegister FR;
+      if (!getRegOp(Operands, FrIdx, FR))
+        return err("expected floating-point register");
+      Inst.setOpcode(FPX);
+      Inst.addOperand(MCOperand::createReg(FR));
+      Inst.addOperand(MCOperand::createReg(X));
+      Inst.addOperand(MCOperand::createImm(MSR));
+      Inst.addOperand(MCOperand::createReg(MBase));
+      return emit(Inst);
     }
-    MCRegister FR;
-    if (!getRegOp(Operands, FrIdx, FR))
-      return err("expected floating-point register");
-    Inst.setOpcode(Store ? PARISC::FSTDX : PARISC::FLDDX);
-    Inst.addOperand(MCOperand::createReg(FR));
-    Inst.addOperand(MCOperand::createReg(X));
-    Inst.addOperand(MCOperand::createImm(MSR));
-    Inst.addOperand(MCOperand::createReg(MBase));
-    return emit(Inst);
   }
 
   // ---- indexed loads: ldwx/ldbx/ldhx/ldwax [,s/,m] x(b), rt -----------------
   // PA 2.0 spells the absolute and load-and-clear ones without the x.
   {
     StringRef Base = Mnemonic;
-    bool Shift = Base.consume_back(",s");
-    bool Modify = Base.consume_back(",m");
+    bool Shift = false, Modify = false;
+    if (Base.consume_back(",sm"))
+      Shift = Modify = true;
+    else if (Base.consume_back(",s"))
+      Shift = true;
+    else if (Base.consume_back(",m"))
+      Modify = true;
     if (Base == "ldcw,co") {
       Base = "ldcw";
       CacheHint = "co";
@@ -3276,25 +3662,11 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       Ext4 = 7;
     if (Ext4 != 0xff) {
       NEED(2);
-      // The index is either a register (`ldwx %r3(%r5),t`) or a bare `0`
-      // meaning %r0 (`ldbx 0(%r5),t`), which parses as a Memory operand with a
-      // zero displacement.
       auto &MOp = static_cast<PARISCOperand &>(*Operands[1]);
       MCRegister Index, MBase;
-      int MSR = -1;
-      if (MOp.isMemIndex()) {
-        Index = MOp.getMemIdxIndex();
-        MSR = MOp.getMemIdxSR();
-        MBase = MOp.getMemIdxBase();
-      } else if (MOp.isMem()) {
-        auto *CE = dyn_cast<MCConstantExpr>(MOp.getMemOff());
-        if (!CE || CE->getValue() != 0)
-          return err("expected: register-indexed address x(base)");
-        Index = PARISC::R0;
-        MBase = MOp.getMemBase();
-      } else {
+      int MSR;
+      if (!getIndexedAddress(MOp, Index, MSR, MBase))
         return err("expected: register-indexed address x(base)");
-      }
       MCRegister RT;
       if (!getRegOp(Operands, 2, RT))
         return err("expected: indexed load x(base), rt");
@@ -3646,16 +4018,11 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(1);
     bool N = Mnemonic == "bv,n";
     auto &MOp = static_cast<PARISCOperand &>(*Operands[1]);
-    MCRegister Index = PARISC::R0, Base;
-    if (MOp.isMemIndex() && MOp.getMemIdxSR() < 0) {
-      Index = MOp.getMemIdxIndex();
-      Base = MOp.getMemIdxBase();
-    } else if (MOp.isMem()) {
-      auto *CE = dyn_cast<MCConstantExpr>(MOp.getMemOff());
-      if (!CE || CE->getValue() != 0)
+    MCRegister Index, Base;
+    int SR;
+    if (!getIndexedAddress(MOp, Index, SR, Base) || SR >= 0) {
+      if (MOp.isMem())
         return err("bv takes an index register, not a displacement");
-      Base = MOp.getMemBase();
-    } else {
       return err(N ? "expected: bv,n x(b)" : "expected: bv x(b)");
     }
     if (Index != PARISC::R0) {
@@ -3671,6 +4038,100 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
+  // ---- fstqs[,ma/,mb] fr,off([s,]b) and fstqx[,s/,m/,sm] fr,x([s,]b) -------
+  // PA 1.x's quad stores, which only the carriers name.  No cache hint.
+  {
+    StringRef B = Mnemonic;
+    bool Short = B.consume_front("fstqs");
+    bool Indexed = !Short && B.consume_front("fstqx");
+    int M = -1;
+    if (Short)
+      M = StringSwitch<int>(B)
+              .Case("", 0)
+              .Case(",ma", 2)
+              .Case(",mb", 3)
+              .Default(-1);
+    else if (Indexed)
+      M = StringSwitch<int>(B)
+              .Case("", 0)
+              .Case(",s", 1)
+              .Case(",m", 2)
+              .Case(",sm", 3)
+              .Default(-1);
+    if (M >= 0) {
+      NEED(2);
+      MCRegister FR;
+      if (!getRegOp(Operands, 1, FR))
+        return err("expected floating-point register");
+      auto &MOp = static_cast<PARISCOperand &>(*Operands[2]);
+      Inst.addOperand(MCOperand::createReg(FR));
+      if (Short) {
+        if (!MOp.isMem() && !MOp.isMemSR())
+          return err("expected: off(base) address");
+        Inst.setOpcode(PARISC::FSTQS_SR);
+        Inst.addOperand(MCOperand::createImm(
+            MOp.isMemSR() ? (int64_t)MOp.getMemSRNum() : -1));
+        Inst.addOperand(MCOperand::createReg(MOp.isMemSR() ? MOp.getMemSRBase()
+                                                           : MOp.getMemBase()));
+        addImmOp(Inst, MOp.isMemSR() ? MOp.getMemSROff() : MOp.getMemOff());
+      } else {
+        MCRegister X, MBase;
+        int MSR;
+        if (!getIndexedAddress(MOp, X, MSR, MBase))
+          return err("expected: register-indexed address x(base)");
+        Inst.setOpcode(PARISC::FSTQX_H);
+        Inst.addOperand(MCOperand::createReg(X));
+        Inst.addOperand(MCOperand::createImm(MSR));
+        Inst.addOperand(MCOperand::createReg(MBase));
+      }
+      Inst.addOperand(MCOperand::createImm(M));
+      return emit(Inst);
+    }
+  }
+
+  // ---- FP loads and stores naming a space register ------------------------
+  // The short forms keep it in [15:14], and so do the long ones in narrow
+  // mode; the records the handlers below build leave those bits clear.
+  {
+    StringRef B = Mnemonic;
+    bool Post = B.consume_back(",ma");
+    bool Pre = !Post && B.consume_back(",mb");
+    bool Store = B == "fstws" || B == "fstds";
+    bool Dbl = B == "fldds" || B == "fstds";
+    auto *MOp =
+        Operands.size() == 3 && (Store || B == "fldws" || Dbl)
+            ? static_cast<PARISCOperand *>(Operands[Store ? 2 : 1].get())
+            : nullptr;
+    MCRegister R;
+    if (MOp && MOp->isMemSR() && MOp->getMemSRNum() != 0 &&
+        getRegOp(Operands, Store ? 1 : 2, R)) {
+      if (needsLongFPForm(MOp->getMemSROff())) {
+        static const unsigned Long[3][2][2][2] = {
+            {{{PARISC::FLDW, PARISC::FLDW_SR}, {PARISC::FLDD, PARISC::FLDD_SR}},
+             {{PARISC::FSTW, PARISC::FSTW_SR},
+              {PARISC::FSTD, PARISC::FSTD_SR}}},
+            {{{PARISC::FLDWL_MA, PARISC::FLD_MA_SRW},
+              {PARISC::FLDDL_MA, PARISC::FLD_MA_SRD}},
+             {{PARISC::FSTWL_MA, PARISC::FST_MA_SRW},
+              {PARISC::FSTDL_MA, PARISC::FST_MA_SRD}}},
+            {{{PARISC::FLDWL_MB, PARISC::FLD_MB_SRW},
+              {PARISC::FLDDL_MB, PARISC::FLD_MB_SRD}},
+             {{PARISC::FSTWL_MB, PARISC::FST_MB_SRW},
+              {PARISC::FSTDL_MB, PARISC::FST_MB_SRD}}}};
+        const unsigned *O = Long[Post ? 1 : Pre ? 2 : 0][Store][Dbl];
+        return buildLongMemSR(Inst, O[0], O[1], R, *MOp, IDLoc) || emit(Inst);
+      }
+      Inst.setOpcode(Store ? (Dbl ? PARISC::FSTDS_SR : PARISC::FSTWS_SR)
+                           : (Dbl ? PARISC::FLDDS_SR : PARISC::FLDWS_SR));
+      Inst.addOperand(MCOperand::createReg(R));
+      Inst.addOperand(MCOperand::createImm(MOp->getMemSRNum()));
+      Inst.addOperand(MCOperand::createReg(MOp->getMemSRBase()));
+      addImmOp(Inst, MOp->getMemSROff());
+      Inst.addOperand(MCOperand::createImm((Post || Pre ? 2 : 0) | Pre));
+      return emit(Inst);
+    }
+  }
+
   // ---- fstds freg, off(base) -- FP double store (no base modify) ------------
   if (Mnemonic == "fstds") {
     NEED(2);
@@ -3679,7 +4140,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, OFF) ||
         !getMemBase(Operands, 2, BASE))
       return err("expected: fstds %frN, off(%base)");
-    Inst.setOpcode(PARISC::FSTDS);
+    Inst.setOpcode(needsLongFPForm(OFF) ? PARISC::FSTD : PARISC::FSTDS);
     Inst.addOperand(MCOperand::createReg(RS));
     Inst.addOperand(MCOperand::createReg(BASE));
     addImmOp(Inst, OFF);
@@ -3695,7 +4156,12 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, OFF) ||
         !getMemBase(Operands, 2, BASE))
       return err("expected: fstds,ma/,mb %frN, off(%base)");
-    Inst.setOpcode(Mnemonic == "fstds,mb" ? PARISC::FSTD_MB : PARISC::FSTD_MA);
+    if (needsLongFPForm(OFF))
+      Inst.setOpcode(Mnemonic == "fstds,mb" ? PARISC::FSTDL_MB
+                                            : PARISC::FSTDL_MA);
+    else
+      Inst.setOpcode(Mnemonic == "fstds,mb" ? PARISC::FSTD_MB
+                                            : PARISC::FSTD_MA);
     Inst.addOperand(MCOperand::createReg(RS));
     Inst.addOperand(MCOperand::createReg(BASE));
     addImmOp(Inst, OFF);
@@ -3710,7 +4176,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     if (!getImmOrMemOff(Operands, 1, OFF) || !getMemBase(Operands, 1, BASE) ||
         !getRegOp(Operands, 2, RD))
       return err("expected: fldds off(%base), %frN");
-    Inst.setOpcode(PARISC::FLDDS);
+    Inst.setOpcode(needsLongFPForm(OFF) ? PARISC::FLDD : PARISC::FLDDS);
     Inst.addOperand(MCOperand::createReg(RD));
     Inst.addOperand(MCOperand::createReg(BASE));
     addImmOp(Inst, OFF);
@@ -3725,7 +4191,12 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     if (!getImmOrMemOff(Operands, 1, OFF) || !getMemBase(Operands, 1, BASE) ||
         !getRegOp(Operands, 2, RD))
       return err("expected: fldds,ma/,mb off(%base), %frN");
-    Inst.setOpcode(Mnemonic == "fldds,mb" ? PARISC::FLDD_MB : PARISC::FLDD_MA);
+    if (needsLongFPForm(OFF))
+      Inst.setOpcode(Mnemonic == "fldds,mb" ? PARISC::FLDDL_MB
+                                            : PARISC::FLDDL_MA);
+    else
+      Inst.setOpcode(Mnemonic == "fldds,mb" ? PARISC::FLDD_MB
+                                            : PARISC::FLDD_MA);
     Inst.addOperand(MCOperand::createReg(RD));
     Inst.addOperand(MCOperand::createReg(BASE));
     addImmOp(Inst, OFF);
@@ -3740,32 +4211,31 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, OFF) ||
         !getMemBase(Operands, 2, BASE))
       return err("expected: fstws %frNL, off(%base)");
-    Inst.setOpcode(PARISC::FSTWS);
+    Inst.setOpcode(needsLongFPForm(OFF) ? PARISC::FSTW : PARISC::FSTWS);
     Inst.addOperand(MCOperand::createReg(RS));
     Inst.addOperand(MCOperand::createReg(BASE));
     addImmOp(Inst, OFF);
     return emit(Inst);
   }
 
-  // ---- fstws,ma freg, off(base) -- FP single store + post-increment ---------
-  if (Mnemonic == "fstws,ma") {
+  // ---- fstws,ma/,mb freg, off(base) -- FP single store with base modify ----
+  if (Mnemonic == "fstws,ma" || Mnemonic == "fstws,mb") {
     NEED(2);
     MCRegister RS, BASE;
     const MCExpr *OFF;
     if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, OFF) ||
         !getMemBase(Operands, 2, BASE))
-      return err("expected: fstws,ma %frNL, off(%base)");
-    Inst.setOpcode(PARISC::FSTWS);
+      return err("expected: fstws,ma/,mb %frNL, off(%base)");
+    if (needsLongFPForm(OFF))
+      Inst.setOpcode(Mnemonic == "fstws,mb" ? PARISC::FSTWL_MB
+                                            : PARISC::FSTWL_MA);
+    else
+      Inst.setOpcode(Mnemonic == "fstws,mb" ? PARISC::FSTW_MB
+                                            : PARISC::FSTW_MA);
     Inst.addOperand(MCOperand::createReg(RS));
     Inst.addOperand(MCOperand::createReg(BASE));
-    Inst.addOperand(MCOperand::createImm(0));
-    emit(Inst);
-    MCInst Ldo;
-    Ldo.setOpcode(PARISC::LDO);
-    Ldo.addOperand(MCOperand::createReg(BASE));
-    Ldo.addOperand(MCOperand::createReg(BASE));
-    addImmOp(Ldo, OFF);
-    return emit(Ldo);
+    addImmOp(Inst, OFF);
+    return emit(Inst);
   }
 
   // ---- fldws off(base), freg -- FP single load (no base modify) -------------
@@ -3776,32 +4246,31 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     if (!getImmOrMemOff(Operands, 1, OFF) || !getMemBase(Operands, 1, BASE) ||
         !getRegOp(Operands, 2, RD))
       return err("expected: fldws off(%base), %frNL");
-    Inst.setOpcode(PARISC::FLDWS);
+    Inst.setOpcode(needsLongFPForm(OFF) ? PARISC::FLDW : PARISC::FLDWS);
     Inst.addOperand(MCOperand::createReg(RD));
     Inst.addOperand(MCOperand::createReg(BASE));
     addImmOp(Inst, OFF);
     return emit(Inst);
   }
 
-  // ---- fldws,ma off(base), freg -- FP single load + post-increment ----------
-  if (Mnemonic == "fldws,ma") {
+  // ---- fldws,ma/,mb off(base), freg -- FP single load with base modify -----
+  if (Mnemonic == "fldws,ma" || Mnemonic == "fldws,mb") {
     NEED(2);
     const MCExpr *OFF;
     MCRegister BASE, RD;
     if (!getImmOrMemOff(Operands, 1, OFF) || !getMemBase(Operands, 1, BASE) ||
         !getRegOp(Operands, 2, RD))
-      return err("expected: fldws,ma off(%base), %frNL");
-    Inst.setOpcode(PARISC::FLDWS);
+      return err("expected: fldws,ma/,mb off(%base), %frNL");
+    if (needsLongFPForm(OFF))
+      Inst.setOpcode(Mnemonic == "fldws,mb" ? PARISC::FLDWL_MB
+                                            : PARISC::FLDWL_MA);
+    else
+      Inst.setOpcode(Mnemonic == "fldws,mb" ? PARISC::FLDW_MB
+                                            : PARISC::FLDW_MA);
     Inst.addOperand(MCOperand::createReg(RD));
     Inst.addOperand(MCOperand::createReg(BASE));
-    Inst.addOperand(MCOperand::createImm(0));
-    emit(Inst);
-    MCInst Ldo;
-    Ldo.setOpcode(PARISC::LDO);
-    Ldo.addOperand(MCOperand::createReg(BASE));
-    Ldo.addOperand(MCOperand::createReg(BASE));
-    addImmOp(Ldo, OFF);
-    return emit(Ldo);
+    addImmOp(Inst, OFF);
+    return emit(Inst);
   }
 
   // ---- b,n target  --------------------------------------------------------
@@ -4083,6 +4552,273 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       Inst.addOperand(MCOperand::createExpr(Off));
     }
     Inst.addOperand(MCOperand::createImm(Mnemonic.ends_with(",n")));
+    return emit(Inst);
+  }
+
+  // ---- FP arithmetic, copies, conversions and compares, and xmpyu --------
+  // parseInstruction folded the completers into the mnemonic, which alone
+  // selects the opcode.  Every operand is an FP register, written sources
+  // first and the result last.  A single-precision operand is a left half;
+  // gas also accepts it spelt as the whole register (%fr4 for %fr4L).
+  // fcmp takes 32 conditions, which GNU as names in the order of the field.
+  // Each has a record for either format and one for the 0x0e form.
+  static const char *const FCmpConds[32] = {
+      "false?", "false", "?",  "!<=>", "=",   "=t",  "?=",    "!<>",
+      "!?>=",   "<",     "?<", "!>=",  "!?>", "<=",  "?<=",   "!>",
+      "!?<=",   ">",     "?>", "!<=",  "!?<", ">=",  "?>=",   "!<",
+      "!?=",    "<>",    "!=", "!=t",  "!?",  "<=>", "true?", "true"};
+  static const unsigned FCmpOpcs[32][3] = {
+      {PARISC::FCMP_C0_SGL, PARISC::FCMP_C0_DBL, PARISC::FCMP_C0_SGL_E},
+      {PARISC::FCMP_C1_SGL, PARISC::FCMP_C1_DBL, PARISC::FCMP_C1_SGL_E},
+      {PARISC::FCMP_UNO_SGL, PARISC::FCMP_UNO_DBL, PARISC::FCMP_UNO_SGL_E},
+      {PARISC::FCMP_C3_SGL, PARISC::FCMP_C3_DBL, PARISC::FCMP_C3_SGL_E},
+      {PARISC::FCMP_EQ_SGL, PARISC::FCMP_EQ_DBL, PARISC::FCMP_EQ_SGL_E},
+      {PARISC::FCMP_C5_SGL, PARISC::FCMP_C5_DBL, PARISC::FCMP_C5_SGL_E},
+      {PARISC::FCMP_C6_SGL, PARISC::FCMP_C6_DBL, PARISC::FCMP_C6_SGL_E},
+      {PARISC::FCMP_C7_SGL, PARISC::FCMP_C7_DBL, PARISC::FCMP_C7_SGL_E},
+      {PARISC::FCMP_C8_SGL, PARISC::FCMP_C8_DBL, PARISC::FCMP_C8_SGL_E},
+      {PARISC::FCMP_LT_SGL, PARISC::FCMP_LT_DBL, PARISC::FCMP_LT_SGL_E},
+      {PARISC::FCMP_C10_SGL, PARISC::FCMP_C10_DBL, PARISC::FCMP_C10_SGL_E},
+      {PARISC::FCMP_NOT_GE_SGL, PARISC::FCMP_NOT_GE_DBL,
+       PARISC::FCMP_NOT_GE_SGL_E},
+      {PARISC::FCMP_C12_SGL, PARISC::FCMP_C12_DBL, PARISC::FCMP_C12_SGL_E},
+      {PARISC::FCMP_LE_SGL, PARISC::FCMP_LE_DBL, PARISC::FCMP_LE_SGL_E},
+      {PARISC::FCMP_C14_SGL, PARISC::FCMP_C14_DBL, PARISC::FCMP_C14_SGL_E},
+      {PARISC::FCMP_NOT_GT_SGL, PARISC::FCMP_NOT_GT_DBL,
+       PARISC::FCMP_NOT_GT_SGL_E},
+      {PARISC::FCMP_C16_SGL, PARISC::FCMP_C16_DBL, PARISC::FCMP_C16_SGL_E},
+      {PARISC::FCMP_GT_SGL, PARISC::FCMP_GT_DBL, PARISC::FCMP_GT_SGL_E},
+      {PARISC::FCMP_C18_SGL, PARISC::FCMP_C18_DBL, PARISC::FCMP_C18_SGL_E},
+      {PARISC::FCMP_NOT_LE_SGL, PARISC::FCMP_NOT_LE_DBL,
+       PARISC::FCMP_NOT_LE_SGL_E},
+      {PARISC::FCMP_C20_SGL, PARISC::FCMP_C20_DBL, PARISC::FCMP_C20_SGL_E},
+      {PARISC::FCMP_GE_SGL, PARISC::FCMP_GE_DBL, PARISC::FCMP_GE_SGL_E},
+      {PARISC::FCMP_C22_SGL, PARISC::FCMP_C22_DBL, PARISC::FCMP_C22_SGL_E},
+      {PARISC::FCMP_NOT_LT_SGL, PARISC::FCMP_NOT_LT_DBL,
+       PARISC::FCMP_NOT_LT_SGL_E},
+      {PARISC::FCMP_C24_SGL, PARISC::FCMP_C24_DBL, PARISC::FCMP_C24_SGL_E},
+      {PARISC::FCMP_NE_SGL, PARISC::FCMP_NE_DBL, PARISC::FCMP_NE_SGL_E},
+      {PARISC::FCMP_C26_SGL, PARISC::FCMP_C26_DBL, PARISC::FCMP_C26_SGL_E},
+      {PARISC::FCMP_C27_SGL, PARISC::FCMP_C27_DBL, PARISC::FCMP_C27_SGL_E},
+      {PARISC::FCMP_ORD_SGL, PARISC::FCMP_ORD_DBL, PARISC::FCMP_ORD_SGL_E},
+      {PARISC::FCMP_C29_SGL, PARISC::FCMP_C29_DBL, PARISC::FCMP_C29_SGL_E},
+      {PARISC::FCMP_C30_SGL, PARISC::FCMP_C30_DBL, PARISC::FCMP_C30_SGL_E},
+      {PARISC::FCMP_C31_SGL, PARISC::FCMP_C31_DBL, PARISC::FCMP_C31_SGL_E},
+  };
+  static const unsigned FCmpQuadOpcs[32] = {
+      PARISC::FCMP_C0_QUAD,  PARISC::FCMP_C1_QUAD,  PARISC::FCMP_C2_QUAD,
+      PARISC::FCMP_C3_QUAD,  PARISC::FCMP_C4_QUAD,  PARISC::FCMP_C5_QUAD,
+      PARISC::FCMP_C6_QUAD,  PARISC::FCMP_C7_QUAD,  PARISC::FCMP_C8_QUAD,
+      PARISC::FCMP_C9_QUAD,  PARISC::FCMP_C10_QUAD, PARISC::FCMP_C11_QUAD,
+      PARISC::FCMP_C12_QUAD, PARISC::FCMP_C13_QUAD, PARISC::FCMP_C14_QUAD,
+      PARISC::FCMP_C15_QUAD, PARISC::FCMP_C16_QUAD, PARISC::FCMP_C17_QUAD,
+      PARISC::FCMP_C18_QUAD, PARISC::FCMP_C19_QUAD, PARISC::FCMP_C20_QUAD,
+      PARISC::FCMP_C21_QUAD, PARISC::FCMP_C22_QUAD, PARISC::FCMP_C23_QUAD,
+      PARISC::FCMP_C24_QUAD, PARISC::FCMP_C25_QUAD, PARISC::FCMP_C26_QUAD,
+      PARISC::FCMP_C27_QUAD, PARISC::FCMP_C28_QUAD, PARISC::FCMP_C29_QUAD,
+      PARISC::FCMP_C30_QUAD, PARISC::FCMP_C31_QUAD,
+  };
+  unsigned FCmpCond = 32;
+  bool FCmpQuad = Mnemonic.starts_with("fcmp,quad,");
+  if (Mnemonic.starts_with("fcmp,sgl,") || Mnemonic.starts_with("fcmp,dbl,"))
+    FCmpCond =
+        llvm::find(FCmpConds, Mnemonic.drop_front(9)) - std::begin(FCmpConds);
+  else if (FCmpQuad)
+    FCmpCond =
+        llvm::find(FCmpConds, Mnemonic.drop_front(10)) - std::begin(FCmpConds);
+  unsigned FPOpc =
+      StringSwitch<unsigned>(Mnemonic)
+          .Case("fadd,sgl", PARISC::FADD_SGL)
+          .Case("fadd,dbl", PARISC::FADD_DBL)
+          .Case("fsub,sgl", PARISC::FSUB_SGL)
+          .Case("fsub,dbl", PARISC::FSUB_DBL)
+          .Case("fmpy,sgl", PARISC::FMPY_SGL)
+          .Case("fmpy,dbl", PARISC::FMPY_DBL)
+          .Case("fdiv,sgl", PARISC::FDIV_SGL)
+          .Case("fdiv,dbl", PARISC::FDIV_DBL)
+          .Case("fabs,sgl", PARISC::FABS_SGL)
+          .Case("fabs,dbl", PARISC::FABS_DBL)
+          .Case("fcpy,sgl", PARISC::FCPY_SGL)
+          .Case("fcpy,dbl", PARISC::FCPY_DBL)
+          .Case("fsqrt,sgl", PARISC::FSQRT_SGL)
+          .Case("fsqrt,dbl", PARISC::FSQRT_DBL)
+          .Case("frem,sgl", PARISC::FREM_SGL)
+          .Case("frem,dbl", PARISC::FREM_DBL)
+          .Case("frnd,sgl", PARISC::FRND_SGL)
+          .Case("frnd,dbl", PARISC::FRND_DBL)
+          .Case("fneg,sgl", PARISC::FNEG_SGL)
+          .Case("fneg,dbl", PARISC::FNEG_DBL)
+          .Case("fnegabs,sgl", PARISC::FNEGABS_SGL)
+          .Case("fnegabs,dbl", PARISC::FNEGABS_DBL)
+          .Case("fcpy,quad", PARISC::FCPY_QUAD)
+          .Case("fadd,quad", PARISC::FADD_QUAD)
+          .Case("fsub,quad", PARISC::FSUB_QUAD)
+          .Case("fmpy,quad", PARISC::FMPY_QUAD)
+          .Case("fdiv,quad", PARISC::FDIV_QUAD)
+          .Case("frem,quad", PARISC::FREM_QUAD)
+          .Case("fabs,quad", PARISC::FABS_QUAD)
+          .Case("fsqrt,quad", PARISC::FSQRT_QUAD)
+          .Case("frnd,quad", PARISC::FRND_QUAD)
+          .Case("fneg,quad", PARISC::FNEG_QUAD)
+          .Case("fnegabs,quad", PARISC::FNEGABS_QUAD)
+          .Case("ftest", PARISC::FTEST)
+          .Case("xmpyu", PARISC::XMPYU)
+          .Cases({"fmpyfadd", "fmpyfadd,sgl"}, PARISC::FMPYFADD_SGL)
+          .Case("fmpyfadd,dbl", PARISC::FMPYFADD_DBL)
+          .Cases({"fmpynfadd", "fmpynfadd,sgl"}, PARISC::FMPYNFADD_SGL)
+          .Case("fmpynfadd,dbl", PARISC::FMPYNFADD_DBL)
+          .Cases({"fmpyadd", "fmpyadd,sgl"}, PARISC::FMPYADD_SGL)
+          .Case("fmpyadd,dbl", PARISC::FMPYADD_DBL)
+          .Cases({"fmpysub", "fmpysub,sgl"}, PARISC::FMPYSUB_SGL)
+          .Case("fmpysub,dbl", PARISC::FMPYSUB_DBL)
+          .Default(0);
+  if (FCmpCond < 32)
+    FPOpc = FCmpQuad ? FCmpQuadOpcs[FCmpCond]
+                     : FCmpOpcs[FCmpCond][Mnemonic[5] == 'd'];
+  // The conversions are named after their mnemonic (fcnvfx,sgl,quad is
+  // FCNVFX_SGL_QUAD, and its 0x0e form FCNVFX_SGL_QUAD_E).
+  std::string FCnvName;
+  auto FindFCnv = [&](StringRef Name) {
+    for (unsigned Opc = 0, E = MII.getNumOpcodes(); Opc != E; ++Opc)
+      if (MII.getName(Opc) == Name)
+        return Opc;
+    return 0u;
+  };
+  // PA 2.0 spells them all fcnv[,t],<from>,<to>, where a format may be an
+  // integer: w, dw, qw, or unsigned uw, udw, uqw.  The signed and float ones
+  // are the PA 1.x conversions; the unsigned ones are named after this
+  // spelling.  ,t truncates, so it needs an integer result (GNU as takes it
+  // anywhere and sets the sub-op's low bit, changing the operation).
+  if (Mnemonic.starts_with("fcnv,")) {
+    SmallVector<StringRef, 4> F;
+    Mnemonic.split(F, ',');
+    bool Trunc = F.size() == 4 && F[1] == "t";
+    if (Trunc)
+      F.erase(F.begin() + 1);
+    // Each format's float format, and whether it is float (0), signed (1)
+    // or unsigned (2).
+    auto Fmt = [](StringRef S) {
+      return StringSwitch<std::pair<StringRef, int>>(S)
+          .Case("sgl", {"SGL", 0})
+          .Case("dbl", {"DBL", 0})
+          .Case("quad", {"QUAD", 0})
+          .Case("w", {"SGL", 1})
+          .Case("dw", {"DBL", 1})
+          .Case("qw", {"QUAD", 1})
+          .Cases({"uw", "udw", "uqw"}, {"", 2})
+          .Default({"", -1});
+    };
+    if (F.size() == 3) {
+      auto [From, FromK] = Fmt(F[1]);
+      auto [To, ToK] = Fmt(F[2]);
+      if (FromK >= 0 && ToK >= 0 && (FromK == 0 || ToK == 0) &&
+          (!Trunc || ToK != 0)) {
+        if (FromK == 2 || ToK == 2) {
+          FCnvName = Mnemonic.upper();
+          llvm::replace(FCnvName, ',', '_');
+        } else {
+          StringRef Op = FromK ? "XF" : ToK ? (Trunc ? "FXT" : "FX") : "FF";
+          FCnvName = ("FCNV" + Op + "_" + From + "_" + To).str();
+        }
+        FPOpc = FindFCnv(FCnvName);
+      }
+    }
+  } else if (Mnemonic.starts_with("fcnv")) {
+    FCnvName = Mnemonic.upper();
+    llvm::replace(FCnvName, ',', '_');
+    FPOpc = FindFCnv(FCnvName);
+  }
+  if (FPOpc) {
+    const MCRegisterInfo *MRI = getContext().getRegisterInfo();
+    // A right half needs the 0x0e form, whose fields have a bit for the half;
+    // GNU as picks it then and the 0x0c form otherwise.  xmpyu and the
+    // multiply-adds have only the one form, which takes either half.
+    const MCRegisterClass &FPR32R = MRI->getRegClass(PARISC::FPR32RRegClassID);
+    bool Right = false;
+    for (unsigned I = 1, E = Operands.size(); I != E; ++I) {
+      auto &Op = static_cast<PARISCOperand &>(*Operands[I]);
+      if (Op.isReg() && FPR32R.contains(Op.getReg()))
+        Right = true;
+    }
+    bool EitherHalf = is_contained({PARISC::XMPYU, PARISC::FMPYFADD_SGL,
+                                    PARISC::FMPYNFADD_SGL, PARISC::FMPYADD_SGL,
+                                    PARISC::FMPYSUB_SGL},
+                                   FPOpc);
+    if (Right && !EitherHalf) {
+      static const std::pair<unsigned, unsigned> Twins[] = {
+          {PARISC::FADD_SGL, PARISC::FADD_SGL_E},
+          {PARISC::FSUB_SGL, PARISC::FSUB_SGL_E},
+          {PARISC::FMPY_SGL, PARISC::FMPY_SGL_E},
+          {PARISC::FDIV_SGL, PARISC::FDIV_SGL_E},
+          {PARISC::FCPY_SGL, PARISC::FCPY_SGL_E},
+          {PARISC::FABS_SGL, PARISC::FABS_SGL_E},
+          {PARISC::FSQRT_SGL, PARISC::FSQRT_SGL_E},
+          {PARISC::FREM_SGL, PARISC::FREM_SGL_E},
+          {PARISC::FRND_SGL, PARISC::FRND_SGL_E},
+          {PARISC::FNEG_SGL, PARISC::FNEG_SGL_E},
+          {PARISC::FNEGABS_SGL, PARISC::FNEGABS_SGL_E},
+      };
+      auto *It =
+          llvm::find_if(Twins, [&](const std::pair<unsigned, unsigned> &T) {
+            return T.first == FPOpc;
+          });
+      if (FCmpCond < 32 && FPOpc == FCmpOpcs[FCmpCond][0])
+        FPOpc = FCmpOpcs[FCmpCond][2];
+      else if (!FCnvName.empty())
+        FPOpc = FindFCnv(FCnvName + "_E");
+      else if (It == std::end(Twins))
+        FPOpc = 0;
+      else
+        FPOpc = It->second;
+      if (!FPOpc)
+        return err("expected a double-precision FP register");
+    }
+    const MCInstrDesc &Desc = MII.get(FPOpc);
+    unsigned N = Desc.getNumOperands();
+    // PA 2.0's fcmp takes a third operand, the compare-queue bit to set.
+    const MCExpr *QueueExpr = nullptr;
+    if (FCmpCond < 32 && Operands.size() == N + 2 &&
+        !getImmOp(Operands, N + 1, QueueExpr))
+      return err("expected a compare-queue bit from 0 to 6");
+    if (Operands.size() != N + 1 + (QueueExpr != nullptr))
+      return err(("expected " + Twine(N) + " operands").str());
+    Inst.setOpcode(FPOpc);
+    for (unsigned I = 0; I != N; ++I) {
+      // The result is the last operand written and the first in the MCInst.
+      unsigned Idx = Desc.getNumDefs() ? (I == 0 ? N : I) : I + 1;
+      MCRegister R;
+      if (!getRegOp(Operands, Idx, R))
+        return err("expected an FP register");
+      unsigned RCID = Desc.operands()[I].RegClass;
+      // xmpyu's sources take either half.
+      if (RCID == PARISC::FPR32RegClassID && FPOpc == PARISC::XMPYU)
+        RCID = PARISC::FPR32LRRegClassID;
+      const MCRegisterClass &RC = MRI->getRegClass(RCID);
+      bool Single =
+          RCID == PARISC::FPR32RegClassID || RCID == PARISC::FPR32LRRegClassID;
+      if (!RC.contains(R) && Single)
+        if (MCRegister L = MRI->getSubReg(R, FPSub))
+          R = L;
+      if (!RC.contains(R))
+        return err(Single ? "expected a single-precision FP register"
+                          : "expected a double-precision FP register");
+      // fmpyadd and fmpysub's single-precision fields reach fr16-fr31 only.
+      if ((FPOpc == PARISC::FMPYADD_SGL || FPOpc == PARISC::FMPYSUB_SGL) &&
+          (MRI->getEncodingValue(R) & 0x1f) < 16)
+        return err("expected a single-precision register in fr16-fr31");
+      Inst.addOperand(MCOperand::createReg(R));
+    }
+    if (QueueExpr) {
+      int64_t C;
+      if (!QueueExpr->evaluateAsAbsolute(C) || C < 0 || C > 6)
+        return err("expected a compare-queue bit from 0 to 6");
+      Inst.setOpcode(FCmpQuad                         ? PARISC::FCMPQ_QUAD
+                     : FPOpc == FCmpOpcs[FCmpCond][2] ? PARISC::FCMPQ_SGL_E
+                     : FPOpc == FCmpOpcs[FCmpCond][1] ? PARISC::FCMPQ_DBL
+                                                      : PARISC::FCMPQ_SGL);
+      Inst.addOperand(MCOperand::createImm(FCmpCond));
+      Inst.addOperand(MCOperand::createImm(C + 1));
+    }
     return emit(Inst);
   }
 

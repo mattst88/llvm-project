@@ -77,13 +77,71 @@ static const MCPhysReg FPR64DecoderTable[] = {
 };
 
 static const MCPhysReg FPR32DecoderTable[] = {
-    PARISC::FR0L,  PARISC::FR1L,  PARISC::FR2L,  PARISC::FR3L,  PARISC::FR4L,
-    PARISC::FR5L,  PARISC::FR6L,  PARISC::FR7L,  PARISC::FR8L,  PARISC::FR9L,
-    PARISC::FR10L, PARISC::FR11L, PARISC::FR12L, PARISC::FR13L, PARISC::FR14L,
-    PARISC::FR15L, PARISC::FR16L, PARISC::FR17L, PARISC::FR18L, PARISC::FR19L,
-    PARISC::FR20L, PARISC::FR21L, PARISC::FR22L, PARISC::FR23L, PARISC::FR24L,
-    PARISC::FR25L, PARISC::FR26L, PARISC::FR27L, PARISC::FR28L, PARISC::FR29L,
-    PARISC::FR30L, PARISC::FR31L,
+    PARISC::FR0L,
+    PARISC::FR1L,
+    PARISC::FR2L,
+    PARISC::FR3L,
+    PARISC::FR4L,
+    PARISC::FR5L,
+    PARISC::FR6L,
+    PARISC::FR7L,
+    PARISC::FR8L,
+    PARISC::FR9L,
+    PARISC::FR10L,
+    PARISC::FR11L,
+    PARISC::FR12L,
+    PARISC::FR13L,
+    PARISC::FR14L,
+    PARISC::FR15L,
+    PARISC::FR16L,
+    PARISC::FR17L,
+    PARISC::FR18L,
+    PARISC::FR19L,
+    PARISC::FR20L,
+    PARISC::FR21L,
+    PARISC::FR22L,
+    PARISC::FR23L,
+    PARISC::FR24L,
+    PARISC::FR25L,
+    PARISC::FR26L,
+    PARISC::FR27L,
+    PARISC::FR28L,
+    PARISC::FR29L,
+    PARISC::FR30L,
+    PARISC::FR31L,
+    // The right halves, whose fields have a bit for the half above the number.
+    PARISC::FR0R,
+    PARISC::FR1R,
+    PARISC::FR2R,
+    PARISC::FR3R,
+    PARISC::FR4R,
+    PARISC::FR5R,
+    PARISC::FR6R,
+    PARISC::FR7R,
+    PARISC::FR8R,
+    PARISC::FR9R,
+    PARISC::FR10R,
+    PARISC::FR11R,
+    PARISC::FR12R,
+    PARISC::FR13R,
+    PARISC::FR14R,
+    PARISC::FR15R,
+    PARISC::FR16R,
+    PARISC::FR17R,
+    PARISC::FR18R,
+    PARISC::FR19R,
+    PARISC::FR20R,
+    PARISC::FR21R,
+    PARISC::FR22R,
+    PARISC::FR23R,
+    PARISC::FR24R,
+    PARISC::FR25R,
+    PARISC::FR26R,
+    PARISC::FR27R,
+    PARISC::FR28R,
+    PARISC::FR29R,
+    PARISC::FR30R,
+    PARISC::FR31R,
 };
 
 static DecodeStatus
@@ -112,11 +170,27 @@ DecodeFPR64RegisterClass(MCInst &Inst, unsigned RegNo, uint64_t /*Address*/,
   return MCDisassembler::Success;
 }
 
+// A word register's field is its number and, above it, the bit for the half.
 static DecodeStatus
 DecodeFPR32RegisterClass(MCInst &Inst, unsigned RegNo, uint64_t /*Address*/,
                          const MCDisassembler * /*Decoder*/) {
-  if (RegNo > 31)
+  if (RegNo > 63)
     return MCDisassembler::Fail;
+  Inst.addOperand(MCOperand::createReg(FPR32DecoderTable[RegNo]));
+  return MCDisassembler::Success;
+}
+
+static DecodeStatus DecodeFPR32LRRegisterClass(MCInst &Inst, unsigned RegNo,
+                                               uint64_t Address,
+                                               const MCDisassembler *Decoder) {
+  return DecodeFPR32RegisterClass(Inst, RegNo, Address, Decoder);
+}
+
+// fmpyadd/fmpysub's single-precision fields name fr16-fr31: the field's top
+// bit, the half, arrives in bit 5 of the register number and bit 4 is implied.
+static DecodeStatus decodeFPR32Hi(MCInst &Inst, unsigned Field, uint64_t,
+                                  const MCDisassembler *) {
+  unsigned RegNo = (Field & 0x20) | 16 | (Field & 0xf);
   Inst.addOperand(MCOperand::createReg(FPR32DecoderTable[RegNo]));
   return MCDisassembler::Success;
 }
@@ -148,6 +222,16 @@ static DecodeStatus decodeDisp16(MCInst &Inst, unsigned Imm, uint64_t,
                ((((Imm >> 14) & 3) ^ (Sign ? 3 : 0)) << 13) | (Sign << 15);
   Inst.addOperand(MCOperand::createImm((int16_t)V));
   return MCDisassembler::Success;
+}
+
+static DecodeStatus decodeDisp16W(MCInst &Inst, unsigned Imm, uint64_t A,
+                                  const MCDisassembler *D) {
+  return decodeDisp16(Inst, Imm & ~6u, A, D);
+}
+
+static DecodeStatus decodeDisp16D(MCInst &Inst, unsigned Imm, uint64_t A,
+                                  const MCDisassembler *D) {
+  return decodeDisp16(Inst, Imm & ~0xeu, A, D);
 }
 
 static DecodeStatus decodeSimm11(MCInst &Inst, unsigned Imm, uint64_t,
@@ -546,6 +630,79 @@ PARISCDisassembler::getInstruction(MCInst &MI, uint64_t &Size,
       decodeAluCond(MI, Insn) == MCDisassembler::Success)
     return MCDisassembler::Success;
 
+  // A long load or store naming a space register, which narrow mode keeps in
+  // the two bits that wide mode gives the displacement.
+  unsigned Major = Insn >> 26;
+  if (STI.getTargetTriple().getArch() != Triple::hppa64 &&
+      (Insn & 0xc000) != 0) {
+    // Bits the low end of the displacement field gives the opcode: Mask of
+    // them must be Value, and Disp is what is left of the displacement.
+    enum { GPR, FPR32, FPR64 };
+    static const struct {
+      unsigned Major, Mask, Value, Disp, Opc, Class;
+    } LongSR[] = {{0x10, 0, 0, 0x3fff, PARISC::LDB_SR, GPR},
+                  {0x11, 0, 0, 0x3fff, PARISC::LDH_SR, GPR},
+                  {0x12, 0, 0, 0x3fff, PARISC::LDW_SR, GPR},
+                  {0x13, 0, 0, 0x3fff, PARISC::LDWM_SR, GPR},
+                  // Bit 3 is ldd,ma/mb, bit 1 fldd.  Bit 2 is ,mb's without
+                  // bit 3, which GNU as ignores.
+                  {0x14, 0xa, 0, 0x3ffb, PARISC::LDD_SR, GPR},
+                  {0x14, 0xe, 8, 0x3ff1, PARISC::LDD_MA_SR, GPR},
+                  {0x14, 0xe, 0xc, 0x3ff1, PARISC::LDD_MB_SR, GPR},
+                  {0x14, 0xa, 2, 0x3ff1, PARISC::FLDD_SR, FPR64},
+                  {0x14, 0xe, 0xa, 0x3ff1, PARISC::FLD_MA_SRD, FPR64},
+                  {0x14, 0xe, 0xe, 0x3ff1, PARISC::FLD_MB_SRD, FPR64},
+                  // Bit 1 of the word forms is the right half of the register.
+                  {0x16, 4, 0, 0x3ff9, PARISC::FLD_MA_SRW, FPR32},
+                  {0x16, 4, 4, 0x3ff9, PARISC::FLD_MB_SRW, FPR32},
+                  // Bit 2 is ldw,mb.
+                  {0x17, 6, 4, 0x3ff9, PARISC::LDW_M20_SR, GPR},
+                  {0x17, 4, 0, 0x3ff9, PARISC::FLDW_SR, FPR32},
+                  {0x18, 0, 0, 0x3fff, PARISC::STB_SR, GPR},
+                  {0x19, 0, 0, 0x3fff, PARISC::STH_SR, GPR},
+                  {0x1a, 0, 0, 0x3fff, PARISC::STW_SR, GPR},
+                  {0x1b, 0, 0, 0x3fff, PARISC::STWM_SR, GPR},
+                  {0x1c, 0xa, 0, 0x3ffb, PARISC::STD_SR, GPR},
+                  {0x1c, 0xe, 8, 0x3ff1, PARISC::STD_MA_SR, GPR},
+                  {0x1c, 0xe, 0xc, 0x3ff1, PARISC::STD_MB_SR, GPR},
+                  {0x1c, 0xa, 2, 0x3ff1, PARISC::FSTD_SR, FPR64},
+                  {0x1c, 0xe, 0xa, 0x3ff1, PARISC::FST_MA_SRD, FPR64},
+                  {0x1c, 0xe, 0xe, 0x3ff1, PARISC::FST_MB_SRD, FPR64},
+                  {0x1e, 4, 0, 0x3ff9, PARISC::FST_MA_SRW, FPR32},
+                  {0x1e, 4, 4, 0x3ff9, PARISC::FST_MB_SRW, FPR32},
+                  {0x1f, 6, 4, 0x3ff9, PARISC::STW_M20_SR, GPR},
+                  {0x1f, 4, 0, 0x3ff9, PARISC::FSTW_SR, FPR32}};
+    for (const auto &E : LongSR) {
+      if (E.Major != Major || (Insn & E.Mask) != E.Value)
+        continue;
+      unsigned RN = (Insn >> 16) & 0x1f;
+      if (E.Class == FPR32)
+        RN |= (Insn & 2) << 4;
+      MI.setOpcode(E.Opc);
+      MI.addOperand(
+          MCOperand::createReg(E.Class == FPR32   ? FPR32DecoderTable[RN]
+                               : E.Class == FPR64 ? FPR64DecoderTable[RN]
+                                                  : GPRDecoderTable[RN]));
+      MI.addOperand(MCOperand::createImm((Insn >> 14) & 3));
+      MI.addOperand(MCOperand::createReg(GPRDecoderTable[(Insn >> 21) & 0x1f]));
+      MI.addOperand(MCOperand::createImm(lowSignExt(Insn & E.Disp, 14)));
+      return MCDisassembler::Success;
+    }
+  }
+
+  // The records for bl link %r2 and have no ,n, so b,l to any other register,
+  // and a nullified one, are ours.  b and b,n (link %r0) are the tables'.
+  if (Major == 0x3a && (Insn & 0xe000) == 0) {
+    unsigned Link = (Insn >> 21) & 0x1f;
+    bool N = Insn & 2;
+    if (Link != 0 && (Link != 2 || N)) {
+      MI.setOpcode(N ? PARISC::BL_LINK_N : PARISC::BL_LINK);
+      decodeBranchTarget17(MI, Insn & 0x1f1ffd, Address, this);
+      MI.addOperand(MCOperand::createReg(GPRDecoderTable[Link]));
+      return MCDisassembler::Success;
+    }
+  }
+
   // mtsarcm and the branch target stack have records only for the assembler.
   if ((Insn & 0xffe0ffff) == 0x016018c0) {
     MI.setOpcode(PARISC::MTSARCM);
@@ -586,8 +743,88 @@ PARISCDisassembler::getInstruction(MCInst &MI, uint64_t &Size,
     return MCDisassembler::Success;
   }
 
+  // The records for the base-modify short forms and ldcw have no space
+  // register or cache hint, so they would claim a word that names one and
+  // drop it.
+  if (Major == 0x03 &&
+      (((Insn & 0x1000) != 0 && (Insn & 0xc000) != 0) || (Insn & 0xc00) != 0))
+    return decodeShortMemory(MI, Insn);
+  // The quad stores have only carriers.  Bits 11-6 are clear but for the
+  // store bit.  A short form's bit 13 is ,mb with bit 5 (modify) and ignored
+  // without it, as in every short load and store.
+  if (Major == 0x0f && (Insn & 0xfc0) == 0x200) {
+    bool Short = (Insn >> 12) & 1;
+    bool Modify = (Insn >> 5) & 1;
+    unsigned Bit13 = (Insn >> 13) & 1;
+    unsigned Space = (Insn >> 14) & 3;
+    MI.setOpcode(Short ? PARISC::FSTQS_SR : PARISC::FSTQX_H);
+    MI.addOperand(MCOperand::createReg(FPR64DecoderTable[Insn & 0x1f]));
+    if (!Short)
+      MI.addOperand(MCOperand::createReg(GPRDecoderTable[(Insn >> 16) & 0x1f]));
+    MI.addOperand(MCOperand::createImm(Space ? (int64_t)Space : -1));
+    MI.addOperand(MCOperand::createReg(GPRDecoderTable[(Insn >> 21) & 0x1f]));
+    if (Short)
+      MI.addOperand(MCOperand::createImm(lowSignExt((Insn >> 16) & 0x1f, 5)));
+    MI.addOperand(MCOperand::createImm(Short ? (Modify ? 2 | Bit13 : 0)
+                                             : Bit13 | Modify << 1));
+    return MCDisassembler::Success;
+  }
+  // Nor do the FP short forms', nor any FP form's cache hint.  Bits 8-7 are
+  // clear in every one; bit 6 is the right half of fldw's register, and clear
+  // in fldd's.  A load's hint is ,sl (2) and a store's ,bc (1) or ,sl; the
+  // rest are reserved, and the records refuse them.  The records also fix a
+  // short form's bit 13 clear without modify, where the processor ignores it.
+  if ((Major == 0x09 || Major == 0x0b) &&
+      (Insn & (Major == 0x09 ? 0x180 : 0x1c0)) == 0) {
+    bool Store = (Insn >> 9) & 1;
+    bool Short = (Insn >> 12) & 1;
+    bool Modify = (Insn >> 5) & 1;
+    unsigned Bit13 = (Insn >> 13) & 1;
+    unsigned Hint = (Insn >> 10) & 3;
+    unsigned Space = (Insn >> 14) & 3;
+    bool HintOK = Hint == 0 || Hint == 2 || (Hint == 1 && Store);
+    if (HintOK &&
+        (Hint != 0 || (Short && (Space != 0 || (Bit13 && !Modify))))) {
+      unsigned FR = (Insn & 0x1f) | ((Insn & 0x40) >> 1);
+      bool Word = Major == 0x09;
+      MCOperand FRO = MCOperand::createReg(Word ? FPR32DecoderTable[FR]
+                                                : FPR64DecoderTable[FR]);
+      MCOperand Base =
+          MCOperand::createReg(GPRDecoderTable[(Insn >> 21) & 0x1f]);
+      MCOperand SpaceO = MCOperand::createImm(Space ? (int64_t)Space : -1);
+      if (Short) {
+        MI.setOpcode(Word ? (Store ? PARISC::FSTWS_SR : PARISC::FLDWS_SR)
+                          : (Store ? PARISC::FSTDS_SR : PARISC::FLDDS_SR));
+        MI.addOperand(FRO);
+        MI.addOperand(SpaceO);
+        MI.addOperand(Base);
+        MI.addOperand(MCOperand::createImm(lowSignExt((Insn >> 16) & 0x1f, 5)));
+        MI.addOperand(
+            MCOperand::createImm((Modify ? 2 | Bit13 : 0) | Hint << 2));
+      } else {
+        MI.setOpcode(Word ? (Store ? PARISC::FSTWX_H : PARISC::FLDWX_H)
+                          : (Store ? PARISC::FSTDX_H : PARISC::FLDDX_H));
+        MI.addOperand(FRO);
+        MI.addOperand(
+            MCOperand::createReg(GPRDecoderTable[(Insn >> 16) & 0x1f]));
+        MI.addOperand(SpaceO);
+        MI.addOperand(Base);
+        MI.addOperand(MCOperand::createImm(Bit13 | Modify << 1 | Hint << 2));
+      }
+      return MCDisassembler::Success;
+    }
+  }
+
   DecodeStatus Result =
       decodeInstruction(DecoderTablePARISC32, MI, Insn, Address, this, STI);
+  // An fcmp into a compare-queue bit.  Its field is 0 only in the plain
+  // fcmp, which the table above has already decoded.
+  if (Result == MCDisassembler::Fail &&
+      ((Insn >> 26) == 0x0c || (Insn >> 26) == 0x0e)) {
+    MI.clear();
+    Result = decodeInstruction(DecoderTablePARISCFCmpQueue32, MI, Insn, Address,
+                               this, STI);
+  }
   // The cache, TLB and probe operations of opcode one are carriers too, but
   // nothing else claims their encodings, so they can wait for the tables.
   if (Result == MCDisassembler::Fail && (Insn >> 26) == 0x01)

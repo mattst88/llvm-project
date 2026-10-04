@@ -1,0 +1,89 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s 2>&1 | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s 2>&1 | FileCheck %s
+
+# Forms the backend does not define are invalid rather than misread as a
+# neighbour.
+
+# mfsp with nonzero reserved bits.
+0x00 0xe0 0xc4 0xa4
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+
+# and and or with a condition the logical operations reserve.
+0x08 0xa4 0x82 0x06
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x08 0xa4 0xd2 0x46
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+
+# uxor,sdc and uxor,*nhc: uxor has no carries, and GNU as refuses the carry
+# conditions for it, though its disassembler prints them.
+0x08 0x41 0x83 0x83
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x08 0x41 0xf3 0xa3
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+
+# ds,*: ds steps a word, and has no doubleword condition.
+0x08 0x41 0x04 0x63
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+
+# Bit 13 on another data-side operation, and fdc's displacement form with the
+# base-modify bit, are no instruction.
+0x04 0x65 0x33 0x80
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x04 0x6a 0x32 0xa0
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+
+# The reserved cache hints: 1 and 3 on a load, 2 and 3 on ldcw, 3 on a store.
+0x0c 0x68 0x14 0x84
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x0c 0x68 0x1c 0x84
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x0c 0x65 0x04 0x84
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x0c 0x60 0x19 0xc4
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x0c 0x65 0x0d 0xc4
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x0c 0x64 0x1e 0x88
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+# The FP loads' and stores' reserved hints, the same: 1 and 3 on a short and
+# an indexed load, 3 on a short and an indexed store.
+0x27 0x48 0x14 0x04
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x27 0x48 0x1c 0x04
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x2f 0x59 0x04 0x04
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x2f 0x59 0x0c 0x04
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x27 0x48 0x1e 0x04
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x2f 0x59 0x0e 0x04
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+# ldcd's reserved hints, as ldcw's, and a space register on the absolute
+# accesses, which have none.
+0x0c 0x70 0x19 0x44
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x0c 0x70 0x51 0x04
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x0c 0x68 0x51 0x84
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x0c 0x65 0x41 0x84
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x0c 0x64 0x53 0xc8
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+
+# The halfword operations with a reserved bit set: mixh with bit 13, permh
+# naming two different sources, hshl with a b field and hshr with an x field.
+# GNU objdump reads through each.
+0xf8 0x41 0xa4 0x03
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0xf8 0x22 0x06 0xc3
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0xf8 0x21 0x88 0xc3
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0xf8 0x21 0xcc 0xc3
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+
+# PA2.0's fic x(b) wants its space field clear.
+# CHECK: warning: invalid instruction encoding
+0x06 0x60 0x53 0xc0

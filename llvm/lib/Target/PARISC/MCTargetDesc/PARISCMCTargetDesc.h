@@ -51,6 +51,7 @@ enum OperandType : unsigned {
   OPERAND_LEN64,     // doubleword length, 1..64
   OPERAND_POS64,     // doubleword position, 0..63
   OPERAND_SIMM14_D8, // doubleword displacement, a multiple of 8
+  OPERAND_SIMM14_D4, // word displacement, a multiple of 4
   OPERAND_DISP16,    // long load/store displacement, 16 bits in wide mode
   OPERAND_DISP16_D8, // the same for ldd/std, a multiple of 8
   OPERAND_DISP16_D4, // the same for ldw,mb/stw,mb, a multiple of 4

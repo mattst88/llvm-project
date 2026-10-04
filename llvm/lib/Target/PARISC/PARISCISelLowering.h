@@ -22,6 +22,12 @@ enum NodeType : unsigned {
 
   // Return with a glue-connected chain of copies into the return registers.
   RET_GLUE,
+  // Unsigned fixed-point multiply on the FP unit (xmpyu): two f32 operands
+  // each holding a 32-bit integer in an FP register's low half, producing the
+  // full 64-bit unsigned product in an f64 FP register.  Used to implement
+  // i32 multiply without the $$mulI millicode call.
+  XMPYU,
+
 };
 } // namespace PARISCISD
 

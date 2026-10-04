@@ -48,6 +48,7 @@ public:
   void printSpaceSel(const MCInst *MI, int OpNum, raw_ostream &O);
   void printSpaceReg(const MCInst *MI, int OpNum, raw_ostream &O);
   void printFPModify(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printFPIdxModify(const MCInst *MI, int OpNum, raw_ostream &O);
   void printModifyDisp(const MCInst *MI, int OpNum, raw_ostream &O,
                        const char *Modifier = nullptr);
   void printAluSubop(const MCInst *MI, int OpNum, raw_ostream &O);
@@ -58,6 +59,8 @@ public:
   void printProbeOp(const MCInst *MI, int OpNum, raw_ostream &O);
   void printCacheHint(uint64_t Ext, bool Store, raw_ostream &O);
   void printIndexedLoadOp(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printFCmpCond(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printFCmpQueue(const MCInst *MI, int OpNum, raw_ostream &O);
 };
 
 } // end namespace llvm

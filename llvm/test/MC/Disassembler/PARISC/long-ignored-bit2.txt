@@ -1,0 +1,20 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s \
+# RUN:   | FileCheck %s --check-prefixes=CHECK,NARROW
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s \
+# RUN:   | FileCheck %s --check-prefixes=CHECK,WIDE
+
+# A long fldd or fstd's bit 2 (a) says whether a base modify comes before or
+# after the access, so without bit 3 (m) it is ignored, as for ldd and std:
+# each word here is its bit-2-clear twin.  objdump prints them so too, and
+# qemu decodes a without m as no modify.
+
+# CHECK: fldd 128(%r3), %fr5
+0x50 0x65 0x01 0x06
+# NARROW: fldd 128(%sr1,%r3), %fr5
+# WIDE: fldd 8320(%r3), %fr5
+0x50 0x65 0x41 0x06
+# CHECK: fstd %fr5, 128(%r3)
+0x70 0x65 0x01 0x06
+# NARROW: fstd %fr5, 128(%sr1,%r3)
+# WIDE: fstd %fr5, 8320(%r3)
+0x70 0x65 0x41 0x06

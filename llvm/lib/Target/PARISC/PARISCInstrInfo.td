@@ -64,6 +64,13 @@ def simm14_d : Operand<i32> {
   let EncoderMethod = "getDisp14OpValue";
   let DecoderMethod = "decodeSimm14";
 }
+// The word form, which spends the low two bits of the field.
+def simm14_w : Operand<i32> {
+  let OperandType = "OPERAND_SIMM14_D4";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp14OpValue";
+  let DecoderMethod = "decodeSimm14";
+}
 // ldwm's and stwm's displacement, 16 bits in wide mode like the long loads'
 // and stores.  "${off:M}" prints "m", or ",ma" or ",mb" for a displacement
 // that only the ldw and stw spellings of them take.
@@ -81,6 +88,28 @@ def disp16_wm : Operand<i32> {
   let OperandNamespace = "PARISCOp";
   let EncoderMethod = "getDisp16OpValue";
   let DecoderMethod = "decodeDisp16";
+  let PrintMethod = "printModifyDisp";
+}
+// The FP long forms', whose low bits the opcode fixes: bits 2-1 for fldw and
+// fstw, bits 3-1 for fldd and fstd.  The decoders clear those first.
+def disp16_w : Operand<i32> {
+  let OperandType = "OPERAND_DISP16_D4";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp16OpValue";
+  let DecoderMethod = "decodeDisp16W";
+}
+def disp16_d : Operand<i32> {
+  let OperandType = "OPERAND_DISP16_D8";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp16OpValue";
+  let DecoderMethod = "decodeDisp16D";
+}
+// The 14-bit one, for those that name a space register.
+def simm14_wm : Operand<i32> {
+  let OperandType = "OPERAND_SIMM14_D4";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp14OpValue";
+  let DecoderMethod = "decodeSimm14";
   let PrintMethod = "printModifyDisp";
 }
 def simm21 : Operand<i32>, ImmLeaf<i32, [{return isInt<21>(Imm);}]> {
@@ -292,6 +321,7 @@ def SDT_PARISC_TLSTP : SDTypeProfile<1, 0, [SDTCisVT<0, i32>]>;
 // f64 holding the 64-bit unsigned product.
 def SDT_PARISCxmpyu : SDTypeProfile<1, 2,
     [SDTCisVT<0, f64>, SDTCisVT<1, f32>, SDTCisVT<2, f32>]>;
+def PARISCxmpyu : SDNode<"PARISCISD::XMPYU", SDT_PARISCxmpyu>;
 //===----------------------------------------------------------------------===//
 // Call-sequence markers.
 //===----------------------------------------------------------------------===//
@@ -1775,6 +1805,46 @@ def SHRPD64_SAR : ShiftPairCG<GPRC64, (ins), "shrpd\t$r1, $r2, %sar, $t"> {
 }
 }
 }
+// The doubleword load and store with base modify and a long displacement.
+// There is no separate opcode as there is for words: the displacement must be
+// doubleword aligned, which leaves bits 3 and 2 of the field free to say that
+// the base is modified and whether before or after.  PA 2.0W gives the
+// displacement bits 15-14 as well; narrow mode keeps a space register there,
+// which the _SR forms name.
+class LoadDoubleM<bit pre, string mnem>
+    : PARISCInst<(outs GPRC:$rd), (ins GPRC:$base, disp16_d:$off),
+                 mnem # "\t$off($base), $rd", []> {
+  bits<5>  rd;
+  bits<5>  base;
+  bits<16> off;
+  let Inst{31-26} = 0b010100;   // 0x14
+  let Inst{25-21} = base;
+  let Inst{20-16} = rd;
+  let Inst{15-0}  = off;
+  let Inst{3}     = 1;          // modify
+  let Inst{2}     = pre;
+  let Inst{1}     = 0;          // 1 is fldd/fstd
+  let mayLoad = 1;
+}
+class StoreDoubleM<bit pre, string mnem>
+    : PARISCInst<(outs), (ins GPRC:$rs, GPRC:$base, disp16_d:$off),
+                 mnem # "\t$rs, $off($base)", []> {
+  bits<5>  rs;
+  bits<5>  base;
+  bits<16> off;
+  let Inst{31-26} = 0b011100;   // 0x1c
+  let Inst{25-21} = base;
+  let Inst{20-16} = rs;
+  let Inst{15-0}  = off;
+  let Inst{3}     = 1;          // modify
+  let Inst{2}     = pre;
+  let Inst{1}     = 0;          // 1 is fldd/fstd
+  let mayStore = 1;
+}
+def LDD_MA_LONG : LoadDoubleM<0, "ldd,ma">;
+def LDD_MB_LONG : LoadDoubleM<1, "ldd,mb">;
+def STD_MA_LONG : StoreDoubleM<0, "std,ma">;
+def STD_MB_LONG : StoreDoubleM<1, "std,mb">;
 
 
 // syncdma -- synchronize DMA (fixed encoding).
@@ -1919,6 +1989,18 @@ def FSTD_MA : FPDblM<0, 1, "fstd,ma\t$fr, $off($b)",
                     (outs), (ins FPR64:$fr, GPRC:$b, imm5:$off)>;
 def FSTD_MB : FPDblM<1, 1, "fstd,mb\t$fr, $off($b)",
                     (outs), (ins FPR64:$fr, GPRC:$b, imm5:$off)>;
+
+// FP word load/store with base modify -- assembler.
+class FPWordM<bit pre, bit store, string asm, dag outs, dag ins>
+    : FPShortM<0b001001, pre, store, asm, outs, ins>;
+def FLDW_MA : FPWordM<0, 0, "fldw,ma\t$off($b), $fr",
+                      (outs FPR32:$fr), (ins GPRC:$b, imm5:$off)>;
+def FLDW_MB : FPWordM<1, 0, "fldw,mb\t$off($b), $fr",
+                      (outs FPR32:$fr), (ins GPRC:$b, imm5:$off)>;
+def FSTW_MA : FPWordM<0, 1, "fstw,ma\t$fr, $off($b)",
+                      (outs), (ins FPR32:$fr, GPRC:$b, imm5:$off)>;
+def FSTW_MB : FPWordM<1, 1, "fstw,mb\t$fr, $off($b)",
+                      (outs), (ins FPR32:$fr, GPRC:$b, imm5:$off)>;
 
 // zdep with a condition completer (assembler only): cc in bits[15:13].
 let isCodeGenOnly = 1 in def ZDEP_CC : PARISCInst<(outs GPRC:$rd),
@@ -2678,6 +2760,10 @@ class StoreDisp14SR<bits<6> op, string mnem, RegisterClass RC, Operand Off>
 def LDB_SR : LoadDisp14SR<0b010000, "ldb", GPRC, simm14>;
 def LDWM_SR : LoadDisp14SR<0b010011, "ldwm", GPRC, simm14>;
 def STWM_SR : StoreDisp14SR<0b011011, "stwm", GPRC, simm14>;
+let Inst{2} = 1, Inst{1} = 0 in {
+def LDW_M20_SR : LoadDisp14SR<0b010111, "ldw${off:m}", GPRC, simm14_wm>;
+def STW_M20_SR : StoreDisp14SR<0b011111, "stw${off:m}", GPRC, simm14_wm>;
+}
 def LDH_SR : LoadDisp14SR<0b010001, "ldh", GPRC, simm14>;
 def LDW_SR : LoadDisp14SR<0b010010, "ldw", GPRC, simm14>;
 def STB_SR : StoreDisp14SR<0b011000, "stb", GPRC, simm14>;
@@ -2999,6 +3085,70 @@ def FLDDS : FPLoadShort<11, FPR64, "fldds">;
 // FP stores
 def FSTWS : FPStoreShort<9,  FPR32, "fstws">;
 def FSTDS : FPStoreShort<11, FPR64, "fstds">;
+// PA 2.0's FP loads and stores with a long displacement, 14 bits in narrow mode
+// and 16 in wide like ldw's and ldd's, which GNU as picks
+// for fldd/fstd/fldw/fstw when the displacement does not fit the short form.
+// The doubleword forms share ldd's and std's opcodes, told apart by bit 1; the
+// word forms have opcodes of their own, which ldw and stw share with bit 2
+// set.  Bit 1 of those is the right half of the register, which the W classes
+// give it.
+let SchedRW = [WriteFPLoad] in
+class FPLoadLong<bits<6> opc, RegisterClass RC, Operand ImmOp, string mnem>
+    : PARISCInst<(outs RC:$rd), (ins GPRC:$base, ImmOp:$off),
+                 mnem # "\t$off($base), $rd", []> {
+  bits<6> rd; bits<5> base; bits<16> off;
+  let Inst{31-26} = opc; let Inst{25-21} = base; let Inst{20-16} = rd{4-0};
+  let Inst{15-0} = off;
+  let mayLoad = 1;
+}
+class FPLoadLongW<bits<6> opc, string mnem>
+    : FPLoadLong<opc, FPR32, disp16_w, mnem> {
+  let Inst{1} = rd{5};
+}
+let SchedRW = [WriteFPStore] in
+class FPStoreLong<bits<6> opc, RegisterClass RC, Operand ImmOp, string mnem>
+    : PARISCInst<(outs), (ins RC:$rs, GPRC:$base, ImmOp:$off),
+                 mnem # "\t$rs, $off($base)", []> {
+  bits<6> rs; bits<5> base; bits<16> off;
+  let Inst{31-26} = opc; let Inst{25-21} = base; let Inst{20-16} = rs{4-0};
+  let Inst{15-0} = off;
+  let mayStore = 1;
+}
+class FPStoreLongW<bits<6> opc, string mnem>
+    : FPStoreLong<opc, FPR32, disp16_w, mnem> {
+  let Inst{1} = rs{5};
+}
+// Bit 2 without bit 3 is ,mb's without ,ma's, which the architecture ignores
+// here as ldd does.
+let Inst{3} = 0, Inst{2} = ?, Inst{1} = 1 in {  // no base modify; not ldd/std
+def FLDD : FPLoadLong<0x14, FPR64, disp16_d, "fldd">;
+def FSTD : FPStoreLong<0x1c, FPR64, disp16_d, "fstd">;
+}
+let Inst{2} = 0 in {                   // not ldw/stw
+def FLDW : FPLoadLongW<0x17, "fldw">;
+def FSTW : FPStoreLongW<0x1f, "fstw">;
+}
+// The long forms with base modify, which GNU as picks for ,ma and ,mb as it
+// does the others.  fldw and fstw have majors of their own for them, 0x16 and
+// 0x1e; fldd and fstd set bit 3.  Bit 2 is ,mb, and either completer takes a
+// displacement of either sign.
+let Inst{2} = 0 in {
+def FLDWL_MA : FPLoadLongW<0x16, "fldw,ma">;
+def FSTWL_MA : FPStoreLongW<0x1e, "fstw,ma">;
+}
+let Inst{2} = 1 in {
+def FLDWL_MB : FPLoadLongW<0x16, "fldw,mb">;
+def FSTWL_MB : FPStoreLongW<0x1e, "fstw,mb">;
+}
+let Inst{3-1} = 0b101 in {
+def FLDDL_MA : FPLoadLong<0x14, FPR64, disp16_d, "fldd,ma">;
+def FSTDL_MA : FPStoreLong<0x1c, FPR64, disp16_d, "fstd,ma">;
+}
+let Inst{3-1} = 0b111 in {
+def FLDDL_MB : FPLoadLong<0x14, FPR64, disp16_d, "fldd,mb">;
+def FSTDL_MB : FPStoreLong<0x1c, FPR64, disp16_d, "fstd,mb">;
+}
+
 // The FP loads and stores naming a space register, which the short forms keep
 // in [15:14] and the long ones there too in narrow mode.  The records above
 // leave those bits clear.  $m is the base modify of the short forms, bit 1
@@ -3015,6 +3165,24 @@ class FPShortSR<bits<6> opc, bit store, string mnem, dag outs, dag iops,
   let Inst{15-14} = s; let Inst{13} = m{0}; let Inst{12} = 1;
   let Inst{11-10} = m{3-2}; let Inst{9} = store; let Inst{8-7} = 0;
   let Inst{6} = fr{5}; let Inst{5} = m{1}; let Inst{4-0} = fr{4-0};
+  let mayLoad = !not(store); let mayStore = store;
+}
+// The indexed FP loads and stores with a cache hint.  $m is bit 0 scale, bit 1
+// modify and bits 3-2 the hint.
+def fpidxmodify : Operand<i32> {
+  let PrintMethod = "printFPIdxModify";
+}
+class FPIdxHint<bits<6> opc, bit store, string mnem, dag outs, dag iops,
+                string ops>
+    : PARISCInst<outs, !con(iops, (ins fpidxmodify:$m)), mnem # "$m\t" # ops,
+                 []> {
+  bits<6> fr; bits<5> x; bits<2> s; bits<5> b; bits<4> m;
+  let SchedRW = !if(store, [WriteFPStore], [WriteFPLoad]);
+  let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = x;
+  let Inst{15-14} = s; let Inst{13} = m{0}; let Inst{12} = 0;
+  let Inst{11-10} = m{3-2}; let Inst{9} = store; let Inst{8-7} = 0;
+  let Inst{6} = !if(!eq(opc, 9), fr{5}, 0); let Inst{5} = m{1};
+  let Inst{4-0} = fr{4-0};
   let mayLoad = !not(store); let mayStore = store;
 }
 class FPLongSR<bits<6> opc, bit store, string mnem, dag outs, dag ins,
@@ -3045,6 +3213,34 @@ def FSTWS_SR : FPShortSR<9, 1, "fstw", (outs),
 def FSTDS_SR : FPShortSR<11, 1, "fstd", (outs),
                          (ins FPR64:$fr, spacesel2:$s, GPRC:$b, imm5:$off),
                          "$fr, $off($s$b)">;
+def FLDWX_H : FPIdxHint<9, 0, "fldwx", (outs FPR32:$fr),
+                        (ins GPRC:$x, spacesel2:$s, GPRC:$b), "$x($s$b), $fr">;
+def FLDDX_H : FPIdxHint<11, 0, "flddx", (outs FPR64:$fr),
+                        (ins GPRC:$x, spacesel2:$s, GPRC:$b), "$x($s$b), $fr">;
+def FSTWX_H : FPIdxHint<9, 1, "fstwx", (outs),
+                        (ins FPR32:$fr, GPRC:$x, spacesel2:$s, GPRC:$b),
+                        "$fr, $x($s$b)">;
+def FSTDX_H : FPIdxHint<11, 1, "fstdx", (outs),
+                        (ins FPR64:$fr, GPRC:$x, spacesel2:$s, GPRC:$b),
+                        "$fr, $x($s$b)">;
+// PA 1.x's quad stores, opcode 0x0f, which the kernel emulates.  There are no
+// quad loads, and the stores take no cache hint.
+let Inst{11-10} = 0 in {
+def FSTQS_SR : FPShortSR<15, 1, "fstqs", (outs),
+                         (ins FPR64:$fr, spacesel2:$s, GPRC:$b, imm5:$off),
+                         "$fr, $off($s$b)">;
+def FSTQX_H : FPIdxHint<15, 1, "fstqx", (outs),
+                        (ins FPR64:$fr, GPRC:$x, spacesel2:$s, GPRC:$b),
+                        "$fr, $x($s$b)">;
+}
+let Inst{2} = 0 in {
+def FLDW_SR : FPLongSRW<0x17, 0, "fldw", (outs FPR32:$fr),
+                       (ins spacesel2:$s, GPRC:$b, simm14_w:$off),
+                       "$off($s$b), $fr">;
+def FSTW_SR : FPLongSRW<0x1f, 1, "fstw", (outs),
+                       (ins FPR32:$fr, spacesel2:$s, GPRC:$b, simm14_w:$off),
+                       "$fr, $off($s$b)">;
+}
 let Inst{3-2} = 0, Inst{1} = 1 in {
 def FLDD_SR : FPLongSR<0x14, 0, "fldd", (outs FPR64:$fr),
                        (ins spacesel2:$s, GPRC:$b, simm14_d:$off),
@@ -3053,6 +3249,26 @@ def FSTD_SR : FPLongSR<0x1c, 1, "fstd", (outs),
                        (ins FPR64:$fr, spacesel2:$s, GPRC:$b, simm14_d:$off),
                        "$fr, $off($s$b)">;
 }
+multiclass FPLongModifySR<bits<6> wopc, bits<6> dopc, bit store, string ma> {
+  defvar sfx = !if(store, "", ", $fr");
+  defvar pfx = !if(store, "$fr, ", "");
+  let Inst{2} = !eq(ma, "mb") in
+  def W : FPLongSRW<wopc, store, !if(store, "fstw,", "fldw,") # ma,
+                   !if(store, (outs), (outs FPR32:$fr)),
+                   !con(!if(store, (ins FPR32:$fr), (ins)),
+                        (ins spacesel2:$s, GPRC:$b, simm14_w:$off)),
+                   pfx # "$off($s$b)" # sfx>;
+  let Inst{3} = 1, Inst{2} = !eq(ma, "mb"), Inst{1} = 1 in
+  def D : FPLongSR<dopc, store, !if(store, "fstd,", "fldd,") # ma,
+                   !if(store, (outs), (outs FPR64:$fr)),
+                   !con(!if(store, (ins FPR64:$fr), (ins)),
+                        (ins spacesel2:$s, GPRC:$b, simm14_d:$off)),
+                   pfx # "$off($s$b)" # sfx>;
+}
+defm FLD_MA_SR : FPLongModifySR<0x16, 0x14, 0, "ma">;
+defm FLD_MB_SR : FPLongModifySR<0x16, 0x14, 0, "mb">;
+defm FST_MA_SR : FPLongModifySR<0x1e, 0x1c, 1, "ma">;
+defm FST_MB_SR : FPLongModifySR<0x1e, 0x1c, 1, "mb">;
 }
 
 // FP arithmetic (3-operand: src1, src2, dst)
@@ -3160,6 +3376,29 @@ let SchedRW = [WriteFPDivSgl] in
 def FDIV_SGL : FPARITH32<"fdiv,sgl", fdiv, 3>;
 let SchedRW = [WriteFPDivDbl] in
 def FDIV_DBL : FPARITH64<"fdiv,dbl", fdiv, 3>;
+// xmpyu fra, frb, frt -- fixed-point unsigned multiply on the FP unit.  The two
+// source operands hold 32-bit integers in FP-register halves (FPR32); the
+// 64-bit product lands in an FPR64.  Implements i32 multiply without $$mulI.
+// Bit 12 is the right half of frb and bit 7 of fra, as in the other 0x0e
+// operations.
+let SchedRW = [WriteFPMulDbl] in
+def XMPYU : PARISCInst<(outs FPR64:$frt), (ins FPR32:$fra, FPR32:$frb),
+    "xmpyu\t$fra, $frb, $frt",
+    [(set FPR64:$frt, (PARISCxmpyu FPR32:$fra, FPR32:$frb))]> {
+  bits<5> frt;
+  bits<6> fra;
+  bits<6> frb;
+  let Inst{31-26} = 0b001110;         // opcode 0x0e
+  let Inst{25-21} = fra{4-0};
+  let Inst{20-16} = frb{4-0};
+  let Inst{15-13} = 0b010;            // xmpyu sub-opcode (0x238)
+  let Inst{12}    = frb{5};
+  let Inst{11-8}  = 0b0111;
+  let Inst{7}     = fra{5};
+  let Inst{6-5}   = 0;
+  let Inst{4-0}   = frt;
+}
+
 // fmpyfadd/fmpynfadd rm1, rm2, ra, t: PA 2.0's fused multiply-add, opcode
 // 0x2e, t = rm1 * rm2 + ra (negated product for fmpynfadd).  ra's field is
 // split, its high three bits in 15-13 and its low two in 10-9.  Bit 11 is the
@@ -3178,11 +3417,105 @@ class FMPYFADDOp<RegisterClass RC, string op, bit dbl, bit neg>
   let Inst{6} = !if(dbl, 0, t{5});  let Inst{5} = neg;
   let Inst{4-0} = t{4-0};
 }
+def FMPYFADD_SGL  : FMPYFADDOp<FPR32LR, "fmpyfadd,sgl", 0, 0>;
+def FMPYFADD_DBL  : FMPYFADDOp<FPR64, "fmpyfadd,dbl", 1, 0>;
+def FMPYNFADD_SGL : FMPYFADDOp<FPR32LR, "fmpynfadd,sgl", 0, 1>;
+def FMPYNFADD_DBL : FMPYFADDOp<FPR64, "fmpynfadd,dbl", 1, 1>;
 // Code generation's twins on the allocatable left halves.
 let isCodeGenOnly = 1 in {
 def FMPYFADD_SGL_L  : FMPYFADDOp<FPR32, "fmpyfadd,sgl", 0, 0>;
 def FMPYNFADD_SGL_L : FMPYFADDOp<FPR32, "fmpynfadd,sgl", 0, 1>;
 }
+
+// fmpyadd/fmpysub rm1, rm2, tm, ra, ta: PA 1.1's two operations in one word,
+// tm = rm1 * rm2 and ta = ta +/- ra.  The five fields are five bits, so the
+// single-precision form names fr16-fr31 only, with the right half in the
+// field's top bit.  Assembler and disassembler only.
+def FPR32Hi : RegisterOperand<FPR32LR> {
+  let DecoderMethod = "decodeFPR32Hi";
+}
+class FMPYADDOp<RegisterOperand RC, string op, bit sub, bit sgl>
+    : PARISCInst<(outs), (ins RC:$rm1, RC:$rm2, RC:$tm, RC:$ra, RC:$ta),
+                 op # "\t$rm1, $rm2, $tm, $ra, $ta", []> {
+  bits<6> rm1; bits<6> rm2; bits<6> tm; bits<6> ra; bits<6> ta;
+  let SchedRW = [!if(sgl, WriteFPMulSgl, WriteFPMulDbl)];
+  let hasSideEffects = 0;
+  let Inst{31} = sub; let Inst{30-26} = 0b00110;
+  let Inst{25-21} = !if(sgl, {rm1{5}, rm1{3-0}}, rm1{4-0});
+  let Inst{20-16} = !if(sgl, {rm2{5}, rm2{3-0}}, rm2{4-0});
+  let Inst{15-11} = !if(sgl, {ta{5}, ta{3-0}}, ta{4-0});
+  let Inst{10-6} = !if(sgl, {ra{5}, ra{3-0}}, ra{4-0});
+  let Inst{5} = sgl;
+  let Inst{4-0} = !if(sgl, {tm{5}, tm{3-0}}, tm{4-0});
+}
+def FMPYADD_SGL : FMPYADDOp<FPR32Hi, "fmpyadd,sgl", 0, 1>;
+def FMPYADD_DBL : FMPYADDOp<RegisterOperand<FPR64>, "fmpyadd,dbl", 0, 0>;
+def FMPYSUB_SGL : FMPYADDOp<FPR32Hi, "fmpysub,sgl", 1, 1>;
+def FMPYSUB_DBL : FMPYADDOp<RegisterOperand<FPR64>, "fmpysub,dbl", 1, 0>;
+
+// The single-precision operations in opcode 0x0e, whose register fields have
+// a bit for the half: bit 7 for r1, bit 12 for r2 and bit 6 for the result.
+// GNU as picks them when an operand names a right half, and the 0x0c forms
+// otherwise, and so does the assembler; codegen uses the 0x0c forms.  A double
+// operand leaves its half bit clear.
+class FP0EOp<dag outs, dag ins, string asm> : PARISCInst<outs, ins, asm, []> {
+  let Inst{31-26} = 0b001110;
+  let Inst{5} = 0;
+}
+class FPARITH32E<string op, bits<2> subop>
+    : FP0EOp<(outs FPR32LR:$rd), (ins FPR32LR:$r1, FPR32LR:$r2),
+             op # "\t$r1, $r2, $rd"> {
+  bits<6> rd; bits<6> r1; bits<6> r2;
+  let SchedRW = [WriteFPALU];
+  let Inst{25-21} = r1{4-0}; let Inst{20-16} = r2{4-0};
+  let Inst{15} = 0; let Inst{14-13} = subop; let Inst{12} = r2{5};
+  let Inst{11} = 0; let Inst{10-9} = 0b11; let Inst{8} = 0;
+  let Inst{7} = r1{5}; let Inst{6} = rd{5}; let Inst{4-0} = rd{4-0};
+}
+class FPUnaryE<string op, bits<3> op3>
+    : FP0EOp<(outs FPR32LR:$rd), (ins FPR32LR:$r1), op # "\t$r1, $rd"> {
+  bits<6> rd; bits<6> r1;
+  let SchedRW = [WriteFPALU];
+  let Inst{25-21} = r1{4-0}; let Inst{20-16} = 0;
+  let Inst{15-13} = op3; let Inst{12-8} = 0;
+  let Inst{7} = r1{5}; let Inst{6} = rd{5}; let Inst{4-0} = rd{4-0};
+}
+class FPConvE<RegisterClass RCd, RegisterClass RCs, string op, bits<8> sub>
+    : FP0EOp<(outs RCd:$rd), (ins RCs:$r1), op # "\t$r1, $rd"> {
+  bits<6> rd; bits<6> r1;
+  let SchedRW = [WriteFPALU];
+  let Inst{25-21} = r1{4-0}; let Inst{20-17} = 0; let Inst{16-9} = sub;
+  let Inst{8} = 0; let Inst{7} = r1{5}; let Inst{6} = rd{5};
+  let Inst{4-0} = rd{4-0};
+}
+class FCMP32E<string cond, bits<5> cv>
+    : FP0EOp<(outs), (ins FPR32LR:$r1, FPR32LR:$r2),
+             "fcmp,sgl," # cond # "\t$r1, $r2"> {
+  bits<6> r1; bits<6> r2;
+  let SchedRW = [WriteFPCmp];
+  let Inst{25-21} = r1{4-0}; let Inst{20-16} = r2{4-0};
+  let Inst{15-13} = 0; let Inst{12} = r2{5}; let Inst{11} = 0;
+  let Inst{10-9} = 0b10; let Inst{8} = 0; let Inst{7} = r1{5};
+  let Inst{6} = 0; let Inst{4-0} = cv;
+  let Defs = [FPSR];
+}
+
+def FADD_SGL_E : FPARITH32E<"fadd,sgl", 0>;
+def FSUB_SGL_E : FPARITH32E<"fsub,sgl", 1>;
+def FMPY_SGL_E : FPARITH32E<"fmpy,sgl", 2>;
+def FDIV_SGL_E : FPARITH32E<"fdiv,sgl", 3>;
+def FCPY_SGL_E : FPUnaryE<"fcpy,sgl", 2>;
+def FABS_SGL_E : FPUnaryE<"fabs,sgl", 3>;
+def FSQRT_SGL_E : FPUnaryE<"fsqrt,sgl", 4>;
+def FCNVFF_SGL_DBL_E : FPConvE<FPR64, FPR32LR, "fcnvff,sgl,dbl", 0x11>;
+def FCNVFF_DBL_SGL_E : FPConvE<FPR32LR, FPR64, "fcnvff,dbl,sgl", 0x05>;
+def FCNVXF_SGL_SGL_E : FPConvE<FPR32LR, FPR32LR, "fcnvxf,sgl,sgl", 0x41>;
+def FCNVXF_SGL_DBL_E : FPConvE<FPR64, FPR32LR, "fcnvxf,sgl,dbl", 0x51>;
+def FCNVFXT_SGL_SGL_E : FPConvE<FPR32LR, FPR32LR, "fcnvfxt,sgl,sgl", 0xC1>;
+def FCNVFXT_DBL_SGL_E : FPConvE<FPR32LR, FPR64, "fcnvfxt,dbl,sgl", 0xC5>;
+def FCNVXF_DBL_SGL_E : FPConvE<FPR32LR, FPR64, "fcnvxf,dbl,sgl", 0x45>;
+def FCNVFXT_SGL_DBL_E : FPConvE<FPR64, FPR32LR, "fcnvfxt,sgl,dbl", 0xD1>;
+
 // FP unary operations (2-operand: src, dst).  op3: fabs=3, fsqrt=4.
 def FABS_SGL : FPUnary<FPR32, "fabs,sgl", [(set f32:$rd, (fabs f32:$r1))], 3, 0b00>;
 def FABS_DBL : FPUnary<FPR64, "fabs,dbl", [(set f64:$rd, (fabs f64:$r1))], 3, 0b01>;
@@ -3232,6 +3565,53 @@ def FCNVXF_DBL_SGL  : FPConv<FPR32, FPR64, "fcnvxf,dbl,sgl",  [], 0x45>;
 def FCNVXF_DBL_DBL  : FPConv<FPR64, FPR64, "fcnvxf,dbl,dbl",  [], 0x55>;
 def FCNVFXT_SGL_DBL : FPConv<FPR64, FPR32, "fcnvfxt,sgl,dbl", [], 0xD1>;
 def FCNVFXT_DBL_DBL : FPConv<FPR64, FPR64, "fcnvfxt,dbl,dbl", [], 0xD5>;
+// The rest of the conversions, as GNU as takes them: fcnvfx (which rounds as
+// the FPSR says), a format converted to itself, and the quad format, which the
+// kernel emulates.  None is selected.  A single-precision operand in a right
+// half needs the 0x0e form, which exists whenever one side is sgl.
+defvar FCnvOps = ["FF", "XF", "FX", "FXT"];
+defvar FCnvFmts = ["SGL", "DBL", "", "QUAD"];
+let SchedRW = [WriteFPALU] in
+foreach op = 0-3 in
+foreach sf = [0, 1, 3] in
+foreach df = [0, 1, 3] in {
+  defvar name = !strconcat("FCNV", FCnvOps[op], "_", FCnvFmts[sf], "_",
+                           FCnvFmts[df]);
+  defvar asm = !tolower(!strconcat("fcnv", FCnvOps[op], ",", FCnvFmts[sf], ",",
+                                   FCnvFmts[df]));
+  defvar sub = !or(!shl(op, 6), !shl(df, 4), !shl(sf, 2), 1);
+  if !not(!exists<Instruction>(name)) then
+    def name : FPConv<!if(!eq(df, 0), FPR32, FPR64),
+                      !if(!eq(sf, 0), FPR32, FPR64), asm, [], sub>;
+  if !and(!not(!exists<Instruction>(name # "_E")),
+          !or(!eq(sf, 0), !eq(df, 0))) then
+    def name # "_E" : FPConvE<!if(!eq(df, 0), FPR32LR, FPR64),
+                              !if(!eq(sf, 0), FPR32LR, FPR64), asm, sub>;
+}
+
+// PA 2.0's unsigned conversions, which only the fcnv spelling names (an
+// unsigned word is uw, doubleword udw, quadword uqw): uw to a float is sub-op
+// 5, a float to uw 6, and with ,t (truncating) 7.  Sub-op bit 2 is Inst{17}.
+defvar FCnvUFmts = ["UW", "UDW", "", "UQW"];
+let Inst{17} = 1, SchedRW = [WriteFPALU] in
+foreach op = 1-3 in
+foreach sf = [0, 1, 3] in
+foreach df = [0, 1, 3] in {
+  defvar name = !cond(!eq(op, 1) : !strconcat("FCNV_", FCnvUFmts[sf], "_",
+                                              FCnvFmts[df]),
+                      !eq(op, 2) : !strconcat("FCNV_", FCnvFmts[sf], "_",
+                                              FCnvUFmts[df]),
+                      true : !strconcat("FCNV_T_", FCnvFmts[sf], "_",
+                                        FCnvUFmts[df]));
+  defvar asm = !tolower(!subst("_", ",", name));
+  defvar sub = !or(!shl(op, 6), !shl(df, 4), !shl(sf, 2), 1);
+  def name : FPConv<!if(!eq(df, 0), FPR32, FPR64),
+                    !if(!eq(sf, 0), FPR32, FPR64), asm, [], sub>;
+  if !or(!eq(sf, 0), !eq(df, 0)) then
+    def name # "_E" : FPConvE<!if(!eq(df, 0), FPR32LR, FPR64),
+                              !if(!eq(sf, 0), FPR32LR, FPR64), asm, sub>;
+}
+
 // FP compare: sets T-bit in FP status register (FPSR).
 // Format: fcmp,{sgl|dbl},{cond} src1, src2
 class FCMP32<string cond, bits<5> cv> : FPCmp<FPR32, "sgl", cond, cv, 0>;
@@ -3250,6 +3630,232 @@ def FCMP_NOT_GT_SGL : FCMP32<"!>",  15>; def FCMP_NOT_GT_DBL : FCMP64<"!>",  15>
 def FCMP_NOT_LT_SGL : FCMP32<"!<",  23>; def FCMP_NOT_LT_DBL : FCMP64<"!<",  23>;
 def FCMP_NOT_GE_SGL : FCMP32<"!>=", 11>; def FCMP_NOT_GE_DBL : FCMP64<"!>=", 11>;
 def FCMP_NOT_LE_SGL : FCMP32<"!<=", 19>; def FCMP_NOT_LE_DBL : FCMP64<"!<=", 19>;
+// Their 0x0e twins, which take either half.
+def FCMP_EQ_SGL_E : FCMP32E<"=", 4>;
+def FCMP_NE_SGL_E : FCMP32E<"<>", 25>;
+def FCMP_LT_SGL_E : FCMP32E<"<", 9>;
+def FCMP_LE_SGL_E : FCMP32E<"<=", 13>;
+def FCMP_GT_SGL_E : FCMP32E<">", 17>;
+def FCMP_GE_SGL_E : FCMP32E<">=", 21>;
+def FCMP_ORD_SGL_E : FCMP32E<"!?", 28>;
+def FCMP_UNO_SGL_E : FCMP32E<"?", 2>;
+def FCMP_NOT_GT_SGL_E : FCMP32E<"!>", 15>;
+def FCMP_NOT_LT_SGL_E : FCMP32E<"!<", 23>;
+def FCMP_NOT_GE_SGL_E : FCMP32E<"!>=", 11>;
+def FCMP_NOT_LE_SGL_E : FCMP32E<"!<=", 19>;
+// The other twenty conditions, which only hand-written assembly uses.  The
+// names are GNU as's, indexed by the condition field.
+defvar FCmpCondNames = [
+  "false?",
+  "false",
+  "?",
+  "!<=>",
+  "=",
+  "=t",
+  "?=",
+  "!<>",
+  "!?>=",
+  "<",
+  "?<",
+  "!>=",
+  "!?>",
+  "<=",
+  "?<=",
+  "!>",
+  "!?<=",
+  ">",
+  "?>",
+  "!<=",
+  "!?<",
+  ">=",
+  "?>=",
+  "!<",
+  "!?=",
+  "<>",
+  "!=",
+  "!=t",
+  "!?",
+  "<=>",
+  "true?",
+  "true"
+];
+foreach cv = [0, 1, 3, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 27, 29, 30, 31] in {
+  def FCMP_C # cv # _SGL : FCMP32<FCmpCondNames[cv], cv>;
+  def FCMP_C # cv # _DBL : FCMP64<FCmpCondNames[cv], cv>;
+  def FCMP_C # cv # _SGL_E : FCMP32E<FCmpCondNames[cv], cv>;
+}
+// The quad format, which the kernel emulates and nothing selects.  The 0x0e
+// form has no quad: its format field is one bit.
+let Inst{12} = 1 in
+foreach cv = 0-31 in
+  def FCMP_C # cv # _QUAD : FPCmp<FPR64, "quad", FCmpCondNames[cv], cv, 1>;
+
+// fcmp r1,r2,c: PA 2.0's compare into one of the seven compare-queue bits
+// rather than C, written into [15:13] as c+1.  Only assembled and
+// disassembled, so the condition is an operand rather than a record each, and
+// the words decode from a table of their own once the plain forms refuse them.
+def fcmpcond : Operand<i32> { let PrintMethod = "printFCmpCond"; }
+def fcmpqueue : Operand<i32> { let PrintMethod = "printFCmpQueue"; }
+let DecoderNamespace = "PARISCFCmpQueue", SchedRW = [WriteFPCmp],
+    Defs = [FPSR] in {
+class FPCmpQueue<RegisterClass RC, string fmt, bits<2> f>
+    : PARISCInst<(outs), (ins RC:$r1, RC:$r2, fcmpcond:$cond, fcmpqueue:$y),
+                 "fcmp," # fmt # ",$cond\t$r1, $r2, $y", []> {
+  bits<5> r1;
+  bits<5> r2;
+  bits<5> cond;
+  bits<3> y;
+  let Inst{31-26} = 0b001100;
+  let Inst{25-21} = r1;
+  let Inst{20-16} = r2;
+  let Inst{15-13} = y;
+  let Inst{12-11} = f;
+  let Inst{10-9}  = 0b10;
+  let Inst{8-5}   = 0;
+  let Inst{4-0}   = cond;
+}
+def FCMPQ_SGL  : FPCmpQueue<FPR32, "sgl", 0>;
+def FCMPQ_DBL  : FPCmpQueue<FPR64, "dbl", 1>;
+def FCMPQ_QUAD : FPCmpQueue<FPR64, "quad", 3>;
+def FCMPQ_SGL_E
+    : FP0EOp<(outs), (ins FPR32LR:$r1, FPR32LR:$r2, fcmpcond:$cond,
+                          fcmpqueue:$y),
+             "fcmp,sgl,$cond\t$r1, $r2, $y"> {
+  bits<6> r1; bits<6> r2; bits<5> cond; bits<3> y;
+  let Inst{25-21} = r1{4-0}; let Inst{20-16} = r2{4-0};
+  let Inst{15-13} = y; let Inst{12} = r2{5}; let Inst{11} = 0;
+  let Inst{10-9} = 0b10; let Inst{8} = 0; let Inst{7} = r1{5};
+  let Inst{6} = 0; let Inst{4-0} = cond;
+}
+}
+
+// frem and frnd, which only hand-written assembly uses.  frem is the IEEE
+// remainder, not fmod, so it takes no pattern.  frem is the two-source class's
+// sub-op 4, and frnd the one-source class's op 5.
+let Pattern = []<dag> in {
+let SchedRW = [WriteFPDivSgl], Inst{15} = 1 in {
+def FREM_SGL : FPARITH32<"frem,sgl", frem, 0>;
+def FREM_SGL_E : FPARITH32E<"frem,sgl", 0>;
+}
+let SchedRW = [WriteFPDivDbl], Inst{15} = 1 in
+def FREM_DBL : FPARITH64<"frem,dbl", frem, 0>;
+
+// The two-source ops in the quad format, which the kernel emulates.
+let Inst{12-11} = 0b11 in {
+let SchedRW = [WriteFPALU] in {
+def FADD_QUAD : FPARITH64<"fadd,quad", fadd, 0>;
+def FSUB_QUAD : FPARITH64<"fsub,quad", fsub, 1>;
+}
+let SchedRW = [WriteFPMulDbl] in
+def FMPY_QUAD : FPARITH64<"fmpy,quad", fmul, 2>;
+let SchedRW = [WriteFPDivDbl] in {
+def FDIV_QUAD : FPARITH64<"fdiv,quad", fdiv, 3>;
+let Inst{15} = 1 in
+def FREM_QUAD : FPARITH64<"frem,quad", frem, 0>;
+}
+}
+}
+let SchedRW = [WriteFPALU] in {
+def FRND_SGL : FPUnary<FPR32, "frnd,sgl", [], 5, 0b00>;
+def FRND_DBL : FPUnary<FPR64, "frnd,dbl", [], 5, 0b01>;
+def FRND_SGL_E : FPUnaryE<"frnd,sgl", 5>;
+}
+
+// PA 2.0's fneg and fnegabs, the one-source class's ops 6 and 7.
+let SchedRW = [WriteFPALU] in {
+def FNEG_SGL : FPUnary<FPR32, "fneg,sgl", [], 6, 0b00>;
+def FNEG_DBL : FPUnary<FPR64, "fneg,dbl", [], 6, 0b01>;
+def FNEG_SGL_E : FPUnaryE<"fneg,sgl", 6>;
+def FNEGABS_SGL : FPUnary<FPR32, "fnegabs,sgl", [], 7, 0b00>;
+def FNEGABS_DBL : FPUnary<FPR64, "fnegabs,dbl", [], 7, 0b01>;
+def FNEGABS_SGL_E : FPUnaryE<"fnegabs,sgl", 7>;
+}
+
+// The double-precision operations in opcode 0x0e: the format bit, Inst{11},
+// set and the half bits clear, as qemu decodes them.  GNU as writes a double
+// operation in 0x0c, and so does the assembler, which picks an FP op's record
+// by its mnemonic and takes an _E twin only for a single-precision right half.
+class FP0EDblOp<dag outs, dag ins, string asm, bits<3> sub, bits<2> cls>
+    : FP0EOp<outs, ins, asm> {
+  bits<5> r1;
+  let Inst{25-21} = r1; let Inst{15-13} = sub; let Inst{12-11} = 0b01;
+  let Inst{10-9} = cls; let Inst{8-6} = 0;
+}
+class FPARITH64E<string op, bits<3> sub>
+    : FP0EDblOp<(outs FPR64:$rd), (ins FPR64:$r1, FPR64:$r2),
+                op # "\t$r1, $r2, $rd", sub, 0b11> {
+  bits<5> r2; bits<5> rd;
+  let Inst{20-16} = r2; let Inst{4-0} = rd;
+}
+class FPUnaryDE<string op, bits<3> sub>
+    : FP0EDblOp<(outs FPR64:$rd), (ins FPR64:$r1), op # "\t$r1, $rd", sub,
+                0b00> {
+  bits<5> rd;
+  let Inst{20-16} = 0; let Inst{4-0} = rd;
+}
+class FCMP64E<string cond, bits<5> cv>
+    : FP0EDblOp<(outs), (ins FPR64:$r1, FPR64:$r2),
+                "fcmp,dbl," # cond # "\t$r1, $r2", 0, 0b10> {
+  bits<5> r2;
+  let Inst{20-16} = r2; let Inst{4-0} = cv;
+}
+
+let SchedRW = [WriteFPALU] in {
+def FADD_DBL_E : FPARITH64E<"fadd,dbl", 0>;
+def FSUB_DBL_E : FPARITH64E<"fsub,dbl", 1>;
+def FCPY_DBL_E : FPUnaryDE<"fcpy,dbl", 2>;
+def FABS_DBL_E : FPUnaryDE<"fabs,dbl", 3>;
+def FSQRT_DBL_E : FPUnaryDE<"fsqrt,dbl", 4>;
+def FRND_DBL_E : FPUnaryDE<"frnd,dbl", 5>;
+def FNEG_DBL_E : FPUnaryDE<"fneg,dbl", 6>;
+def FNEGABS_DBL_E : FPUnaryDE<"fnegabs,dbl", 7>;
+}
+let SchedRW = [WriteFPMulDbl] in
+def FMPY_DBL_E : FPARITH64E<"fmpy,dbl", 2>;
+let SchedRW = [WriteFPDivDbl] in {
+def FDIV_DBL_E : FPARITH64E<"fdiv,dbl", 3>;
+def FREM_DBL_E : FPARITH64E<"frem,dbl", 4>;
+}
+
+let SchedRW = [WriteFPCmp], Defs = [FPSR] in {
+foreach cv = 0-31 in
+  def FCMP_C # cv # _DBL_E : FCMP64E<FCmpCondNames[cv], cv>;
+let DecoderNamespace = "PARISCFCmpQueue" in
+def FCMPQ_DBL_E
+    : FP0EDblOp<(outs), (ins FPR64:$r1, FPR64:$r2, fcmpcond:$cond,
+                             fcmpqueue:$y),
+                "fcmp,dbl,$cond\t$r1, $r2, $y", 0, 0b10> {
+  bits<5> r2; bits<5> cond; bits<3> y;
+  let Inst{20-16} = r2; let Inst{15-13} = y; let Inst{4-0} = cond;
+}
+}
+
+// The conversions between two doubles, whose sub-op is the 0x0c form's.
+// fcnvff has none.
+foreach op = 1-3 in {
+  defvar n = FCnvOps[op];
+  def "FCNV" # n # "_DBL_DBL_E"
+      : FPConvE<FPR64, FPR64, !tolower("fcnv" # n # ",dbl,dbl"),
+                !or(!shl(op, 6), 0x15)>;
+}
+let Inst{17} = 1 in {
+def FCNV_UDW_DBL_E : FPConvE<FPR64, FPR64, "fcnv,udw,dbl", 0x55>;
+def FCNV_DBL_UDW_E : FPConvE<FPR64, FPR64, "fcnv,dbl,udw", 0x95>;
+def FCNV_T_DBL_UDW_E : FPConvE<FPR64, FPR64, "fcnv,t,dbl,udw", 0xd5>;
+}
+
+// The one-source ops in the quad format, which GNU as takes and no PA-RISC
+// processor implements: they trap to the kernel's emulation.  A quad names
+// an even-odd pair by its first register.
+let SchedRW = [WriteFPALU] in {
+def FCPY_QUAD    : FPUnary<FPR64, "fcpy,quad", [], 2, 0b11>;
+def FABS_QUAD    : FPUnary<FPR64, "fabs,quad", [], 3, 0b11>;
+def FSQRT_QUAD   : FPUnary<FPR64, "fsqrt,quad", [], 4, 0b11>;
+def FRND_QUAD    : FPUnary<FPR64, "frnd,quad", [], 5, 0b11>;
+def FNEG_QUAD    : FPUnary<FPR64, "fneg,quad", [], 6, 0b11>;
+def FNEGABS_QUAD : FPUnary<FPR64, "fnegabs,quad", [], 7, 0b11>;
+}
+
 // FTEST: reads T-bit from FPSR; if T-bit clear, nullifies the next instruction.
 def FTEST : PARISCInst<(outs), (ins), "ftest", []> {
   let Inst = 0x30002420;

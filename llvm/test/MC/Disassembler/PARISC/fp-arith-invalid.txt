@@ -1,0 +1,13 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s 2>&1 | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s 2>&1 | FileCheck %s
+
+# FP coprocessor forms the backend does not define are invalid rather than
+# misread as a neighbour: the reserved format 2, in a compare and as a
+# conversion's source, and a class-3 word for unit 1, which is also the FP
+# coprocessor's (unit 4's decodes as copr in copr.txt).
+0x30 0x85 0x14 0x02
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x30 0xa1 0x12 0x0a
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x30 0x00 0x06 0x53
+# CHECK: [[@LINE-1]]:1: warning: invalid instruction encoding
