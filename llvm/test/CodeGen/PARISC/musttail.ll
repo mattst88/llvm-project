@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs \
+; RUN:   -global-isel -global-isel-abort=1 < %s | FileCheck %s
 
 ; A musttail call selection can keep is a tail branch, through either
 ; selector.

@@ -1548,7 +1548,8 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   // values; the triangle below is built from the operands as given, so the
   // same code covers all three.
   assert((Opc == PARISC::PARISC_SELECT || Opc == PARISC::PARISC_SELECT_F32 ||
-          Opc == PARISC::PARISC_SELECT_F64 || Opc == PARISC::PARISC_SELECT_D) &&
+          Opc == PARISC::PARISC_SELECT_F64 || Opc == PARISC::PARISC_SELECT_D ||
+          Opc == PARISC::PARISC_SELECT_DW) &&
          "Unexpected opcode in EmitInstrWithCustomInserter");
 
   // Operands: $dst, $lhs, $rhs, $trueV, $falseV, $comb_opc

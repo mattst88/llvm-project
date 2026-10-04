@@ -4,6 +4,8 @@
 ; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s --check-prefixes=CHECK,R3
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -filetype=obj < %s \
 ; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s --check-prefixes=CHECK,R3
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -filetype=obj < %s \
+; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s
 
 ; A function that calls keeps the linkage register it was entered with (%r19,
 ; or %dp in the wide ABI) in a callee-saved register, copied there in the

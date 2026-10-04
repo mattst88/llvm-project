@@ -1,4 +1,8 @@
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:     -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:     -relocation-model=pic -verify-machineinstrs < %s | FileCheck %s
 
 ; The same checks run against both paths: they share the tablegen calling
 ; convention, so a direct call in the narrow ABI has to come out the same

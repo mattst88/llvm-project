@@ -563,6 +563,18 @@ let isCodeGenOnly = 1 in def PARISC_SELECT_D : PARISCInst<
   let Inst = 0;
 }
 
+// Wide-mode select between doubleword values on a comparison of the low words
+// of two registers, with a comb (COMB_*) opcode: GlobalISel's i32 comparison,
+// which would otherwise extend both operands to compare them with cmpb,*.
+let isCodeGenOnly = 1 in def PARISC_SELECT_DW : PARISCInst<
+    (outs GPRC64:$dst),
+    (ins GPRC:$lhs, GPRC:$rhs, GPRC64:$trueV, GPRC64:$falseV,
+         i32imm:$comb_opc),
+    "", []> {
+  let usesCustomInserter = 1;
+  let Inst = 0;
+}
+
 //===----------------------------------------------------------------------===//
 // Pseudos: __builtin_setjmp / __builtin_longjmp (llvm.eh.sjlj.*).
 // Expanded to a multi-block structure by EmitInstrWithCustomInserter.
@@ -1758,6 +1770,10 @@ def DEPDZ64 : PARISCInst<(outs GPRC64:$rd),
 // sext i32 -> i64: the value is already in a 64-bit register (i32 promoted), so
 // sign-extend its low 32 bits.
 def : Pat<(i64 (sext_inreg GPRC64:$src, i32)), (SEXTD32 GPRC64:$src)>;
+// Only GlobalISel selects the byte and halfword forms: the other path expands
+// them to shifts first.
+def : Pat<(i64 (sext_inreg GPRC64:$src, i8)), (SEXTD8 GPRC64:$src)>;
+def : Pat<(i64 (sext_inreg GPRC64:$src, i16)), (SEXTD16 GPRC64:$src)>;
 
 // zext i32 -> i64 appears as an AND with the low-32 mask; extract-unsigned the
 // low 32 bits instead of materializing the 0xFFFFFFFF constant.

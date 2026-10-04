@@ -1,7 +1,12 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
 ; RUN:   -verify-machineinstrs -stop-after=reg-bank-select < %s \
 ; RUN:   | FileCheck %s --check-prefix=RBS
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs -stop-after=reg-bank-select < %s \
+; RUN:   | FileCheck %s --check-prefix=RBS
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs -filetype=obj < %s -o /dev/null
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
 ; RUN:   -verify-machineinstrs -filetype=obj < %s -o /dev/null
 
 ; The legalizer narrows an i128 or an i40 into words and erases the wide

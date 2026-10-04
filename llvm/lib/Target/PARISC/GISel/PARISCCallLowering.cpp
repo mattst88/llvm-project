@@ -376,31 +376,26 @@ bool PARISCCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
   const DataLayout &DL = F.getDataLayout();
   const auto &STI = MF.getSubtarget<PARISCSubtarget>();
 
-  // A plain direct call in the narrow ABI, and nothing else.  Everything the
-  // SelectionDAG path does around a call beyond placing the arguments -- the
-  // %dp save and restore a module's call needs, the argument pointer the wide
-  // ABI hands the callee, millicode's own convention and result register, the
-  // absolute form a long call takes, the register save area a variadic callee
-  // reads -- is left to it, because emitting a call that is subtly wrong about
-  // any of them is worse than not selecting one.  Falling back is cheap: the
-  // SelectionDAG path is right there.
-  if (Info.IsVarArg || STI.isWide() || STI.hasLongCalls())
+  // A direct call, a call to millicode or a call through a function pointer.
+  // The absolute form a long call takes is left to the SelectionDAG path,
+  // because emitting a call that is subtly wrong about it is worse than not
+  // selecting one.  Falling back is cheap: the SelectionDAG path is right
+  // there.
+  if (STI.hasLongCalls())
     return false;
   // fastcc and coldcc, which the optimizer gives internal functions, are the
   // C convention here, as they are on the SelectionDAG path.
   if (Info.CallConv != CallingConv::C && Info.CallConv != CallingConv::Fast &&
       Info.CallConv != CallingConv::Cold)
     return false;
-  // No call is emitted as a tail call here, so a musttail call goes to the
-  // SelectionDAG path, which either keeps it or refuses it.
-  if (Info.IsMustTailCall)
-    return false;
   bool IsIndirect = Info.Callee.isReg();
   if (!Info.Callee.isGlobal() && !Info.Callee.isSymbol() && !IsIndirect)
     return false;
-  if (Info.Callee.isSymbol() &&
-      StringRef(Info.Callee.getSymbolName()).starts_with("$$"))
-    return false;
+  // Millicode ($$divI and friends, the word division libcalls) takes its
+  // operands where a C function would, but is called with bl ...,%r31 and
+  // returns its result in %r29.
+  bool IsMillicode = Info.Callee.isSymbol() &&
+                     StringRef(Info.Callee.getSymbolName()).starts_with("$$");
   // A call from the IR has had a return value too big for the return
   // registers demoted to a hidden sret argument already; a libcall, such as
   // one returning fp128 in the narrow ABI, has not.
@@ -481,6 +476,43 @@ bool PARISCCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
     splitToValueTypes(OrigArg, OutArgs, DL, Info.CallConv);
   }
 
+  // A tail call is a branch linking through %r0 that hands the callee our own
+  // %r2, taken where the SelectionDAG path takes one: a direct call in the
+  // narrow ABI whose arguments all travel in registers, since the callee
+  // returns into our caller's frame and there is no frame of ours to hold
+  // anything else.  A byval copy would live in that frame, and a demoted
+  // return value would be loaded after the call.
+  bool IsTailCall = Info.IsTailCall && !STI.isWide() && !Info.IsVarArg &&
+                    !IsMillicode && !IsIndirect && Info.CanLowerReturn &&
+                    none_of(Info.OrigArgs, [](const ArgInfo &Arg) {
+                      return Arg.Flags[0].isByVal();
+                    });
+  if (IsTailCall) {
+    SmallVector<ArgInfo, 8> Args(OutArgs);
+    SmallVector<CCValAssign, 16> ArgLocs;
+    CCState CCInfo(Info.CallConv, Info.IsVarArg, MF, ArgLocs, F.getContext());
+    OutgoingValueAssigner Assigner(PARISCCC::CC_C);
+    IsTailCall =
+        determineAssignments(Assigner, Args, CCInfo) && !CCInfo.getStackSize();
+  }
+  // A musttail call this cannot keep goes to the SelectionDAG path, which
+  // refuses it.
+  if (Info.IsMustTailCall && !IsTailCall)
+    return false;
+  if (IsTailCall) {
+    auto MIB = MIRBuilder.buildInstrNoInsert(PARISC::TAIL_CALL_DIRECT);
+    MIB.add(Info.Callee);
+    MIB.addRegMask(STI.getRegisterInfo()->getTailCallPreservedMask());
+    OutgoingValueAssigner ArgAssigner(PARISCCC::CC_C);
+    PARISCOutgoingValueHandler ArgHandler(MIRBuilder, MRI, MIB);
+    if (!assignArguments(ArgHandler, ArgAssigner, OutArgs, MIRBuilder,
+                         Info.CallConv, Info.IsVarArg))
+      return false;
+    MIRBuilder.insertInstr(MIB);
+    Info.LoweredTailCall = true;
+    return true;
+  }
+
   // A demoted return value comes back through the buffer the generic code
   // passed as the sret argument, and is loaded after the call.
   bool HasRegRet = Info.CanLowerReturn && !Info.OrigRet.Ty->isVoidTy();
@@ -491,8 +523,21 @@ bool PARISCCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
   const bool IsWide = STI.isWide();
   auto CallSeqStart = MIRBuilder.buildInstr(PARISC::ADJCALLSTACKDOWN);
 
-  auto MIB = MIRBuilder.buildInstrNoInsert(PARISC::BL);
-  MIB.add(Info.Callee);
+  // The wide ABI's direct call is the 22-bit b,l, millicode included: the
+  // helpers take the standard link register there.  A function pointer is a
+  // descriptor: the wide call loads the entry point and the callee's %dp from
+  // it inline, and the narrow one hands it to $$dyncall in %r22, which does
+  // the same for a plabel and jumps straight to a bare code address.
+  unsigned Opc;
+  if (IsWide)
+    Opc = IsIndirect ? PARISC::CALLR_LONG : PARISC::BL22;
+  else
+    Opc = IsMillicode || IsIndirect ? PARISC::BL_MILLICODE : PARISC::BL;
+  auto MIB = MIRBuilder.buildInstrNoInsert(Opc);
+  if (IsIndirect && !IsWide)
+    MIB.addExternalSymbol("$$dyncall");
+  else
+    MIB.add(Info.Callee);
   MIB.addRegMask(
       STI.getRegisterInfo()->getCallPreservedMask(MF, Info.CallConv));
 
@@ -533,7 +578,37 @@ bool PARISCCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
   }
 
   LLT PtrSized = LLT::scalar(getPtrTy(MF).getSizeInBits());
-  auto SavedR19 = MIRBuilder.buildCopy(PtrSized, Register(PARISC::R19));
+  Register SavedLinkage;
+  MCRegister LinkageReg;
+  if (IsWide) {
+    // Every call hands the callee the argument pointer in %r29, since the
+    // callee may be variadic.  Millicode takes its operands in fixed
+    // registers and returns in %r29 itself, so it is left out.
+    if (!IsMillicode) {
+      auto SP = MIRBuilder.buildCopy(getPtrTy(MF), Register(PARISC::R30));
+      auto AP = MIRBuilder.buildPtrAdd(
+          getPtrTy(MF), SP,
+          MIRBuilder.buildConstant(PtrSized, ArgHandler.ArgPointerOffset));
+      MIRBuilder.buildCopy(Register(PARISC::R29), AP);
+      MIB.addUse(PARISC::R29, RegState::Implicit);
+      // The module loader may route a direct call through an import stub
+      // that switches %dp to the callee's, and a call through a descriptor
+      // switches it itself, so the caller keeps its own across.  The
+      // millicode stub leaves %dp alone.
+      LinkageReg = PARISC::R27;
+    }
+  } else {
+    // %r19 is the linkage-table pointer in the narrow ABI and a call may
+    // leave the callee's behind.
+    LinkageReg = PARISC::R19;
+  }
+  // The caller restores the linkage register it was entered with, as the
+  // SelectionDAG path does; finalizeLowering drops a restore that nothing
+  // reads.
+  if (LinkageReg) {
+    SavedLinkage = STI.getTargetLowering()->getLinkageVReg(MF);
+    STI.getTargetLowering()->copyLinkageRegAtEntry(MF);
+  }
 
   if (IsIndirect && !IsWide) {
     MIRBuilder.buildCopy(Register(PARISC::R22), Info.Callee.getReg());
@@ -542,15 +617,22 @@ bool PARISCCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
 
   MIRBuilder.insertInstr(MIB);
 
-  MIRBuilder.buildCopy(Register(PARISC::R19), SavedR19);
   if (IsIndirect && IsWide)
     constrainOperandRegClass(MF, *STI.getRegisterInfo(), MRI,
                              *STI.getInstrInfo(), *STI.getRegBankInfo(), *MIB,
                              MIB->getDesc(), MIB->getOperand(0), 0);
 
+  if (LinkageReg)
+    MIRBuilder.buildCopy(Register(LinkageReg), SavedLinkage);
 
-  if (HasRegRet) {
-    IncomingValueAssigner RetAssigner(PARISCCC::RetCC_C);
+  if (HasRegRet && IsMillicode) {
+    if (InArgs.size() != 1 || InArgs[0].Regs.size() != 1)
+      return false;
+    MIB.addDef(PARISC::R29, RegState::Implicit);
+    MIRBuilder.buildCopy(InArgs[0].Regs[0], Register(PARISC::R29));
+  } else if (HasRegRet) {
+    IncomingValueAssigner RetAssigner(IsWide ? PARISCCC::RetCC_Wide
+                                             : PARISCCC::RetCC_C);
     PARISCCallReturnHandler RetHandler(MIRBuilder, MRI, MIB);
     if (!determineAndHandleAssignments(RetHandler, RetAssigner, InArgs,
                                        MIRBuilder, Info.CallConv,
