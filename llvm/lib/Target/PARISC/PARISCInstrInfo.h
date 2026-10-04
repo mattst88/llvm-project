@@ -95,6 +95,15 @@ bool getZdepiField(uint64_t C, unsigned Bits, int &Im, unsigned &Pos,
 /// a millicode divide.
 bool hasDelaySlot(const MachineInstr &MI);
 
+/// One of the narrow far-call pseudos PARISCFarCalls forms.
+bool isFarCall(unsigned Opc);
+/// Whether a FAR_CALL or FAR_TAIL_CALL reaches its callee relative to the
+/// call, rather than through the callee's plabel: true of a function defined
+/// in this module, which neither moves to another module nor needs its %r19.
+bool isFarCallRelative(const MachineInstr &MI);
+/// The bytes a FAR_CALL or FAR_TAIL_CALL expands to.
+unsigned getFarCallSize(const MachineInstr &MI);
+
 /// cmpib: an imm5, a register, the target and the nullify flag.
 bool isCompareImmBranch(unsigned Opc);
 /// addib, with a condition codegen forms: the operands of cmpib.

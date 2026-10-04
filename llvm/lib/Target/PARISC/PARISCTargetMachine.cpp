@@ -163,6 +163,9 @@ void PARISCPassConfig::addPreEmitPass() {
   // relaxation, which must see the new branch's distance.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createPARISCSpeculateArmPass());
+  // Give calls too far into their section for a bl the long sequences; before
+  // relaxation, which must see their length.
+  addPass(createPARISCFarCallsPass());
   // Relax conditional/unconditional branches whose displacement exceeds the
   // PA-RISC comb/b field range.
   addPass(&BranchRelaxationPassID);

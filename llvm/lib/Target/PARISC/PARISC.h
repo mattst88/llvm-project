@@ -123,6 +123,8 @@ FunctionPass *createPARISCISelDag(PARISCTargetMachine &TM,
 
 FunctionPass *createPARISCDelaySlotFillerPass();
 FunctionPass *createPARISCAddImmBranchPass();
+FunctionPass *createPARISCFarCallsPass();
+void initializePARISCFarCallsPass(PassRegistry &);
 void initializePARISCAddImmBranchPass(PassRegistry &);
 FunctionPass *createPARISCSpeculateArmPass();
 void initializePARISCSpeculateArmPass(PassRegistry &);

@@ -117,10 +117,41 @@ bool PARISCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
 }
 
 bool PARISC::hasDelaySlot(const MachineInstr &MI) {
+  // The far calls fill their own slots.
+  if (isFarCall(MI.getOpcode()))
+    return false;
   return MI.isCall() || (MI.isBranch() && !MI.isBarrier()) ||
          MI.getOpcode() == PARISC::BL_MILLI_DIV ||
          MI.getOpcode() == PARISC::BL_MILLI_DIV_W ||
          MI.getOpcode() == PARISC::BL_MILLI_DIV_LONG;
+}
+
+bool PARISC::isFarCall(unsigned Opc) {
+  switch (Opc) {
+  case PARISC::FAR_CALL:
+  case PARISC::FAR_DYNCALL:
+  case PARISC::FAR_MILLICALL:
+  case PARISC::FAR_MILLI_DIV:
+  case PARISC::FAR_TAIL_CALL:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool PARISC::isFarCallRelative(const MachineInstr &MI) {
+  const MachineOperand &MO = MI.getOperand(0);
+  return MO.isGlobal() && MO.getGlobal()->isDSOLocal() &&
+         !MO.getGlobal()->isDeclarationForLinker();
+}
+
+unsigned PARISC::getFarCallSize(const MachineInstr &MI) {
+  bool Tail = MI.getOpcode() == PARISC::FAR_TAIL_CALL;
+  // bl; addil; ldo; then be,l; copy -- or bv,n for a tail call.
+  if (isFarCallRelative(MI))
+    return Tail ? 16 : 20;
+  // addil; ldw; ldw; bb; depi; ldw; ldw; then be,l; copy -- or bv,n.
+  return Tail ? 32 : 36;
 }
 
 bool PARISC::getZdepiField(uint64_t C, unsigned Bits, int &Im, unsigned &Pos,
@@ -626,6 +657,14 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     return 16; // ldil; ldo; bve,l; nop
   case PARISC::LONG_BRANCH:
     return 16; // bl; addil; ldo; bv,n
+  case PARISC::FAR_CALL:
+  case PARISC::FAR_TAIL_CALL:
+    return PARISC::getFarCallSize(MI);
+  case PARISC::FAR_DYNCALL:
+    return 24; // bb; depi; ldw; ldw; be,l; copy
+  case PARISC::FAR_MILLICALL:
+  case PARISC::FAR_MILLI_DIV:
+    return 20; // bl; addil; ldo; be,l; nop
   case PARISC::CALLR_LONG:
     return 12; // ldd; bve,l; nop
   case PARISC::MILLICALL_LONG:

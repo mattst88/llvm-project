@@ -76,6 +76,13 @@ private:
   void lowerMachineInstrToMCInst(const MachineInstr *MI, MCInst &OutMI) const;
   // Emit Inst, a load or store in the short form when it has one.
   void emitMC(MCInst Inst);
+  // Load the plabel of the function FnMO names into Dst, through a slot
+  // emitted after the function.
+  void emitPlabelLoad(const MachineOperand &FnMO, Register Dst, bool Wide);
+  // Put Sym's address in %r1, found relative to the code: bl; addil; ldo.
+  void emitRelativeAddress(MCSymbol *Sym);
+  // The narrow far calls PARISCFarCalls forms.
+  void emitFarCall(const MachineInstr *MI);
 };
 } // end anonymous namespace
 
@@ -436,6 +443,179 @@ void PARISCAsmPrinter::emitFunctionBodyEnd() {
   PLABELSlots.clear();
 }
 
+void PARISCAsmPrinter::emitPlabelLoad(const MachineOperand &FnMO, Register Dst,
+                                      bool Wide) {
+  // Expand to: addil LT'.LPL_N, %r19 ; ldw/ldd RT'.LPL_N(%r1), rd ; ldw/ldd
+  // 0(rd), rd.  The plabel slot .LPL_N is collected and emitted (32- or
+  // 64-bit) in emitFunctionBodyEnd.
+  unsigned LdOpc = Wide ? PARISC::LDD : PARISC::LDW;
+  MCContext &Ctx = OutContext;
+  // A libcall made through its descriptor names an external symbol.
+  MCSymbol *FnSym = FnMO.isGlobal()
+                        ? getSymbol(FnMO.getGlobal())
+                        : GetExternalSymbolSymbol(FnMO.getSymbolName());
+
+  MCSymbol *PlabelSym =
+      Ctx.createTempSymbol("PL" + Twine(PLABELCounter++), true);
+  PLABELSlots.push_back({PlabelSym, FnSym});
+
+  const MCExpr *SymExpr = MCSymbolRefExpr::create(PlabelSym, Ctx);
+
+  // addil LT'.LPL_N, %r19  -- result always in %r1
+  MCInst AddIL;
+  AddIL.setOpcode(PARISC::ADDIL);
+  AddIL.addOperand(MCOperand::createExpr(
+      MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND21L, Ctx)));
+  AddIL.addOperand(MCOperand::createReg(
+      TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
+                                                       : PARISC::R19));
+  emitMC(AddIL);
+
+  // ldw/ldd RT'.LPL_N(%r1), rd  -- rd = address of the plabel slot
+  MCInst Load;
+  Load.setOpcode(LdOpc);
+  Load.addOperand(MCOperand::createReg(Dst));
+  Load.addOperand(MCOperand::createReg(PARISC::R1));
+  Load.addOperand(MCOperand::createExpr(
+      MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND14R, Ctx)));
+  emitMC(Load);
+
+  // ldw/ldd 0(rd), rd  -- rd = plabel value (descriptor address | bit)
+  MCInst Deref;
+  Deref.setOpcode(LdOpc);
+  Deref.addOperand(MCOperand::createReg(Dst));
+  Deref.addOperand(MCOperand::createReg(Dst));
+  Deref.addOperand(MCOperand::createImm(0));
+  emitMC(Deref);
+}
+
+void PARISCAsmPrinter::emitRelativeAddress(MCSymbol *Sym) {
+  // bl .+8,%r1 leaves the address of the ldo in %r1, and the pair adds
+  // Sym's distance from it.  The linker takes each half relative to its own
+  // instruction's address plus 8; the addends make both relative to the ldo.
+  MCContext &Ctx = OutContext;
+  const MCExpr *SymExpr = MCSymbolRefExpr::create(Sym, Ctx);
+  MCSymbol *Here = Ctx.createTempSymbol();
+
+  MCInst Bl;
+  Bl.setOpcode(PARISC::BL_LINK);
+  Bl.addOperand(MCOperand::createExpr(MCSymbolRefExpr::create(Here, Ctx)));
+  Bl.addOperand(MCOperand::createReg(PARISC::R1));
+  emitMC(Bl);
+
+  MCInst AddIL;
+  AddIL.setOpcode(PARISC::ADDIL);
+  AddIL.addOperand(MCOperand::createExpr(MCSpecifierExpr::create(
+      MCBinaryExpr::createAdd(SymExpr, MCConstantExpr::create(4, Ctx), Ctx),
+      ELF::R_PARISC_PCREL21L, Ctx)));
+  AddIL.addOperand(MCOperand::createReg(PARISC::R1));
+  emitMC(AddIL);
+
+  OutStreamer->emitLabel(Here);
+  MCInst Ldo;
+  Ldo.setOpcode(PARISC::LDO);
+  Ldo.addOperand(MCOperand::createReg(PARISC::R1));
+  Ldo.addOperand(MCOperand::createReg(PARISC::R1));
+  Ldo.addOperand(MCOperand::createExpr(MCSpecifierExpr::create(
+      MCBinaryExpr::createAdd(SymExpr, MCConstantExpr::create(8, Ctx), Ctx),
+      ELF::R_PARISC_PCREL14R, Ctx)));
+  emitMC(Ldo);
+}
+
+void PARISCAsmPrinter::emitFarCall(const MachineInstr *MI) {
+  // The narrow far calls, which own their delay slots.  Their sizes are in
+  // PARISCInstrInfo::getInstSizeInBytes and must stay in step.
+  //
+  // Millicode, and a function this module defines, is found relative to the
+  // call and entered with be,l through %sr4:
+  //   bl .+8,%r1 ; addil L'sym,%r1 ; ldo R'sym(%r1),%r1
+  //   be,l 0(%sr4,%r1),%sr0,%r31 ; nop            (millicode)
+  //   be,l 0(%sr4,%r1),%sr0,%r31 ; copy %r31,%r2  (call)
+  //   bv,n %r0(%r1)                               (tail call)
+  // Any other function, which may be in another module, is called through
+  // its plabel as $$dyncall would, inline:
+  //   <load the plabel into %r22>
+  //   bb,>=,n %r22,30,.+16 ; depi 0,31,2,%r22
+  //   ldw 4(%r22),%r19 ; ldw 0(%r22),%r22
+  //   be,l 0(%sr4,%r22),%sr0,%r31 ; copy %r31,%r2  (or bv,n %r0(%r22))
+  // An indirect call already has its pointer in %r22 and starts at the bb.
+  unsigned Opc = MI->getOpcode();
+  const MachineOperand &MO = MI->getOperand(0);
+  bool Tail = Opc == PARISC::FAR_TAIL_CALL;
+  bool Milli = Opc == PARISC::FAR_MILLICALL || Opc == PARISC::FAR_MILLI_DIV;
+  Register Target = PARISC::R22;
+
+  if (Milli ||
+      ((Opc == PARISC::FAR_CALL || Tail) && PARISC::isFarCallRelative(*MI))) {
+    emitRelativeAddress(MO.isGlobal()
+                            ? getSymbol(MO.getGlobal())
+                            : GetExternalSymbolSymbol(MO.getSymbolName()));
+    Target = PARISC::R1;
+  } else {
+    if (Opc != PARISC::FAR_DYNCALL)
+      emitPlabelLoad(MO, PARISC::R22, /*Wide=*/false);
+
+    MCContext &Ctx = OutContext;
+    MCSymbol *Skip = Ctx.createTempSymbol();
+    MCInst Bb;
+    Bb.setOpcode(PARISC::BB);
+    Bb.addOperand(MCOperand::createReg(PARISC::R22));
+    Bb.addOperand(MCOperand::createImm(30));
+    Bb.addOperand(MCOperand::createExpr(MCSymbolRefExpr::create(Skip, Ctx)));
+    Bb.addOperand(MCOperand::createImm(1)); // >=: bit 30 clear, a plain address
+    Bb.addOperand(MCOperand::createImm(1)); // ,n
+    emitMC(Bb);
+
+    MCInst Depi;
+    Depi.setOpcode(PARISC::DEPWI);
+    Depi.addOperand(MCOperand::createReg(PARISC::R22));
+    Depi.addOperand(MCOperand::createImm(0));
+    Depi.addOperand(MCOperand::createImm(31));
+    Depi.addOperand(MCOperand::createImm(2));
+    Depi.addOperand(MCOperand::createImm(0));
+    Depi.addOperand(MCOperand::createImm(0));
+    emitMC(Depi);
+
+    for (Register Dst : {PARISC::R19, PARISC::R22}) {
+      MCInst Ldw;
+      Ldw.setOpcode(PARISC::LDW);
+      Ldw.addOperand(MCOperand::createReg(Dst));
+      Ldw.addOperand(MCOperand::createReg(PARISC::R22));
+      Ldw.addOperand(MCOperand::createImm(Dst == PARISC::R19 ? 4 : 0));
+      emitMC(Ldw);
+    }
+    OutStreamer->emitLabel(Skip);
+  }
+
+  if (Tail) {
+    MCInst Bv;
+    Bv.setOpcode(PARISC::BV);
+    Bv.addOperand(MCOperand::createReg(Target));
+    emitMC(Bv);
+    return;
+  }
+
+  MCInst Be;
+  Be.setOpcode(PARISC::BLE);
+  Be.addOperand(MCOperand::createReg(Target));
+  Be.addOperand(MCOperand::createImm(4)); // %sr4
+  Be.addOperand(MCOperand::createImm(0));
+  Be.addOperand(MCOperand::createImm(0));
+  emitMC(Be);
+
+  MCInst Slot;
+  if (Milli) {
+    Slot.setOpcode(PARISC::NOP);
+  } else {
+    // A millicode-style be,l links through %r31; the callee returns via %r2.
+    Slot.setOpcode(PARISC::OR);
+    Slot.addOperand(MCOperand::createReg(PARISC::R2));
+    Slot.addOperand(MCOperand::createReg(PARISC::R0));
+    Slot.addOperand(MCOperand::createReg(PARISC::R31));
+  }
+  emitMC(Slot);
+}
+
 void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   // A bundle (the delay-slot filler pairs a branch with its slot instruction):
   // emitInstruction is called only for the bundle header, so walk and emit the
@@ -606,51 +786,22 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
 
   if (MI->getOpcode() == PARISC::LOAD_FUNC_PLABEL ||
       MI->getOpcode() == PARISC::LOAD_FUNC_PLABEL64) {
-    // Expand to: addil LT'.LPL_N, %r19 ; ldw/ldd RT'.LPL_N(%r1), rd ; ldw/ldd
-    // 0(rd), rd.  The plabel slot .LPL_N is collected and emitted (32- or
-    // 64-bit) in emitFunctionBodyEnd.
-    bool Wide = MI->getOpcode() == PARISC::LOAD_FUNC_PLABEL64;
-    unsigned LdOpc = Wide ? PARISC::LDD : PARISC::LDW;
-    MCContext &Ctx = OutContext;
-    Register DstReg = MI->getOperand(0).getReg();
-    // A libcall made through its descriptor names an external symbol.
-    const MachineOperand &FnMO = MI->getOperand(1);
-    MCSymbol *FnSym = FnMO.isGlobal()
-                          ? getSymbol(FnMO.getGlobal())
-                          : GetExternalSymbolSymbol(FnMO.getSymbolName());
+    emitPlabelLoad(MI->getOperand(1), MI->getOperand(0).getReg(),
+                   MI->getOpcode() == PARISC::LOAD_FUNC_PLABEL64);
+    return;
+  }
 
-    MCSymbol *PlabelSym =
-        Ctx.createTempSymbol("PL" + Twine(PLABELCounter++), true);
-    PLABELSlots.push_back({PlabelSym, FnSym});
+  if (PARISC::isFarCall(MI->getOpcode())) {
+    emitFarCall(MI);
+    return;
+  }
 
-    const MCExpr *SymExpr = MCSymbolRefExpr::create(PlabelSym, Ctx);
-
-    // addil LT'.LPL_N, %r19  -- result always in %r1
-    MCInst AddIL;
-    AddIL.setOpcode(PARISC::ADDIL);
-    AddIL.addOperand(MCOperand::createExpr(
-        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND21L, Ctx)));
-    AddIL.addOperand(MCOperand::createReg(
-        TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
-                                                         : PARISC::R19));
-    emitMC(AddIL);
-
-    // ldw/ldd RT'.LPL_N(%r1), rd  -- rd = address of the plabel slot
-    MCInst Load;
-    Load.setOpcode(LdOpc);
-    Load.addOperand(MCOperand::createReg(DstReg));
-    Load.addOperand(MCOperand::createReg(PARISC::R1));
-    Load.addOperand(MCOperand::createExpr(
-        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND14R, Ctx)));
-    emitMC(Load);
-
-    // ldw/ldd 0(rd), rd  -- rd = plabel value (descriptor address | bit)
-    MCInst Deref;
-    Deref.setOpcode(LdOpc);
-    Deref.addOperand(MCOperand::createReg(DstReg));
-    Deref.addOperand(MCOperand::createReg(DstReg));
-    Deref.addOperand(MCOperand::createImm(0));
-    emitMC(Deref);
+  if (MI->getOpcode() == PARISC::LONG_BRANCH) {
+    emitRelativeAddress(MI->getOperand(0).getMBB()->getSymbol());
+    MCInst Bv;
+    Bv.setOpcode(PARISC::BV);
+    Bv.addOperand(MCOperand::createReg(PARISC::R1));
+    emitMC(Bv);
     return;
   }
 

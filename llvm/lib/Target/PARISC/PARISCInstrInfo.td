@@ -1314,6 +1314,33 @@ def CALLR_LONG : Pseudo<(outs), (ins GPRC64:$target), "", []>;
 let isCall = 1, Defs = [R1, R2, R29] in
 def MILLICALL_LONG : Pseudo<(outs), (ins calltarget:$target), "", []>;
 
+// Narrow far calls.  A bl reaches +-256KB, and a linker can put a stub only
+// between input sections, so a call further than that into one section can
+// reach neither its target nor a stub.  PARISCFarCalls rewrites such calls into
+// these, as gcc switches to its long sequences once a call is that far into
+// the translation unit.  They are expanded in PARISCAsmPrinter, own their delay
+// slots, and use only registers a call is free to clobber: %r1, %r2, %r21,
+// %r22 and %r31, and %r19, which the caller restores after any call.
+//   FAR_CALL:      the callee's plabel into %r22, then FAR_DYNCALL; or, for a
+//                  callee in this module, its address relative to the call
+//                  into %r1 and be,l through it.
+//   FAR_DYNCALL:   $$dyncall inline, with the function pointer in %r22.
+//   FAR_MILLICALL, FAR_MILLI_DIV: the routine's address relative to the call
+//                  into %r1 and be,l through it, linking in %r31.
+//   FAR_TAIL_CALL: FAR_CALL ending in bv,n rather than be,l.
+let isCall = 1, Defs = [R1, R2, R19, R21, R22, R31] in {
+def FAR_CALL    : Pseudo<(outs), (ins calltarget:$target), "", []>;
+def FAR_DYNCALL : Pseudo<(outs), (ins calltarget:$target), "", []>;
+}
+let isCall = 1, Defs = [R1, R2, R31] in
+def FAR_MILLICALL : Pseudo<(outs), (ins calltarget:$target), "", []>;
+let isCodeGenOnly = 1, hasSideEffects = 1, Uses = [R25, R26],
+    Defs = [R1, R25, R26, R29, R31] in
+def FAR_MILLI_DIV : Pseudo<(outs), (ins calltarget:$target), "", []>;
+let isCall = 1, isReturn = 1, isTerminator = 1, isBarrier = 1, Uses = [R2],
+    Defs = [R1, R19, R21, R22] in
+def FAR_TAIL_CALL : Pseudo<(outs), (ins calltarget:$target), "", []>;
+
 // A branch past even a b,n's reach, from branch relaxation.  Its target's
 // address relative to the branch goes into the reserved %r1, so it needs no
 // scavenged register and no text relocation:
