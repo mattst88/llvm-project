@@ -13,6 +13,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/Support/Debug.h"
+#include <functional>
 
 using namespace llvm;
 
@@ -34,6 +35,18 @@ public:
 
   void Select(SDNode *Node) override;
   void PreprocessISelDAG() override;
+  bool clrOperands(SDValue A, SDValue B, ISD::CondCode CC, const SDLoc &DL,
+                   SDValue &AOp, SDValue &BOp, SDValue &CondOp, bool &ImmA);
+  bool selectCompareClear(SDNode *Node);
+  bool selectConditionalOp(SDNode *Node);
+
+  /// %r0 when \p V is the constant zero, which a comparison can read without
+  /// a register of its own; otherwise \p V.
+  SDValue zeroAsR0(SDValue V) {
+    if (isNullConstant(V))
+      return CurDAG->getRegister(PARISC::R0, V.getValueType());
+    return V;
+  }
 
   bool SelectInlineAsmMemoryOperand(const SDValue &Op,
                                     InlineAsm::ConstraintCode ConstraintID,
@@ -247,6 +260,175 @@ void PARISCDAGToDAGISel::PreprocessISelDAG() {
   }
   if (Changed)
     CurDAG->RemoveDeadNodes();
+}
+
+// The cmpclr/cmpiclr condition, (c << 13) | (f << 12), under which a CC b does
+// not hold, or 0 for a condition it cannot test.
+static unsigned clrCondSkipping(ISD::CondCode CC) {
+  switch (CC) {
+  case ISD::SETEQ:
+    return 0x3000; // <>
+  case ISD::SETNE:
+    return 0x2000; // =
+  case ISD::SETLT:
+    return 0x5000; // >=
+  case ISD::SETLE:
+    return 0x7000; // >
+  case ISD::SETGT:
+    return 0x6000; // <=
+  case ISD::SETGE:
+    return 0x4000; // <
+  case ISD::SETULT:
+    return 0x9000; // >>=
+  case ISD::SETULE:
+    return 0xb000; // >>
+  case ISD::SETUGT:
+    return 0xa000; // <<=
+  case ISD::SETUGE:
+    return 0x8000; // <<
+  default:
+    return 0;
+  }
+}
+
+// The operands of a cmpclr (cmpiclr when ImmA, whose first operand is an
+// 11-bit immediate) and its condition, CondOp, which nullifies the next
+// instruction unless A CC B holds; false for a condition it cannot test.  An
+// i64 A and B are compared as doublewords.
+bool PARISCDAGToDAGISel::clrOperands(SDValue A, SDValue B, ISD::CondCode CC,
+                                     const SDLoc &DL, SDValue &AOp,
+                                     SDValue &BOp, SDValue &CondOp,
+                                     bool &ImmA) {
+  auto IsImm11 = [](SDValue V) {
+    auto *C = dyn_cast<ConstantSDNode>(V);
+    return C && isInt<11>(C->getSExtValue());
+  };
+  // cmpiclr takes its immediate first; zero is %r0 on either side.
+  if (!IsImm11(A) && IsImm11(B) && !isNullConstant(B)) {
+    std::swap(A, B);
+    CC = ISD::getSetCCSwappedOperands(CC);
+  }
+  unsigned Cond = clrCondSkipping(CC);
+  if (!Cond)
+    return false;
+  ImmA = IsImm11(A) && !isNullConstant(A);
+  AOp = ImmA ? CurDAG->getSignedTargetConstant(
+                   cast<ConstantSDNode>(A)->getSExtValue(), DL, MVT::i32)
+             : zeroAsR0(A);
+  BOp = zeroAsR0(B);
+  // ,* compares doublewords.
+  if (A.getValueType() == MVT::i64)
+    Cond |= 0x10;
+  CondOp = CurDAG->getTargetConstant(Cond, DL, MVT::i32);
+  return true;
+}
+
+// A word or doubleword comparison's result -- a PARISCISD::SELECT_CC choosing
+// between a small constant and zero -- as a compare-and-clear that nullifies
+// the ldi of the constant, as gcc does it, rather than a branch around the ldi.
+bool PARISCDAGToDAGISel::selectCompareClear(SDNode *Node) {
+  SDLoc DL(Node);
+  SDValue T = Node->getOperand(2), F = Node->getOperand(3);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Node->getOperand(4))->get();
+  if (isNullConstant(T)) {
+    std::swap(T, F);
+    CC = ISD::getSetCCInverse(CC, MVT::i32);
+  }
+  auto *TC = dyn_cast<ConstantSDNode>(T);
+  if (!TC || !isInt<14>(TC->getSExtValue()) || !isNullConstant(F))
+    return false;
+  // Leave a boolean that only a branch tests -- the carry of `++x == 0`, made
+  // a uaddo -- as a branch triangle.  Made branch-free it stays live until
+  // the branch, and in bzip2's BZ2_decompress, which tests forty of them, the
+  // spills and copies that cost came to 2300 instructions.  (Branching on the
+  // comparison itself does no better there.)  Branches are selected before
+  // their operands, so they are machine nodes here, as is the
+  // COPY_TO_REGCLASS of a wide boolean truncated for the branch.
+  std::function<bool(SDNode *)> OnlyBranches = [&](SDNode *N) {
+    return all_of(N->users(), [&](SDNode *U) {
+      if (!U->isMachineOpcode())
+        return false;
+      if (U->getMachineOpcode() == TargetOpcode::COPY_TO_REGCLASS)
+        return OnlyBranches(U);
+      return Subtarget->getInstrInfo()->get(U->getMachineOpcode()).isBranch();
+    });
+  };
+  if (OnlyBranches(Node))
+    return false;
+
+  SDValue AOp, BOp, CondOp;
+  bool ImmA;
+  if (!clrOperands(Node->getOperand(0), Node->getOperand(1), CC, DL, AOp, BOp,
+                   CondOp, ImmA))
+    return false;
+  SDValue TOp =
+      CurDAG->getSignedTargetConstant(TC->getSExtValue(), DL, MVT::i32);
+  EVT VT = Node->getValueType(0);
+  unsigned Opc =
+      VT == MVT::i64
+          ? (ImmA ? PARISC::PARISC_ICLR_SETI_D : PARISC::PARISC_CLR_SETI_D)
+          : (ImmA ? PARISC::PARISC_ICLR_SETI : PARISC::PARISC_CLR_SETI);
+  CurDAG->SelectNodeTo(Node, Opc, VT, {AOp, BOp, TOp, CondOp});
+  return true;
+}
+
+// x op (a CC b ? y : 0), for an op of which 0 is the right identity, as a
+// compare-and-clear nullifying `op x, y` when the condition fails: two
+// instructions where a select of y or 0 takes three and the op a fourth.  A
+// constant y of an add or subtract is an ldo.
+bool PARISCDAGToDAGISel::selectConditionalOp(SDNode *Node) {
+  EVT VT = Node->getValueType(0);
+  if (VT != MVT::i32 && VT != MVT::i64)
+    return false;
+  bool D = VT == MVT::i64;
+  unsigned Opc = Node->getOpcode();
+  bool Commutes = Opc != ISD::SUB;
+  for (unsigned I = Commutes ? 0 : 1; I < 2; ++I) {
+    SDValue Sel = Node->getOperand(I), X = Node->getOperand(1 - I);
+    if (Sel.getOpcode() != PARISCISD::SELECT_CC || !Sel.hasOneUse() ||
+        Sel.getOperand(0).getValueType() != VT)
+      continue;
+    SDValue Y = Sel.getOperand(2), Zero = Sel.getOperand(3);
+    ISD::CondCode CC = cast<CondCodeSDNode>(Sel.getOperand(4))->get();
+    if (isNullConstant(Y)) {
+      std::swap(Y, Zero);
+      CC = ISD::getSetCCInverse(CC, MVT::i32);
+    }
+    if (!isNullConstant(Zero))
+      continue;
+    SDLoc DL(Node);
+    SDValue AOp, BOp, CondOp;
+    bool ImmA;
+    if (!clrOperands(Sel.getOperand(0), Sel.getOperand(1), CC, DL, AOp, BOp,
+                     CondOp, ImmA))
+      continue;
+    auto *YC = dyn_cast<ConstantSDNode>(Y);
+    if (YC && (Opc == ISD::ADD || Opc == ISD::SUB)) {
+      int64_t K = Opc == ISD::ADD ? YC->getSExtValue() : -YC->getSExtValue();
+      if (isInt<14>(K)) {
+        unsigned LdoOpc =
+            D ? (ImmA ? PARISC::PARISC_ICLR_LDO_D : PARISC::PARISC_CLR_LDO_D)
+              : (ImmA ? PARISC::PARISC_ICLR_LDO : PARISC::PARISC_CLR_LDO);
+        CurDAG->SelectNodeTo(Node, LdoOpc, VT,
+                             {X, AOp, BOp,
+                              CurDAG->getSignedTargetConstant(K, DL, MVT::i32),
+                              CondOp});
+        return true;
+      }
+    }
+    unsigned MCOpc = Opc == ISD::ADD   ? (D ? PARISC::ADDL64 : PARISC::ADD)
+                     : Opc == ISD::SUB ? (D ? PARISC::SUB64 : PARISC::SUB)
+                     : Opc == ISD::OR  ? (D ? PARISC::OR64 : PARISC::OR)
+                                       : (D ? PARISC::XOR64 : PARISC::XOR);
+    unsigned AluOpc =
+        D ? (ImmA ? PARISC::PARISC_ICLR_ALU_D : PARISC::PARISC_CLR_ALU_D)
+          : (ImmA ? PARISC::PARISC_ICLR_ALU : PARISC::PARISC_CLR_ALU);
+    CurDAG->SelectNodeTo(Node, AluOpc, VT,
+                         {X, AOp, BOp, Y, CondOp,
+                          CurDAG->getTargetConstant(MCOpc, DL, MVT::i32)});
+    return true;
+  }
+  return false;
 }
 
 void PARISCDAGToDAGISel::Select(SDNode *Node) {
@@ -583,6 +765,17 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   }
 
   // -----------------------------------------------------------------------
+  // x op (c ? y : 0): a compare-and-clear and the op
+  // -----------------------------------------------------------------------
+  case ISD::ADD:
+  case ISD::SUB:
+  case ISD::OR:
+  case ISD::XOR:
+    if (selectConditionalOp(Node))
+      return;
+    break;
+
+  // -----------------------------------------------------------------------
   // Conditional select: PARISCISD::SELECT_CC -> PARISC::PARISC_SELECT pseudo
   // Operands in: LHS, RHS, TrueVal, FalseVal, CondCode
   // Operands out: Dest (implicit), LHS, RHS, TrueVal, FalseVal, CombOpc
@@ -593,6 +786,11 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     SDValue TrueV = Node->getOperand(2);
     SDValue FalseV = Node->getOperand(3);
     ISD::CondCode CC = cast<CondCodeSDNode>(Node->getOperand(4))->get();
+
+    if ((Node->getSimpleValueType(0) == MVT::i32 ||
+         Node->getSimpleValueType(0) == MVT::i64) &&
+        LHS.getValueType() == Node->getValueType(0) && selectCompareClear(Node))
+      return;
 
     unsigned CombOpc;
     bool SwapOps = false;
@@ -685,7 +883,7 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
       return;
     }
 
-    SDValue Ops[] = {LHS, RHS, TrueV, FalseV,
+    SDValue Ops[] = {zeroAsR0(LHS), zeroAsR0(RHS), TrueV, FalseV,
                      CurDAG->getTargetConstant(CombOpc, DL, MVT::i32)};
     CurDAG->SelectNodeTo(Node, SelOpc, VT, Ops);
     return;
@@ -891,7 +1089,34 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
       }
     }
 
-    SDValue Ops[] = {LHS, RHS, Dest, Chain};
+    // A five-bit constant other than zero is cmpib's immediate, which comes
+    // first; zero is %r0.  16 and -17 may reach it by a change of condition.
+    auto ImmOperand = [](SDValue V) -> std::optional<int64_t> {
+      if (auto *C = dyn_cast<ConstantSDNode>(V))
+        if (C->getSExtValue() != 0 && C->getSExtValue() >= -17 &&
+            C->getSExtValue() <= 16)
+          return C->getSExtValue();
+      return std::nullopt;
+    };
+    unsigned ImmOpc = 0;
+    std::optional<int64_t> Imm;
+    SDValue Reg;
+    if ((Imm = ImmOperand(LHS)) &&
+        (ImmOpc = PARISC::getCompareImmBranch(BrOpc, *Imm))) {
+      Reg = RHS;
+    } else if ((Imm = ImmOperand(RHS)) &&
+               (ImmOpc = PARISC::getCompareImmBranch(
+                    PARISC::getSwappedCompareBranch(BrOpc), *Imm))) {
+      Reg = LHS;
+    }
+    if (ImmOpc) {
+      SDValue Ops[] = {CurDAG->getSignedTargetConstant(*Imm, DL, MVT::i32), Reg,
+                       Dest, CurDAG->getTargetConstant(0, DL, MVT::i32), Chain};
+      CurDAG->SelectNodeTo(Node, ImmOpc, MVT::Other, Ops);
+      return;
+    }
+
+    SDValue Ops[] = {zeroAsR0(LHS), zeroAsR0(RHS), Dest, Chain};
     CurDAG->SelectNodeTo(Node, BrOpc, MVT::Other, Ops);
     return;
   }

@@ -457,6 +457,79 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
       MI->getOpcode() == PARISC::EH_SJLJ_CLOBBER)
     return;
 
+  // A branchless setcc, or x op (c ? y : 0): a compare-and-clear
+  // nullifying the ldi of the true value, or the op, when the condition fails.
+  switch (MI->getOpcode()) {
+  case PARISC::PARISC_CLR_SETI:
+  case PARISC::PARISC_ICLR_SETI:
+  case PARISC::PARISC_CLR_ALU:
+  case PARISC::PARISC_ICLR_ALU:
+  case PARISC::PARISC_CLR_LDO:
+  case PARISC::PARISC_ICLR_LDO:
+  case PARISC::PARISC_CLR_SETI_D:
+  case PARISC::PARISC_ICLR_SETI_D:
+  case PARISC::PARISC_CLR_ALU_D:
+  case PARISC::PARISC_ICLR_ALU_D:
+  case PARISC::PARISC_CLR_LDO_D:
+  case PARISC::PARISC_ICLR_LDO_D: {
+    unsigned Opc = MI->getOpcode();
+    bool Set =
+        Opc == PARISC::PARISC_CLR_SETI || Opc == PARISC::PARISC_ICLR_SETI ||
+        Opc == PARISC::PARISC_CLR_SETI_D || Opc == PARISC::PARISC_ICLR_SETI_D;
+    bool ImmA =
+        Opc == PARISC::PARISC_ICLR_SETI || Opc == PARISC::PARISC_ICLR_ALU ||
+        Opc == PARISC::PARISC_ICLR_LDO || Opc == PARISC::PARISC_ICLR_SETI_D ||
+        Opc == PARISC::PARISC_ICLR_ALU_D || Opc == PARISC::PARISC_ICLR_LDO_D;
+    bool ALU =
+        Opc == PARISC::PARISC_CLR_ALU || Opc == PARISC::PARISC_ICLR_ALU ||
+        Opc == PARISC::PARISC_CLR_ALU_D || Opc == PARISC::PARISC_ICLR_ALU_D;
+    Register Dst = MI->getOperand(0).getReg();
+    // The setcc clears its destination; the others keep x there.
+    unsigned I = Set ? 1 : 2;
+    const MachineOperand &A = MI->getOperand(I);
+    Register B = MI->getOperand(I + 1).getReg();
+    Register Clr = Set ? Dst : Register(PARISC::R0);
+    unsigned CondIdx = Set ? 4 : 5;
+    MCInst Cmp;
+    if (ImmA) {
+      // cmpiclr,cond a, b, clr
+      Cmp.setOpcode(PARISC::CMPICLR);
+      Cmp.addOperand(MCOperand::createReg(Clr));
+      Cmp.addOperand(MCOperand::createImm(A.getImm()));
+      Cmp.addOperand(MCOperand::createReg(B));
+    } else {
+      // cmpclr,cond a, b, clr
+      Cmp.setOpcode(PARISC::ALU_CC);
+      Cmp.addOperand(MCOperand::createReg(Clr));
+      Cmp.addOperand(MCOperand::createReg(B));
+      Cmp.addOperand(MCOperand::createReg(A.getReg()));
+      Cmp.addOperand(MCOperand::createImm(0x22));
+    }
+    Cmp.addOperand(MCOperand::createImm(MI->getOperand(CondIdx).getImm()));
+    emitMC(Cmp);
+
+    MCInst Op;
+    if (ALU) {
+      // op x, y, dst
+      Op.setOpcode(MI->getOperand(6).getImm());
+      Op.addOperand(MCOperand::createReg(Dst));
+      Op.addOperand(MCOperand::createReg(MI->getOperand(1).getReg()));
+      Op.addOperand(MCOperand::createReg(MI->getOperand(4).getReg()));
+    } else {
+      // ldi t, dst or ldo k(x), dst
+      Op.setOpcode(PARISC::LDO);
+      Op.addOperand(MCOperand::createReg(Dst));
+      Op.addOperand(MCOperand::createReg(Set ? Register(PARISC::R0)
+                                             : MI->getOperand(1).getReg()));
+      Op.addOperand(MCOperand::createImm(MI->getOperand(Set ? 3 : 4).getImm()));
+    }
+    emitMC(Op);
+    return;
+  }
+  default:
+    break;
+  }
+
   // PARISC_FSETCC32/64: FP compare -> i32 0/1.
   // Expands to the branchless sequence:
   //   ldo  0(%r0), DST      ; assume false

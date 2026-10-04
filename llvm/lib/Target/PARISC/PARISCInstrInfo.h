@@ -78,6 +78,22 @@ public:
   getSerializableDirectMachineOperandTargetFlags() const override;
 };
 
+namespace PARISC {
+/// cmpib: an imm5, a register, the target and the nullify flag.
+bool isCompareImmBranch(unsigned Opc);
+
+/// The compare-and-branch that tests the same condition with its operands
+/// exchanged: comb,< a,b is comb,> b,a.
+unsigned getSwappedCompareBranch(unsigned Opc);
+
+/// The cmpib that compares \p Imm, a nonzero five-bit immediate, in place of
+/// the first register of \p Opc, or 0 if none can.  cmpib,* has no <<= or >>,
+/// so for those it adjusts \p Imm by one and tests the strict or non-strict
+/// condition instead.  So it does for an \p Imm of 16 or -17, one past the
+/// five bits.
+unsigned getCompareImmBranch(unsigned Opc, int64_t &Imm);
+} // end namespace PARISC
+
 } // end namespace llvm
 
 #endif // LLVM_LIB_TARGET_PARISC_PARISCINSTINFO_H

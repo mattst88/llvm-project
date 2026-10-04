@@ -74,6 +74,9 @@ private:
   bool trySuccessorNullifyFill(
       MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
       const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const;
+  bool tryBranchNullifyFill(
+      MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
+      const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const;
   void collectRegs(const MachineInstr &MI, SmallVectorImpl<Register> &Defs,
                    SmallVectorImpl<Register> &Uses) const;
   bool overlaps(ArrayRef<Register> A, ArrayRef<Register> B) const;
@@ -388,8 +391,11 @@ bool PARISCDelaySlotFiller::isStealable(const MachineInstr &MI) const {
 bool PARISCDelaySlotFiller::trySuccessorNullifyFill(
     MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
     const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const {
+  // cmpib carries its nullify completer as operand 3; comb and cmpb have
+  // nullified twins.
   unsigned NOpc = nullifiedComb(MI->getOpcode());
-  if (!NOpc)
+  bool NullifyOperand = PARISC::isCompareImmBranch(MI->getOpcode());
+  if (!NOpc && !NullifyOperand)
     return false;
   // Must be the block's sole terminator so the fall-through is well defined.
   if (std::next(MI) != MBB.instr_end())
@@ -409,7 +415,10 @@ bool PARISCDelaySlotFiller::trySuccessorNullifyFill(
   if (A == FT->instr_end() || !isStealable(*A))
     return false;
 
-  MI->setDesc(TII->get(NOpc));
+  if (NOpc)
+    MI->setDesc(TII->get(NOpc));
+  else
+    MI->getOperand(3).setImm(1);
   MachineInstr *AMI = &*A;
   // The instruction now runs (on the not-taken path) in MBB, so any register it
   // defines is defined in MBB and live into FT -- record that so liveness stays
@@ -426,6 +435,34 @@ bool PARISCDelaySlotFiller::trySuccessorNullifyFill(
   // Bundle the slot instruction with the branch so it is not a stray
   // non-terminator after the terminator (which the machine verifier rejects).
   finalizeBundle(MBB, MI, std::next(AMI->getIterator()));
+  return true;
+}
+
+// For a forward conditional branch followed by an unconditional one, which is
+// what branch relaxation leaves of an out-of-range conditional branch, put the
+// b,n in the delay slot and nullify the branch, as gcc's comb,n .+12; b: taken
+// skips it, not-taken runs it.
+bool PARISCDelaySlotFiller::tryBranchNullifyFill(
+    MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
+    const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const {
+  unsigned NOpc = nullifiedComb(MI->getOpcode());
+  bool NullifyOperand = PARISC::isCompareImmBranch(MI->getOpcode());
+  if (!NOpc && !NullifyOperand)
+    return false;
+  MachineBasicBlock::instr_iterator Br = std::next(MI);
+  if (Br == MBB.instr_end() || Br->getOpcode() != PARISC::BRANCH ||
+      std::next(Br) != MBB.instr_end())
+    return false;
+  MachineBasicBlock *Target = MI->getOperand(2).getMBB();
+  auto PMBB = Pos.find(&MBB), PT = Pos.find(Target);
+  if (PMBB == Pos.end() || PT == Pos.end() || PT->second <= PMBB->second)
+    return false;
+
+  if (NOpc)
+    MI->setDesc(TII->get(NOpc));
+  else
+    MI->getOperand(3).setImm(1);
+  finalizeBundle(MBB, MI, MBB.instr_end());
   return true;
 }
 
@@ -479,6 +516,12 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
 
       if (!needsDelaySlot(*MI))
         continue;
+
+      if (tryBranchNullifyFill(MBB, MI, Pos)) {
+        ++FilledSlots;
+        Changed = true;
+        continue;
+      }
 
       // Preferred: pull the fall-through successor's first instruction into a
       // nullified slot (reaches the common conditional-branch case).

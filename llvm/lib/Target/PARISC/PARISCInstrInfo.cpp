@@ -116,6 +116,167 @@ bool PARISCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   return true;
 }
 
+bool PARISC::isCompareImmBranch(unsigned Opc) {
+  switch (Opc) {
+  case PARISC::CMPIB_EQ:
+  case PARISC::CMPIB_NE:
+  case PARISC::CMPIB_LT:
+  case PARISC::CMPIB_LE:
+  case PARISC::CMPIB_ULT:
+  case PARISC::CMPIB_ULE:
+  case PARISC::CMPIB_GE:
+  case PARISC::CMPIB_GT:
+  case PARISC::CMPIB_UGE:
+  case PARISC::CMPIB_UGT:
+  case PARISC::CMPIB_D_EQ:
+  case PARISC::CMPIB_D_NE:
+  case PARISC::CMPIB_D_LT:
+  case PARISC::CMPIB_D_LE:
+  case PARISC::CMPIB_D_ULT:
+  case PARISC::CMPIB_D_GE:
+  case PARISC::CMPIB_D_GT:
+  case PARISC::CMPIB_D_UGE:
+    return true;
+  default:
+    return false;
+  }
+}
+
+unsigned PARISC::getSwappedCompareBranch(unsigned Opc) {
+  switch (Opc) {
+  case PARISC::COMB_LT:
+    return PARISC::COMB_GT;
+  case PARISC::COMB_LE:
+    return PARISC::COMB_GE;
+  case PARISC::COMB_GT:
+    return PARISC::COMB_LT;
+  case PARISC::COMB_GE:
+    return PARISC::COMB_LE;
+  case PARISC::COMB_ULT:
+    return PARISC::COMB_UGT;
+  case PARISC::COMB_ULE:
+    return PARISC::COMB_UGE;
+  case PARISC::COMB_UGT:
+    return PARISC::COMB_ULT;
+  case PARISC::COMB_UGE:
+    return PARISC::COMB_ULE;
+  case PARISC::CMPB_D_LT:
+    return PARISC::CMPB_D_GT;
+  case PARISC::CMPB_D_LE:
+    return PARISC::CMPB_D_GE;
+  case PARISC::CMPB_D_GT:
+    return PARISC::CMPB_D_LT;
+  case PARISC::CMPB_D_GE:
+    return PARISC::CMPB_D_LE;
+  case PARISC::CMPB_D_ULT:
+    return PARISC::CMPB_D_UGT;
+  case PARISC::CMPB_D_ULE:
+    return PARISC::CMPB_D_UGE;
+  case PARISC::CMPB_D_UGT:
+    return PARISC::CMPB_D_ULT;
+  case PARISC::CMPB_D_UGE:
+    return PARISC::CMPB_D_ULE;
+  default:
+    // = and <> are symmetric.
+    return Opc;
+  }
+}
+
+unsigned PARISC::getCompareImmBranch(unsigned Opc, int64_t &Imm) {
+  assert(Imm != 0 && Imm >= -17 && Imm <= 16 && "not a cmpib immediate");
+  // One past the five bits, a strict and a non-strict comparison trade the
+  // constant for its neighbour, as gcc does: 16 <= x is 15 < x, and -17 < x is
+  // -16 <= x.
+  if (!isInt<5>(Imm)) {
+    bool Up = Imm < 0;
+    Imm += Up ? 1 : -1;
+    switch (Opc) {
+    case PARISC::COMB_LT:
+      return Up ? getCompareImmBranch(PARISC::COMB_LE, Imm) : 0;
+    case PARISC::COMB_LE:
+      return Up ? 0 : getCompareImmBranch(PARISC::COMB_LT, Imm);
+    case PARISC::COMB_GT:
+      return Up ? 0 : getCompareImmBranch(PARISC::COMB_GE, Imm);
+    case PARISC::COMB_GE:
+      return Up ? getCompareImmBranch(PARISC::COMB_GT, Imm) : 0;
+    case PARISC::COMB_ULT:
+      return Up ? getCompareImmBranch(PARISC::COMB_ULE, Imm) : 0;
+    case PARISC::COMB_ULE:
+      return Up ? 0 : getCompareImmBranch(PARISC::COMB_ULT, Imm);
+    case PARISC::COMB_UGT:
+      return Up ? 0 : getCompareImmBranch(PARISC::COMB_UGE, Imm);
+    case PARISC::COMB_UGE:
+      return Up ? getCompareImmBranch(PARISC::COMB_UGT, Imm) : 0;
+    case PARISC::CMPB_D_LT:
+      return Up ? getCompareImmBranch(PARISC::CMPB_D_LE, Imm) : 0;
+    case PARISC::CMPB_D_LE:
+      return Up ? 0 : getCompareImmBranch(PARISC::CMPB_D_LT, Imm);
+    case PARISC::CMPB_D_GT:
+      return Up ? 0 : getCompareImmBranch(PARISC::CMPB_D_GE, Imm);
+    case PARISC::CMPB_D_GE:
+      return Up ? getCompareImmBranch(PARISC::CMPB_D_GT, Imm) : 0;
+    // cmpib,* has <<, and >>= only, so -17 is out of reach for these.
+    case PARISC::CMPB_D_ULE:
+      return Up ? 0 : getCompareImmBranch(PARISC::CMPB_D_ULT, Imm);
+    case PARISC::CMPB_D_UGT:
+      return Up ? 0 : getCompareImmBranch(PARISC::CMPB_D_UGE, Imm);
+    default:
+      return 0;
+    }
+  }
+  switch (Opc) {
+  case PARISC::COMB_EQ:
+    return PARISC::CMPIB_EQ;
+  case PARISC::COMB_NE:
+    return PARISC::CMPIB_NE;
+  case PARISC::COMB_LT:
+    return PARISC::CMPIB_LT;
+  case PARISC::COMB_LE:
+    return PARISC::CMPIB_LE;
+  case PARISC::COMB_GT:
+    return PARISC::CMPIB_GT;
+  case PARISC::COMB_GE:
+    return PARISC::CMPIB_GE;
+  case PARISC::COMB_ULT:
+    return PARISC::CMPIB_ULT;
+  case PARISC::COMB_ULE:
+    return PARISC::CMPIB_ULE;
+  case PARISC::COMB_UGT:
+    return PARISC::CMPIB_UGT;
+  case PARISC::COMB_UGE:
+    return PARISC::CMPIB_UGE;
+  case PARISC::CMPB_D_EQ:
+    return PARISC::CMPIB_D_EQ;
+  case PARISC::CMPB_D_NE:
+    return PARISC::CMPIB_D_NE;
+  case PARISC::CMPB_D_LT:
+    return PARISC::CMPIB_D_LT;
+  case PARISC::CMPB_D_LE:
+    return PARISC::CMPIB_D_LE;
+  case PARISC::CMPB_D_GT:
+    return PARISC::CMPIB_D_GT;
+  case PARISC::CMPB_D_GE:
+    return PARISC::CMPIB_D_GE;
+  case PARISC::CMPB_D_ULT:
+    return PARISC::CMPIB_D_ULT;
+  case PARISC::CMPB_D_UGE:
+    return PARISC::CMPIB_D_UGE;
+  // Neither wraps: Imm is not zero, and Imm - 1 still fits.
+  case PARISC::CMPB_D_ULE:
+    if (Imm == -16)
+      return 0;
+    --Imm;
+    return PARISC::CMPIB_D_ULT;
+  case PARISC::CMPB_D_UGT:
+    if (Imm == -16)
+      return 0;
+    --Imm;
+    return PARISC::CMPIB_D_UGE;
+  default:
+    return 0;
+  }
+}
+
 static bool isCOMB(unsigned Opc) {
   switch (Opc) {
   case PARISC::COMB_EQ:
@@ -141,7 +302,8 @@ static bool isCOMB(unsigned Opc) {
   case PARISC::CMPB_D_UGT:
     return true;
   default:
-    return false;
+    // Same leading operands, with the first an immediate.
+    return PARISC::isCompareImmBranch(Opc);
   }
 }
 
@@ -234,10 +396,12 @@ unsigned PARISCInstrInfo::insertBranch(
   }
 
   unsigned Opc = Cond[0].getImm();
-  MachineInstr &CondMI =
-      *BuildMI(&MBB, DL, get(Opc)).add(Cond[1]).add(Cond[2]).addMBB(TBB);
+  MachineInstrBuilder CondMI =
+      BuildMI(&MBB, DL, get(Opc)).add(Cond[1]).add(Cond[2]).addMBB(TBB);
+  if (PARISC::isCompareImmBranch(Opc))
+    CondMI.addImm(0); // not nullified
   if (BytesAdded)
-    *BytesAdded += getInstSizeInBytes(CondMI);
+    *BytesAdded += getInstSizeInBytes(*CondMI);
   if (!FBB)
     return 1;
   MachineInstr &MI = *BuildMI(&MBB, DL, get(PARISC::BRANCH)).addMBB(FBB);
@@ -312,6 +476,60 @@ bool PARISCInstrInfo::reverseBranchCondition(
   case PARISC::CMPB_D_UGT:
     Rev = PARISC::CMPB_D_ULE;
     break;
+  case PARISC::CMPIB_EQ:
+    Rev = PARISC::CMPIB_NE;
+    break;
+  case PARISC::CMPIB_NE:
+    Rev = PARISC::CMPIB_EQ;
+    break;
+  case PARISC::CMPIB_LT:
+    Rev = PARISC::CMPIB_GE;
+    break;
+  case PARISC::CMPIB_GE:
+    Rev = PARISC::CMPIB_LT;
+    break;
+  case PARISC::CMPIB_LE:
+    Rev = PARISC::CMPIB_GT;
+    break;
+  case PARISC::CMPIB_GT:
+    Rev = PARISC::CMPIB_LE;
+    break;
+  case PARISC::CMPIB_ULT:
+    Rev = PARISC::CMPIB_UGE;
+    break;
+  case PARISC::CMPIB_UGE:
+    Rev = PARISC::CMPIB_ULT;
+    break;
+  case PARISC::CMPIB_ULE:
+    Rev = PARISC::CMPIB_UGT;
+    break;
+  case PARISC::CMPIB_UGT:
+    Rev = PARISC::CMPIB_ULE;
+    break;
+  case PARISC::CMPIB_D_EQ:
+    Rev = PARISC::CMPIB_D_NE;
+    break;
+  case PARISC::CMPIB_D_NE:
+    Rev = PARISC::CMPIB_D_EQ;
+    break;
+  case PARISC::CMPIB_D_LT:
+    Rev = PARISC::CMPIB_D_GE;
+    break;
+  case PARISC::CMPIB_D_GE:
+    Rev = PARISC::CMPIB_D_LT;
+    break;
+  case PARISC::CMPIB_D_LE:
+    Rev = PARISC::CMPIB_D_GT;
+    break;
+  case PARISC::CMPIB_D_GT:
+    Rev = PARISC::CMPIB_D_LE;
+    break;
+  case PARISC::CMPIB_D_ULT:
+    Rev = PARISC::CMPIB_D_UGE;
+    break;
+  case PARISC::CMPIB_D_UGE:
+    Rev = PARISC::CMPIB_D_ULT;
+    break;
   default:
     return true;
   }
@@ -335,6 +553,19 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   case PARISC::PARISC_FSETCC32:
   case PARISC::PARISC_FSETCC64:
     return 16; // ldo; fcmp; ftest; ldo
+  case PARISC::PARISC_CLR_SETI:
+  case PARISC::PARISC_ICLR_SETI:
+  case PARISC::PARISC_CLR_ALU:
+  case PARISC::PARISC_ICLR_ALU:
+  case PARISC::PARISC_CLR_LDO:
+  case PARISC::PARISC_ICLR_LDO:
+  case PARISC::PARISC_CLR_SETI_D:
+  case PARISC::PARISC_ICLR_SETI_D:
+  case PARISC::PARISC_CLR_ALU_D:
+  case PARISC::PARISC_ICLR_ALU_D:
+  case PARISC::PARISC_CLR_LDO_D:
+  case PARISC::PARISC_ICLR_LDO_D:
+    return 8; // cmpclr/cmpiclr; ldi/op/ldo
   case PARISC::LOAD_FUNC_PLABEL:
   case PARISC::LOAD_FUNC_PLABEL64:
     return 12; // addil; ldw/ldd; ldw/ldd
@@ -388,8 +619,12 @@ bool PARISCInstrInfo::isBranchOffsetInRange(unsigned BranchOpc,
 
 MachineBasicBlock *
 PARISCInstrInfo::getBranchDestBlock(const MachineInstr &MI) const {
-  // For comb the target is operand 2; for an unconditional branch, operand 0.
-  return MI.getOperand(MI.getNumExplicitOperands() - 1).getMBB();
+  // For comb and cmpib the target is operand 2 (cmpib's nullify flag follows
+  // it); for an unconditional branch, operand 0.
+  for (const MachineOperand &MO : MI.explicit_operands())
+    if (MO.isMBB())
+      return MO.getMBB();
+  llvm_unreachable("branch without a destination block");
 }
 
 void PARISCInstrInfo::insertIndirectBranch(MachineBasicBlock &MBB,

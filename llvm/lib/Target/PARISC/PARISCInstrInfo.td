@@ -515,11 +515,13 @@ def ICLR_LDO#D : PARISCInst<(outs RC:$dst),
     (ins RC:$x, i32imm:$a, RC:$b, i32imm:$k, i32imm:$cond), "", []>;
 }
 }
+
 let isCodeGenOnly = 1, isPseudo = 1, Size = 8, hasSideEffects = 0,
     mayLoad = 0, mayStore = 0 in {
 defm PARISC_ : CompareClearPseudos<GPRC, "">;
 defm PARISC_ : CompareClearPseudos<GPRC64, "_D">;
 }
+
 let isCodeGenOnly = 1 in def PARISC_SELECT : PARISCInst<
     (outs GPRC:$dst),
     (ins GPRC:$lhs, GPRC:$rhs, GPRC:$trueV, GPRC:$falseV, i32imm:$comb_opc),
