@@ -61,6 +61,8 @@ public:
   }
 
   bool hasPA20() const { return HasPA20; }
+  /// PA 2.0 instructions are available: a PA 2.0 CPU, or wide mode on any.
+  bool hasPA20Insns() const { return HasPA20 || IsWide; }
 
   /// True when direct calls should use the absolute long-call sequence
   /// (gcc -mlong-calls) rather than the stubbable PCREL22F b,l form.

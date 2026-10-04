@@ -194,6 +194,14 @@ static bool CC_PARISC64_Assign_i64(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
 #define GET_CALLING_CONV_IMPL
 #include "PARISCGenCallingConv.inc"
 
+bool PARISCTargetLowering::isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
+                                                      EVT VT) const {
+  if (!Subtarget.hasPA20Insns())
+    return false;
+  VT = VT.getScalarType();
+  return VT == MVT::f32 || VT == MVT::f64;
+}
+
 PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
                                            const PARISCSubtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI) {
@@ -389,13 +397,14 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setOperationAction(ISD::FDIV, VT, Legal);
     setOperationAction(ISD::FABS, VT, Legal);
     setOperationAction(ISD::FSQRT, VT, Legal);
-    // No PA-RISC fneg instruction; expand to fsub 0, x.
-    setOperationAction(ISD::FNEG, VT, Expand); // no PA-RISC fneg instruction
+    // PA 2.0 has fneg; PA 1.1 flips the sign bit in a general register.
+    setOperationAction(ISD::FNEG, VT,
+                       Subtarget.hasPA20Insns() ? Legal : Expand);
     // fabs can clear the sign bit, but nothing copies a sign from another
     // register, so build copysign out of bit operations.
     setOperationAction(ISD::FCOPYSIGN, VT, Expand);
-    // No fused multiply-add instruction.
-    setOperationAction(ISD::FMA, VT, Expand);
+    // PA 2.0 has fmpyfadd; PA 1.1 calls fma.
+    setOperationAction(ISD::FMA, VT, Subtarget.hasPA20Insns() ? Legal : Expand);
     // Transcendental functions go through libcalls.
     setOperationAction(ISD::FSIN, VT, Expand);
     setOperationAction(ISD::FCOS, VT, Expand);

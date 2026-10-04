@@ -4547,6 +4547,15 @@ let isCodeGenOnly = 1 in {
 def FMPYFADD_SGL_L  : FMPYFADDOp<FPR32, "fmpyfadd,sgl", 0, 0>;
 def FMPYNFADD_SGL_L : FMPYFADDOp<FPR32, "fmpynfadd,sgl", 0, 1>;
 }
+let Predicates = [HasPA20Insns] in {
+def : Pat<(fma f32:$a, f32:$b, f32:$c), (FMPYFADD_SGL_L $a, $b, $c)>;
+def : Pat<(fma f64:$a, f64:$b, f64:$c), (FMPYFADD_DBL $a, $b, $c)>;
+// rm1 * rm2 negated, plus ra: either multiplicand negated.
+def : Pat<(fma (fneg f32:$a), f32:$b, f32:$c), (FMPYNFADD_SGL_L $a, $b, $c)>;
+def : Pat<(fma (fneg f64:$a), f64:$b, f64:$c), (FMPYNFADD_DBL $a, $b, $c)>;
+def : Pat<(fma f32:$a, (fneg f32:$b), f32:$c), (FMPYNFADD_SGL_L $a, $b, $c)>;
+def : Pat<(fma f64:$a, (fneg f64:$b), f64:$c), (FMPYNFADD_DBL $a, $b, $c)>;
+}
 
 // fmpyadd/fmpysub rm1, rm2, tm, ra, ta: PA 1.1's two operations in one word,
 // tm = rm1 * rm2 and ta = ta +/- ra.  The five fields are five bits, so the
@@ -4994,6 +5003,12 @@ def FSQRT_QUAD   : FPUnary<FPR64, "fsqrt,quad", [], 4, 0b11>;
 def FRND_QUAD    : FPUnary<FPR64, "frnd,quad", [], 5, 0b11>;
 def FNEG_QUAD    : FPUnary<FPR64, "fneg,quad", [], 6, 0b11>;
 def FNEGABS_QUAD : FPUnary<FPR64, "fnegabs,quad", [], 7, 0b11>;
+}
+let Predicates = [HasPA20Insns] in {
+def : Pat<(fneg f32:$a), (FNEG_SGL $a)>;
+def : Pat<(fneg f64:$a), (FNEG_DBL $a)>;
+def : Pat<(fneg (fabs f32:$a)), (FNEGABS_SGL $a)>;
+def : Pat<(fneg (fabs f64:$a)), (FNEGABS_DBL $a)>;
 }
 
 // FTEST: reads T-bit from FPSR; if T-bit clear, nullifies the next instruction.

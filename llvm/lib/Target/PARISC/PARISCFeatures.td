@@ -10,7 +10,7 @@
 // CPU Features
 //===----------------------------------------------------------------------===//
 
-def FeaturePA20 : SubtargetFeature<"pa20", "HasPA20", "false",
+def FeaturePA20 : SubtargetFeature<"pa20", "HasPA20", "true",
     "Enable PA 2.0 instruction set">;
 
 // Matches gcc's -mlong-calls.  When set, direct calls use the absolute
