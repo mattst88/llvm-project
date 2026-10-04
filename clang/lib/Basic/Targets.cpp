@@ -29,6 +29,7 @@
 #include "Targets/Mips.h"
 #include "Targets/NVPTX.h"
 #include "Targets/OSTargets.h"
+#include "Targets/PARISC.h"
 #include "Targets/PPC.h"
 #include "Targets/RISCV.h"
 #include "Targets/SPIR.h"
@@ -134,6 +135,12 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
 
   case llvm::Triple::lanai:
     return std::make_unique<LanaiTargetInfo>(Triple, Opts);
+
+  case llvm::Triple::hppa:
+  case llvm::Triple::hppa64:
+    if (Triple.isOSLinux())
+      return std::make_unique<LinuxTargetInfo<PARISCTargetInfo>>(Triple, Opts);
+    return std::make_unique<PARISCTargetInfo>(Triple, Opts);
 
   case llvm::Triple::aarch64_32:
     if (Triple.isOSDarwin())

@@ -111,6 +111,8 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
   case llvm::Triple::sparcv9:
   case llvm::Triple::amdgpu:
   case llvm::Triple::r600:
+  case llvm::Triple::hppa:
+  case llvm::Triple::hppa64:
   case llvm::Triple::csky:
   case llvm::Triple::loongarch32:
   case llvm::Triple::loongarch64:
