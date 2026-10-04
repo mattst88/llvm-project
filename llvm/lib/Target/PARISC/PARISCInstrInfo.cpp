@@ -128,6 +128,17 @@ static bool isCOMB(unsigned Opc) {
   case PARISC::COMB_GT:
   case PARISC::COMB_UGE:
   case PARISC::COMB_UGT:
+  // Wide-mode doubleword compare-branch (same operand layout: r1, r2, target).
+  case PARISC::CMPB_D_EQ:
+  case PARISC::CMPB_D_NE:
+  case PARISC::CMPB_D_LT:
+  case PARISC::CMPB_D_LE:
+  case PARISC::CMPB_D_ULT:
+  case PARISC::CMPB_D_ULE:
+  case PARISC::CMPB_D_GE:
+  case PARISC::CMPB_D_GT:
+  case PARISC::CMPB_D_UGE:
+  case PARISC::CMPB_D_UGT:
     return true;
   default:
     return false;
@@ -270,6 +281,36 @@ bool PARISCInstrInfo::reverseBranchCondition(
     break;
   case PARISC::COMB_UGT:
     Rev = PARISC::COMB_ULE;
+    break;
+  case PARISC::CMPB_D_EQ:
+    Rev = PARISC::CMPB_D_NE;
+    break;
+  case PARISC::CMPB_D_NE:
+    Rev = PARISC::CMPB_D_EQ;
+    break;
+  case PARISC::CMPB_D_LT:
+    Rev = PARISC::CMPB_D_GE;
+    break;
+  case PARISC::CMPB_D_GE:
+    Rev = PARISC::CMPB_D_LT;
+    break;
+  case PARISC::CMPB_D_LE:
+    Rev = PARISC::CMPB_D_GT;
+    break;
+  case PARISC::CMPB_D_GT:
+    Rev = PARISC::CMPB_D_LE;
+    break;
+  case PARISC::CMPB_D_ULT:
+    Rev = PARISC::CMPB_D_UGE;
+    break;
+  case PARISC::CMPB_D_UGE:
+    Rev = PARISC::CMPB_D_ULT;
+    break;
+  case PARISC::CMPB_D_ULE:
+    Rev = PARISC::CMPB_D_UGT;
+    break;
+  case PARISC::CMPB_D_UGT:
+    Rev = PARISC::CMPB_D_ULE;
     break;
   default:
     return true;

@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefix=NARROW
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefix=WIDE
 
 ; A function that calls reserves, above its locals, what the callee reaches
 ; through its incoming %sp: narrow, the 32-byte frame marker and the four home
@@ -16,6 +18,10 @@ declare i32 @g(i32)
 ; NARROW:         stw %r2, -20(%r30)
 ; NARROW-NEXT:    ldo 64(%r30), %r30
 ; NARROW:         ldo -64(%r30), %r30
+; WIDE-LABEL:   one:
+; WIDE:           std %r2, -16(%r30)
+; WIDE-NEXT:      ldo 128(%r30), %r30
+; WIDE:           ldo -128(%r30), %r30
 define i32 @one(i32 %x) {
   %r = call i32 @g(i32 %x)
   %s = add i32 %r, 1

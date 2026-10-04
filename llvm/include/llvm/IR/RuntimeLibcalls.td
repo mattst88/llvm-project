@@ -80,6 +80,7 @@ def IsPPC64 : LibcallPredicate<[{TT.isPPC64()}]>;
 def IsOSAIX : LibcallPredicate<[{TT.isOSAIX()}]>;
 
 def IsPARISC : LibcallPredicate<[{TT.getArch() == Triple::hppa}]>;
+def IsPARISC64 : LibcallPredicate<[{TT.getArch() == Triple::hppa64}]>;
 def IsRISCV : LibcallPredicate<[{TT.isRISCV()}]>;
 def IsRISCV64 : LibcallPredicate<[{TT.isRISCV64()}]>;
 def IsSPARC : LibcallPredicate<[{TT.isSPARC()}]>;
@@ -3324,6 +3325,7 @@ def RISCVSystemLibrary
 //===----------------------------------------------------------------------===//
 
 def isPARISC : RuntimeLibcallAvailability<(all_of IsPARISC)>;
+def isPARISC64 : RuntimeLibcallAvailability<(all_of IsPARISC64)>;
 
 // PA-RISC uses the generic compiler-rt integer arithmetic helpers
 // (__mulsi3/__divsi3/__udivsi3/__modsi3/__umodsi3), which follow the standard
@@ -3334,6 +3336,10 @@ def isPARISC : RuntimeLibcallAvailability<(all_of IsPARISC)>;
 def PARISCSystemLibrary
     : SystemRuntimeLibrary<isPARISC,
       (add DefaultLibcallImpls32,
+           // The wide libgcc multiplies quadwords, as gcc calls it to.  Its
+           // quadword shifts are not used: gcc and the SelectionDAG inline
+           // them.
+           AvailableIf<__multi3, isPARISC64>,
            DefaultStackProtector, DefaultSafeStackGlobals)>;
 
 //===----------------------------------------------------------------------===//

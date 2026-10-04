@@ -229,6 +229,97 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   case ISD::Constant: {
     auto *C = cast<ConstantSDNode>(Node);
     int64_t Val = C->getSExtValue();
+
+    // Wide-mode i64 constants.  ldi/ldil+ldo cover the signed 32-bit range
+    // (ldil sign-extends into the full 64-bit register); wider constants come
+    // from the constant pool (gcc: addil LT'.LC/ldd) -- not yet implemented.
+    if (Node->getSimpleValueType(0) == MVT::i64) {
+      if (isInt<14>(Val)) {
+        SDNode *N = CurDAG->getMachineNode(
+            PARISC::LDO64, DL, MVT::i64,
+            CurDAG->getRegister(PARISC::R0, MVT::i64),
+            CurDAG->getSignedTargetConstant(Val, DL, MVT::i32));
+        ReplaceNode(Node, N);
+        return;
+      }
+      if (isInt<32>(Val)) {
+        // ldil loads bits [11:31] and SIGN-EXTENDS bit 31 into bits [32:63];
+        // ldo then adds the low 11 bits.  Split so the ldil intermediate keeps
+        // Val's own bit 31, otherwise the sign extension corrupts the high half
+        // -- e.g. INT_MAX 0x7fffffff must not round up through ldil 0x80000000
+        // (which would sign-extend to 0xffffffff80000000, yielding
+        // 0xffffffff7fffffff after ldo -1).  Using the plain unsigned split
+        // (Hi = bits[11:31], Lo = bits[0:10]) makes ldil's bit 31 == Val's, so
+        // the extension matches for both positive and negative 32-bit values.
+        uint32_t U = (uint32_t)Val;
+        int64_t Lo = U & 0x7FF;
+        int64_t Hi = (U >> 11) & 0x1FFFFF;
+        SDNode *LdilN =
+            CurDAG->getMachineNode(PARISC::LDIL64, DL, MVT::i64,
+                                   CurDAG->getTargetConstant(Hi, DL, MVT::i32));
+        if (Lo == 0) {
+          ReplaceNode(Node, LdilN);
+          return;
+        }
+        SDNode *LdoN = CurDAG->getMachineNode(
+            PARISC::LDO64, DL, MVT::i64, SDValue(LdilN, 0),
+            CurDAG->getTargetConstant(Lo, DL, MVT::i32));
+        ReplaceNode(Node, LdoN);
+        return;
+      }
+      // Wider: build the high word, move it up, and add the low word
+      // sign-extended.  The high word takes one more when the low word is
+      // negative, to cancel what its extension subtracts.  A value whose high
+      // word is zero is just the low word zero-extended.
+      auto Mat32 = [&](int32_t V) -> SDValue {
+        if (isInt<14>(V))
+          return SDValue(CurDAG->getMachineNode(
+                             PARISC::LDO64, DL, MVT::i64,
+                             CurDAG->getRegister(PARISC::R0, MVT::i64),
+                             CurDAG->getSignedTargetConstant(V, DL, MVT::i32)),
+                         0);
+        int32_t Lo = V & 0x7FF;
+        if (Lo >= 0x400)
+          Lo -= 0x800;
+        int32_t Hi = (V - Lo) >> 11;
+        SDNode *L = CurDAG->getMachineNode(
+            PARISC::LDIL64, DL, MVT::i64,
+            CurDAG->getSignedTargetConstant(Hi, DL, MVT::i32));
+        if (Lo == 0)
+          return SDValue(L, 0);
+        return SDValue(CurDAG->getMachineNode(
+                           PARISC::LDO64, DL, MVT::i64, SDValue(L, 0),
+                           CurDAG->getSignedTargetConstant(Lo, DL, MVT::i32)),
+                       0);
+      };
+      uint64_t U = (uint64_t)Val;
+      int32_t Lo = (int32_t)U;
+      if ((U >> 32) == 0) {
+        ReplaceNode(Node, CurDAG->getMachineNode(PARISC::ZEXTD32, DL, MVT::i64,
+                                                 Mat32(Lo)));
+        return;
+      }
+      int32_t Hi = (int32_t)((U >> 32) + (Lo < 0));
+      SDNode *Sh =
+          CurDAG->getMachineNode(PARISC::DEPDZ64, DL, MVT::i64, Mat32(Hi),
+                                 CurDAG->getTargetConstant(31, DL, MVT::i32),
+                                 CurDAG->getTargetConstant(32, DL, MVT::i32));
+      if (Lo == 0) {
+        ReplaceNode(Node, Sh);
+        return;
+      }
+      if (isInt<14>(Lo)) {
+        ReplaceNode(Node,
+                    CurDAG->getMachineNode(
+                        PARISC::LDO64, DL, MVT::i64, SDValue(Sh, 0),
+                        CurDAG->getSignedTargetConstant(Lo, DL, MVT::i32)));
+        return;
+      }
+      ReplaceNode(Node, CurDAG->getMachineNode(PARISC::ADDL64, DL, MVT::i64,
+                                               SDValue(Sh, 0), Mat32(Lo)));
+      return;
+    }
+
     if (isInt<14>(Val))
       break; // small constant -- table-driven Pat<(i32 immSExt14), LDO R0>
 
@@ -264,6 +355,26 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   case ISD::SHL: {
     SDValue Val = Node->getOperand(0);
     SDValue Amt = Node->getOperand(1);
+    // Wide-mode i64: constant shl N = depd,z rs, 63-N, 64-N, rd.  Variable i64
+    // shifts are not yet implemented (fail cleanly rather than miscompile).
+    if (Node->getSimpleValueType(0) == MVT::i64) {
+      if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
+        unsigned N = C->getZExtValue() & 63;
+        if (N == 0) {
+          ReplaceNode(Node, Val.getNode());
+          return;
+        }
+        SDValue Ops[] = {Val, CurDAG->getTargetConstant(63 - N, DL, MVT::i32),
+                         CurDAG->getTargetConstant(64 - N, DL, MVT::i32)};
+        CurDAG->SelectNodeTo(Node, PARISC::DEPDZ64, MVT::i64, Ops);
+        return;
+      }
+      // Variable: mtsarcm amt; depd,z val, %sar, 64, rd.
+      SDNode *Mts = CurDAG->getMachineNode(PARISC::MTSARCM, DL, MVT::Glue, Amt);
+      ReplaceNode(Node, CurDAG->getMachineNode(PARISC::DEPDZV64, DL, MVT::i64,
+                                               Val, SDValue(Mts, 0)));
+      return;
+    }
     if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
       unsigned N = C->getZExtValue() & 31;
       if (N == 0) {
@@ -290,6 +401,25 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   case ISD::SRL: {
     SDValue Val = Node->getOperand(0);
     SDValue Amt = Node->getOperand(1);
+    // Wide-mode i64: constant lshr N = extrd,u rs, 63-N, 64-N, rd.
+    if (Node->getSimpleValueType(0) == MVT::i64) {
+      if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
+        unsigned N = C->getZExtValue() & 63;
+        if (N == 0) {
+          ReplaceNode(Node, Val.getNode());
+          return;
+        }
+        SDValue Ops[] = {Val, CurDAG->getTargetConstant(63 - N, DL, MVT::i32),
+                         CurDAG->getTargetConstant(64 - N, DL, MVT::i32)};
+        CurDAG->SelectNodeTo(Node, PARISC::EXTRDU64, MVT::i64, Ops);
+        return;
+      }
+      // Variable: mtsar amt; shrpd %r0, val, %sar, rd.
+      SDNode *Mts = CurDAG->getMachineNode(PARISC::MTSAR64, DL, MVT::Glue, Amt);
+      ReplaceNode(Node, CurDAG->getMachineNode(PARISC::SHRPD64, DL, MVT::i64,
+                                               Val, SDValue(Mts, 0)));
+      return;
+    }
     if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
       unsigned N = C->getZExtValue() & 31;
       if (N == 0) {
@@ -312,6 +442,25 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   case ISD::SRA: {
     SDValue Val = Node->getOperand(0);
     SDValue Amt = Node->getOperand(1);
+    // Wide-mode i64: constant ashr N = extrd,s rs, 63-N, 64-N, rd.
+    if (Node->getSimpleValueType(0) == MVT::i64) {
+      if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
+        unsigned N = C->getZExtValue() & 63;
+        if (N == 0) {
+          ReplaceNode(Node, Val.getNode());
+          return;
+        }
+        SDValue Ops[] = {Val, CurDAG->getTargetConstant(63 - N, DL, MVT::i32),
+                         CurDAG->getTargetConstant(64 - N, DL, MVT::i32)};
+        CurDAG->SelectNodeTo(Node, PARISC::EXTRDS64, MVT::i64, Ops);
+        return;
+      }
+      // Variable: mtsarcm amt; extrd,s val, %sar, 64, rd.
+      SDNode *Mts = CurDAG->getMachineNode(PARISC::MTSARCM, DL, MVT::Glue, Amt);
+      ReplaceNode(Node, CurDAG->getMachineNode(PARISC::EXTRDSV64, DL, MVT::i64,
+                                               Val, SDValue(Mts, 0)));
+      return;
+    }
     if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
       unsigned N = C->getZExtValue() & 31;
       if (N == 0) {
@@ -451,6 +600,31 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
       break;
     case MVT::f64:
       SelOpc = PARISC::PARISC_SELECT_F64;
+      break;
+    case MVT::i64:
+      // Wide-mode i64 select: the compare operands are 64-bit, so the triangle
+      // uses the doubleword compare-branch cmpb,*.
+      SelOpc = PARISC::PARISC_SELECT_D;
+      switch (CombOpc) {
+      case PARISC::COMB_EQ:
+        CombOpc = PARISC::CMPB_D_EQ;
+        break;
+      case PARISC::COMB_NE:
+        CombOpc = PARISC::CMPB_D_NE;
+        break;
+      case PARISC::COMB_LT:
+        CombOpc = PARISC::CMPB_D_LT;
+        break;
+      case PARISC::COMB_LE:
+        CombOpc = PARISC::CMPB_D_LE;
+        break;
+      case PARISC::COMB_ULT:
+        CombOpc = PARISC::CMPB_D_ULT;
+        break;
+      case PARISC::COMB_ULE:
+        CombOpc = PARISC::CMPB_D_ULE;
+        break;
+      }
       break;
     default:
       SelectCode(Node);
@@ -617,6 +791,30 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
 
     if (SwapOps)
       std::swap(LHS, RHS);
+
+    // Wide-mode i64 comparisons use the doubleword compare-branch cmpb,*.
+    if (LHS.getValueType() == MVT::i64) {
+      switch (BrOpc) {
+      case PARISC::COMB_EQ:
+        BrOpc = PARISC::CMPB_D_EQ;
+        break;
+      case PARISC::COMB_NE:
+        BrOpc = PARISC::CMPB_D_NE;
+        break;
+      case PARISC::COMB_LT:
+        BrOpc = PARISC::CMPB_D_LT;
+        break;
+      case PARISC::COMB_LE:
+        BrOpc = PARISC::CMPB_D_LE;
+        break;
+      case PARISC::COMB_ULT:
+        BrOpc = PARISC::CMPB_D_ULT;
+        break;
+      case PARISC::COMB_ULE:
+        BrOpc = PARISC::CMPB_D_ULE;
+        break;
+      }
+    }
 
     SDValue Ops[] = {LHS, RHS, Dest, Chain};
     CurDAG->SelectNodeTo(Node, BrOpc, MVT::Other, Ops);

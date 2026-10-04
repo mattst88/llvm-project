@@ -525,6 +525,18 @@ let isCodeGenOnly = 1 in def PARISC_SELECT_F64 : PARISCInst<
   let Inst = 0;
 }
 
+// Wide-mode i64 conditional select: the compared values and the selected values
+// are all 64-bit, so lhs/rhs/trueV/falseV/dst are GPRC64 and comb_opc is a
+// cmpb,* (CMPB_D_*) opcode.  Used for i64 SELECT_CC and SETCC.
+let isCodeGenOnly = 1 in def PARISC_SELECT_D : PARISCInst<
+    (outs GPRC64:$dst),
+    (ins GPRC64:$lhs, GPRC64:$rhs, GPRC64:$trueV, GPRC64:$falseV,
+         i32imm:$comb_opc),
+    "", []> {
+  let usesCustomInserter = 1;
+  let Inst = 0;
+}
+
 //===----------------------------------------------------------------------===//
 // Pseudos: __builtin_setjmp / __builtin_longjmp (llvm.eh.sjlj.*).
 // Expanded to a multi-block structure by EmitInstrWithCustomInserter.
@@ -840,6 +852,7 @@ class CMPBbase<string cond, bits<6> op, bits<3> condf, bit nul = 0,
   let isBranch = 1;
   let isTerminator = 1;
 }
+
 // The nullified spelling, cmpb,*<cond>,n, which the kernel's cache flushing
 // loops use.  As with comb, the completer comes after the condition.
 class CMPBN<string cond, bits<6> op, bits<3> condf>
@@ -855,6 +868,7 @@ def CMPB_D_GE  : CMPBbase<">=",  0b101111, 2>;
 def CMPB_D_GT  : CMPBbase<">",   0b101111, 3>;
 def CMPB_D_UGE : CMPBbase<">>=", 0b101111, 4>;
 def CMPB_D_UGT : CMPBbase<">>",  0b101111, 5>;
+
 def CMPB_D_EQ_N  : CMPBN<"=",   0b100111, 1>;
 def CMPB_D_NE_N  : CMPBN<"<>",  0b101111, 1>;
 def CMPB_D_LT_N  : CMPBN<"<",   0b100111, 2>;
@@ -1457,6 +1471,7 @@ class ALUrrC64<string op, SDNode opnode, bits<6> ext>
   let Inst{4-0}   = rd;
   let isCodeGenOnly = 1;
 }
+
 let SchedRW = [WriteALU] in
 class ALUrrN64<string op, SDPatternOperator opnode, bits<6> ext>
     : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$r1, GPRC64:$r2),
@@ -1473,6 +1488,7 @@ class ALUrrN64<string op, SDPatternOperator opnode, bits<6> ext>
   let Inst{4-0}   = rd;
   let isCodeGenOnly = 1;
 }
+
 let Defs = [CARRY] in
 def SUB64 : ALUrrN64<"sub", sub, 0x10>;
 def AND64 : ALUrrC64<"and", and, 0x08>;
@@ -1480,6 +1496,7 @@ def OR64  : ALUrrC64<"or",  or,  0x09>;
 def XOR64 : ALUrrC64<"xor", xor, 0x0a>;
 def ANDCM64  : ALUrrN64<"andcm",  null_frag, 0x00>;
 def UADDCM64 : ALUrrN64<"uaddcm", null_frag, 0x26>;
+
 // i32<->i64 conversion via extract-doubleword (extrd,s / extrd,u) of the low 32
 // bits: source register (Inst[25:21]) into target (Inst[20:16]); the position
 // (63) and length (32) are fixed, so only the register fields vary.  The fixed
@@ -1498,6 +1515,7 @@ class EXTRD3263<string se, bits<16> fixed>
 }
 def SEXTD32 : EXTRD3263<"s", 0x0fe0>;
 def ZEXTD32 : EXTRD3263<"u", 0x0be0>;
+
 // Fixed-length sign-extends of the low 8/16 bits (for sub-word sextload), same
 // pos=63 form; low half 0x0ff8 (len 8) / 0x0ff0 (len 16), read from gas.
 let SchedRW = [WriteShift] in
@@ -1513,6 +1531,7 @@ class EXTRDs63<int len, bits<16> fixed>
 }
 def SEXTD8  : EXTRDs63<8,  0x0ff8>;
 def SEXTD16 : EXTRDs63<16, 0x0ff0>;
+
 //===----------------------------------------------------------------------===//
 // Wide-mode constant i64 shifts via extract/deposit doubleword.
 //   shl  N: depd,z  rs, 63-N, 64-N, rd   (deposit, zero-fill)
@@ -1525,6 +1544,7 @@ def SEXTD16 : EXTRDs63<16, 0x0ff0>;
 def extrdpos : Operand<i32> { let EncoderMethod = "getExtrdPos"; }
 def depdpos  : Operand<i32> { let EncoderMethod = "getDepdPos"; }
 def shlen6   : Operand<i32> { let EncoderMethod = "getShLen6"; }
+
 let isCodeGenOnly = 1 in {
 let SchedRW = [WriteShift] in
 class EXTRD64<string se, bit sign>
@@ -1544,6 +1564,7 @@ class EXTRD64<string se, bit sign>
 }
 def EXTRDU64 : EXTRD64<"u", 0>;
 def EXTRDS64 : EXTRD64<"s", 1>;
+
 // Variable-amount i64 shifts use the shift-amount register (SAR).  Encodings
 // captured from gas (only the source/target register fields vary):
 //   lshr: mtsar amt;   shrpd %r0, val, %sar, rd
@@ -1593,6 +1614,7 @@ def DEPDZV64 : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$rs),
   let Uses = [SAR];
 }
 }
+
 def DEPDZ64 : PARISCInst<(outs GPRC64:$rd),
                          (ins GPRC64:$rs, depdpos:$pos, shlen6:$len),
                          "depd,z\t$rs, $pos, $len, $rd", []> {
@@ -1609,6 +1631,24 @@ def DEPDZ64 : PARISCInst<(outs GPRC64:$rd),
   let Inst{4-0}   = len{4-0};
 }
 }
+
+// sext i32 -> i64: the value is already in a 64-bit register (i32 promoted), so
+// sign-extend its low 32 bits.
+def : Pat<(i64 (sext_inreg GPRC64:$src, i32)), (SEXTD32 GPRC64:$src)>;
+
+// zext i32 -> i64 appears as an AND with the low-32 mask; extract-unsigned the
+// low 32 bits instead of materializing the 0xFFFFFFFF constant.
+def : Pat<(i64 (and GPRC64:$src, (i64 4294967295))), (ZEXTD32 GPRC64:$src)>;
+
+// i32 and i64 occupy the same physical registers, so trunc/anyext between them
+// is just a register-class reinterpretation (the copy coalesces away).  Wide
+// only: narrow, GlobalISel's i64 is a register pair, and the instruction
+// selector takes its low word.
+let Predicates = [IsWide] in {
+def : Pat<(i32 (trunc GPRC64:$src)), (COPY_TO_REGCLASS GPRC64:$src, GPRC)>;
+def : Pat<(i64 (anyext GPRC:$src)),  (COPY_TO_REGCLASS GPRC:$src, GPRC64)>;
+}
+
 // Register ALU op with a compare-condition completer (assembler only).  The
 // parser places the sources in the correct b/r fields, selects the sub-opcode
 // (bits[11:6]), and supplies the condition bits ((field<<13)|(f<<12)).
@@ -1695,6 +1735,7 @@ def LDO64 : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$rb, simm14_64:$imm),
   let Inst{15-14} = 0;
   let Inst{13-0}  = imm;
 }
+
 def LDIL64 : PARISCInst<(outs GPRC64:$rd), (ins simm21:$imm),
     "ldil\t$imm, $rd", []> {
   let hasSideEffects = 0;
@@ -1705,6 +1746,7 @@ def LDIL64 : PARISCInst<(outs GPRC64:$rd), (ins simm21:$imm),
   let Inst{20-0}  = imm;
 }
 }
+
 // addil imm21, base  -- r1 = base + (sext(imm21) << 11); result always in %r1
 def ADDIL : PARISCInst<(outs), (ins simm21:$imm, GPRC:$base),
     "addil\t$imm, $base", []> {
@@ -3436,6 +3478,7 @@ def LDW64 : LoadDisp14_64<0b010010, "ldw">;   // 0x12
 def STB64 : StoreDisp14_64<0b011000, "stb">;  // 0x18
 def STH64 : StoreDisp14_64<0b011001, "sth">;  // 0x19
 def STW64 : StoreDisp14_64<0b011010, "stw">;  // 0x1a
+
 // Zero/any-extending sub-word loads: ldb/ldh/ldw zero-extend natively.
 // i1 (bool) loads: the byte in memory is 0/1, so ldb already zero-extends it.
 def : Pat<(i64 (zextloadi1  i64:$addr)), (LDB64 GPRC64:$addr, 0)>;
@@ -3444,6 +3487,21 @@ def : Pat<(i32 (zextloadi1  i64:$addr)),
           (COPY_TO_REGCLASS (LDB64 GPRC64:$addr, 0), GPRC)>;
 def : Pat<(i32 (extloadi1   i64:$addr)),
           (COPY_TO_REGCLASS (LDB64 GPRC64:$addr, 0), GPRC)>;
+def : Pat<(i64 (zextloadi8  i64:$addr)), (LDB64 GPRC64:$addr, 0)>;
+def : Pat<(i64 (extloadi8   i64:$addr)), (LDB64 GPRC64:$addr, 0)>;
+def : Pat<(i64 (zextloadi16 i64:$addr)), (LDH64 GPRC64:$addr, 0)>;
+def : Pat<(i64 (extloadi16  i64:$addr)), (LDH64 GPRC64:$addr, 0)>;
+def : Pat<(i64 (zextloadi32 i64:$addr)), (LDW64 GPRC64:$addr, 0)>;
+def : Pat<(i64 (extloadi32  i64:$addr)), (LDW64 GPRC64:$addr, 0)>;
+// Sign-extending sub-word loads: load (zero-extended) then extrd,s.
+def : Pat<(i64 (sextloadi8  i64:$addr)), (SEXTD8  (LDB64 GPRC64:$addr, 0))>;
+def : Pat<(i64 (sextloadi16 i64:$addr)), (SEXTD16 (LDH64 GPRC64:$addr, 0))>;
+def : Pat<(i64 (sextloadi32 i64:$addr)), (SEXTD32 (LDW64 GPRC64:$addr, 0))>;
+// Truncating stores.
+def : Pat<(truncstorei8  i64:$rs, i64:$addr), (STB64 GPRC64:$rs, GPRC64:$addr, 0)>;
+def : Pat<(truncstorei16 i64:$rs, i64:$addr), (STH64 GPRC64:$rs, GPRC64:$addr, 0)>;
+def : Pat<(truncstorei32 i64:$rs, i64:$addr), (STW64 GPRC64:$rs, GPRC64:$addr, 0)>;
+
 //===----------------------------------------------------------------------===//
 // Constant materialisation
 //===----------------------------------------------------------------------===//

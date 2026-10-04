@@ -235,6 +235,19 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::SETCC, MVT::i32, Custom);
   setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
 
+  // In wide mode i64 comparisons/selects follow the same path (lowered to
+  // PARISCISD::SELECT_CC, selected to the PARISC_SELECT_D pseudo with cmpb,*).
+  if (Subtarget.isWide()) {
+    setOperationAction(ISD::SETCC, MVT::i64, Custom);
+    setOperationAction(ISD::SELECT_CC, MVT::i64, Custom);
+    setOperationAction(ISD::SELECT, MVT::i64, Expand);
+    // No byte-swap or rotate hardware for i64; expand to shift/mask/or.
+    setOperationAction(ISD::BSWAP, MVT::i64, Expand);
+    setOperationAction(ISD::ROTL, MVT::i64, Expand);
+    setOperationAction(ISD::ROTR, MVT::i64, Expand);
+
+  }
+
   // SELECT expands to SELECT_CC (which is Custom), so the chain terminates.
   setOperationAction(ISD::SELECT, MVT::i32, Expand);
 
@@ -520,7 +533,24 @@ SDValue PARISCTargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {
   SDLoc DL(Op);
   SDValue LHS = Op.getOperand(0);
   SDValue RHS = Op.getOperand(1);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(2))->get();
   EVT VT = Op.getValueType();
+
+  // The comparison this becomes takes its width from the *result* type, so a
+  // 32-bit comparison whose answer is wanted as an i64 -- which is what a
+  // zero-extended comparison result is -- would be done as a doubleword
+  // compare over operands whose high halves mean nothing.  A 32-bit `~b`, for
+  // instance, is computed with a 64-bit xor and comes out with its high half
+  // all ones, so `a > ~b` at doubleword width is never true and a 32-bit
+  // addition's carry is never seen.  Extend both operands with the
+  // comparison's own signedness, as the select below does.
+  if (VT == MVT::i64 && LHS.getValueType() == MVT::i32) {
+    unsigned Ext =
+        ISD::isUnsignedIntSetCC(CC) ? ISD::ZERO_EXTEND : ISD::SIGN_EXTEND;
+    LHS = DAG.getNode(Ext, DL, MVT::i64, LHS);
+    RHS = DAG.getNode(Ext, DL, MVT::i64, RHS);
+  }
+
   return DAG.getNode(PARISCISD::SELECT_CC, DL, VT, LHS, RHS,
                      DAG.getConstant(1, DL, VT), DAG.getConstant(0, DL, VT),
                      Op.getOperand(2));
@@ -1052,7 +1082,7 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   // values; the triangle below is built from the operands as given, so the
   // same code covers all three.
   assert((Opc == PARISC::PARISC_SELECT || Opc == PARISC::PARISC_SELECT_F32 ||
-          Opc == PARISC::PARISC_SELECT_F64) &&
+          Opc == PARISC::PARISC_SELECT_F64 || Opc == PARISC::PARISC_SELECT_D) &&
          "Unexpected opcode in EmitInstrWithCustomInserter");
 
   // Operands: $dst, $lhs, $rhs, $trueV, $falseV, $comb_opc
