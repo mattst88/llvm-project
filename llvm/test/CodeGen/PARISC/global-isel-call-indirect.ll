@@ -3,6 +3,8 @@
 ; RUN:     -verify-machineinstrs < %s | FileCheck %s --check-prefixes=NARROW,N-GISEL
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:     | FileCheck %s --check-prefixes=NARROW,N-SDAG
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:     -verify-machineinstrs < %s | FileCheck %s --check-prefixes=WIDE,W-GISEL
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:     | FileCheck %s --check-prefixes=WIDE,W-SDAG
 
@@ -30,6 +32,22 @@ define i32 @ind(ptr %f, i32 %a) {
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
 ;
+; W-GISEL-LABEL: ind:
+; W-GISEL:       ; %bb.0:
+; W-GISEL-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
+; W-GISEL-NEXT:    ldo 128(%r30), %r30
+; W-GISEL-NEXT:    .cfi_def_cfa_offset -128
+; W-GISEL-NEXT:    .cfi_offset 2, -16
+; W-GISEL-NEXT:    copy %r26, %r19
+; W-GISEL-NEXT:    extrd,s %r25, 63, 32, %r26
+; W-GISEL-NEXT:    ldo 7(%r0), %r25
+; W-GISEL-NEXT:    ldo -48(%r30), %r29
+; W-GISEL-NEXT:    ldd 16(%r19), %r1
+; W-GISEL-NEXT:    bve,l (%r1),%r2
+; W-GISEL-NEXT:    ldd 24(%r19), %r27
+; W-GISEL-NEXT:    ldd -144(%r30), %r2
+; W-GISEL-NEXT:    bve (%r2)
+; W-GISEL-NEXT:    ldo -128(%r30), %r30
 ;
 ; W-SDAG-LABEL: ind:
 ; W-SDAG:       ; %bb.0:
@@ -147,6 +165,35 @@ define i64 @ind_stack(ptr %f) {
 ; N-SDAG-NEXT:    bv %r0(%r2)
 ; N-SDAG-NEXT:    ldo -128(%r30), %r30
 ;
+; W-GISEL-LABEL: ind_stack:
+; W-GISEL:       ; %bb.0:
+; W-GISEL-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
+; W-GISEL-NEXT:    ldo 192(%r30), %r30
+; W-GISEL-NEXT:    .cfi_def_cfa_offset -192
+; W-GISEL-NEXT:    std %r3, -192(%r30)
+; W-GISEL-NEXT:    .cfi_offset 2, -16
+; W-GISEL-NEXT:    .cfi_offset 3, 0
+; W-GISEL-NEXT:    copy %r26, %r28
+; W-GISEL-NEXT:    ldo 9(%r0), %r19
+; W-GISEL-NEXT:    std %r19, -64(%r30)
+; W-GISEL-NEXT:    ldo 10(%r0), %r3
+; W-GISEL-NEXT:    ldo 1(%r0), %r26
+; W-GISEL-NEXT:    ldo 2(%r0), %r25
+; W-GISEL-NEXT:    ldo 3(%r0), %r24
+; W-GISEL-NEXT:    ldo 4(%r0), %r23
+; W-GISEL-NEXT:    ldo 5(%r0), %r22
+; W-GISEL-NEXT:    ldo 6(%r0), %r21
+; W-GISEL-NEXT:    ldo 7(%r0), %r20
+; W-GISEL-NEXT:    ldo 8(%r0), %r19
+; W-GISEL-NEXT:    ldo -64(%r30), %r29
+; W-GISEL-NEXT:    std %r3, -56(%r30)
+; W-GISEL-NEXT:    ldd 16(%r28), %r1
+; W-GISEL-NEXT:    bve,l (%r1),%r2
+; W-GISEL-NEXT:    ldd 24(%r28), %r27
+; W-GISEL-NEXT:    ldd -192(%r30), %r3
+; W-GISEL-NEXT:    ldd -208(%r30), %r2
+; W-GISEL-NEXT:    bve (%r2)
+; W-GISEL-NEXT:    ldo -192(%r30), %r30
 ;
 ; W-SDAG-LABEL: ind_stack:
 ; W-SDAG:       ; %bb.0:
@@ -216,6 +263,24 @@ define double @ind_fp(ptr %f, double %d) {
 ; N-SDAG-NEXT:    bv %r0(%r2)
 ; N-SDAG-NEXT:    ldo -64(%r30), %r30
 ;
+; W-GISEL-LABEL: ind_fp:
+; W-GISEL:       ; %bb.0:
+; W-GISEL-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
+; W-GISEL-NEXT:    ldo 128(%r30), %r30
+; W-GISEL-NEXT:    .cfi_def_cfa_offset -128
+; W-GISEL-NEXT:    .cfi_offset 2, -16
+; W-GISEL-NEXT:    ldil 520192, %r19
+; W-GISEL-NEXT:    stw %r19, -128(%r30)
+; W-GISEL-NEXT:    fldw -128(%r30), %fr6L
+; W-GISEL-NEXT:    fcpy,dbl %fr5, %fr4
+; W-GISEL-NEXT:    ldo -48(%r30), %r29
+; W-GISEL-NEXT:    fcpy,sgl %fr6L, %fr5L
+; W-GISEL-NEXT:    ldd 16(%r26), %r1
+; W-GISEL-NEXT:    bve,l (%r1),%r2
+; W-GISEL-NEXT:    ldd 24(%r26), %r27
+; W-GISEL-NEXT:    ldd -144(%r30), %r2
+; W-GISEL-NEXT:    bve (%r2)
+; W-GISEL-NEXT:    ldo -128(%r30), %r30
 ;
 ; W-SDAG-LABEL: ind_fp:
 ; W-SDAG:       ; %bb.0:

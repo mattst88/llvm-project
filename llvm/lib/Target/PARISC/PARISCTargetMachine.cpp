@@ -21,6 +21,7 @@
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/InitializePasses.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -92,6 +93,14 @@ public:
 
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   RegisterTargetMachine<PARISCTargetMachine> X(getThePARISCTarget());
+  PassRegistry &PR = *PassRegistry::getPassRegistry();
+  initializeGlobalISel(PR);
+  initializePARISCAddImmBranchPass(PR);
+  initializePARISCFarCallsPass(PR);
+  initializePARISCSpeculateArmPass(PR);
+  initializePARISCFoldAddressPhisPass(PR);
+  initializePARISCPreLegalizerCombinerPass(PR);
+  initializePARISCPostLegalizerCombinerPass(PR);
 }
 
 static Reloc::Model getEffectiveRelocModel(bool JIT,
@@ -146,7 +155,9 @@ public:
   void addIRPasses() override;
   bool addInstSelector() override;
   bool addIRTranslator() override;
+  void addPreLegalizeMachineIR() override;
   bool addLegalizeMachineIR() override;
+  void addPreRegBankSelect() override;
   bool addRegBankSelect() override;
   bool addGlobalInstructionSelect() override;
   void addPreEmitPass() override;
@@ -170,9 +181,19 @@ bool PARISCPassConfig::addIRTranslator() {
   return false;
 }
 
+void PARISCPassConfig::addPreLegalizeMachineIR() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCPreLegalizerCombiner());
+}
+
 bool PARISCPassConfig::addLegalizeMachineIR() {
   addPass(new LegalizerLegacy());
   return false;
+}
+
+void PARISCPassConfig::addPreRegBankSelect() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCPostLegalizerCombiner());
 }
 
 bool PARISCPassConfig::addRegBankSelect() {

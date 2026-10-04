@@ -230,7 +230,8 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
 
   // ldb, ldh and, wide, ldw zero-extend what they load.  A sign-extending
   // load is one of those followed by an extension in place, which the wide
-  // patterns select together.
+  // patterns select together, and which narrow is split back into the two
+  // (the generic lowering cannot, for an aligned access).
   getActionDefinitionsBuilder(G_ZEXTLOAD)
       .legalForTypesWithMemDesc(
           {{sNat, p0, s8, 8}, {sNat, p0, s16, 16}, {sNat, p0, s32, 32}})
@@ -242,6 +243,10 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
         uint64_t MemSize = Q.MMODescrs[0].MemoryTy.getSizeInBits();
         return IsWide && Q.Types[0] == s64 && Q.Types[1] == p0 &&
                MemSize <= 32 && Q.MMODescrs[0].AlignInBits >= MemSize;
+      })
+      .customIf([=](const LegalityQuery &Q) {
+        return !IsWide && Q.Types[0] == s32 && Q.Types[1] == p0 &&
+               Q.MMODescrs[0].MemoryTy.getSizeInBits() < 32;
       })
       .clampScalar(0, sNat, sNat)
       .lower();
@@ -742,16 +747,28 @@ static bool legalizeVAStart(LegalizerHelper &Helper, MachineInstr &MI) {
   Register ListPtr = MI.getOperand(0).getReg();
   LLT PtrTy = MIRBuilder.getMRI()->getType(ListPtr);
   Register Start;
-  if (MF.getSubtarget<PARISCSubtarget>().isWide())
+  if (MF.getSubtarget<PARISCSubtarget>().isWide()) {
+    // Nothing but this refers to the argument pointer when every argument
+    // register is named, so the combiner may have deleted its copy: make it
+    // again at the entry, where %r29 still holds it.
+    Register AP = FuncInfo->getArgPointerVReg();
+    MachineRegisterInfo &MRI = *MIRBuilder.getMRI();
+    if (!MRI.getVRegDef(AP)) {
+      MachineBasicBlock &Entry = MF.front();
+      BuildMI(Entry, Entry.begin(), MI.getDebugLoc(),
+              MIRBuilder.getTII().get(TargetOpcode::COPY), AP)
+          .addReg(PARISC::R29);
+    }
     Start =
         MIRBuilder
-            .buildPtrAdd(PtrTy, FuncInfo->getArgPointerVReg(),
+            .buildPtrAdd(PtrTy, AP,
                          MIRBuilder.buildConstant(
                              LLT::scalar(64), FuncInfo->getVarArgsApOffset()))
             .getReg(0);
-  else
+  } else {
     Start = MIRBuilder.buildFrameIndex(PtrTy, FuncInfo->getVarArgsFrameIndex())
                 .getReg(0);
+  }
   MIRBuilder.buildStore(Start, ListPtr, **MI.memoperands_begin());
   MI.eraseFromParent();
   return true;
@@ -1054,6 +1071,13 @@ bool PARISCLegalizerInfo::legalizeCustom(
   auto [Dst, DstTy, Src, SrcTy] = MI.getFirst2RegLLTs();
 
   switch (MI.getOpcode()) {
+  case TargetOpcode::G_SEXTLOAD: {
+    auto &Load = cast<GSExtLoad>(MI);
+    auto Ext = MIRBuilder.buildLoad(DstTy, Load.getPointerReg(), Load.getMMO());
+    MIRBuilder.buildSExtInReg(Dst, Ext, Load.getMemSizeInBits().getValue());
+    MI.eraseFromParent();
+    return true;
+  }
   case TargetOpcode::G_LOAD:
   case TargetOpcode::G_STORE: {
     // A narrow doubleword stays whole in a floating-point register when a

@@ -1,0 +1,190 @@
+# RUN: llc -mtriple=hppa-unknown-linux-gnu -run-pass=parisc-speculate-arm -verify-machineinstrs %s -o - | FileCheck %s
+
+# A block of one instruction and a jump, entered only by falling through a
+# conditional branch, is hoisted above the branch when the instruction does
+# nothing but write registers that are dead where the branch goes.  The
+# branch is reversed to the jump's destination and the block deleted.
+
+# The constant is set before a branch that now goes to the join.
+# CHECK-LABEL: name: hoisted
+# CHECK:       bb.0:
+# CHECK:         $r28 = COPY_I32 $r0
+# CHECK-NEXT:    CMPIB_LT 5, $r26, %bb.3, 0
+# CHECK-NOT:   BRANCH
+---
+name: hoisted
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r25, $r26, $r28
+    CMPIB_GE 5, $r26, %bb.2, 0
+
+  bb.1:
+    successors: %bb.3
+    liveins: $r25
+    $r28 = COPY_I32 $r0
+    BRANCH %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $r26
+    $r28 = COPY_I32 $r26
+
+  bb.3:
+    liveins: $r28
+    RET implicit $r2, implicit $r28
+...
+
+# %r28 is read where the branch goes.
+# CHECK-LABEL: name: live_at_target
+# CHECK:         CMPIB_GE 5, $r26, %bb.2, 0
+# CHECK:       bb.1:
+# CHECK:         $r28 = COPY_I32 $r0
+# CHECK-NEXT:    BRANCH %bb.3
+---
+name: live_at_target
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r25, $r26, $r28
+    CMPIB_GE 5, $r26, %bb.2, 0
+
+  bb.1:
+    successors: %bb.3
+    liveins: $r25
+    $r28 = COPY_I32 $r0
+    BRANCH %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $r26, $r28
+    $r28 = COPY_I32 $r26
+
+  bb.3:
+    liveins: $r28
+    RET implicit $r2, implicit $r28
+...
+
+# A load may fault on the path that skipped it.
+# CHECK-LABEL: name: load
+# CHECK:         CMPIB_GE 5, $r26, %bb.2, 0
+# CHECK:         $r28 = LDW $r25, 0
+# CHECK-NEXT:    BRANCH %bb.3
+---
+name: load
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r25, $r26, $r28
+    CMPIB_GE 5, $r26, %bb.2, 0
+
+  bb.1:
+    successors: %bb.3
+    liveins: $r25
+    $r28 = LDW $r25, 0
+    BRANCH %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $r26
+    $r28 = COPY_I32 $r26
+
+  bb.3:
+    liveins: $r28
+    RET implicit $r2, implicit $r28
+...
+
+# The branch compares the register the arm writes.
+# CHECK-LABEL: name: compared
+# CHECK:         CMPIB_GE 5, $r28, %bb.2, 0
+# CHECK:         $r28 = COPY_I32 $r0
+# CHECK-NEXT:    BRANCH %bb.3
+---
+name: compared
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r25, $r26, $r28
+    CMPIB_GE 5, $r28, %bb.2, 0
+
+  bb.1:
+    successors: %bb.3
+    liveins: $r25
+    $r28 = COPY_I32 $r0
+    BRANCH %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $r26
+    $r28 = COPY_I32 $r26
+
+  bb.3:
+    liveins: $r28
+    RET implicit $r2, implicit $r28
+...
+
+# The stack pointer is reserved, and in no block's live-ins.
+# CHECK-LABEL: name: reserved
+# CHECK:         CMPIB_GE 5, $r26, %bb.2, 0
+# CHECK:         $r30 = LDO $r30, 64
+# CHECK-NEXT:    BRANCH %bb.3
+---
+name: reserved
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r25, $r26, $r28
+    CMPIB_GE 5, $r26, %bb.2, 0
+
+  bb.1:
+    successors: %bb.3
+    liveins: $r25
+    $r30 = LDO $r30, 64
+    BRANCH %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $r26
+    $r28 = COPY_I32 $r26
+
+  bb.3:
+    liveins: $r28
+    RET implicit $r2, implicit $r28
+...
+
+# The hoisted copy killed %r25 in its own block, but the branch it now
+# precedes reads %r25, and so does the block it now falls into: the kill has
+# to go.
+# CHECK-LABEL: name: killed_use
+# CHECK:       bb.0:
+# CHECK:         $r28 = COPY_I32 $r25
+# CHECK-NEXT:    COMB_LT $r26, $r25, %bb.3
+---
+name: killed_use
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r25, $r26
+    COMB_GE $r26, $r25, %bb.2
+
+  bb.1:
+    successors: %bb.3
+    liveins: $r25
+    $r28 = COPY_I32 killed $r25
+    BRANCH %bb.3
+
+  bb.2:
+    successors: %bb.3
+    liveins: $r25
+    $r28 = COPY_I32 $r25
+
+  bb.3:
+    liveins: $r28
+    RET implicit $r2, implicit $r28
+...

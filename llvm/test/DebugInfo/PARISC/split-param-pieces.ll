@@ -4,6 +4,9 @@
 ; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s --check-prefix=DWARF
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -O0 -global-isel \
 ; RUN:   -stop-after=legalizer < %s | FileCheck %s --check-prefix=GISEL
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel \
+; RUN:   -stop-after=parisc-prelegalizer-combiner < %s \
+; RUN:   | FileCheck %s --check-prefix=GISEL
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -filetype=obj < %s \
 ; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s --check-prefix=GISEL-DWARF
 

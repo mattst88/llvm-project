@@ -1,11 +1,14 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,NARROW
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,WIDE
 
 ; An access the alignment does not allow is split in two.  PA-RISC is
 ; big-endian, so the part at the lower address holds the most significant bits.
 
 ; CHECK-LABEL: st32_a2:
 ; NARROW:        extru %r25, 15, 16, [[HI:%r[0-9]+]]
+; WIDE:          extrd,u [[HI:%r[0-9]+]], 47, 48, [[HI]]
 ; CHECK:         sth [[HI]], 0(%r26)
 ; CHECK-NEXT:    {{bv %r0\(%r2\)|bve \(%r2\)}}
 ; CHECK-NEXT:    sth %r25, 2(%r26)
@@ -16,6 +19,7 @@ define void @st32_a2(ptr %p, i32 %v) {
 
 ; CHECK-LABEL: st16_a1:
 ; NARROW:        extru {{%r[0-9]+}}, 23, 24, [[HI:%r[0-9]+]]
+; WIDE:          extrd,u {{%r[0-9]+}}, 55, 56, [[HI:%r[0-9]+]]
 ; CHECK:         stb [[HI]], 0(%r26)
 ; CHECK-NEXT:    {{bv %r0\(%r2\)|bve \(%r2\)}}
 ; CHECK-NEXT:    stb %r25, 1(%r26)
@@ -27,6 +31,7 @@ define void @st16_a1(ptr %p, i16 %v) {
 ; Three bytes go as a halfword of the top sixteen bits and a byte of the rest.
 ; CHECK-LABEL: st24:
 ; NARROW:        extru %r25, 23, 24, [[HI:%r[0-9]+]]
+; WIDE:          extrd,u [[HI:%r[0-9]+]], 55, 56, [[HI]]
 ; CHECK:         sth [[HI]], 0(%r26)
 ; CHECK-NEXT:    {{bv %r0\(%r2\)|bve \(%r2\)}}
 ; CHECK-NEXT:    stb %r25, 2(%r26)
@@ -40,6 +45,7 @@ define void @st24(ptr %p, i24 %v) {
 ; CHECK:         ldh 0(%r26), [[HI:%r[0-9]+]]
 ; CHECK:         ldh 2(%r26), [[LO:%r[0-9]+]]
 ; NARROW-NEXT:   zdep [[HI]], 15, 16, [[HI]]
+; WIDE-NEXT:     depd,z [[HI]], 47, 48, [[HI]]
 ; CHECK-NEXT:    {{bv %r0\(%r2\)|bve \(%r2\)}}
 ; CHECK-NEXT:    or [[HI]], [[LO]], %r28
 define i32 @ld32_a2(ptr %p) {
@@ -56,6 +62,10 @@ define i32 @ld32_a2(ptr %p) {
 ; NARROW-NEXT:   extrs [[V]], 31, 16, %r28
 ; Wide, the extension is a sign-extending load split in two, and its high byte
 ; carries the sign.
+; WIDE-NEXT:     extrd,s [[HI]], 63, 8, [[HI]]
+; WIDE-NEXT:     depd,z [[HI]], 55, 56, [[HI]]
+; WIDE-NEXT:     bve (%r2)
+; WIDE-NEXT:     or [[HI]], [[LO]], %r28
 define i32 @ld16_a1(ptr %p) {
   %v = load i16, ptr %p, align 1
   %e = sext i16 %v to i32
@@ -66,6 +76,7 @@ define i32 @ld16_a1(ptr %p) {
 ; CHECK:         ldh 0(%r26), [[HI:%r[0-9]+]]
 ; CHECK:         ldb 2(%r26), [[LO:%r[0-9]+]]
 ; NARROW-NEXT:   zdep [[HI]], 23, 24, [[HI]]
+; WIDE-NEXT:     depd,z [[HI]], 55, 56, [[HI]]
 ; CHECK-NEXT:    or [[HI]], [[LO]], {{%r[0-9]+}}
 define i32 @ld24(ptr %p) {
   %v = load i24, ptr %p

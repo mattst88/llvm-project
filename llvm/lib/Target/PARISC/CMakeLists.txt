@@ -12,6 +12,10 @@ tablegen(LLVM PARISCGenRegisterInfo.inc   -gen-register-info)
 tablegen(LLVM PARISCGenSubtargetInfo.inc  -gen-subtarget)
 tablegen(LLVM PARISCGenRegisterBank.inc   -gen-register-bank)
 tablegen(LLVM PARISCGenGlobalISel.inc     -gen-global-isel)
+tablegen(LLVM PARISCGenPreLegalizeGICombiner.inc -gen-global-isel-combiner
+              -combiners="PARISCPreLegalizerCombiner")
+tablegen(LLVM PARISCGenPostLegalizeGICombiner.inc -gen-global-isel-combiner
+              -combiners="PARISCPostLegalizerCombiner")
 
 add_public_tablegen_target(PARISCCommonTableGen)
 
@@ -19,6 +23,8 @@ add_llvm_target(PARISCCodeGen
   GISel/PARISCCallLowering.cpp
   GISel/PARISCInstructionSelector.cpp
   GISel/PARISCLegalizerInfo.cpp
+  GISel/PARISCPostLegalizerCombiner.cpp
+  GISel/PARISCPreLegalizerCombiner.cpp
   GISel/PARISCRegisterBankInfo.cpp
   PARISCAsmPrinter.cpp
   PARISCAddImmBranch.cpp

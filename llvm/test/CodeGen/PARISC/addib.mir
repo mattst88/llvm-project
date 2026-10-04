@@ -1,0 +1,240 @@
+# RUN: llc -mtriple=hppa64-unknown-linux-gnu -run-pass=parisc-addib -verify-machineinstrs -o - %s | FileCheck %s
+
+# addib's condition is taken of the sum before it wraps, so a signed one
+# stands for the compare of the ldo's result only when the add cannot
+# overflow, in the width the branch compares.  An equality condition holds
+# of the sum however it wraps.  Nothing between the ldo and the branch may
+# read the counter, which addib now steps at the branch.
+
+--- |
+  define void @nsw_gt() { ret void }
+  define void @wrap_gt() { ret void }
+  define void @nsw_ge() { ret void }
+  define void @nsw_le() { ret void }
+  define void @ugt() { ret void }
+  define void @read_between() { ret void }
+  define void @step16() { ret void }
+  define void @word_of_double() { ret void }
+  define void @double_gt() { ret void }
+  define void @kill() { ret void }
+  define void @dbg() !dbg !5 { ret void }
+
+  !llvm.dbg.cu = !{!0}
+  !llvm.module.flags = !{!3, !4}
+  !0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)
+  !1 = !DIFile(filename: "a.c", directory: "/")
+  !2 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+  !3 = !{i32 2, !"Debug Info Version", i32 3}
+  !4 = !{i32 2, !"Dwarf Version", i32 4}
+  !5 = distinct !DISubprogram(name: "dbg", scope: !1, file: !1, line: 1, type: !6, unit: !0, retainedNodes: !7, spFlags: DISPFlagDefinition)
+  !6 = !DISubroutineType(types: !7)
+  !7 = !{}
+  !8 = !DILocalVariable(name: "n", scope: !5, file: !1, line: 1, type: !2)
+  !9 = !DILocation(line: 1, scope: !5)
+...
+
+# CHECK-LABEL: name: nsw_gt
+# CHECK:         STW64 $r25, $r26, 0
+# CHECK-NEXT:    ADDIB_GT -2, $r25, %bb.1, 0, implicit-def $r25
+---
+name:            nsw_gt
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25, $r26
+  bb.1:
+    liveins: $r25, $r26
+    STW64 $r25, $r26, 0
+    $r25 = nsw LDO killed $r25, -2
+    COMB_LT $r0, $r25, %bb.1
+  bb.2:
+    RET64 implicit $r2
+...
+
+# CHECK-LABEL: name: wrap_gt
+# CHECK:         $r25 = LDO killed $r25, -2
+# CHECK-NEXT:    COMB_LT $r0, $r25, %bb.1
+---
+name:            wrap_gt
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25, $r26
+  bb.1:
+    liveins: $r25, $r26
+    $r25 = LDO killed $r25, -2
+    COMB_LT $r0, $r25, %bb.1
+  bb.2:
+    RET64 implicit $r2
+...
+
+# -1 < x is x >= 0.
+# CHECK-LABEL: name: nsw_ge
+# CHECK:         ADDIB_GE -2, $r25, %bb.1, 0, implicit-def $r25
+---
+name:            nsw_ge
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25
+  bb.1:
+    liveins: $r25
+    $r25 = nsw LDO killed $r25, -2
+    CMPIB_LT -1, $r25, %bb.1, 0
+  bb.2:
+    RET64 implicit $r2
+...
+
+# 1 > x is x <= 0.
+# CHECK-LABEL: name: nsw_le
+# CHECK:         ADDIB_LE 4, $r25, %bb.1, 0, implicit-def $r25
+---
+name:            nsw_le
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25
+  bb.1:
+    liveins: $r25
+    $r25 = nsw LDO killed $r25, 4
+    CMPIB_GT 1, $r25, %bb.1, 0
+  bb.2:
+    RET64 implicit $r2
+...
+
+# x >>u 0 is x != 0, which needs no nsw.
+# CHECK-LABEL: name: ugt
+# CHECK:         ADDIB_NE -1, $r25, %bb.1, 0, implicit-def $r25
+---
+name:            ugt
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25
+  bb.1:
+    liveins: $r25
+    $r25 = LDO killed $r25, -1
+    COMB_UGT $r25, $r0, %bb.1
+  bb.2:
+    RET64 implicit $r2
+...
+
+# CHECK-LABEL: name: read_between
+# CHECK:         $r25 = LDO killed $r25, -1
+# CHECK-NEXT:    STW64 $r25, $r26, 0
+# CHECK-NEXT:    COMB_NE $r25, $r0, %bb.1
+---
+name:            read_between
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25, $r26
+  bb.1:
+    liveins: $r25, $r26
+    $r25 = LDO killed $r25, -1
+    STW64 $r25, $r26, 0
+    COMB_NE $r25, $r0, %bb.1
+  bb.2:
+    RET64 implicit $r2
+...
+
+# Five bits: 16 is out of reach.
+# CHECK-LABEL: name: step16
+# CHECK:         $r25 = LDO killed $r25, 16
+# CHECK-NEXT:    COMB_NE $r25, $r0, %bb.1
+---
+name:            step16
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25
+  bb.1:
+    liveins: $r25
+    $r25 = LDO killed $r25, 16
+    COMB_NE $r25, $r0, %bb.1
+  bb.2:
+    RET64 implicit $r2
+...
+
+# A doubleword add that does not overflow may still overflow the word the
+# branch compares.
+# CHECK-LABEL: name: word_of_double
+# CHECK:         $r25 = nsw LDO64 killed $r25, -1
+# CHECK-NEXT:    COMB_LT $r0, $r25, %bb.1
+---
+name:            word_of_double
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25
+  bb.1:
+    liveins: $r25
+    $r25 = nsw LDO64 killed $r25, -1
+    COMB_LT $r0, $r25, %bb.1
+  bb.2:
+    RET64 implicit $r2
+...
+
+# CHECK-LABEL: name: double_gt
+# CHECK:         ADDIB_D_GT -1, $r25, %bb.1, 0, implicit-def $r25
+---
+name:            double_gt
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25
+  bb.1:
+    liveins: $r25
+    $r25 = nsw LDO64 killed $r25, -1
+    CMPB_D_LT $r0, $r25, %bb.1
+  bb.2:
+    RET64 implicit $r2
+...
+
+# The counter the branch kills is not live out of addib either.
+# CHECK-LABEL: name: kill
+# CHECK:         ADDIB_EQ 1, $r25, %bb.2, 0, implicit-def dead $r25
+---
+name:            kill
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25
+    $r25 = LDO killed $r25, 1
+    COMB_EQ killed $r25, $r0, %bb.2
+  bb.1:
+    RET64 implicit $r2
+  bb.2:
+    RET64 implicit $r2
+...
+
+# A debug value between the two sees the counter before the step, and says
+# the stepped value in terms of it.
+# CHECK-LABEL: name: dbg
+# CHECK:         DBG_VALUE $r25, $noreg, !{{[0-9]+}}, !DIExpression(DW_OP_constu, 1, DW_OP_minus, DW_OP_stack_value)
+# CHECK-NEXT:    ADDIB_NE -1, $r25, %bb.1, 0, implicit-def $r25
+---
+name:            dbg
+tracksRegLiveness: true
+noVRegs:         true
+body:             |
+  bb.0:
+    liveins: $r25
+  bb.1:
+    liveins: $r25
+    $r25 = LDO killed $r25, -1
+    DBG_VALUE $r25, $noreg, !8, !DIExpression(), debug-location !9
+    COMB_NE $r25, $r0, %bb.1
+  bb.2:
+    RET64 implicit $r2
+...

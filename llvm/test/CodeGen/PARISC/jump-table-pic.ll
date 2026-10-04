@@ -2,6 +2,10 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefix=WIDE
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s | FileCheck %s --check-prefix=GISEL
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s | FileCheck %s --check-prefix=WGISEL
 
 ; Position-independent jump-table entries are distances from the table
 ; (EK_LabelDifference32), as gcc's branch tables are, so the table in read-only
@@ -63,7 +67,59 @@ define i32 @sw(i32 %x) {
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -1(%r0), %r28
 ;
+; GISEL-LABEL: sw:
+; GISEL:       ; %bb.0:
+; GISEL-NEXT:    cmpib,<< 7, %r26, .LBB0_6
+; GISEL-NEXT:    nop
+; GISEL-NEXT:  ; %bb.1:
+; GISEL-NEXT:    addil LT'.LJTI0_0, %r19
+; GISEL-NEXT:    ldw RT'.LJTI0_0(%r1), %r20
+; GISEL-NEXT:    ldwx,s %r26(%r20), %r21
+; GISEL-NEXT:    add,l %r20, %r21, %r20
+; GISEL-NEXT:    bv,n %r0(%r20)
+; GISEL-NEXT:  .LBB0_2: ; %a
+; GISEL-NEXT:    bv %r0(%r2)
+; GISEL-NEXT:    ldo 10(%r0), %r28
+; GISEL-NEXT:  .LBB0_3: ; %c
+; GISEL-NEXT:    bv %r0(%r2)
+; GISEL-NEXT:    ldo 30(%r0), %r28
+; GISEL-NEXT:  .LBB0_4: ; %d
+; GISEL-NEXT:    bv %r0(%r2)
+; GISEL-NEXT:    ldo 40(%r0), %r28
+; GISEL-NEXT:  .LBB0_5: ; %b
+; GISEL-NEXT:    bv %r0(%r2)
+; GISEL-NEXT:    ldo 20(%r0), %r28
+; GISEL-NEXT:  .LBB0_6: ; %def
+; GISEL-NEXT:    bv %r0(%r2)
+; GISEL-NEXT:    ldo -1(%r0), %r28
 ;
+; WGISEL-LABEL: sw:
+; WGISEL:       ; %bb.0:
+; WGISEL-NEXT:    cmpib,<<,n 7, %r26, .LBB0_6
+; WGISEL-NEXT:    extrd,u %r26, 63, 32, %r19
+; WGISEL-NEXT:  ; %bb.1:
+; WGISEL-NEXT:    addil LT'.LJTI0_0, %r27
+; WGISEL-NEXT:    ldd RT'.LJTI0_0(%r1), %r20
+; WGISEL-NEXT:    ldwx,s %r19(%r20), %r19
+; WGISEL-NEXT:    extrd,s %r19, 63, 32, %r19
+; WGISEL-NEXT:    add,l %r20, %r19, %r19
+; WGISEL-NEXT:    bv,n %r0(%r19)
+; WGISEL-NEXT:  .LBB0_2: ; %a
+; WGISEL-NEXT:    bve (%r2)
+; WGISEL-NEXT:    ldo 10(%r0), %r28
+; WGISEL-NEXT:  .LBB0_3: ; %c
+; WGISEL-NEXT:    bve (%r2)
+; WGISEL-NEXT:    ldo 30(%r0), %r28
+; WGISEL-NEXT:  .LBB0_4: ; %d
+; WGISEL-NEXT:    bve (%r2)
+; WGISEL-NEXT:    ldo 40(%r0), %r28
+; WGISEL-NEXT:  .LBB0_5: ; %b
+; WGISEL-NEXT:    bve (%r2)
+; WGISEL-NEXT:    ldo 20(%r0), %r28
+; WGISEL-NEXT:  .LBB0_6: ; %def
+; WGISEL-NEXT:    ldo -1(%r0), %r19
+; WGISEL-NEXT:    bve (%r2)
+; WGISEL-NEXT:    extrd,u %r19, 63, 32, %r28
   switch i32 %x, label %def [
     i32 0, label %a  i32 1, label %b  i32 2, label %c  i32 3, label %d
     i32 4, label %a  i32 5, label %b  i32 6, label %c  i32 7, label %d

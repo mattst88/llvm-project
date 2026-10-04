@@ -16,6 +16,7 @@ include "PARISCCallingConv.td"
 include "PARISCSchedule.td"
 include "PARISCInstrInfo.td"
 include "PARISCInstrGISel.td"
+include "PARISCCombine.td"
 include "PARISCRegisterBanks.td"
 
 defm : RemapAllTargetPseudoPointerOperands<GPRC>;
