@@ -116,6 +116,13 @@ bool PARISCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   return true;
 }
 
+bool PARISC::hasDelaySlot(const MachineInstr &MI) {
+  return MI.isCall() || (MI.isBranch() && !MI.isBarrier()) ||
+         MI.getOpcode() == PARISC::BL_MILLI_DIV ||
+         MI.getOpcode() == PARISC::BL_MILLI_DIV_W ||
+         MI.getOpcode() == PARISC::BL_MILLI_DIV_LONG;
+}
+
 bool PARISC::getZdepiField(uint64_t C, unsigned Bits, int &Im, unsigned &Pos,
                            unsigned &Len) {
   if (C == 0)
@@ -562,8 +569,7 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     unsigned Size = 0;
     for (auto I = std::next(MI.getIterator());
          I != MI.getParent()->instr_end() && I->isInsideBundle(); ++I)
-      Size += getInstSizeInBytes(*I) -
-              (I->isCall() || (I->isBranch() && !I->isBarrier()) ? 4 : 0);
+      Size += getInstSizeInBytes(*I) - (PARISC::hasDelaySlot(*I) ? 4 : 0);
     return Size;
   }
   switch (MI.getOpcode()) {
@@ -601,6 +607,7 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   case PARISC::CALLR_LONG:
     return 12; // ldd; bve,l; nop
   case PARISC::MILLICALL_LONG:
+  case PARISC::BL_MILLI_DIV_LONG:
     // mfia; addil; ldo; bve,l; nop when position-independent.
     return MI.getMF()->getTarget().isPositionIndependent() ? 20 : 16;
   case TargetOpcode::INLINEASM:
@@ -613,7 +620,7 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     break;
   }
   // Calls and conditional (non-barrier) branches carry a NOP delay slot.
-  if (MI.isCall() || (MI.isBranch() && !MI.isBarrier()))
+  if (PARISC::hasDelaySlot(MI))
     return 8;
   if (MI.isPseudo())
     return 0;

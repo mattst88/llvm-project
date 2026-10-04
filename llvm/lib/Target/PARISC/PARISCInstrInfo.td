@@ -1162,6 +1162,7 @@ def BL_MILLI_DIV : PARISCInst<(outs), (ins calltarget:$target),
   let Inst{12-2}  = target{12-2};
   let Inst{0}     = target{0};
 }
+
 // Wide, the routines link through %r2 instead (gcc's divsi3 clobbers it in
 // place of %r31) and are reached by the 22-bit b,l.  They are 32-bit code
 // that shifts the dividend through the whole of %r29, so the high word of the
@@ -1181,6 +1182,14 @@ def BL_MILLI_DIV_W : PARISCInst<(outs), (ins calltarget22:$target),
   let Inst{1}     = 0;
   let Inst{0}     = target{0};
 }
+
+// A wide long-call build (a kernel too big for b,l to reach its millicode)
+// reaches them as MILLICALL_LONG does, through %r1, which the routines
+// clobber anyway; it is no more a call than the b,l.
+let isCodeGenOnly = 1, hasSideEffects = 1, Uses = [R25, R26],
+    Defs = [R1, R2, R25, R26, R29], SchedRW = [WriteBranch] in
+def BL_MILLI_DIV_LONG : Pseudo<(outs), (ins calltarget:$target), "", []>;
+
 // The word divides and remainders select to these, and the custom inserter
 // moves the operands into place around a BL_MILLI_DIV(_W, _LONG).
 class MilliDiv<SDNode op> : PARISCInst<(outs GPRC:$dst), (ins GPRC:$a, GPRC:$b),
@@ -1193,6 +1202,7 @@ def MILLI_UDIV : MilliDiv<udiv>;
 def MILLI_SREM : MilliDiv<srem>;
 def MILLI_UREM : MilliDiv<urem>;
 }
+
 // bl target,link and bl,n -- the 17-bit branch and link to any register, as
 // hand-written assembly uses it (%r1, %r31 into millicode, ...).  Spelled bl,
 // which GNU as reads as the 17-bit form at every level, where b,l to %r2

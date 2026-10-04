@@ -91,6 +91,10 @@ namespace PARISC {
 bool getZdepiField(uint64_t C, unsigned Bits, int &Im, unsigned &Pos,
                    unsigned &Len);
 
+/// Whether \p MI is followed by a delay slot: a call, a conditional branch or
+/// a millicode divide.
+bool hasDelaySlot(const MachineInstr &MI);
+
 /// cmpib: an imm5, a register, the target and the nullify flag.
 bool isCompareImmBranch(unsigned Opc);
 

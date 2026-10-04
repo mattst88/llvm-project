@@ -825,7 +825,8 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   //   ldo R'target-$PIC_pcrel$0+16(%r1),%r1 ; bve,l (%r1),%r2 ; nop
   // The linker takes the pair relative to each instruction's address plus 8,
   // which the addends turn back into the address mfia read.
-  if (MI->getOpcode() == PARISC::MILLICALL_LONG) {
+  if (MI->getOpcode() == PARISC::MILLICALL_LONG ||
+      MI->getOpcode() == PARISC::BL_MILLI_DIV_LONG) {
     MCContext &Ctx = OutContext;
     const MachineOperand &MO = MI->getOperand(0);
     const MCExpr *SymExpr =
@@ -877,7 +878,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     MCInst Bve;
     Bve.setOpcode(PARISC::BVE_L);
     Bve.addOperand(MCOperand::createReg(PARISC::R1));
-    OutStreamer->emitInstruction(Bve, getSubtargetInfo());
+    emitMC(Bve);
 
     // See CALL_LONG: emit the bundled delay-slot instruction (if any) instead
     // of a NOP so the filler's slot instruction stays before the call.
@@ -938,7 +939,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   // PA-RISC has mandatory delay slots after calls and conditional branches.
   // The R_PARISC_PCREL17F relocation overwrites bit 1 (the null modifier),
   // so we cannot use the ,n nullify form for these instructions.
-  if (MI->isCall() || (MI->isBranch() && !MI->isBarrier())) {
+  if (PARISC::hasDelaySlot(*MI)) {
     // The delay-slot filler bundles a real instruction with the branch when it
     // fills the slot; that bundled instruction is emitted next, so no NOP.
     if (MI->isBundledWithSucc())

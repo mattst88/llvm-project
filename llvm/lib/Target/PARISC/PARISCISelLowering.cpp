@@ -324,12 +324,14 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::VACOPY, MVT::Other, Expand);
   setOperationAction(ISD::VAEND, MVT::Other, Expand);
 
-  // Integer division must be libcalled. Prevent SDIV+SREM from being combined
-  // into SDIVREM (which has no pattern); expand each independently.
-  setOperationAction(ISD::SDIV, MVT::i32, Expand);
-  setOperationAction(ISD::UDIV, MVT::i32, Expand);
-  setOperationAction(ISD::SREM, MVT::i32, Expand);
-  setOperationAction(ISD::UREM, MVT::i32, Expand);
+  // There is no divide instruction.  A word divide or remainder is an inline
+  // branch into millicode (the MILLI_* pseudos), which clobbers far less than
+  // a call.  Prevent SDIV+SREM from being combined into SDIVREM (which has no
+  // pattern); each is done on its own.
+  setOperationAction(ISD::SDIV, MVT::i32, Legal);
+  setOperationAction(ISD::UDIV, MVT::i32, Legal);
+  setOperationAction(ISD::SREM, MVT::i32, Legal);
+  setOperationAction(ISD::UREM, MVT::i32, Legal);
   setOperationAction(ISD::SDIVREM, MVT::i32, Expand);
   setOperationAction(ISD::UDIVREM, MVT::i32, Expand);
 
@@ -1185,6 +1187,28 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   // PAIR64: assemble a GR64 register pair (sub_hi = MS word, sub_lo = LS word)
   // from two GPRs.  Emitted for 64-bit inline asm "r" operands.
   // -----------------------------------------------------------------------
+  // A word divide or remainder: the operands go to %r26 and %r25, the
+  // millicode routine runs, and the result comes back in %r29.
+  if (Opc == PARISC::MILLI_SDIV || Opc == PARISC::MILLI_UDIV ||
+      Opc == PARISC::MILLI_SREM || Opc == PARISC::MILLI_UREM) {
+    const char *Routine = Opc == PARISC::MILLI_SDIV   ? "$$divI"
+                          : Opc == PARISC::MILLI_UDIV ? "$$divU"
+                          : Opc == PARISC::MILLI_SREM ? "$$remI"
+                                                      : "$$remU";
+    BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), PARISC::R26)
+        .add(MI.getOperand(1));
+    BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), PARISC::R25)
+        .add(MI.getOperand(2));
+    unsigned BrOpc = !Subtarget.isWide()        ? PARISC::BL_MILLI_DIV
+                     : Subtarget.hasLongCalls() ? PARISC::BL_MILLI_DIV_LONG
+                                                : PARISC::BL_MILLI_DIV_W;
+    BuildMI(*BB, MI, DL, TII.get(BrOpc)).addExternalSymbol(Routine);
+    BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), MI.getOperand(0).getReg())
+        .addReg(PARISC::R29);
+    MI.eraseFromParent();
+    return BB;
+  }
+
   if (Opc == PARISC::PAIR64) {
     Register Dest = MI.getOperand(0).getReg();
     BuildMI(*BB, MI, DL, TII.get(TargetOpcode::REG_SEQUENCE), Dest)
@@ -2555,7 +2579,16 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     // defaulted to AExt -- variadic arguments carry no signext attribute but
     // the ABI still sign-extends them, and a callee reading them with va_arg
     // (e.g. a negative printf field width) relies on that sign extension.
-    switch (VA.getLocInfo()) {
+    // Millicode is 32-bit code that shifts the high words of its operands out
+    // unread, so gcc passes them as they are.
+    CCValAssign::LocInfo LocInfo = VA.getLocInfo();
+    if (IsMillicode && VA.getValVT().isInteger() &&
+        (LocInfo == CCValAssign::SExt || LocInfo == CCValAssign::ZExt ||
+         LocInfo == CCValAssign::AExt)) {
+      Arg = DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), Arg);
+      LocInfo = CCValAssign::Full;
+    }
+    switch (LocInfo) {
     case CCValAssign::Full:
       break;
     case CCValAssign::SExt:
@@ -2728,8 +2761,14 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     // The wide ABI returns a narrow integer promoted to a doubleword, so undo
     // the promotion the calling convention applied before handing the value
     // back; the caller expects the original type.  A signext or zeroext
-    // result was extended by the callee, so extending it again is redundant.
-    switch (VA.getLocInfo()) {
+    // result was extended by the callee, so extending it again is redundant --
+    // except from millicode, 32-bit code that leaves the high word of %r29
+    // unrelated to the low one (gcc extends after every $$divI).
+    CCValAssign::LocInfo LocInfo = VA.getLocInfo();
+    if (IsMillicode &&
+        (LocInfo == CCValAssign::SExt || LocInfo == CCValAssign::ZExt))
+      LocInfo = CCValAssign::AExt;
+    switch (LocInfo) {
     case CCValAssign::Full:
       break;
     case CCValAssign::BCvt:

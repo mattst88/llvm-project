@@ -157,7 +157,7 @@ bool PARISCDelaySlotFiller::needsDelaySlot(const MachineInstr &MI) const {
   // (ldd 24(desc),%r27) there so the callee runs with its own data pointer.
   if (MI.getOpcode() == PARISC::CALLR_LONG)
     return false;
-  return (MI.isCall() || (MI.isBranch() && !MI.isBarrier())) && !isDyncall(MI);
+  return PARISC::hasDelaySlot(MI) && !isDyncall(MI);
 }
 
 bool PARISCDelaySlotFiller::isMovable(const MachineInstr &MI,
