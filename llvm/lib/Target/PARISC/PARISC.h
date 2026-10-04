@@ -16,8 +16,17 @@
 #include "llvm/Support/CodeGen.h"
 
 namespace llvm {
+class PARISCRegisterBankInfo;
+class PARISCSubtarget;
+class PARISCTargetMachine;
+class InstructionSelector;
 class FunctionPass;
 class PassRegistry;
+
+InstructionSelector *
+createPARISCInstructionSelector(const PARISCTargetMachine &TM,
+                                const PARISCSubtarget &STI,
+                                const PARISCRegisterBankInfo &RBI);
 
 FunctionPass *createPARISCFoldAddressPhisPass();
 void initializePARISCFoldAddressPhisPass(PassRegistry &);

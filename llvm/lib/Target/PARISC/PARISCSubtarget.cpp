@@ -7,6 +7,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "PARISCSubtarget.h"
+#include "GISel/PARISCCallLowering.h"
+#include "GISel/PARISCLegalizerInfo.h"
+#include "GISel/PARISCRegisterBankInfo.h"
+#include "PARISC.h"
 #include "PARISCTargetMachine.h"
 
 #define DEBUG_TYPE "parisc-subtarget"
@@ -31,4 +35,27 @@ PARISCSubtarget::PARISCSubtarget(const Triple &TT, StringRef CPU, StringRef FS,
       IsWide(TT.isHPPA64()),
       InstrInfo(initializeSubtargetDependencies(CPU, FS)),
       TLInfo(static_cast<const PARISCTargetMachine &>(TM), *this),
-      FrameLowering(*this) {}
+      FrameLowering(*this) {
+  CallLoweringInfo.reset(new PARISCCallLowering(*getTargetLowering()));
+  Legalizer.reset(new PARISCLegalizerInfo(*this));
+  auto *RBI = new PARISCRegisterBankInfo(*getRegisterInfo());
+  RegBankInfo.reset(RBI);
+  InstSelector.reset(createPARISCInstructionSelector(
+      static_cast<const PARISCTargetMachine &>(TM), *this, *RBI));
+}
+
+const CallLowering *PARISCSubtarget::getCallLowering() const {
+  return CallLoweringInfo.get();
+}
+
+InstructionSelector *PARISCSubtarget::getInstructionSelector() const {
+  return InstSelector.get();
+}
+
+const LegalizerInfo *PARISCSubtarget::getLegalizerInfo() const {
+  return Legalizer.get();
+}
+
+const RegisterBankInfo *PARISCSubtarget::getRegBankInfo() const {
+  return RegBankInfo.get();
+}

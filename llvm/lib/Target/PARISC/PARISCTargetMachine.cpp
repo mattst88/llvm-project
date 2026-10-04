@@ -12,6 +12,10 @@
 #include "TargetInfo/PARISCTargetInfo.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/CodeGen/GlobalISel/IRTranslator.h"
+#include "llvm/CodeGen/GlobalISel/InstructionSelect.h"
+#include "llvm/CodeGen/GlobalISel/Legalizer.h"
+#include "llvm/CodeGen/GlobalISel/RegBankSelect.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
@@ -141,6 +145,10 @@ public:
 
   void addIRPasses() override;
   bool addInstSelector() override;
+  bool addIRTranslator() override;
+  bool addLegalizeMachineIR() override;
+  bool addRegBankSelect() override;
+  bool addGlobalInstructionSelect() override;
   void addPreEmitPass() override;
 };
 } // end anonymous namespace
@@ -155,6 +163,26 @@ void PARISCPassConfig::addIRPasses() {
   TargetPassConfig::addIRPasses();
   if (getOptLevel() != CodeGenOptLevel::None && EnableFoldAddressPhis)
     addPass(createPARISCFoldAddressPhisPass());
+}
+
+bool PARISCPassConfig::addIRTranslator() {
+  addPass(new IRTranslatorLegacy(getOptLevel()));
+  return false;
+}
+
+bool PARISCPassConfig::addLegalizeMachineIR() {
+  addPass(new LegalizerLegacy());
+  return false;
+}
+
+bool PARISCPassConfig::addRegBankSelect() {
+  addPass(new RegBankSelectLegacy());
+  return false;
+}
+
+bool PARISCPassConfig::addGlobalInstructionSelect() {
+  addPass(new InstructionSelectLegacy(getOptLevel()));
+  return false;
 }
 
 bool PARISCPassConfig::addInstSelector() {

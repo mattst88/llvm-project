@@ -9,9 +9,26 @@
 #ifndef LLVM_LIB_TARGET_PARISC_PARISCISELLOWERING_H
 #define LLVM_LIB_TARGET_PARISC_PARISCISELLOWERING_H
 
+#include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/CodeGen/TargetLowering.h"
 
 namespace llvm {
+
+// The tablegen calling conventions, wrapped so that the GlobalISel call
+// lowering can use exactly the same assignments as the SelectionDAG path
+// (the generated functions themselves are static to PARISCISelLowering.cpp,
+// because they call helpers private to it).
+namespace PARISCCC {
+bool CC_C(unsigned ValNo, MVT ValVT, MVT LocVT, CCValAssign::LocInfo LocInfo,
+          ISD::ArgFlagsTy ArgFlags, Type *OrigTy, CCState &State);
+bool RetCC_C(unsigned ValNo, MVT ValVT, MVT LocVT, CCValAssign::LocInfo LocInfo,
+             ISD::ArgFlagsTy ArgFlags, Type *OrigTy, CCState &State);
+bool CC_Wide(unsigned ValNo, MVT ValVT, MVT LocVT, CCValAssign::LocInfo LocInfo,
+             ISD::ArgFlagsTy ArgFlags, Type *OrigTy, CCState &State);
+bool RetCC_Wide(unsigned ValNo, MVT ValVT, MVT LocVT,
+                CCValAssign::LocInfo LocInfo, ISD::ArgFlagsTy ArgFlags,
+                Type *OrigTy, CCState &State);
+} // namespace PARISCCC
 
 class PARISCSubtarget;
 class PARISCTargetMachine;

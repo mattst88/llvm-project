@@ -15,6 +15,7 @@ include "PARISCCallingConv.td"
 // through SchedRW.
 include "PARISCSchedule.td"
 include "PARISCInstrInfo.td"
+include "PARISCRegisterBanks.td"
 
 defm : RemapAllTargetPseudoPointerOperands<GPRC>;
 

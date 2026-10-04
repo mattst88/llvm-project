@@ -196,6 +196,28 @@ static bool CC_PARISC64_Assign_i64(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
 #define GET_CALLING_CONV_IMPL
 #include "PARISCGenCallingConv.inc"
 
+namespace llvm {
+namespace PARISCCC {
+bool CC_C(unsigned ValNo, MVT ValVT, MVT LocVT, CCValAssign::LocInfo LocInfo,
+          ISD::ArgFlagsTy ArgFlags, Type *OrigTy, CCState &State) {
+  return CC_PARISC_C(ValNo, ValVT, LocVT, LocInfo, ArgFlags, OrigTy, State);
+}
+bool RetCC_C(unsigned ValNo, MVT ValVT, MVT LocVT, CCValAssign::LocInfo LocInfo,
+             ISD::ArgFlagsTy ArgFlags, Type *OrigTy, CCState &State) {
+  return RetCC_PARISC_C(ValNo, ValVT, LocVT, LocInfo, ArgFlags, OrigTy, State);
+}
+bool CC_Wide(unsigned ValNo, MVT ValVT, MVT LocVT, CCValAssign::LocInfo LocInfo,
+             ISD::ArgFlagsTy ArgFlags, Type *OrigTy, CCState &State) {
+  return CC_PARISC64(ValNo, ValVT, LocVT, LocInfo, ArgFlags, OrigTy, State);
+}
+bool RetCC_Wide(unsigned ValNo, MVT ValVT, MVT LocVT,
+                CCValAssign::LocInfo LocInfo, ISD::ArgFlagsTy ArgFlags,
+                Type *OrigTy, CCState &State) {
+  return RetCC_PARISC64(ValNo, ValVT, LocVT, LocInfo, ArgFlags, OrigTy, State);
+}
+} // namespace PARISCCC
+} // namespace llvm
+
 bool PARISCTargetLowering::isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
                                                       EVT VT) const {
   if (!Subtarget.hasPA20Insns())

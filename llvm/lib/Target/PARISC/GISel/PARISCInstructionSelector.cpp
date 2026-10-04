@@ -1,0 +1,674 @@
+//===-- PARISCInstructionSelector.cpp -------------------------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// This file implements the targeting of the InstructionSelector class for
+// PA-RISC.
+//
+//===----------------------------------------------------------------------===//
+
+#include "MCTargetDesc/PARISCMCTargetDesc.h"
+#include "PARISC.h"
+#include "PARISCInstrInfo.h"
+#include "PARISCRegisterBankInfo.h"
+#include "PARISCSubtarget.h"
+#include "PARISCTargetMachine.h"
+#include "llvm/CodeGen/GlobalISel/GIMatchTableExecutorImpl.h"
+#include "llvm/CodeGen/GlobalISel/InstructionSelector.h"
+#include "llvm/CodeGen/GlobalISel/MachineIRBuilder.h"
+#include "llvm/CodeGen/GlobalISel/Utils.h"
+#include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/IR/InstrTypes.h"
+#include "llvm/Support/Debug.h"
+
+#define DEBUG_TYPE "parisc-isel"
+
+using namespace llvm;
+
+namespace {
+
+#define GET_GLOBALISEL_PREDICATE_BITSET
+#include "PARISCGenGlobalISel.inc"
+#undef GET_GLOBALISEL_PREDICATE_BITSET
+
+class PARISCInstructionSelector : public InstructionSelector {
+public:
+  PARISCInstructionSelector(const PARISCTargetMachine &TM,
+                            const PARISCSubtarget &STI,
+                            const PARISCRegisterBankInfo &RBI);
+
+  bool select(MachineInstr &MI) override;
+  static const char *getName() { return DEBUG_TYPE; }
+
+private:
+  bool selectImpl(MachineInstr &MI, CodeGenCoverage &CoverageInfo) const;
+
+  /// Give every virtual register a class so the verifier and the register
+  /// allocator can work with what selection leaves behind.
+  bool constrainGenericOperands(MachineInstr &MI) const;
+
+  /// Whether \p Reg is, or has been placed in, a floating-point register.
+  bool isFPR(Register Reg) const;
+
+  /// The generic opcodes the table cannot express, because the instruction
+  /// they need takes its shape from the value rather than from the operands.
+  bool selectConstant(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectFrameIndex(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectPtrAdd(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectICmp(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectSelect(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectBrCond(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectExt(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectShift(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectVariableShift(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectGlobalValue(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+
+  /// Materialize \p Val into a fresh register, using the shortest form that
+  /// holds it.  Returns the register.
+  Register materializeConstant(MachineIRBuilder &MIB, int64_t Val) const;
+
+  void foldAddressIndex(MachineInstr &MI, Register Addr, MachineInstr *Copy,
+                        MachineRegisterInfo &MRI) const;
+  const PARISCTargetMachine &TM;
+  const PARISCSubtarget &STI;
+  const PARISCInstrInfo &TII;
+  const PARISCRegisterInfo &TRI;
+  const PARISCRegisterBankInfo &RBI;
+
+#define GET_GLOBALISEL_PREDICATES_DECL
+#include "PARISCGenGlobalISel.inc"
+#undef GET_GLOBALISEL_PREDICATES_DECL
+
+#define GET_GLOBALISEL_TEMPORARIES_DECL
+#include "PARISCGenGlobalISel.inc"
+#undef GET_GLOBALISEL_TEMPORARIES_DECL
+};
+
+} // end anonymous namespace
+
+#define GET_GLOBALISEL_IMPL
+#include "PARISCGenGlobalISel.inc"
+#undef GET_GLOBALISEL_IMPL
+
+PARISCInstructionSelector::PARISCInstructionSelector(
+    const PARISCTargetMachine &TM, const PARISCSubtarget &STI,
+    const PARISCRegisterBankInfo &RBI)
+    : TM(TM), STI(STI), TII(*STI.getInstrInfo()), TRI(*STI.getRegisterInfo()),
+      RBI(RBI),
+#define GET_GLOBALISEL_PREDICATES_INIT
+#include "PARISCGenGlobalISel.inc"
+#undef GET_GLOBALISEL_PREDICATES_INIT
+#define GET_GLOBALISEL_TEMPORARIES_INIT
+#include "PARISCGenGlobalISel.inc"
+#undef GET_GLOBALISEL_TEMPORARIES_INIT
+{
+}
+
+bool PARISCInstructionSelector::isFPR(Register Reg) const {
+  if (Reg.isPhysical())
+    return PARISC::FPR32RegClass.contains(Reg) ||
+           PARISC::FPR64RegClass.contains(Reg);
+  const MachineRegisterInfo &MRI = MF->getRegInfo();
+  if (const RegisterBank *RB = MRI.getRegBankOrNull(Reg))
+    return RB->getID() == PARISC::FPRRegBankID;
+  if (const TargetRegisterClass *RC = MRI.getRegClassOrNull(Reg))
+    return PARISC::FPR32RegClass.hasSubClassEq(RC) ||
+           PARISC::FPR64RegClass.hasSubClassEq(RC);
+  return false;
+}
+
+bool PARISCInstructionSelector::constrainGenericOperands(
+    MachineInstr &MI) const {
+  MachineFunction &MF = *MI.getParent()->getParent();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+
+  for (MachineOperand &MO : MI.operands()) {
+    if (!MO.isReg() || !MO.getReg().isVirtual())
+      continue;
+    if (MRI.getRegClassOrNull(MO.getReg()))
+      continue;
+
+    LLT Ty = MRI.getType(MO.getReg());
+    const RegisterBank *RB = MRI.getRegBankOrNull(MO.getReg());
+    const TargetRegisterClass *RC = nullptr;
+    if (RB && RB->getID() == PARISC::FPRRegBankID)
+      RC = Ty.getSizeInBits() == 64 ? &PARISC::FPR64RegClass
+                                    : &PARISC::FPR32RegClass;
+    else
+      RC = STI.isWide() ? &PARISC::GPRC64RegClass : &PARISC::GPRCRegClass;
+    MRI.setRegClass(MO.getReg(), RC);
+  }
+  return true;
+}
+
+// Which compare-and-branch carries a given predicate.  PA-RISC has the less
+// half of each pair only, so the greater ones are the same instruction with
+// the operands the other way round.
+static unsigned combForPredicate(CmpInst::Predicate P, bool &SwapOps) {
+  SwapOps = false;
+  switch (P) {
+  case CmpInst::ICMP_EQ:
+    return PARISC::COMB_EQ;
+  case CmpInst::ICMP_NE:
+    return PARISC::COMB_NE;
+  case CmpInst::ICMP_SLT:
+    return PARISC::COMB_LT;
+  case CmpInst::ICMP_SLE:
+    return PARISC::COMB_LE;
+  case CmpInst::ICMP_SGT:
+    SwapOps = true;
+    return PARISC::COMB_LT;
+  case CmpInst::ICMP_SGE:
+    SwapOps = true;
+    return PARISC::COMB_LE;
+  case CmpInst::ICMP_ULT:
+    return PARISC::COMB_ULT;
+  case CmpInst::ICMP_ULE:
+    return PARISC::COMB_ULE;
+  case CmpInst::ICMP_UGT:
+    SwapOps = true;
+    return PARISC::COMB_ULT;
+  case CmpInst::ICMP_UGE:
+    SwapOps = true;
+    return PARISC::COMB_ULE;
+  default:
+    return 0;
+  }
+}
+
+Register PARISCInstructionSelector::materializeConstant(MachineIRBuilder &MIB,
+                                                        int64_t Val) const {
+  MachineRegisterInfo &MRI = *MIB.getMRI();
+  const bool Wide = STI.isWide();
+  const TargetRegisterClass &RC =
+      Wide ? PARISC::GPRC64RegClass : PARISC::GPRCRegClass;
+  Register Dst = MRI.createVirtualRegister(&RC);
+
+  // Zero is %r0, which reads as zero wherever it is used.
+  if (Val == 0) {
+    MIB.buildCopy(Dst, Register(PARISC::R0));
+    return Dst;
+  }
+
+  // ldo reaches a signed fourteen bits from %r0.
+  if (isInt<14>(Val)) {
+    auto I = MIB.buildInstr(Wide ? PARISC::LDO64 : PARISC::LDO, {Dst}, {})
+                 .addReg(PARISC::R0)
+                 .addImm(Val);
+    constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+    return Dst;
+  }
+
+  // Otherwise ldil takes the bits above the split and ldo the eleven below.
+  // ldil sign-extends its result, so splitting the value as unsigned keeps
+  // the intermediate's top bit equal to the value's own and the extension
+  // lands where it should for negative values too.
+  uint32_t U = static_cast<uint32_t>(Val);
+  Register Hi = MRI.createVirtualRegister(&RC);
+  auto IHi = MIB.buildInstr(Wide ? PARISC::LDIL64 : PARISC::LDIL, {Hi}, {})
+                 .addImm((U >> 11) & 0x1FFFFF);
+  constrainSelectedInstRegOperands(*IHi, TII, TRI, RBI);
+  // ldil alone when the low bits are zero.
+  if ((U & 0x7FF) == 0)
+    return Hi;
+  auto ILo = MIB.buildInstr(Wide ? PARISC::LDO64 : PARISC::LDO, {Dst}, {})
+                 .addReg(Hi)
+                 .addImm(U & 0x7FF);
+  constrainSelectedInstRegOperands(*ILo, TII, TRI, RBI);
+  return Dst;
+}
+
+bool PARISCInstructionSelector::selectConstant(MachineInstr &MI,
+                                               MachineRegisterInfo &MRI) const {
+  const MachineOperand &Imm = MI.getOperand(1);
+  if (!Imm.isCImm())
+    return false;
+  int64_t Val = Imm.getCImm()->getSExtValue();
+  // Only what ldil/ldo reach; a wider one would need a constant pool.
+  if (!isInt<32>(Val))
+    return false;
+
+  MachineIRBuilder MIB(MI);
+  Register Src = materializeConstant(MIB, Val);
+  MIB.buildCopy(MI.getOperand(0).getReg(), Src);
+  MI.eraseFromParent();
+  return true;
+}
+
+bool PARISCInstructionSelector::selectFrameIndex(
+    MachineInstr &MI, MachineRegisterInfo &MRI) const {
+  // The offset from the frame register is not known until the frame is laid
+  // out, so leave an ldo for eliminateFrameIndex to rewrite.
+  MI.setDesc(TII.get(STI.isWide() ? PARISC::LDO64 : PARISC::LDO));
+  MI.addOperand(MachineOperand::CreateImm(0));
+  return constrainGenericOperands(MI);
+}
+
+bool PARISCInstructionSelector::selectPtrAdd(MachineInstr &MI,
+                                             MachineRegisterInfo &MRI) const {
+  // add,l does not write the carry bit, which is what a pointer wants: the
+  // plain add would clobber a carry the surrounding code may still need.
+  // An index scaled by two, four or eight is sh1add..sh3add, as for an add.
+  MachineInstr *Shl =
+      getOpcodeDef(TargetOpcode::G_SHL, MI.getOperand(2).getReg(), MRI);
+  std::optional<int64_t> Sa =
+      Shl ? getIConstantVRegSExtVal(Shl->getOperand(2).getReg(), MRI)
+          : std::nullopt;
+  if (Sa && *Sa >= 1 && *Sa <= 3) {
+    MachineIRBuilder MIB(MI);
+    auto I =
+        MIB.buildInstr(STI.isWide() ? PARISC::SHLADD_L64 : PARISC::SHLADD_L,
+                       {MI.getOperand(0)}, {Shl->getOperand(1)})
+            .addImm(*Sa)
+            .add(MI.getOperand(1))
+            .addImm(0);
+    MI.eraseFromParent();
+    constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+    return true;
+  }
+  MI.setDesc(TII.get(STI.isWide() ? PARISC::ADDL64 : PARISC::ADDL));
+  return constrainGenericOperands(MI);
+}
+
+bool PARISCInstructionSelector::selectExt(MachineInstr &MI,
+                                          MachineRegisterInfo &MRI) const {
+  Register Dst = MI.getOperand(0).getReg();
+  Register Src = MI.getOperand(1).getReg();
+  unsigned SrcBits = MRI.getType(Src).getSizeInBits();
+  unsigned DstBits = STI.isWide() ? 64 : 32;
+  if (SrcBits >= DstBits)
+    return false;
+
+  // An extract names the bit the field ends at and how long it is, counting
+  // from the left, so the low SrcBits of the register are (DstBits - 1, len).
+  MachineIRBuilder MIB(MI);
+  bool Signed = MI.getOpcode() == TargetOpcode::G_SEXT;
+  unsigned Opc;
+  if (STI.isWide())
+    Opc = Signed ? PARISC::EXTRDS64 : PARISC::EXTRDU64;
+  else
+    Opc = Signed ? PARISC::EXTR : PARISC::EXTRU;
+  auto I =
+      MIB.buildInstr(Opc, {Dst}, {Src}).addImm(DstBits - 1).addImm(SrcBits);
+  constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+  MI.eraseFromParent();
+  return true;
+}
+
+// A shift by a register goes through the shift-amount register: load SAR,
+// then use the variable form of the deposit or extract.  SAR is named in the
+// instructions' Defs and Uses, so the pair cannot drift apart.
+bool PARISCInstructionSelector::selectVariableShift(
+    MachineInstr &MI, MachineRegisterInfo &MRI) const {
+  const bool Wide = STI.isWide();
+  Register Dst = MI.getOperand(0).getReg();
+  Register Src = MI.getOperand(1).getReg();
+  Register Amt = MI.getOperand(2).getReg();
+  MachineIRBuilder MIB(MI);
+
+  unsigned MtsarOpc, ShiftOpc;
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_SHL:
+    // Left by n is a deposit at SAR counted from the other end, so the wide
+    // form has its own move-to-SAR that complements the amount, and the narrow
+    // one computes 31 - n first.
+    MtsarOpc = Wide ? PARISC::MTSARCM : PARISC::MTSAR;
+    ShiftOpc = Wide ? PARISC::DEPDZV64 : PARISC::ZVDEP;
+    break;
+  case TargetOpcode::G_LSHR:
+    MtsarOpc = Wide ? PARISC::MTSAR64 : PARISC::MTSAR;
+    ShiftOpc = Wide ? PARISC::SHRPD64 : PARISC::VSHD;
+    break;
+  case TargetOpcode::G_ASHR:
+    MtsarOpc = Wide ? PARISC::MTSAR64 : PARISC::MTSAR;
+    ShiftOpc = Wide ? PARISC::EXTRDSV64 : PARISC::VEXTRS;
+    break;
+  default:
+    return false;
+  }
+
+  Register SarIn = Amt;
+  if (!Wide && MI.getOpcode() == TargetOpcode::G_SHL) {
+    Register Tmp = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+    auto Sub = MIB.buildInstr(PARISC::SUBI, {Tmp}, {}).addImm(31).addReg(Amt);
+    constrainSelectedInstRegOperands(*Sub, TII, TRI, RBI);
+    SarIn = Tmp;
+  }
+
+  auto Mts = MIB.buildInstr(MtsarOpc).addReg(SarIn);
+  constrainSelectedInstRegOperands(*Mts, TII, TRI, RBI);
+  auto Sh = MIB.buildInstr(ShiftOpc, {Dst}, {Src});
+  constrainSelectedInstRegOperands(*Sh, TII, TRI, RBI);
+  MI.eraseFromParent();
+  return true;
+}
+
+bool PARISCInstructionSelector::selectShift(MachineInstr &MI,
+                                            MachineRegisterInfo &MRI) const {
+  auto Amt = getIConstantVRegValWithLookThrough(MI.getOperand(2).getReg(), MRI);
+  if (!Amt)
+    return selectVariableShift(MI, MRI);
+
+  const bool Wide = STI.isWide();
+  const unsigned Bits = Wide ? 64 : 32;
+  unsigned N = Amt->Value.getZExtValue() & (Bits - 1);
+  Register Dst = MI.getOperand(0).getReg();
+  Register Src = MI.getOperand(1).getReg();
+
+  MachineIRBuilder MIB(MI);
+  if (N == 0) {
+    MIB.buildCopy(Dst, Src);
+    MI.eraseFromParent();
+    return true;
+  }
+
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_SHL:
+    // A left shift is a deposit at a lower position with the bits that fall
+    // off the top left out.
+    {
+      auto I =
+          MIB.buildInstr(Wide ? PARISC::DEPDZ64 : PARISC::ZDEP, {Dst}, {Src})
+              .addImm(Bits - 1 - N)
+              .addImm(Bits - N);
+      constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+    }
+    break;
+  case TargetOpcode::G_LSHR: {
+    auto I =
+        MIB.buildInstr(Wide ? PARISC::EXTRDU64 : PARISC::EXTRU, {Dst}, {Src})
+            .addImm(Bits - 1 - N)
+            .addImm(Bits - N);
+    constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+  } break;
+  case TargetOpcode::G_ASHR: {
+    auto I =
+        MIB.buildInstr(Wide ? PARISC::EXTRDS64 : PARISC::EXTR, {Dst}, {Src})
+            .addImm(Bits - 1 - N)
+            .addImm(Bits - N);
+    constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+  } break;
+  default:
+    return false;
+  }
+  MI.eraseFromParent();
+  return true;
+}
+
+bool PARISCInstructionSelector::selectGlobalValue(
+    MachineInstr &MI, MachineRegisterInfo &MRI) const {
+  // Only the absolute form, which is what a non-PIC link wants.  Reaching a
+  // symbol through the linkage table is what the DAG path does for PIC, and
+  // repeating it here without the same testing would be guesswork.
+  if (TM.isPositionIndependent())
+    return false;
+
+  const MachineOperand &GV = MI.getOperand(1);
+  // Position-independent code takes it from the linkage table instead, as the
+  // SelectionDAG path does.
+  const bool Wide = STI.isWide();
+  MachineRegisterInfo &RegInfo = MRI;
+  const TargetRegisterClass &RC =
+      Wide ? PARISC::GPRC64RegClass : PARISC::GPRCRegClass;
+  Register Hi = RegInfo.createVirtualRegister(&RC);
+
+  MachineIRBuilder MIB(MI);
+  auto IHi =
+      MIB.buildInstr(Wide ? PARISC::LDIL64 : PARISC::LDIL, {Hi}, {})
+          .addGlobalAddress(GV.getGlobal(), GV.getOffset(), PARISCMO::MO_HI);
+  constrainSelectedInstRegOperands(*IHi, TII, TRI, RBI);
+  auto ILo =
+      MIB.buildInstr(Wide ? PARISC::LDO64 : PARISC::LDO,
+                     {MI.getOperand(0).getReg()}, {Hi})
+          .addGlobalAddress(GV.getGlobal(), GV.getOffset(), PARISCMO::MO_LO);
+  constrainSelectedInstRegOperands(*ILo, TII, TRI, RBI);
+  MI.eraseFromParent();
+  return true;
+}
+
+bool PARISCInstructionSelector::selectICmp(MachineInstr &MI,
+                                           MachineRegisterInfo &MRI) const {
+  auto Pred = static_cast<CmpInst::Predicate>(MI.getOperand(1).getPredicate());
+  bool Swap = false;
+  unsigned Comb = combForPredicate(Pred, Swap);
+  if (!Comb)
+    return false;
+
+  MachineIRBuilder MIB(MI);
+  Register LHS = MI.getOperand(2).getReg();
+  Register RHS = MI.getOperand(3).getReg();
+  if (Swap)
+    std::swap(LHS, RHS);
+
+  // There is no set-on-condition; the answer is chosen by a branch, which is
+  // what the select pseudo expands to.
+  Register One = materializeConstant(MIB, 1);
+  Register Zero = materializeConstant(MIB, 0);
+  auto I = MIB.buildInstr(PARISC::PARISC_SELECT, {MI.getOperand(0).getReg()},
+                          {LHS, RHS, One, Zero})
+               .addImm(Comb);
+  constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+  MI.eraseFromParent();
+  return true;
+}
+
+bool PARISCInstructionSelector::selectSelect(MachineInstr &MI,
+                                             MachineRegisterInfo &MRI) const {
+  // The condition is a value, not a flag: compare it against zero and pick.
+  // Values in floating-point registers are chosen by the pseudos that keep
+  // them there; those compare 32-bit general registers only.
+  Register Dst = MI.getOperand(0).getReg();
+  unsigned Opc = PARISC::PARISC_SELECT;
+  if (RBI.getRegBank(Dst, MRI, TRI)->getID() == PARISC::FPRRegBankID) {
+    if (STI.isWide())
+      return false;
+    Opc = MRI.getType(Dst).getSizeInBits() == 64 ? PARISC::PARISC_SELECT_F64
+                                                 : PARISC::PARISC_SELECT_F32;
+  }
+  MachineIRBuilder MIB(MI);
+  Register Zero = materializeConstant(MIB, 0);
+  auto I =
+      MIB.buildInstr(Opc, {Dst},
+                     {MI.getOperand(1).getReg(), Zero,
+                      MI.getOperand(2).getReg(), MI.getOperand(3).getReg()})
+          .addImm(PARISC::COMB_NE);
+  constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+  MI.eraseFromParent();
+  return true;
+}
+
+bool PARISCInstructionSelector::selectBrCond(MachineInstr &MI,
+                                             MachineRegisterInfo &MRI) const {
+  // Branch when the condition is not zero.  Folding a comparison feeding this
+  // into the branch itself is a later improvement; correctness first.
+  MachineIRBuilder MIB(MI);
+  Register Zero = materializeConstant(MIB, 0);
+  auto I = MIB.buildInstr(PARISC::COMB_NE)
+               .addReg(MI.getOperand(0).getReg())
+               .addReg(Zero)
+               .addMBB(MI.getOperand(1).getMBB());
+  constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+  MI.eraseFromParent();
+  return true;
+}
+
+// A load from the sum of two registers is an indexed load, scaled when the
+// index is shifted by the access size, as the SelectionDAG's addrx patterns
+// select it.  A sum something else uses stays one, as there.
+void PARISCInstructionSelector::foldAddressIndex(
+    MachineInstr &MI, Register Addr, MachineInstr *Copy,
+    MachineRegisterInfo &MRI) const {
+  unsigned Opc, ScaledOpc, Shift;
+  bool IsFP = false;
+  switch (MI.getOpcode()) {
+  case PARISC::LDD:
+    Opc = PARISC::LDDX, ScaledOpc = PARISC::LDDX_S, Shift = 3;
+    break;
+  case PARISC::LDW64:
+    Opc = PARISC::LDWX64, ScaledOpc = PARISC::LDWX64_S, Shift = 2;
+    break;
+  case PARISC::LDH64:
+    Opc = PARISC::LDHX64, ScaledOpc = PARISC::LDHX64_S, Shift = 1;
+    break;
+  case PARISC::LDB64:
+    Opc = PARISC::LDBX64, ScaledOpc = PARISC::LDBX64, Shift = 0;
+    break;
+  case PARISC::LDW:
+    Opc = PARISC::LDWX, ScaledOpc = PARISC::LDWX_S, Shift = 2;
+    break;
+  case PARISC::LDH:
+    Opc = PARISC::LDHX, ScaledOpc = PARISC::LDHX_S, Shift = 1;
+    break;
+  case PARISC::LDB:
+    Opc = PARISC::LDBX, ScaledOpc = PARISC::LDBX, Shift = 0;
+    break;
+  case PARISC::FLDWS:
+    Opc = PARISC::FLDWX, ScaledOpc = PARISC::FLDWX_S, Shift = 2, IsFP = true;
+    break;
+  case PARISC::FLDDS:
+    Opc = PARISC::FLDDX, ScaledOpc = PARISC::FLDDX_S, Shift = 3, IsFP = true;
+    break;
+  default:
+    return;
+  }
+  MachineInstr *Add = MRI.getVRegDef(Addr);
+  if (!Add || Add->getOpcode() != TargetOpcode::G_PTR_ADD ||
+      !MRI.hasOneNonDBGUse(Addr))
+    return;
+  Register Base = Add->getOperand(1).getReg();
+  Register Index = Add->getOperand(2).getReg();
+  if (getIConstantVRegValWithLookThrough(Index, MRI))
+    return;
+  MachineInstr *Shl = MRI.getVRegDef(Index);
+  if (Shift && Shl && Shl->getOpcode() == TargetOpcode::G_SHL) {
+    auto Amt =
+        getIConstantVRegValWithLookThrough(Shl->getOperand(2).getReg(), MRI);
+    if (Amt && Amt->Value == Shift) {
+      Index = Shl->getOperand(1).getReg();
+      Opc = ScaledOpc;
+    }
+  }
+  MachineIRBuilder MIB(MI);
+  // Wide, the FP forms take the 64-bit registers reinterpreted as GPRC, as the
+  // address copy did.
+  if (IsFP && STI.isWide()) {
+    Base = MIB.buildCopy(&PARISC::GPRCRegClass, Base).getReg(0);
+    Index = MIB.buildCopy(&PARISC::GPRCRegClass, Index).getReg(0);
+  }
+  auto New = MIB.buildInstr(Opc, {MI.getOperand(0).getReg()}, {Index});
+  if (IsFP)
+    New.addImm(-1);
+  New.addReg(Base).cloneMemRefs(MI);
+  constrainSelectedInstRegOperands(*New, TII, TRI, RBI);
+  MI.eraseFromParent();
+  if (Copy)
+    Copy->eraseFromParent();
+}
+
+bool PARISCInstructionSelector::select(MachineInstr &MI) {
+  if (!MI.isPreISelOpcode()) {
+    // Copies and other already-real instructions only need their operands
+    // constrained.  There is no move between the general and the
+    // floating-point registers, so a copy from one file to the other cannot
+    // be selected; it has to go through memory, which is not done here.
+    if (MI.isCopy()) {
+      if (isFPR(MI.getOperand(0).getReg()) != isFPR(MI.getOperand(1).getReg()))
+        return false;
+      return constrainGenericOperands(MI);
+    }
+    return true;
+  }
+
+  if (selectImpl(MI, *CoverageInfo))
+    return true;
+
+  MachineRegisterInfo &MRI = MI.getParent()->getParent()->getRegInfo();
+  bool Selected = false;
+  switch (MI.getOpcode()) {
+  case TargetOpcode::G_CONSTANT:
+    Selected = selectConstant(MI, MRI);
+    break;
+  case TargetOpcode::G_FRAME_INDEX:
+    Selected = selectFrameIndex(MI, MRI);
+    break;
+  case TargetOpcode::G_PTR_ADD:
+    Selected = selectPtrAdd(MI, MRI);
+    break;
+  case TargetOpcode::G_ICMP:
+    Selected = selectICmp(MI, MRI);
+    break;
+  case TargetOpcode::G_SELECT:
+    Selected = selectSelect(MI, MRI);
+    break;
+  case TargetOpcode::G_BRCOND:
+    Selected = selectBrCond(MI, MRI);
+    break;
+  case TargetOpcode::G_SEXT:
+  case TargetOpcode::G_ZEXT:
+  case TargetOpcode::G_ANYEXT:
+    Selected = selectExt(MI, MRI);
+    break;
+  case TargetOpcode::G_SHL:
+  case TargetOpcode::G_LSHR:
+  case TargetOpcode::G_ASHR:
+    Selected = selectShift(MI, MRI);
+    break;
+  case TargetOpcode::G_GLOBAL_VALUE:
+    Selected = selectGlobalValue(MI, MRI);
+    break;
+  case TargetOpcode::G_TRUNC:
+  case TargetOpcode::G_INTTOPTR:
+  case TargetOpcode::G_PTRTOINT:
+    // A narrower value lives in the low bits of the same register, and a
+    // pointer is just an address held in one, so none of these move anything.
+    MI.setDesc(TII.get(TargetOpcode::COPY));
+    Selected = constrainGenericOperands(MI);
+    break;
+  case TargetOpcode::G_BR:
+    MI.setDesc(TII.get(PARISC::BRANCH));
+    Selected = true;
+    break;
+  case TargetOpcode::G_FENCE:
+    // As the SelectionDAG path selects ATOMIC_FENCE.
+    BuildMI(*MI.getParent(), MI, MI.getDebugLoc(),
+            TII.get(MI.getOperand(1).getImm() == SyncScope::SingleThread
+                        ? TargetOpcode::MEMBARRIER
+                        : PARISC::PARISC_FENCE));
+    MI.eraseFromParent();
+    return true;
+  case TargetOpcode::G_PHI:
+    MI.setDesc(TII.get(TargetOpcode::PHI));
+    Selected = constrainGenericOperands(MI);
+    break;
+  case TargetOpcode::G_IMPLICIT_DEF:
+    MI.setDesc(TII.get(TargetOpcode::IMPLICIT_DEF));
+    Selected = constrainGenericOperands(MI);
+    break;
+  case TargetOpcode::G_FREEZE:
+    // Nothing is undefined in a register: a freeze is a copy, and its
+    // operands share a bank.
+    MI.setDesc(TII.get(TargetOpcode::COPY));
+    Selected = constrainGenericOperands(MI);
+    break;
+  default:
+    break;
+  }
+  if (Selected)
+    return true;
+
+  LLVM_DEBUG(dbgs() << "Failed to select: " << MI);
+  return false;
+}
+
+namespace llvm {
+InstructionSelector *
+createPARISCInstructionSelector(const PARISCTargetMachine &TM,
+                                const PARISCSubtarget &STI,
+                                const PARISCRegisterBankInfo &RBI) {
+  return new PARISCInstructionSelector(TM, STI, RBI);
+}
+} // end namespace llvm

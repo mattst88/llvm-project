@@ -1,5 +1,7 @@
 ; RUN: not llc -mtriple=hppa-unknown-linux-gnu < %s 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=hppa64-unknown-linux-gnu < %s 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=2 < %s 2>&1 \
+; RUN:   | FileCheck %s
 
 ; Constants each of GCC's constant constraints rejects.  GlobalISel declines
 ; them and falls back to SelectionDAG, which reports them.

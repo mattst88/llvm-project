@@ -47,6 +47,17 @@ void PARISCInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
     return;
   }
 
+  // There is no instruction that moves between the general and the
+  // floating-point registers.  Falling through to the integer copy below would
+  // print an operand gas rejects and encode a different register.
+  auto IsFPR = [](Register R) {
+    return PARISC::FPR32RegClass.contains(R) ||
+           PARISC::FPR64RegClass.contains(R);
+  };
+  if (IsFPR(DestReg) != IsFPR(SrcReg))
+    reportFatalInternalError(
+        "cannot copy between a general and a floating-point register");
+
   unsigned CopyOpc;
   if (PARISC::FPR32RegClass.contains(DestReg, SrcReg))
     CopyOpc = PARISC::FCPY_SGL;

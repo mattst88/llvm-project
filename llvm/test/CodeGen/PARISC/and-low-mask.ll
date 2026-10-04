@@ -3,6 +3,8 @@
 ; RUN:   | FileCheck %s --check-prefixes=NARROW,NDAG
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefixes=WIDE,WDAG
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=WIDE,WGI
 
 ; A mask of the low N bits is an unsigned extract of them, rather than the
 ; mask materialized and an and.
@@ -18,6 +20,10 @@ define i32 @m1(i32 %x) {
 ; WDAG-NEXT:    bve (%r2)
 ; WDAG-NEXT:    extru %r26, 31, 1, %r28
 ;
+; WGI-LABEL: m1:
+; WGI:       ; %bb.0:
+; WGI-NEXT:    bve (%r2)
+; WGI-NEXT:    extrd,u %r26, 63, 1, %r28
   %r = and i32 %x, 1
   ret i32 %r
 }
@@ -33,6 +39,10 @@ define i32 @m11(i32 %x) {
 ; WDAG-NEXT:    bve (%r2)
 ; WDAG-NEXT:    extru %r26, 31, 11, %r28
 ;
+; WGI-LABEL: m11:
+; WGI:       ; %bb.0:
+; WGI-NEXT:    bve (%r2)
+; WGI-NEXT:    extrd,u %r26, 63, 11, %r28
   %r = and i32 %x, 2047
   ret i32 %r
 }
@@ -48,6 +58,10 @@ define i32 @m31(i32 %x) {
 ; WDAG-NEXT:    bve (%r2)
 ; WDAG-NEXT:    extru %r26, 31, 31, %r28
 ;
+; WGI-LABEL: m31:
+; WGI:       ; %bb.0:
+; WGI-NEXT:    bve (%r2)
+; WGI-NEXT:    extrd,u %r26, 63, 31, %r28
   %r = and i32 %x, 2147483647
   ret i32 %r
 }

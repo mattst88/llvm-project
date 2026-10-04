@@ -10,10 +10,16 @@ tablegen(LLVM PARISCGenMCCodeEmitter.inc  -gen-emitter)
 tablegen(LLVM PARISCGenInstrInfo.inc      -gen-instr-info)
 tablegen(LLVM PARISCGenRegisterInfo.inc   -gen-register-info)
 tablegen(LLVM PARISCGenSubtargetInfo.inc  -gen-subtarget)
+tablegen(LLVM PARISCGenRegisterBank.inc   -gen-register-bank)
+tablegen(LLVM PARISCGenGlobalISel.inc     -gen-global-isel)
 
 add_public_tablegen_target(PARISCCommonTableGen)
 
 add_llvm_target(PARISCCodeGen
+  GISel/PARISCCallLowering.cpp
+  GISel/PARISCInstructionSelector.cpp
+  GISel/PARISCLegalizerInfo.cpp
+  GISel/PARISCRegisterBankInfo.cpp
   PARISCAsmPrinter.cpp
   PARISCAddImmBranch.cpp
   PARISCDelaySlotFiller.cpp
@@ -32,6 +38,7 @@ add_llvm_target(PARISCCodeGen
   LINK_COMPONENTS
   AsmPrinter
   CodeGen
+  GlobalISel
   CodeGenTypes
   Core
   MC
