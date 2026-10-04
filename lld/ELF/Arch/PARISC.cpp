@@ -37,6 +37,11 @@ public:
                bool whole = false) const;
   void writePlt(uint8_t *buf, const Symbol &sym,
                 uint64_t pltEntryAddr) const override;
+  bool needsThunk(RelExpr expr, RelType type, const InputFile *file,
+                  uint64_t branchAddr, const Symbol &s,
+                  int64_t a) const override;
+  uint32_t getThunkSectionSpacing() const override;
+  bool inBranchRange(RelType type, uint64_t src, uint64_t dst) const override;
 };
 } // namespace
 
@@ -53,6 +58,10 @@ Parisc::Parisc(Ctx &ctx) : TargetInfo(ctx) {
   // synthesises, so there is no PLT header at all.
   pltEntrySize = 8;
   pltHeaderSize = 0;
+
+  // Calls reach only +/-256KB with PCREL17F, so a large link needs
+  // long-branch thunks.
+  needsThunks = true;
 
   defaultCommonPageSize = 4096;
   defaultMaxPageSize = 0x10000;
@@ -218,6 +227,38 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   }
   default:
     llvm_unreachable("unknown relocation");
+  }
+}
+
+bool Parisc::needsThunk(RelExpr expr, RelType type, const InputFile *file,
+                        uint64_t branchAddr, const Symbol &s, int64_t a) const {
+  if (type != R_PARISC_PCREL12F && type != R_PARISC_PCREL17F &&
+      type != R_PARISC_PCREL22F)
+    return false;
+  return !inBranchRange(type, branchAddr, s.getVA(ctx, a));
+}
+
+uint32_t Parisc::getThunkSectionSpacing() const {
+  // PCREL17F is the shortest reach a call uses, +/-256KB.  Leave room for the
+  // thunks themselves within that.
+  return (256 * 1024) - 0x8000;
+}
+
+bool Parisc::inBranchRange(RelType type, uint64_t src, uint64_t dst) const {
+  // The ABI resolves a PC-relative branch as S + A - P - 8, in words.
+  int64_t offset = dst - src - 8;
+  if (offset & 0x3)
+    return false;
+  int64_t words = offset >> 2;
+  switch (type) {
+  case R_PARISC_PCREL12F:
+    return isInt<12>(words);
+  case R_PARISC_PCREL17F:
+    return isInt<17>(words);
+  case R_PARISC_PCREL22F:
+    return isInt<22>(words);
+  default:
+    return true;
   }
 }
 

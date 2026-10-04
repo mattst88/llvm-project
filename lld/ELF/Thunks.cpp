@@ -30,6 +30,7 @@
 #include "Target.h"
 #include "lld/Common/CommonLinkerContext.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/BinaryFormat/PARISC.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
@@ -462,6 +463,28 @@ public:
   void writeTo(uint8_t *buf) override;
   void addSymbols(ThunkSection &isec) override;
   InputSection *getTargetInputSection() const override;
+};
+
+// PA-RISC branches reach at most +/-256KB with PCREL17F (or +/-8MB with
+// PCREL22F).  Beyond that the call goes through a thunk that materialises the
+// full address and branches to it.  The sequence is the same one the compiler
+// emits for a long call.
+class PARISCLongThunk final : public Thunk {
+public:
+  PARISCLongThunk(Ctx &ctx, Symbol &dest, int64_t addend)
+      : Thunk(ctx, dest, addend) {}
+  uint32_t size() override { return 12; }
+  void writeTo(uint8_t *buf) override;
+  void addSymbols(ThunkSection &isec) override;
+
+  // GNU ld keys its PA-RISC long-branch stubs by symbol and ignores the
+  // addend, and the Linux kernel depends on that: a stub reached with the
+  // wrong addend lands in the middle of another function.  Match it.
+  bool isCompatibleWith(const InputSection &isec,
+                        const Relocation &rel) const override {
+    return rel.type == R_PARISC_PCREL17F || rel.type == R_PARISC_PCREL22F ||
+           rel.type == R_PARISC_PCREL12F;
+  }
 };
 
 class PPC32PltCallStub final : public Thunk {
@@ -1833,6 +1856,40 @@ static std::unique_ptr<Thunk> addThunkPPC64(Ctx &ctx, RelType type, Symbol &s,
   return std::make_unique<PPC64PDLongBranchThunk>(ctx, s, a);
 }
 
+void PARISCLongThunk::writeTo(uint8_t *buf) {
+  uint64_t s = destination.getVA(ctx, addend);
+  using namespace llvm::support::endian;
+  if (ctx.arg.isPic) {
+    // Position-independent output cannot materialise the link-time address:
+    // the module is loaded elsewhere.  Branch relative to the thunk instead,
+    // as GNU ld's long_branch_shared stub does:
+    //   b,l .+8, %r1 ; addil L%d, %r1 ; be,n R%d(%sr4, %r1)
+    // where d is measured from the b,l's return point.  %sr4 holds the code
+    // space on Linux.
+    int64_t d = s - (getThunkTargetSym()->getVA(ctx) + 8);
+    write32be(buf + 0, 0xe8200000);
+    write32be(buf + 4, 0x28200000 | llvm::PARISC::assemble21(
+                                         static_cast<uint32_t>(d >> 11) &
+                                         0x1fffff));
+    write32be(buf + 8,
+              0xe0202002 | llvm::PARISC::assemble17((d & 0x7ff) >> 2));
+    return;
+  }
+  // ldil L%s, %r1 ; ldo R%s(%r1), %r1 ; bv,n %r0(%r1)
+  // L% and R% split at bit 11 with no rounding, so the ldo adds back
+  // exactly the 11 bits the ldil dropped.
+  write32be(buf + 0,
+            0x20200000 | llvm::PARISC::assemble21(
+                             static_cast<uint32_t>(s >> 11) & 0x1fffff));
+  write32be(buf + 4, 0x34210000 | llvm::PARISC::lowSignUnext(s & 0x7ff, 14));
+  write32be(buf + 8, 0xe820c002);
+}
+
+void PARISCLongThunk::addSymbols(ThunkSection &isec) {
+  addSymbol(saver().save("__parisc_long_thunk_" + destination.getName()),
+            STT_FUNC, 0, isec);
+}
+
 std::unique_ptr<Thunk> elf::addThunk(Ctx &ctx, const InputSection &isec,
                                      Relocation &rel) {
   Symbol &s = *rel.sym;
@@ -1853,6 +1910,8 @@ std::unique_ptr<Thunk> elf::addThunk(Ctx &ctx, const InputSection &isec,
     return addThunkPPC64(ctx, rel.type, s, a);
   case EM_HEXAGON:
     return addThunkHexagon(ctx, isec, rel, s);
+  case EM_PARISC:
+    return std::make_unique<PARISCLongThunk>(ctx, s, a);
   default:
     llvm_unreachable(
         "add Thunk only supported for ARM, AVR, Hexagon, Mips and PowerPC");
