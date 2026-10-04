@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "PARISCLegalizerInfo.h"
+#include "PARISC.h"
 #include "PARISCMulSynthesis.h"
 #include "PARISCSubtarget.h"
 #include "llvm/CodeGen/GlobalISel/LegalizerHelper.h"
@@ -59,6 +60,8 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   getActionDefinitionsBuilder({G_FRAME_INDEX, G_GLOBAL_VALUE}).legalFor({p0});
 
   getActionDefinitionsBuilder(G_PTR_ADD).legalFor({{p0, sNat}});
+  // The marker an invoke's call starts with; the selector drops it.
+  getActionDefinitionsBuilder(G_INVOKE_REGION_START).alwaysLegal();
 
   getActionDefinitionsBuilder({G_LOAD, G_STORE})
       .legalForTypesWithMemDesc({{sNat, p0, s8, 8},
@@ -115,8 +118,88 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
       .customForCartesianProduct({s8, s16, s32, s64}, {p0});
   getActionDefinitionsBuilder(G_ATOMIC_CMPXCHG_WITH_SUCCESS).lower();
 
+  // Call lowering records where the variadic arguments start.
+  getActionDefinitionsBuilder(G_VASTART).customFor({p0});
+  getActionDefinitionsBuilder(G_VAARG).customForCartesianProduct({s32, s64, p0},
+                                                                 {p0});
+
   verify(*ST.getInstrInfo());
 }
+// A slot that only carries a value between a general and a floating-point
+// register, which may share the one at -16(%sp) once registers are allocated.
+static void markTransferSlot(MachineInstrBuilder &Slot) {
+  Slot->getMF()->getInfo<PARISCMachineFunctionInfo>()->addTransferFI(
+      Slot->getOperand(1).getIndex());
+}
+
+// va_start stores where the first unnamed argument is: narrow, the address of
+// the slot above it, and wide, its own address.
+static bool legalizeVAStart(LegalizerHelper &Helper, MachineInstr &MI) {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  MachineFunction &MF = MIRBuilder.getMF();
+  auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
+  Register ListPtr = MI.getOperand(0).getReg();
+  LLT PtrTy = MIRBuilder.getMRI()->getType(ListPtr);
+  Register Start;
+  if (MF.getSubtarget<PARISCSubtarget>().isWide())
+    Start =
+        MIRBuilder
+            .buildPtrAdd(PtrTy, FuncInfo->getArgPointerVReg(),
+                         MIRBuilder.buildConstant(
+                             LLT::scalar(64), FuncInfo->getVarArgsApOffset()))
+            .getReg(0);
+  else
+    Start = MIRBuilder.buildFrameIndex(PtrTy, FuncInfo->getVarArgsFrameIndex())
+                .getReg(0);
+  MIRBuilder.buildStore(Start, ListPtr, **MI.memoperands_begin());
+  MI.eraseFromParent();
+  return true;
+}
+
+// va_arg takes the next argument and moves va_list past it.  Narrow, the
+// arguments run downwards in memory, so va_list is stepped down by the size
+// first, and a doubleword is then aligned down to its slot.  Wide, they run
+// upwards a doubleword each, and a narrower value is at the low-order end of
+// its slot.
+static bool legalizeVAArg(LegalizerHelper &Helper, MachineInstr &MI) {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  MachineFunction &MF = MIRBuilder.getMF();
+  const MachineRegisterInfo &MRI = *MIRBuilder.getMRI();
+  Register Dst = MI.getOperand(0).getReg();
+  Register ListPtr = MI.getOperand(1).getReg();
+  LLT PtrTy = MRI.getType(ListPtr);
+  LLT IntTy = LLT::scalar(PtrTy.getSizeInBits());
+  unsigned Size = MRI.getType(Dst).getSizeInBytes();
+  Align PtrAlign(PtrTy.getSizeInBytes());
+
+  auto List =
+      MIRBuilder.buildLoad(PtrTy, ListPtr, MachinePointerInfo(), PtrAlign);
+  Register Next, Addr;
+  if (MF.getSubtarget<PARISCSubtarget>().isWide()) {
+    Addr = List.getReg(0);
+    if (Size < 8)
+      Addr = MIRBuilder
+                 .buildPtrAdd(PtrTy, List,
+                              MIRBuilder.buildConstant(IntTy, 8 - Size))
+                 .getReg(0);
+    Next = MIRBuilder
+               .buildPtrAdd(PtrTy, List,
+                            MIRBuilder.buildConstant(IntTy, alignTo(Size, 8)))
+               .getReg(0);
+  } else {
+    auto Int = MIRBuilder.buildSub(IntTy, MIRBuilder.buildPtrToInt(IntTy, List),
+                                   MIRBuilder.buildConstant(IntTy, Size));
+    if (Size > 4)
+      Int = MIRBuilder.buildAnd(
+          IntTy, Int, MIRBuilder.buildConstant(IntTy, -(int64_t)Size));
+    Next = Addr = MIRBuilder.buildIntToPtr(PtrTy, Int).getReg(0);
+  }
+  MIRBuilder.buildStore(Next, ListPtr, MachinePointerInfo(), PtrAlign);
+  MIRBuilder.buildLoad(Dst, Addr, MachinePointerInfo(), Align(Size));
+  MI.eraseFromParent();
+  return true;
+}
+
 // __sync_<op>_<size>(ptr, [expected,] value), which returns the old value.
 static bool legalizeSyncLibcall(LegalizerHelper &Helper, MachineInstr &MI,
                                 LostDebugLocObserver &LocObserver) {

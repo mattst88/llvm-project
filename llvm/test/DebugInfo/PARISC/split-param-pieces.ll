@@ -2,6 +2,10 @@
 ; RUN:   | FileCheck %s --check-prefix=MIR
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -filetype=obj < %s \
 ; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s --check-prefix=DWARF
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -O0 -global-isel \
+; RUN:   -stop-after=legalizer < %s | FileCheck %s --check-prefix=GISEL
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -filetype=obj < %s \
+; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s --check-prefix=GISEL-DWARF
 
 ; A long long parameter arrives with its high word in %r25 and its low word in
 ; %r26.  A fragment's offset is its offset in memory, so on this big-endian
@@ -43,7 +47,32 @@
 ; combiner (-O0) or by the combiner as dead (-O2), its DBG_VALUE is split into
 ; fragments over the halves, high word first.  As in SelectionDAG, the
 ; parameter is also described from the entry by the registers it arrives in.
+; GISEL-LABEL: name: once
+; GISEL:       DBG_VALUE $r26, $noreg, ![[X:[0-9]+]], !DIExpression(DW_OP_LLVM_fragment, 32, 32)
+; GISEL-NEXT:  DBG_VALUE $r25, $noreg, ![[X]], !DIExpression(DW_OP_LLVM_fragment, 0, 32)
+; GISEL-NEXT:  [[LO:%[0-9]+]]:_(s32) = COPY $r26
+; GISEL:       [[HI:%[0-9]+]]:_(s32) = COPY $r25
+; GISEL-NOT:   G_MERGE_VALUES
+; GISEL-DAG:   DBG_VALUE [[HI]](s32), $noreg, ![[X]], !DIExpression(DW_OP_LLVM_fragment, 0, 32)
+; GISEL-DAG:   DBG_VALUE [[LO]](s32), $noreg, ![[X]], !DIExpression(DW_OP_LLVM_fragment, 32, 32)
+; GISEL-LABEL: name: twice
+; GISEL:       DBG_VALUE $r26, $noreg, ![[Y:[0-9]+]], !DIExpression(DW_OP_LLVM_fragment, 32, 32)
+; GISEL-NEXT:  DBG_VALUE $r25, $noreg, ![[Y]], !DIExpression(DW_OP_LLVM_fragment, 0, 32)
+; GISEL-NEXT:  [[LO:%[0-9]+]]:_(s32) = COPY $r26
+; GISEL:       [[HI:%[0-9]+]]:_(s32) = COPY $r25
+; GISEL-NOT:   G_MERGE_VALUES
+; GISEL-DAG:   DBG_VALUE [[HI]](s32), $noreg, ![[Y]], !DIExpression(DW_OP_LLVM_fragment, 0, 32)
+; GISEL-DAG:   DBG_VALUE [[LO]](s32), $noreg, ![[Y]], !DIExpression(DW_OP_LLVM_fragment, 32, 32)
 
+; GISEL-DWARF:       DW_AT_location
+; GISEL-DWARF-NEXT:    [0x{{0+}}, 0x{{[0-9a-f]+}}): DW_OP_reg25 R25, DW_OP_piece 0x4, DW_OP_reg26 R26, DW_OP_piece 0x4
+; GISEL-DWARF-NEXT:    DW_OP_reg4 R4, DW_OP_piece 0x4, DW_OP_reg3 R3, DW_OP_piece 0x4
+; GISEL-DWARF:       DW_AT_name ("x")
+; GISEL-DWARF:       DW_AT_low_pc (0x[[TWICE:[0-9a-f]+]])
+; GISEL-DWARF:       DW_AT_location
+; GISEL-DWARF-NEXT:    [0x[[TWICE]], 0x{{[0-9a-f]+}}): DW_OP_reg25 R25, DW_OP_piece 0x4, DW_OP_reg26 R26, DW_OP_piece 0x4
+; GISEL-DWARF-NEXT:    DW_OP_reg4 R4, DW_OP_piece 0x4, DW_OP_reg3 R3, DW_OP_piece 0x4
+; GISEL-DWARF:       DW_AT_name ("y")
 
 define void @once(i64 %x) !dbg !5 {
 entry:
