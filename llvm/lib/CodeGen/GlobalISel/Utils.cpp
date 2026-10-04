@@ -34,6 +34,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/Support/UndefPoison.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/Utils/SizeOpts.h"
@@ -1638,9 +1639,60 @@ int64_t llvm::getICmpTrueVal(const TargetLowering &TLI, bool IsVector,
   llvm_unreachable("Invalid boolean contents");
 }
 
+/// Describe a merged value by fragments over its source registers, which hold
+/// the same value, so that a DBG_VALUE of it survives the merge's erasure.
+static void salvageMergeDebugInfo(const MachineRegisterInfo &MRI,
+                                  MachineInstr &MI) {
+  auto *Merge = dyn_cast<GMerge>(&MI);
+  if (!Merge)
+    return;
+  Register Dst = Merge->getReg(0);
+  uint64_t PartSize = MRI.getType(Merge->getSourceReg(0)).getSizeInBits();
+  unsigned NumParts = Merge->getNumSources();
+  SmallVector<MachineInstr *, 2> DbgValues;
+  for (MachineOperand &MO : MRI.use_operands(Dst)) {
+    MachineInstr *DbgMI = MO.getParent();
+    if (DbgMI->isNonListDebugValue() && !DbgMI->isIndirectDebugValue() &&
+        DbgMI->getNumOperands() == 4)
+      DbgValues.push_back(DbgMI);
+  }
+  bool IsBigEndian = MI.getMF()->getDataLayout().isBigEndian();
+  for (MachineInstr *DbgMI : DbgValues) {
+    const DIExpression *Expr = DbgMI->getDebugExpression();
+    // A fragment is placed within the variable's memory, so the merged value
+    // must fill the variable or its fragment exactly.
+    std::optional<uint64_t> Size =
+        Expr->getFragmentInfo() ? Expr->getFragmentInfo()->SizeInBits
+                                : DbgMI->getDebugVariable()->getSizeInBits();
+    if (Size != PartSize * NumParts)
+      continue;
+    SmallVector<const DIExpression *, 4> Fragments;
+    for (unsigned I = 0; I != NumParts; ++I) {
+      // Source 0 is the low part, which is last in memory on a big-endian
+      // target.
+      unsigned Pos = IsBigEndian ? NumParts - 1 - I : I;
+      std::optional<DIExpression *> Fragment =
+          DIExpression::createFragmentExpression(Expr, Pos * PartSize,
+                                                 PartSize);
+      if (!Fragment)
+        break;
+      Fragments.push_back(*Fragment);
+    }
+    if (Fragments.size() != NumParts)
+      continue;
+    MachineBasicBlock &MBB = *DbgMI->getParent();
+    for (unsigned I = 0; I != NumParts; ++I)
+      BuildMI(MBB, DbgMI->getIterator(), DbgMI->getDebugLoc(), DbgMI->getDesc(),
+              /*IsIndirect=*/false, Merge->getSourceReg(I),
+              DbgMI->getDebugVariable(), Fragments[I]);
+    DbgMI->eraseFromParent();
+  }
+}
+
 void llvm::saveUsesAndErase(MachineInstr &MI, MachineRegisterInfo &MRI,
                             LostDebugLocObserver *LocObserver,
                             SmallInstListTy &DeadInstChain) {
+  salvageDebugInfo(MRI, MI);
   for (MachineOperand &Op : MI.uses()) {
     if (Op.isReg() && Op.getReg().isVirtual())
       DeadInstChain.insert(MRI.getVRegDef(Op.getReg()));
@@ -1673,6 +1725,7 @@ void llvm::eraseInstr(MachineInstr &MI, MachineRegisterInfo &MRI,
 }
 
 void llvm::salvageDebugInfo(const MachineRegisterInfo &MRI, MachineInstr &MI) {
+  salvageMergeDebugInfo(MRI, MI);
   for (auto &Def : MI.defs()) {
     assert(Def.isReg() && "Must be a reg");
 
