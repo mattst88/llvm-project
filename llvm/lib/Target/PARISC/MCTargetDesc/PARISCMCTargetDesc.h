@@ -14,10 +14,30 @@
 #define LLVM_LIB_TARGET_PARISC_MCTARGETDESC_PARISCMCTARGETDESC_H
 
 #include "llvm/Support/DataTypes.h"
+#include <memory>
 
 namespace llvm {
 
+class MCAsmBackend;
+class MCCodeEmitter;
+class MCContext;
+class MCInstrInfo;
+class MCObjectTargetWriter;
+class MCRegisterInfo;
+class MCSubtargetInfo;
+class MCTargetOptions;
 class Target;
+
+MCAsmBackend *createPARISCAsmBackend(const Target &T,
+                                     const MCSubtargetInfo &STI,
+                                     const MCRegisterInfo &MRI,
+                                     const MCTargetOptions &Options);
+
+MCCodeEmitter *createPARISCMCCodeEmitter(const MCInstrInfo &MCII,
+                                         MCContext &Ctx);
+
+std::unique_ptr<MCObjectTargetWriter> createPARISCELFObjectWriter(uint8_t OSABI,
+                                                                  bool Is64Bit);
 
 } // end namespace llvm
 

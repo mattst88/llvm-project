@@ -31,6 +31,25 @@ public:
                  const MCSubtargetInfo &STI, raw_ostream &O) override;
 
   void printOperand(const MCInst *MI, int OpNum, raw_ostream &O);
+
+  // PA-RISC spells several instruction variants as completers suffixed to the
+  // mnemonic rather than as separate opcodes, so those fields are operands that
+  // print as part of the mnemonic.
+  void printExtractCond(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printDepZ(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printSignedCompleter(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printNullify(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printMovbCond(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printAluCond(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printSpaceSel(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printSpaceReg(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printAluSubop(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printShortMemOp(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printBbCond(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printCacheOp(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printTlbInsertOp(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printProbeOp(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printIndexedLoadOp(const MCInst *MI, int OpNum, raw_ostream &O);
 };
 
 } // end namespace llvm

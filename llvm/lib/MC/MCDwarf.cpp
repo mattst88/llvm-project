@@ -1433,6 +1433,7 @@ static void encodeDwarfRegisterLocation(int DwarfReg, raw_ostream &OS) {
 void FrameEmitterImpl::emitCFIInstruction(const MCCFIInstruction &Instr) {
   int dataAlignmentFactor = getDataAlignmentFactor(Streamer);
   auto *MRI = Streamer.getContext().getRegisterInfo();
+  const MCAsmInfo &MAI = Streamer.getContext().getAsmInfo();
 
   switch (Instr.getOperation()) {
   case MCCFIInstruction::OpRegister: {
@@ -1488,14 +1489,21 @@ void FrameEmitterImpl::emitCFIInstruction(const MCCFIInstruction &Instr) {
     const bool IsRelative =
       Instr.getOperation() == MCCFIInstruction::OpAdjustCfaOffset;
 
-    Streamer.emitInt8(dwarf::DW_CFA_def_cfa_offset);
-
     if (IsRelative)
       CFAOffset += Instr.getOffset();
     else
       CFAOffset = Instr.getOffset();
 
-    Streamer.emitULEB128IntValue(CFAOffset);
+    // DW_CFA_def_cfa_offset only accepts unsigned (non-negative) offsets.
+    // Where the stack grows up, as on PA-RISC, offsets are negative: use the
+    // signed-factored variant.
+    if (CFAOffset < 0 && MAI.isStackGrowthDirectionUp()) {
+      Streamer.emitInt8(dwarf::DW_CFA_def_cfa_offset_sf);
+      Streamer.emitSLEB128IntValue(CFAOffset / dataAlignmentFactor);
+    } else {
+      Streamer.emitInt8(dwarf::DW_CFA_def_cfa_offset);
+      Streamer.emitULEB128IntValue(CFAOffset);
+    }
 
     return;
   }
@@ -1503,10 +1511,18 @@ void FrameEmitterImpl::emitCFIInstruction(const MCCFIInstruction &Instr) {
     unsigned Reg = Instr.getRegister();
     if (!IsEH)
       Reg = MRI->getDwarfRegNumFromDwarfEHRegNum(Reg);
-    Streamer.emitInt8(dwarf::DW_CFA_def_cfa);
-    Streamer.emitULEB128IntValue(Reg);
     CFAOffset = Instr.getOffset();
-    Streamer.emitULEB128IntValue(CFAOffset);
+    // DW_CFA_def_cfa only accepts unsigned offset; use the signed-factored
+    // variant where the stack grows up.
+    if (CFAOffset < 0 && MAI.isStackGrowthDirectionUp()) {
+      Streamer.emitInt8(dwarf::DW_CFA_def_cfa_sf);
+      Streamer.emitULEB128IntValue(Reg);
+      Streamer.emitSLEB128IntValue(CFAOffset / dataAlignmentFactor);
+    } else {
+      Streamer.emitInt8(dwarf::DW_CFA_def_cfa);
+      Streamer.emitULEB128IntValue(Reg);
+      Streamer.emitULEB128IntValue(CFAOffset);
+    }
 
     return;
   }

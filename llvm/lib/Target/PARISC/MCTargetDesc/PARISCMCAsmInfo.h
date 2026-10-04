@@ -15,9 +15,15 @@ namespace llvm {
 class Triple;
 class MCTargetOptions;
 
+class MCSpecifierExpr;
+class raw_ostream;
+
 class PARISCMCAsmInfo : public MCAsmInfoELF {
 public:
   explicit PARISCMCAsmInfo(const Triple &TT, const MCTargetOptions &Options);
+
+  void printSpecifierExpr(raw_ostream &OS,
+                          const MCSpecifierExpr &Expr) const override;
 };
 
 } // namespace llvm

@@ -10,6 +10,8 @@
 #include "PARISCInstPrinter.h"
 #include "PARISCMCAsmInfo.h"
 #include "TargetInfo/PARISCTargetInfo.h"
+#include "llvm/MC/MCAsmBackend.h"
+#include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCRegisterInfo.h"
@@ -46,7 +48,10 @@ static MCInstrInfo *createPARISCMCInstrInfo() {
 
 static MCRegisterInfo *createPARISCMCRegisterInfo(const Triple &TT) {
   MCRegisterInfo *X = new MCRegisterInfo();
-  InitPARISCMCRegisterInfo(X, PARISC::R2);
+  // Unwind and debug information number the floating-point registers
+  // differently, and each differently per ABI; see PARISCRegisterInfo.td.
+  unsigned EHFlavour = TT.isHPPA64();
+  InitPARISCMCRegisterInfo(X, PARISC::R2, EHFlavour + 2, EHFlavour);
   return X;
 }
 
@@ -72,4 +77,6 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTargetMC() {
   TargetRegistry::RegisterMCRegInfo(T, createPARISCMCRegisterInfo);
   TargetRegistry::RegisterMCSubtargetInfo(T, createPARISCMCSubtargetInfo);
   TargetRegistry::RegisterMCInstPrinter(T, createPARISCMCInstPrinter);
+  TargetRegistry::RegisterMCCodeEmitter(T, createPARISCMCCodeEmitter);
+  TargetRegistry::RegisterMCAsmBackend(T, createPARISCAsmBackend);
 }
