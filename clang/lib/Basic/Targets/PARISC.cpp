@@ -7,10 +7,35 @@
 //===----------------------------------------------------------------------===//
 
 #include "PARISC.h"
+#include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/MacroBuilder.h"
+#include "llvm/ADT/StringSwitch.h"
 
 using namespace clang;
 using namespace clang::targets;
+
+namespace {
+struct PARISCCPUInfo {
+  llvm::StringLiteral Name;
+  bool IsPA20;
+};
+
+// The processors GCC accepts for -mschedule=, spelled the way LLVM's
+// ProcessorModel records in PARISC.td name them.
+constexpr PARISCCPUInfo CPUInfo[] = {
+    {{"generic"}, false},  {{"pa7000"}, false}, {{"pa7100"}, false},
+    {{"pa7100lc"}, false}, {{"pa7200"}, false}, {{"pa7300lc"}, false},
+    {{"pa8000"}, true},    {{"pa8200"}, true},  {{"pa8500"}, true},
+    {{"pa8700"}, true},
+};
+
+const PARISCCPUInfo *findCPU(StringRef Name) {
+  for (const PARISCCPUInfo &Info : CPUInfo)
+    if (Info.Name == Name)
+      return &Info;
+  return nullptr;
+}
+} // namespace
 
 // PA-RISC register names: r0-r31 and the FP data registers fr4-fr31 (GCC
 // uses %r0 etc. in inline asm).  %fr0-%fr3 hold the FP status and exception
@@ -59,6 +84,57 @@ ArrayRef<TargetInfo::GCCRegAlias> PARISCTargetInfo::getGCCRegAliases() const {
   return Aliases;
 }
 
+bool PARISCTargetInfo::isValidCPUName(StringRef Name) const {
+  const PARISCCPUInfo *Info = findCPU(Name);
+  if (!Info)
+    return false;
+  // The wide ABI requires PA-RISC 2.0 hardware.
+  if (getTriple().getArch() == llvm::Triple::hppa64 && !Info->IsPA20)
+    return false;
+  return true;
+}
+
+void PARISCTargetInfo::fillValidCPUList(
+    SmallVectorImpl<StringRef> &Values) const {
+  for (const PARISCCPUInfo &Info : CPUInfo)
+    if (isValidCPUName(Info.Name))
+      Values.push_back(Info.Name);
+}
+
+bool PARISCTargetInfo::setCPU(StringRef Name) {
+  if (!isValidCPUName(Name))
+    return false;
+  CPU = Name.str();
+  HasPA20 = findCPU(Name)->IsPA20;
+  return true;
+}
+
+bool PARISCTargetInfo::initFeatureMap(
+    llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags, StringRef CPU,
+    const std::vector<std::string> &FeaturesVec) const {
+  if (const PARISCCPUInfo *Info = findCPU(CPU); Info && Info->IsPA20)
+    Features["pa20"] = true;
+  return TargetInfo::initFeatureMap(Features, Diags, CPU, FeaturesVec);
+}
+
+bool PARISCTargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
+                                            DiagnosticsEngine &Diags) {
+  for (StringRef Feature : Features) {
+    if (Feature == "+pa20")
+      HasPA20 = true;
+    else if (Feature == "-pa20")
+      HasPA20 = false;
+  }
+  return true;
+}
+
+bool PARISCTargetInfo::hasFeature(StringRef Feature) const {
+  return llvm::StringSwitch<bool>(Feature)
+      .Case("hppa", true)
+      .Case("pa20", HasPA20)
+      .Default(false);
+}
+
 void PARISCTargetInfo::getTargetDefines(const LangOptions &Opts,
                                         MacroBuilder &Builder) const {
   Builder.defineMacro("__hppa__");
@@ -71,12 +147,19 @@ void PARISCTargetInfo::getTargetDefines(const LangOptions &Opts,
     Builder.defineMacro("__hppa64__");
     Builder.defineMacro("__LP64__");
     Builder.defineMacro("_LP64");
+  }
+
+  // The architecture level follows the selected processor, as it does for
+  // GCC's -march=/-mschedule= pair, rather than the triple alone.
+  if (HasPA20) {
+    Builder.defineMacro("__hppa2_0__");
     Builder.defineMacro("__PA_RISC2_0__");
     Builder.defineMacro("_PA_RISC2_0");
   } else {
     // PA-RISC 1.1 is the baseline supported by most Linux/hppa binaries.
     Builder.defineMacro("__hppa1_1__");
     Builder.defineMacro("_HPPA_1_1");
+    Builder.defineMacro("_PA_RISC1_1");
   }
 
   // libgcc has a __sync compare-and-swap of each size.

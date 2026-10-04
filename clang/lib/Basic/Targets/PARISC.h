@@ -21,6 +21,9 @@ class LLVM_LIBRARY_VISIBILITY PARISCTargetInfo : public TargetInfo {
   static const TargetInfo::GCCRegAlias GCCRegAliases[];
   static const char *const GCCRegNames[];
 
+  std::string CPU;
+  bool HasPA20 = false;
+
 public:
   PARISCTargetInfo(const llvm::Triple &Triple, const TargetOptions &)
       : TargetInfo(Triple) {
@@ -67,6 +70,7 @@ public:
       LongDoubleWidth = LongDoubleAlign = 64;
       LongDoubleFormat = &llvm::APFloat::IEEEdouble();
     }
+
     // gcc does every atomic of up to a doubleword without libatomic: a load
     // inline, and anything that writes through libgcc's __sync routines.  It
     // aligns an _Atomic object of the size of an integer mode as that mode,
@@ -74,10 +78,27 @@ public:
     MaxAtomicInlineWidth = 64;
     MaxAtomicPromoteWidth = IsWide ? 128 : 64;
 
+    // The wide ABI only exists on PA-RISC 2.0 hardware.
+    CPU = IsWide ? "pa8000" : "generic";
+    HasPA20 = IsWide;
   }
 
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override;
+
+  bool isValidCPUName(StringRef Name) const override;
+  void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+  bool setCPU(StringRef Name) override;
+
+  bool
+  initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
+                 StringRef CPU,
+                 const std::vector<std::string> &FeaturesVec) const override;
+
+  bool handleTargetFeatures(std::vector<std::string> &Features,
+                            DiagnosticsEngine &Diags) override;
+
+  bool hasFeature(StringRef Feature) const override;
 
   ArrayRef<const char *> getGCCRegNames() const override;
 

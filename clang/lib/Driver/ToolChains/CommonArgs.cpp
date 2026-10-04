@@ -13,6 +13,7 @@
 #include "Arch/LoongArch.h"
 #include "Arch/M68k.h"
 #include "Arch/Mips.h"
+#include "Arch/PARISC.h"
 #include "Arch/PPC.h"
 #include "Arch/RISCV.h"
 #include "Arch/Sparc.h"
@@ -855,6 +856,10 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
   case llvm::Triple::sparcv9:
     return sparc::getSparcTargetCPU(D, Args, T);
 
+  case llvm::Triple::hppa:
+  case llvm::Triple::hppa64:
+    return parisc::getPARISCTargetCPU(D, Args, T);
+
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return x86::getX86TargetCPU(D, Args, T);
@@ -932,18 +937,7 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
     break;
   case llvm::Triple::hppa:
   case llvm::Triple::hppa64:
-    // -mlong-calls selects the absolute ldil/ldo/bve long-call sequence; the
-    // default (or -mno-long-calls) uses the stubbable PCREL22F b,l form that
-    // the linker/module loader can route through a %dp-switching stub (needed
-    // for loadable modules).  The Linux kernel builds vmlinux with -mlong-calls
-    // and modules without it.
-    if (Arg *A = Args.getLastArg(options::OPT_mlong_calls,
-                                 options::OPT_mno_long_calls)) {
-      if (A->getOption().matches(options::OPT_mlong_calls))
-        Features.push_back("+long-calls");
-      else
-        Features.push_back("-long-calls");
-    }
+    parisc::getPARISCTargetFeatures(D, Triple, Args, Features);
     break;
   case llvm::Triple::aarch64:
   case llvm::Triple::aarch64_32:
