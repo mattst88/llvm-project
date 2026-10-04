@@ -24,7 +24,9 @@
 using namespace llvm;
 
 PARISCRegisterInfo::PARISCRegisterInfo(bool IsWide)
-    : PARISCGenRegisterInfo(/*RA=*/PARISC::R2), IsWide(IsWide) {}
+    : PARISCGenRegisterInfo(/*RA=*/PARISC::R2, /*DwarfFlavour=*/IsWide + 2,
+                            /*EHFlavour=*/IsWide),
+      IsWide(IsWide) {}
 
 const TargetRegisterClass *
 PARISCRegisterInfo::getMinimalPhysRegClass(MCRegister Reg) const {

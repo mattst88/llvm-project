@@ -13,6 +13,7 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/MC/MCDwarf.h"
 #include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
@@ -170,7 +171,8 @@ void PARISCFrameLowering::processFunctionBeforeFrameFinalized(
 // allocated, with gcc's `stw %r2,-20(%sp)` (`std %r2,-16(%sp)` wide): the
 // Linux kernel's unwinder finds the return pointer by looking for exactly that
 // instruction in a prologue.  emitPrologue allocates the frame after it.  The
-// other registers are spilled into the frame as usual.
+// other registers are spilled into the frame as usual, marked as frame setup
+// so that emitPrologue can place their CFI after the stores.
 bool PARISCFrameLowering::spillCalleeSavedRegisters(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
     ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
@@ -178,11 +180,17 @@ bool PARISCFrameLowering::spillCalleeSavedRegisters(
   const TargetInstrInfo &TII = *STI.getInstrInfo();
   bool Wide = STI.isWide();
   for (const CalleeSavedInfo &CS : CSI) {
-    if (CS.getReg() != PARISC::R2 || CS.isSpilledToReg()) {
+    if (CS.isSpilledToReg()) {
       spillCalleeSavedRegister(MBB, MI, CS, &TII, TRI);
       continue;
     }
     int FI = CS.getFrameIdx();
+    if (CS.getReg() != PARISC::R2) {
+      TII.storeRegToStackSlot(MBB, MI, CS.getReg(), true, FI,
+                              TRI->getMinimalPhysRegClass(CS.getReg()),
+                              Register(), MachineInstr::FrameSetup);
+      continue;
+    }
     MachineFrameInfo &MFI = MF.getFrameInfo();
     MachineMemOperand *MMO = MF.getMachineMemOperand(
         MachinePointerInfo::getFixedStack(MF, FI), MachineMemOperand::MOStore,
@@ -198,6 +206,43 @@ bool PARISCFrameLowering::spillCalleeSavedRegisters(
   return true;
 }
 
+// Record each callee-saved register's location relative to the CFA.
+void PARISCFrameLowering::emitCalleeSavedCFI(MachineFunction &MF,
+                                             MachineBasicBlock &MBB,
+                                             MachineBasicBlock::iterator MBBI,
+                                             const DebugLoc &DL) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const PARISCInstrInfo &TII =
+      *MF.getSubtarget<PARISCSubtarget>().getInstrInfo();
+  const TargetRegisterInfo &TRI = *MF.getSubtarget().getRegisterInfo();
+  const auto &CSI = MFI.getCalleeSavedInfo();
+  for (const CalleeSavedInfo &CS : CSI) {
+    int64_t Offset = MFI.getObjectOffset(CS.getFrameIdx());
+    unsigned DwarfReg = TRI.getDwarfRegNum(CS.getReg(), true);
+    unsigned CFIIdx = MF.addFrameInst(
+        MCCFIInstruction::createOffset(nullptr, DwarfReg, Offset));
+    BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+        .addCFIIndex(CFIIdx);
+
+    // A DWARF floating-point register on PA-RISC is a 32-bit *half* of an FP
+    // register: %frNL is 24 + 2*N and %frNR is 25 + 2*N.  Spilling a 64-bit
+    // %frN therefore saves two DWARF registers, and GCC emits a .cfi_offset
+    // for each.  The record above names only the left half (FR64 aliases its
+    // FR32 sub-register), so describe the right half too -- otherwise an
+    // unwinder restores just the upper four bytes of the register.
+    // Only in the narrow ABI: the wide one measures a saved register's
+    // offset in doublewords, so a half at four bytes cannot be expressed and
+    // GNU as rejects it outright.  There the one record covers the register.
+    if (!MF.getSubtarget<PARISCSubtarget>().isWide() &&
+        PARISC::FPR64RegClass.contains(CS.getReg())) {
+      unsigned CFIIdxLow = MF.addFrameInst(
+          MCCFIInstruction::createOffset(nullptr, DwarfReg + 1, Offset + 4));
+      BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+          .addCFIIndex(CFIIdxLow);
+    }
+  }
+}
+
 void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
                                        MachineBasicBlock &MBB) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -209,17 +254,32 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
   uint64_t StackSize = computeFinalStackSize(MFI);
   MFI.setStackSize(StackSize);
 
-  if (StackSize == 0)
   // %r2's save addresses the incoming stack pointer; allocate after it.
   if (MBBI != MBB.end() && MBBI->getFlag(MachineInstr::FrameSetup) &&
       MBBI->mayStore() && MBBI->getOperand(0).getReg() == PARISC::R2)
     ++MBBI;
 
+  if (StackSize == 0) {
+    // Without a frame, %r2 may still be saved, in the caller's frame marker.
+    if (MF.needsFrameMoves())
+      emitCalleeSavedCFI(MF, MBB, MBBI, DL);
     return;
+  }
 
   // Grow the stack upward; use ADDIL+LDO for frames too large for LDO alone.
   emitSPAdjust(MBB, MBBI, TII, DL, (int64_t)StackSize);
+
   // Set frame pointer: R3 = incoming SP = current R30 - StackSize.
+  // Each CFI record follows the instruction that makes it true, so that the
+  // table is right at every instruction, as gcc's is.
+  // CFA = R30 + (-StackSize) = old SP.
+  if (MF.needsFrameMoves()) {
+    unsigned CFIIndex = MF.addFrameInst(
+        MCCFIInstruction::cfiDefCfaOffset(nullptr, -(int64_t)StackSize));
+    BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+        .addCFIIndex(CFIIndex);
+  }
+
   if (hasFP(MF)) {
     if (isInt<14>(-(int64_t)StackSize)) {
       BuildMI(MBB, MBBI, DL, TII.get(PARISC::LDO), PARISC::R3)
@@ -236,6 +296,27 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
     }
   }
 
+  // The callee-saved registers' records go after their stores.
+  if (MF.needsFrameMoves()) {
+    if (hasFP(MF)) {
+      // CFA = R3 + 0 (R3 = incoming SP; cfi_startproc initial CFA offset was
+      // 0).
+      unsigned DwarfFP =
+          MF.getSubtarget().getRegisterInfo()->getDwarfRegNum(PARISC::R3, true);
+      unsigned CFIIdx = MF.addFrameInst(
+          MCCFIInstruction::createDefCfaRegister(nullptr, DwarfFP));
+      BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+          .addCFIIndex(CFIIdx);
+    } else {
+      // CFA = R30 + (-StackSize) = old SP.
+      unsigned CFIIndex = MF.addFrameInst(
+          MCCFIInstruction::cfiDefCfaOffset(nullptr, -(int64_t)StackSize));
+      BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+          .addCFIIndex(CFIIndex);
+    }
+
+    emitCalleeSavedCFI(MF, MBB, MBBI, DL);
+  }
 }
 
 void PARISCFrameLowering::emitEpilogue(MachineFunction &MF,

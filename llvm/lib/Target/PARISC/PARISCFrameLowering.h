@@ -41,6 +41,9 @@ public:
   uint64_t getCallScratchSize(const MachineFrameInfo &MFI) const;
 
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
+  void emitCalleeSavedCFI(MachineFunction &MF, MachineBasicBlock &MBB,
+                          MachineBasicBlock::iterator MBBI,
+                          const DebugLoc &DL) const;
   void emitEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
 
   void processFunctionBeforeFrameFinalized(MachineFunction &MF,
