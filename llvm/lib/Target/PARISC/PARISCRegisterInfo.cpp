@@ -151,6 +151,9 @@ bool PARISCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   bool IsFPMemInstr =
       (MI.getOpcode() == PARISC::FLDWS || MI.getOpcode() == PARISC::FSTWS ||
        MI.getOpcode() == PARISC::FLDDS || MI.getOpcode() == PARISC::FSTDS);
+  // A GR64 pair's pseudo becomes two word accesses, the second four bytes on.
+  bool IsPair =
+      MI.getOpcode() == PARISC::STW_PAIR || MI.getOpcode() == PARISC::LDW_PAIR;
 
   if (!IsFPMemInstr && isInt<14>(Offset)) {
     MI.getOperand(FIOperandNum).ChangeToRegister(BaseReg, false);

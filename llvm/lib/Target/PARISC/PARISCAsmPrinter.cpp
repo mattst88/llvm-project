@@ -6,6 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/PARISCInstPrinter.h"
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "PARISC.h"
 #include "PARISCSubtarget.h"
@@ -64,6 +65,11 @@ public:
   const MCExpr *lowerConstant(const Constant *CV, const Constant *BaseCV,
                               uint64_t Offset) override;
 
+  bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                       const char *ExtraCode, raw_ostream &OS) override;
+  bool PrintAsmMemoryOperand(const MachineInstr *MI, unsigned OpNo,
+                             const char *ExtraCode, raw_ostream &OS) override;
+
 private:
   bool lowerOperand(const MachineOperand &MO, MCOperand &MCOp) const;
   void lowerMachineInstrToMCInst(const MachineInstr *MI, MCInst &OutMI) const;
@@ -95,7 +101,9 @@ bool PARISCAsmPrinter::lowerOperand(const MachineOperand &MO,
   case MachineOperand::MO_Register:
     if (MO.isImplicit())
       return false;
-    MCOp = MCOperand::createReg(MO.getReg());
+    // NoRegister maps to R0 (PA-RISC hardwired zero) for printing.
+    MCOp =
+        MCOperand::createReg(MO.getReg().isValid() ? MO.getReg() : PARISC::R0);
     return true;
   case MachineOperand::MO_Immediate:
     MCOp = MCOperand::createImm(MO.getImm());
@@ -203,6 +211,82 @@ void PARISCAsmPrinter::lowerMachineInstrToMCInst(const MachineInstr *MI,
     if (lowerOperand(MO, MCOp))
       OutMI.addOperand(MCOp);
   }
+}
+
+bool PARISCAsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                                       const char *ExtraCode, raw_ostream &OS) {
+  const MachineOperand &MO = MI->getOperand(OpNo);
+  const TargetRegisterInfo *TRI = MF->getSubtarget().getRegisterInfo();
+  if (ExtraCode && ExtraCode[0]) {
+    // The 'R' modifier selects the low (least-significant) register of a
+    // 64-bit even/odd GPR pair (GCC PA-RISC convention, used by uaccess).
+    if (ExtraCode[0] == 'R' && ExtraCode[1] == 0 && MO.isReg()) {
+      Register Reg = MO.getReg();
+      if (Register Lo = TRI->getSubReg(Reg, sub_lo))
+        Reg = Lo;
+      OS << PARISCInstPrinter::getRegisterName(Reg);
+      return false;
+    }
+    // GCC's 'I' modifier prints "i" for a constant, so that "add%I2" picks
+    // addi for an immediate operand and add for a register one.
+    if (ExtraCode[0] == 'I' && ExtraCode[1] == 0) {
+      if (MO.isImm())
+        OS << 'i';
+      return false;
+    }
+    // GCC's 'r' modifier prints %r0 for the constant 0 (an "rM" operand).
+    if (ExtraCode[0] == 'r' && ExtraCode[1] == 0) {
+      if (MO.isImm() && MO.getImm() == 0) {
+        OS << "%r0";
+        return false;
+      }
+      if (MO.isReg())
+        return PrintAsmOperand(MI, OpNo, nullptr, OS);
+      return true;
+    }
+    return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, OS);
+  }
+  switch (MO.getType()) {
+  case MachineOperand::MO_Register: {
+    Register Reg = MO.getReg();
+    // For a 64-bit pair, the bare operand prints the high (MS) register.
+    if (Register Hi = TRI->getSubReg(Reg, sub_hi))
+      Reg = Hi;
+    OS << PARISCInstPrinter::getRegisterName(Reg);
+    return false;
+  }
+  case MachineOperand::MO_Immediate:
+    OS << MO.getImm();
+    return false;
+  case MachineOperand::MO_GlobalAddress:
+    PrintSymbolOperand(MO, OS);
+    return false;
+  case MachineOperand::MO_ExternalSymbol:
+    OS << MO.getSymbolName();
+    return false;
+  case MachineOperand::MO_MachineBasicBlock:
+    MO.getMBB()->getSymbol()->print(OS, MAI);
+    return false;
+  default:
+    break;
+  }
+  return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, OS);
+}
+
+bool PARISCAsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
+                                             unsigned OpNo,
+                                             const char *ExtraCode,
+                                             raw_ostream &OS) {
+  if (ExtraCode && ExtraCode[0])
+    return true; // unsupported modifier
+  // "m" operands are lowered to (base register, displacement) by
+  // SelectInlineAsmMemoryOperand.  Print as "disp(%base)".
+  const MachineOperand &Base = MI->getOperand(OpNo);
+  const MachineOperand &Disp = MI->getOperand(OpNo + 1);
+  if (Disp.isImm())
+    OS << Disp.getImm();
+  OS << '(' << PARISCInstPrinter::getRegisterName(Base.getReg()) << ')';
+  return false;
 }
 
 void PARISCAsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {

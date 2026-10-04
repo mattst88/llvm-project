@@ -534,6 +534,17 @@ let isCodeGenOnly = 1, hasSideEffects = 1, hasNoSchedulingInfo = 1 in
 def EH_SJLJ_CLOBBER : PARISCInst<(outs), (ins), "", []> {
   let Inst = 0;
 }
+//===----------------------------------------------------------------------===//
+// Pseudo: build a 64-bit GR64 register pair from two GPRs (inline asm only).
+// Expanded to REG_SEQUENCE by EmitInstrWithCustomInserter after scheduling so
+// the scheduler has a concrete register class for the Untyped def.
+//===----------------------------------------------------------------------===//
+let isCodeGenOnly = 1 in def PAIR64 : PARISCInst<(outs GR64:$dst), (ins GPRC:$hi, GPRC:$lo), "", []> {
+  let usesCustomInserter = 1;
+  let hasNoSchedulingInfo = 1;
+  let Inst = 0;
+}
+
 // The address of a dynamic stack allocation: $sp less the outgoing-call area.
 // Expanded to an ldo (addil+ldo for a large area) once the call frames are
 // known, by PARISCFrameLowering::processFunctionBeforeFrameFinalized.
@@ -542,6 +553,7 @@ def DYNALLOC_ADDR : Pseudo<(outs GPRC:$rd), (ins GPRC:$sp), "",
 def DYNALLOC_ADDR64 : Pseudo<(outs GPRC64:$rd), (ins GPRC64:$sp), "",
     [(set GPRC64:$rd, (PARISCdynallocaddr GPRC64:$sp))]>;
 
+//===----------------------------------------------------------------------===//
 // Pseudo: load function plabel from GOT-indexed .data.rel.ro.local slot.
 // Expanded in PARISCAsmPrinter::emitInstruction to:
 //   addil LT'.LPL_N, %r19   ; R_PARISC_DLTIND21L -- GOT-relative
@@ -3251,6 +3263,7 @@ let mayLoad = 1 in
 def LDW_PAIR : PARISCInst<(outs GR64:$rd), (ins GPRC:$base, disp16:$off),
                           "", []>;
 }
+
 def : Pat<(i32 (load (addr14 GPRC:$base, simm14:$off))),
           (LDW GPRC:$base, simm14:$off)>;
 def : Pat<(i32 (load i32:$addr)),

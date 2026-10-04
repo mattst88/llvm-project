@@ -27,6 +27,18 @@ void PARISCInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                   const DebugLoc &DL, Register DestReg,
                                   Register SrcReg, bool KillSrc,
                                   bool RenamableDest, bool RenamableSrc) const {
+  // GR64 register pairs (64-bit inline asm operands) are copied one 32-bit
+  // subregister at a time; there is no single-instruction pair move.
+  if (PARISC::GR64RegClass.contains(DestReg, SrcReg)) {
+    for (unsigned SubIdx : {sub_hi, sub_lo}) {
+      Register DstSub = RI.getSubReg(DestReg, SubIdx);
+      Register SrcSub = RI.getSubReg(SrcReg, SubIdx);
+      BuildMI(MBB, MI, DL, get(PARISC::COPY_I32), DstSub)
+          .addReg(SrcSub, getKillRegState(KillSrc));
+    }
+    return;
+  }
+
   unsigned CopyOpc;
   if (PARISC::FPR32RegClass.contains(DestReg, SrcReg))
     CopyOpc = PARISC::FCPY_SGL;
@@ -45,6 +57,16 @@ void PARISCInstrInfo::storeRegToStackSlot(
   DebugLoc DL;
   if (MBBI != MBB.end())
     DL = MBBI->getDebugLoc();
+  // A GR64 pair goes through a pseudo that expandPostRAPseudo splits into two
+  // word stores: the spiller needs one instruction to track the whole pair.
+  if (PARISC::GR64RegClass.hasSubClassEq(RC)) {
+    BuildMI(MBB, MBBI, DL, get(PARISC::STW_PAIR))
+        .addReg(SrcReg, getKillRegState(isKill))
+        .addFrameIndex(FrameIndex)
+        .addImm(0)
+        .setMIFlags(Flags);
+    return;
+  }
   unsigned StOpc;
   if (PARISC::FPR64RegClass.hasSubClassEq(RC))
     StOpc = PARISC::FSTDS;
@@ -57,6 +79,34 @@ void PARISCInstrInfo::storeRegToStackSlot(
       .addFrameIndex(FrameIndex)
       .addImm(0)
       .setMIFlags(Flags);
+}
+
+bool PARISCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
+  bool IsStore = MI.getOpcode() == PARISC::STW_PAIR;
+  if (!IsStore && MI.getOpcode() != PARISC::LDW_PAIR)
+    return false;
+  MachineBasicBlock &MBB = *MI.getParent();
+  const DebugLoc &DL = MI.getDebugLoc();
+  const MachineOperand &Pair = MI.getOperand(0);
+  Register Base = MI.getOperand(1).getReg();
+  int64_t Off = MI.getOperand(2).getImm();
+  for (auto [SubIdx, Delta] : {std::pair<unsigned, int>{sub_hi, 0},
+                               std::pair<unsigned, int>{sub_lo, 4}}) {
+    Register Half = RI.getSubReg(Pair.getReg(), SubIdx);
+    if (IsStore)
+      BuildMI(MBB, MI, DL, get(PARISC::STW))
+          .addReg(Half, getKillRegState(Pair.isKill()))
+          .addReg(Base)
+          .addImm(Off + Delta)
+          .setMIFlags(MI.getFlags());
+    else
+      BuildMI(MBB, MI, DL, get(PARISC::LDW), Half)
+          .addReg(Base)
+          .addImm(Off + Delta)
+          .setMIFlags(MI.getFlags());
+  }
+  MI.eraseFromParent();
+  return true;
 }
 
 static bool isCOMB(unsigned Opc) {
@@ -168,6 +218,13 @@ void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   DebugLoc DL;
   if (MBBI != MBB.end())
     DL = MBBI->getDebugLoc();
+  if (PARISC::GR64RegClass.hasSubClassEq(RC)) {
+    BuildMI(MBB, MBBI, DL, get(PARISC::LDW_PAIR), DestReg)
+        .addFrameIndex(FrameIndex)
+        .addImm(0)
+        .setMIFlags(Flags);
+    return;
+  }
   unsigned LdOpc;
   if (PARISC::FPR64RegClass.hasSubClassEq(RC))
     LdOpc = PARISC::FLDDS;

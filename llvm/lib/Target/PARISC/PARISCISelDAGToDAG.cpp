@@ -34,6 +34,10 @@ public:
 
   void Select(SDNode *Node) override;
 
+  bool SelectInlineAsmMemoryOperand(const SDValue &Op,
+                                    InlineAsm::ConstraintCode ConstraintID,
+                                    std::vector<SDValue> &OutOps) override;
+
   /// An address that is a base plus a constant that fits a Bits-bit signed
   /// displacement, and is a multiple of Align: split it for a load or store.
   /// An or of bits the base has clear is such an add too.  With FI, a frame
@@ -135,6 +139,22 @@ public:
 } // end anonymous namespace
 
 char PARISCDAGToDAGISelLegacy::ID = 0;
+
+bool PARISCDAGToDAGISel::SelectInlineAsmMemoryOperand(
+    const SDValue &Op, InlineAsm::ConstraintCode ConstraintID,
+    std::vector<SDValue> &OutOps) {
+  // Accept a plain "m" memory operand as base register + zero displacement.
+  // The address is materialized into a register; PrintAsmMemoryOperand emits
+  // it as "0(%rN)".
+  switch (ConstraintID) {
+  case InlineAsm::ConstraintCode::m:
+    OutOps.push_back(Op);
+    OutOps.push_back(CurDAG->getTargetConstant(0, SDLoc(Op), MVT::i32));
+    return false;
+  default:
+    return true;
+  }
+}
 
 // Map an ISD FP condition code to the PARISC FCMP instruction opcodes for
 // single (f32) and double (f64) precision.

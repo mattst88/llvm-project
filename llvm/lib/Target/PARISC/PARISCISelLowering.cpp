@@ -43,6 +43,32 @@ using namespace llvm;
 // in an FP register, both so that a later integer argument lands in the right
 // general register and so that a variadic argument starts past all the named
 // ones.
+MCRegister PARISC::getVarArgFPShadowReg(MCRegister GPR, bool IsWide) {
+  if (IsWide) {
+    // One doubleword slot per argument register, %r26 down to %r19.
+    static const MCPhysReg GPRs[] = {PARISC::R26, PARISC::R25, PARISC::R24,
+                                     PARISC::R23, PARISC::R22, PARISC::R21,
+                                     PARISC::R20, PARISC::R19};
+    static const MCPhysReg FPRs[] = {PARISC::FR4, PARISC::FR5,  PARISC::FR6,
+                                     PARISC::FR7, PARISC::FR8,  PARISC::FR9,
+                                     PARISC::FR10, PARISC::FR11};
+    for (unsigned I = 0; I != std::size(GPRs); ++I)
+      if (GPRs[I] == GPR)
+        return FPRs[I];
+    llvm_unreachable("not a wide argument register");
+  }
+  switch (GPR) {
+  case PARISC::R26:
+  case PARISC::R25:
+    return PARISC::FR5;
+  case PARISC::R24:
+  case PARISC::R23:
+    return PARISC::FR7;
+  default:
+    llvm_unreachable("not a narrow argument register");
+  }
+}
+
 static bool CC_PARISC_Assign_f32(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
                                  CCValAssign::LocInfo &LocInfo,
                                  ISD::ArgFlagsTy &ArgFlags, CCState &State) {
@@ -714,6 +740,21 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   unsigned Opc = MI.getOpcode();
 
   // -----------------------------------------------------------------------
+  // PAIR64: assemble a GR64 register pair (sub_hi = MS word, sub_lo = LS word)
+  // from two GPRs.  Emitted for 64-bit inline asm "r" operands.
+  // -----------------------------------------------------------------------
+  if (Opc == PARISC::PAIR64) {
+    Register Dest = MI.getOperand(0).getReg();
+    BuildMI(*BB, MI, DL, TII.get(TargetOpcode::REG_SEQUENCE), Dest)
+        .add(MI.getOperand(1))
+        .addImm(sub_hi)
+        .add(MI.getOperand(2))
+        .addImm(sub_lo);
+    MI.eraseFromParent();
+    return BB;
+  }
+
+  // -----------------------------------------------------------------------
   // PARISC_FSEL32/64: FP select -- compare two FP values, pick one of two
   // FP results.
   //
@@ -987,6 +1028,169 @@ SDValue PARISCTargetLowering::LowerGlobalTLSAddress(SDValue Op,
   SDValue SymLo =
       DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0, PARISCMO::MO_TLS_LDO_LO);
   return DAG.getNode(PARISCISD::TLS_LDO, DL, MVT::i32, Base, SymHi, SymLo);
+}
+
+Register
+PARISCTargetLowering::getRegisterByName(const char *RegName, LLT VT,
+                                        const MachineFunction &MF) const {
+  using namespace PARISC;
+  return StringSwitch<Register>(RegName)
+      .Case("r0", R0)
+      .Case("r1", R1)
+      .Case("r2", R2)
+      .Case("r3", R3)
+      .Case("r4", R4)
+      .Case("r5", R5)
+      .Case("r6", R6)
+      .Case("r7", R7)
+      .Case("r8", R8)
+      .Case("r9", R9)
+      .Case("r10", R10)
+      .Case("r11", R11)
+      .Case("r12", R12)
+      .Case("r13", R13)
+      .Case("r14", R14)
+      .Case("r15", R15)
+      .Case("r16", R16)
+      .Case("r17", R17)
+      .Case("r18", R18)
+      .Case("r19", R19)
+      .Case("r20", R20)
+      .Case("r21", R21)
+      .Case("r22", R22)
+      .Case("r23", R23)
+      .Case("r24", R24)
+      .Case("r25", R25)
+      .Case("r26", R26)
+      .Case("r27", R27)
+      .Case("r28", R28)
+      .Case("r29", R29)
+      .Case("r30", R30)
+      .Case("r31", R31)
+      .Case("sp", R30)
+      .Case("rp", R2)
+      .Case("dp", R27)
+      .Default(Register());
+}
+
+// The tests are GCC's: K is zdepi_cint_p, N is ldil_cint_p and P is
+// and_mask_p.
+bool PARISC::isAsmConstraintConstant(char C, int64_t V) {
+  uint64_t U = V;
+  switch (C) {
+  case 'I':
+    return isInt<11>(V);
+  case 'J':
+    return isInt<14>(V);
+  case 'L':
+    return isInt<5>(V);
+  case 'M':
+    return V == 0;
+  case 'K': {
+    uint64_t Lsb = U & -U;
+    uint64_t T = ((U >> 4) + Lsb) & ~(Lsb - 1);
+    return (T & (T - 1)) == 0;
+  }
+  case 'N': {
+    uint64_t X = U & ((~UINT64_C(0) << 31) | 0x7ff);
+    return X == 0 || X == (~UINT64_C(0) << 31);
+  }
+  case 'O':
+    return (U & (U + 1)) == 0;
+  case 'P': {
+    uint64_t M = ~U;
+    M += M & -M;
+    return (M & (M - 1)) == 0;
+  }
+  }
+  return false;
+}
+
+void PARISCTargetLowering::LowerAsmOperandForConstraint(
+    SDValue Op, StringRef Constraint, std::vector<SDValue> &Ops,
+    SelectionDAG &DAG) const {
+  if (Constraint.size() == 1 && StringRef("IJKLMNOP").contains(Constraint[0])) {
+    if (auto *C = dyn_cast<ConstantSDNode>(Op)) {
+      int64_t V = C->getSExtValue();
+      if (PARISC::isAsmConstraintConstant(Constraint[0], V))
+        Ops.push_back(
+            DAG.getSignedTargetConstant(V, SDLoc(Op), Op.getValueType()));
+    }
+    return;
+  }
+  TargetLowering::LowerAsmOperandForConstraint(Op, Constraint, Ops, DAG);
+}
+
+std::pair<unsigned, const TargetRegisterClass *>
+PARISCTargetLowering::getRegForInlineAsmConstraint(
+    const TargetRegisterInfo *TRI, StringRef Constraint, MVT VT) const {
+  // A clobber's type is Other, which has no size.
+  bool Is32 =
+      (VT.isInteger() || VT.isFloatingPoint()) && VT.getSizeInBits() == 32;
+  if (Constraint.size() == 1) {
+    switch (Constraint[0]) {
+    case 'r':
+      // A 64-bit value bound to "r" needs an even/odd GPR pair.
+      if (VT == MVT::i64 || VT == MVT::f64)
+        return {0U, &PARISC::GR64RegClass};
+      return {0U, &PARISC::GPRCRegClass};
+    // 'f' is an FP register: a 32-bit value in the left half, as GCC puts a
+    // single-precision one, and anything else in the whole register.
+    case 'f':
+      if (Is32)
+        return {0U, &PARISC::FPR32RegClass};
+      return {0U, &PARISC::FPR64RegClass};
+    }
+  }
+  // An explicit {frN} names the whole register, which the generic lookup
+  // finds; a 32-bit value bound to it lives in the left half, where GCC puts
+  // it.  Clobbers have no type and keep the whole register.
+  if (Is32 && Constraint.starts_with_insensitive("{fr")) {
+    auto R = TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
+    if (R.second == &PARISC::FPR64RegClass)
+      return {TRI->getSubReg(R.first, FPSub), &PARISC::FPR32RegClass};
+    return R;
+  }
+  return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
+}
+
+const TargetRegisterClass *
+PARISCTargetLowering::getRepRegClassFor(MVT VT) const {
+  if (VT == MVT::Untyped)
+    return &PARISC::GR64RegClass;
+  return TargetLowering::getRepRegClassFor(VT);
+}
+
+bool PARISCTargetLowering::splitValueIntoRegisterParts(
+    SelectionDAG &DAG, const SDLoc &DL, SDValue Val, SDValue *Parts,
+    unsigned NumParts, MVT PartVT, std::optional<CallingConv::ID> CC) const {
+  // Pack an i64 value into a single Untyped GR64 register pair (sub_hi = MS
+  // word, sub_lo = LS word), for inline asm "r" on 64-bit operands.
+  if (NumParts == 1 && PartVT == MVT::Untyped &&
+      Val.getValueType() == MVT::i64) {
+    SDValue Lo = DAG.getNode(ISD::EXTRACT_ELEMENT, DL, MVT::i32, Val,
+                             DAG.getConstant(0, DL, MVT::i32));
+    SDValue Hi = DAG.getNode(ISD::EXTRACT_ELEMENT, DL, MVT::i32, Val,
+                             DAG.getConstant(1, DL, MVT::i32));
+    // Use the PAIR64 pseudo (expanded to REG_SEQUENCE post-schedule) so the
+    // scheduler knows the Untyped def belongs to GR64.
+    Parts[0] = SDValue(
+        DAG.getMachineNode(PARISC::PAIR64, DL, MVT::Untyped, Hi, Lo), 0);
+    return true;
+  }
+  return false;
+}
+
+SDValue PARISCTargetLowering::joinRegisterPartsIntoValue(
+    SelectionDAG &DAG, const SDLoc &DL, const SDValue *Parts, unsigned NumParts,
+    MVT PartVT, EVT ValueVT, std::optional<CallingConv::ID> CC) const {
+  // Unpack an Untyped GR64 register pair back into an i64 value.
+  if (NumParts == 1 && PartVT == MVT::Untyped && ValueVT == MVT::i64) {
+    SDValue Hi = DAG.getTargetExtractSubreg(sub_hi, DL, MVT::i32, Parts[0]);
+    SDValue Lo = DAG.getTargetExtractSubreg(sub_lo, DL, MVT::i32, Parts[0]);
+    return DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, Lo, Hi);
+  }
+  return SDValue();
 }
 
 Register
@@ -1611,6 +1815,10 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
 
     if (VA.isRegLoc()) {
       RegsToPass.push_back({VA.getLocReg(), Arg});
+      if (i < FPShadow.size() && FPShadow[i])
+        RegsToPass.push_back(
+            {PARISC::getVarArgFPShadowReg(VA.getLocReg(), Subtarget.isWide()),
+             FPShadow[i]});
     } else {
       assert(VA.isMemLoc());
       // PA-RISC stack args go at incoming_sp - 52 - LocMemOffset (below

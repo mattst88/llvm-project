@@ -105,9 +105,15 @@ enum NodeType : unsigned {
 };
 } // namespace PARISCISD
 
+namespace PARISC {
+// Whether GCC's PA-RISC inline-asm constant constraint C (one of "IJKLMNOP")
+// accepts V.
+bool isAsmConstraintConstant(char C, int64_t V);
 // The FP register that also carries an unnamed double passed in general
 // argument register GPR (either word of a narrow pair), as gcc passes one.
 MCRegister getVarArgFPShadowReg(MCRegister GPR, bool IsWide);
+} // namespace PARISC
+
 class PARISCTargetLowering : public TargetLowering {
 public:
   PARISCTargetLowering(const PARISCTargetMachine &TM,
@@ -189,6 +195,58 @@ private:
   SDValue LowerBITCAST(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerMUL(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantFP(SDValue Op, SelectionDAG &DAG) const;
+
+public:
+  bool mayBeEmittedAsTailCall(const CallInst *CI) const override {
+    return true;
+  }
+
+  Register getRegisterByName(const char *RegName, LLT VT,
+                             const MachineFunction &MF) const override;
+  void LowerAsmOperandForConstraint(SDValue Op, StringRef Constraint,
+                                    std::vector<SDValue> &Ops,
+                                    SelectionDAG &DAG) const override;
+  std::pair<unsigned, const TargetRegisterClass *>
+  getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
+                               StringRef Constraint, MVT VT) const override;
+
+  // GR64 pairs (used for 64-bit inline asm) carry MVT::Untyped values but are
+  // never added as a legal register class, so the base RepRegClassForVT table
+  // has no Untyped entry.  Supply it so the pre-RA scheduler's register
+  // pressure tracking does not dereference a null register class.
+  const TargetRegisterClass *getRepRegClassFor(MVT VT) const override;
+
+  // PA-RISC passes 64-bit values as register pairs with the low word in the
+  // first (lower-numbered) argument register -- "register little-endian",
+  // opposite the big-endian memory order.  The type legalizer packs libcall
+  // argument halves (e.g. for __mulodi/__muldi3) according to this hook, so
+  // force low-word-first to match the ABI expected by libgcc.
+  bool shouldSplitFunctionArgumentsAsLittleEndian(
+      const DataLayout &) const override {
+    return true;
+  }
+
+  // An i64 inline-asm "r" operand occupies a single Untyped GR64 register
+  // pair rather than two i32 registers.
+  unsigned
+  getNumRegisters(LLVMContext &Context, EVT VT,
+                  std::optional<MVT> RegisterVT = std::nullopt) const override {
+    if (VT == MVT::i64 && RegisterVT && *RegisterVT == MVT::Untyped)
+      return 1;
+    return TargetLowering::getNumRegisters(Context, VT, RegisterVT);
+  }
+
+  // Convert an i64 value to/from the Untyped GR64 pair used by inline asm
+  // "r" constraints on 64-bit operands (uaccess get/put_user of 8-byte types).
+  bool
+  splitValueIntoRegisterParts(SelectionDAG &DAG, const SDLoc &DL, SDValue Val,
+                              SDValue *Parts, unsigned NumParts, MVT PartVT,
+                              std::optional<CallingConv::ID> CC) const override;
+  SDValue
+  joinRegisterPartsIntoValue(SelectionDAG &DAG, const SDLoc &DL,
+                             const SDValue *Parts, unsigned NumParts,
+                             MVT PartVT, EVT ValueVT,
+                             std::optional<CallingConv::ID> CC) const override;
 
   // Dwarf EH: the exception pointer and selector arrive in %r20 and %r21.
   Register getExceptionPointerRegister(ExceptionHandling,
