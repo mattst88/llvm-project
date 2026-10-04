@@ -13,6 +13,7 @@
 #include "llvm/BinaryFormat/PARISC.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAssembler.h"
+#include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCSubtargetInfo.h"
@@ -22,46 +23,6 @@
 #include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
-
-// PA-RISC sign-unextended immediate encoding (sign bit at bit 0).
-static uint32_t low_sign_unext(int32_t n, unsigned len) {
-  uint32_t sign = ((uint32_t)n >> (len - 1)) & 1;
-  uint32_t rest = (uint32_t)n & ((1u << (len - 1)) - 1);
-  return (rest << 1) | sign;
-}
-
-// Scramble 21-bit immediate for LDIL/ADDIL.
-static uint32_t assemble_21(uint32_t x) {
-  uint32_t r = (x & 0x100000) >> 20;
-  r |= (x & 0x0ffe00) >> 8;
-  r |= (x & 0x000180) << 7;
-  r |= (x & 0x00007c) << 14;
-  r |= (x & 0x000003) << 12;
-  return r;
-}
-
-// Scramble 17-bit word-unit displacement for BL/B.
-static uint32_t assemble_17(int32_t w) {
-  uint32_t W = (uint32_t)w & 0x1ffff;
-  return ((W & 0x3ff) << 3) | ((W >> 10 & 0x1f) << 16) | ((W >> 15 & 1) << 2) |
-         ((W >> 16) & 1);
-}
-
-// Scramble 22-bit word-unit displacement for B,L (binutils re_assemble_22).
-static uint32_t assemble_22(int32_t w) {
-  uint32_t W = (uint32_t)w & 0x3fffff;
-  return ((W & 0x200000) >> 21)   // w   -> bit 0
-         | ((W & 0x1f0000) << 5)  // w3  -> bits 25:21
-         | ((W & 0x00f800) << 5)  // w1  -> bits 20:16
-         | ((W & 0x000400) >> 8)  // w2  -> bit 2
-         | ((W & 0x0003ff) << 3); // w   -> bits 12:3
-}
-
-// Scramble 12-bit word-unit displacement for COMB.
-static uint32_t assemble_12(int32_t w) {
-  uint32_t W = (uint32_t)w & 0xfff;
-  return ((W & 0x3ff) << 3) | ((W >> 10 & 1) << 2) | ((W >> 11) & 1);
-}
 
 namespace {
 
@@ -91,23 +52,30 @@ public:
 
 bool PARISCAsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
                                     const MCSubtargetInfo *) const {
-  if (Count % 4)
-    return false;
+  // A sub-instruction remainder (alignment after non-4-aligned data) is
+  // zero-filled; the instruction-aligned part gets canonical NOPs.
+  uint64_t Rem = Count % 4;
+  for (uint64_t i = 0; i < Rem; ++i)
+    OS.write('\0');
   // or %r0,%r0,%r0 -- canonical NOP
-  for (uint64_t i = 0; i < Count; i += 4)
+  for (uint64_t i = Rem; i < Count; i += 4)
     OS.write("\x08\x00\x02\x40", 4);
   return true;
 }
 
 // .reloc takes the ELF relocation names, as GNU as does.  The BFD names are
 // not taken: GNU as indexes its howto table with the BFD code, so what it
-// writes for them is unrelated (R_PARISC_DIR21L for BFD_RELOC_32).
+// writes for them is unrelated (R_PARISC_DIR21L for BFD_RELOC_32).  The one
+// exception is BFD_RELOC_NONE, which the ELF streamer itself uses for the
+// relocations of .cg_profile.  It is R_PARISC_NONE here, as it is for the
+// other targets; GNU as writes R_PARISC_PCREL22F for it.
 std::optional<MCFixupKind>
 PARISCAsmBackend::getFixupKind(StringRef Name) const {
   unsigned Type = llvm::StringSwitch<unsigned>(Name)
 #define ELF_RELOC(X, Y) .Case(#X, Y)
 #include "llvm/BinaryFormat/ELFRelocs/PARISC.def"
 #undef ELF_RELOC
+                      .Case("BFD_RELOC_NONE", ELF::R_PARISC_NONE)
                       .Default(-1u);
   if (Type == -1u)
     return std::nullopt;
@@ -126,6 +94,13 @@ MCFixupKindInfo PARISCAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
       {"FIXUP_PARISC_PCREL12F", 0, 32, 0},
       {"FIXUP_PARISC_PCREL17F", 0, 32, 0},
       {"FIXUP_PARISC_PCREL22F", 0, 32, 0},
+      {"FIXUP_PARISC_TPREL21L", 11, 21, 0},
+      {"FIXUP_PARISC_TPREL14R", 18, 14, 0},
+      {"FIXUP_PARISC_PLABEL21L", 11, 21, 0},
+      {"FIXUP_PARISC_PLABEL14R", 18, 14, 0},
+      {"FIXUP_PARISC_DLTIND21L", 11, 21, 0},
+      {"FIXUP_PARISC_DLTIND14R", 18, 14, 0},
+      {"FIXUP_PARISC_DIR17R", 0, 32, 0},
       {"FIXUP_PARISC_LTOFF_TP21L", 11, 21, 0},
       {"FIXUP_PARISC_LTOFF_TP14R", 18, 14, 0},
       {"FIXUP_PARISC_TLS_GD21L", 11, 21, 0},
@@ -147,6 +122,41 @@ MCFixupKindInfo PARISCAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   return Infos[Kind - FirstTargetFixupKind];
 }
 
+// Put V in a 14-bit displacement in the format GNU as picks from the major
+// opcode (bfd_hppa_insn2fmt).  PA 2.0's doubleword loads and stores fix the
+// low three bits of the field and its long FP word ones the low two; those
+// are kept, and V must leave them clear.  In the wide ABI the loads, the
+// stores and ldo take sixteen bits, in re_assemble_16's order.  Whole is
+// false for an R part, which always fits.
+static uint32_t applyDisp14(MCContext &Ctx, const MCFixup &Fixup, bool IsWide,
+                            uint32_t Instr, int64_t V, bool Whole) {
+  unsigned Op = Instr >> 26;
+  uint32_t Fixed = (Op == 0x14 || Op == 0x1c) ? 0xe
+                   : (Op == 0x16 || Op == 0x17 || Op == 0x1e || Op == 0x1f)
+                       ? 0x6
+                       : 0;
+  bool Wide = IsWide &&
+              (Op == 0x0d || ((Op & 0x30) == 0x10 && Op != 0x15 && Op != 0x1d));
+  unsigned Bits = Wide ? 16 : 14;
+  if (Whole && !isIntN(Bits, V))
+    Ctx.reportError(Fixup.getLoc(), "displacement out of range [" +
+                                        Twine(minIntN(Bits)) + ", " +
+                                        Twine(maxIntN(Bits)) + "]");
+  else if (V & (Fixed >> 1 | Fixed >> 2))
+    Ctx.reportError(Fixup.getLoc(), "displacement must be a multiple of " +
+                                        Twine((Fixed >> 1) + 1));
+  uint32_t Field;
+  if (Wide) {
+    uint32_t T = ((uint32_t)V << 1) & 0xffff;
+    uint32_t S = (uint32_t)V & 0x8000;
+    Field = (T ^ S ^ (S >> 1)) | (S >> 15);
+  } else {
+    Field = PARISC::lowSignUnext((int32_t)V, 14);
+  }
+  uint32_t Mask = (Wide ? 0xffff : 0x3fff) & ~Fixed;
+  return (Instr & ~Mask) | (Field & Mask);
+}
+
 // The width of a PC-relative branch fixup's word displacement, or 0.
 static unsigned branchDispBits(MCFixupKind Kind) {
   switch ((unsigned)Kind) {
@@ -165,16 +175,52 @@ void PARISCAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                   const MCValue &Target, uint8_t *Data,
                                   uint64_t Value, bool IsResolved) {
   if (!IsResolved) {
+    // A 32-bit PC-relative data reference (e.g. ".long target - .", used by
+    // .altinstructions, __ex_table and .eh_frame) becomes R_PARISC_PCREL32.
+    // The PA-RISC GNU linker resolves that relocation with an 8-byte PC bias
+    // (it subtracts 8 from symbol + addend - P).  GNU as compensates by adding
+    // 8 to the stored addend; do the same so the relocated value lands on the
+    // intended location instead of two instructions early.  This applies only
+    // to the data fixup -- branch fixups carry the bias in their own encoding.
+    if (Fixup.getKind() == FK_Data_4 &&
+        (Fixup.isPCRel() || Target.getSubSym())) {
+      MCValue Biased = Target;
+      Biased.setConstant(Target.getConstant() + 8);
+      Asm->getWriter().recordRelocation(F, Fixup, Biased, Value);
+      return;
+    }
     Asm->getWriter().recordRelocation(F, Fixup, Target, Value);
     return;
   }
 
-  // Handle data-only fixups (e.g. DWARF .eh_frame size fields) directly.
+  // A branch to a symbol in the same section resolves here, but its
+  // displacement field may be too narrow for the distance.  Truncating it
+  // sends the branch somewhere else entirely; keep the relocation instead, as
+  // GNU as does, so the linker can reach the target through a stub.
+  if (unsigned Bits = branchDispBits(Fixup.getKind())) {
+    int64_t WordDisp = ((int64_t)Value - 8) / 4;
+    if (!isIntN(Bits, WordDisp)) {
+      if (!Target.getAddSym()) {
+        getContext().reportError(Fixup.getLoc(), "branch target out of range");
+        return;
+      }
+      Asm->getWriter().recordRelocation(F, Fixup, Target, Value);
+      return;
+    }
+  }
+
+  // Handle data-only fixups (e.g. DWARF .eh_frame size fields, and the
+  // doubleword data the wide ABI's tables are built from) directly.
   if (Fixup.getKind() == FK_Data_4) {
     Data[0] = (Value >> 24) & 0xff;
     Data[1] = (Value >> 16) & 0xff;
     Data[2] = (Value >> 8) & 0xff;
     Data[3] = Value & 0xff;
+    return;
+  }
+  if (Fixup.getKind() == FK_Data_8) {
+    for (unsigned I = 0; I != 8; ++I)
+      Data[I] = (Value >> (56 - 8 * I)) & 0xff;
     return;
   }
 
@@ -185,7 +231,12 @@ void PARISCAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
 
   switch ((unsigned)Fixup.getKind()) {
   default:
-    llvm_unreachable("Unexpected fixup kind in applyFixup");
+    // Reaching here means an expression the assembler accepted needs a fixup
+    // that nothing knows how to apply.  Say so rather than abort: ordinary
+    // source can get here.
+    getContext().reportError(Fixup.getLoc(),
+                             "unsupported relocation on this expression");
+    return;
 
   case PARISC::FIXUP_PARISC_DIR21L: {
     // The pair splits at bit 11: L takes what is above it and R the eleven
@@ -196,12 +247,15 @@ void PARISCAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
     Instr |= PARISC::assemble21(Val21 & 0x1fffff);
     break;
   }
-  case PARISC::FIXUP_PARISC_DIR14R: {
-    // R%sym = the eleven bits below the split; the field is fourteen bits
-    // wide, so this always lands positive.
-    Instr |= PARISC::lowSignUnext(Value & 0x7ff, 14);
+  case PARISC::FIXUP_PARISC_DIR14R:
+    // R%sym = the eleven bits below the split.
+    Instr = applyDisp14(getContext(), Fixup, IsWide, Instr, Value & 0x7ff,
+                        /*Whole=*/false);
     break;
-  }
+  case PARISC::FIXUP_PARISC_DIR14F:
+    Instr = applyDisp14(getContext(), Fixup, IsWide, Instr, (int64_t)Value,
+                        /*Whole=*/true);
+    break;
   case PARISC::FIXUP_PARISC_PCREL17F: {
     // Value = target - PC (LLVM PC-relative).
     // PA-RISC branch target = PC + 8 + disp*4, so disp = (Value - 8) / 4.
@@ -218,6 +272,39 @@ void PARISCAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
   case PARISC::FIXUP_PARISC_PCREL12F: {
     int32_t WordDisp = ((int64_t)Value - 8) / 4;
     Instr |= PARISC::assemble12(WordDisp);
+    break;
+  }
+  case PARISC::FIXUP_PARISC_TPREL21L: {
+    uint32_t Val21 = (uint32_t)((int64_t)Value >> 11);
+    Instr |= PARISC::assemble21(Val21 & 0x1fffff);
+    break;
+  }
+  case PARISC::FIXUP_PARISC_TPREL14R: {
+    Instr |= PARISC::lowSignUnext(Value & 0x7ff, 14);
+    break;
+  }
+  case PARISC::FIXUP_PARISC_PLABEL21L: {
+    uint32_t Val21 = (uint32_t)((int64_t)Value >> 11);
+    Instr |= PARISC::assemble21(Val21 & 0x1fffff);
+    break;
+  }
+  case PARISC::FIXUP_PARISC_PLABEL14R: {
+    Instr |= PARISC::lowSignUnext(Value & 0x7ff, 14);
+    break;
+  }
+  case PARISC::FIXUP_PARISC_DLTIND21L: {
+    uint32_t Val21 = (uint32_t)((int64_t)Value >> 11);
+    Instr |= PARISC::assemble21(Val21 & 0x1fffff);
+    break;
+  }
+  case PARISC::FIXUP_PARISC_DLTIND14R: {
+    Instr |= PARISC::lowSignUnext(Value & 0x7ff, 14);
+    break;
+  }
+  case PARISC::FIXUP_PARISC_DIR17R: {
+    // R%sym for BE: low 17 bits of the absolute address as a word-unit branch
+    // displacement (the L% part is preloaded into the base register).
+    Instr |= PARISC::assemble17((int32_t)((Value & 0x3ffff) >> 2));
     break;
   }
   }

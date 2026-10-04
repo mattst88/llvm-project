@@ -16,6 +16,8 @@ class Triple;
 class MCTargetOptions;
 
 class MCSpecifierExpr;
+class MCStreamer;
+class MCSymbol;
 class raw_ostream;
 
 class PARISCMCAsmInfo : public MCAsmInfoELF {

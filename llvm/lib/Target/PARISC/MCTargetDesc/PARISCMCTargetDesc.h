@@ -13,6 +13,7 @@
 #ifndef LLVM_LIB_TARGET_PARISC_MCTARGETDESC_PARISCMCTARGETDESC_H
 #define LLVM_LIB_TARGET_PARISC_MCTARGETDESC_PARISCMCTARGETDESC_H
 
+#include "llvm/MC/MCInstrDesc.h"
 #include "llvm/Support/DataTypes.h"
 #include <memory>
 
@@ -38,6 +39,22 @@ MCCodeEmitter *createPARISCMCCodeEmitter(const MCInstrInfo &MCII,
 
 std::unique_ptr<MCObjectTargetWriter> createPARISCELFObjectWriter(uint8_t OSABI,
                                                                   bool Is64Bit);
+
+namespace PARISCOp {
+// The immediate operands whose range the assembler checks.
+enum OperandType : unsigned {
+  OPERAND_SIMM5 = MCOI::OPERAND_FIRST_TARGET,
+  OPERAND_SIMM11,
+  OPERAND_SIMM14,
+  OPERAND_LEN32,     // extract/deposit length, 1..32
+  OPERAND_POS32,     // extract/deposit position, 0..31
+  OPERAND_LEN64,     // doubleword length, 1..64
+  OPERAND_POS64,     // doubleword position, 0..63
+  OPERAND_SIMM14_D8, // doubleword displacement, a multiple of 8
+  OPERAND_SPACE2,    // a two-bit space field, %sr0-%sr3
+  OPERAND_CACHE_SP,  // three bits, or two on the data side
+};
+} // end namespace PARISCOp
 
 } // end namespace llvm
 

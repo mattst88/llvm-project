@@ -8,12 +8,65 @@
 
 include "PARISCInstrFormats.td"
 
+def simm5 : Operand<i32>, ImmLeaf<i32, [{return isInt<5>(Imm);}]> {
+  let OperandType = "OPERAND_SIMM5";
+  let OperandNamespace = "PARISCOp";
+}
+def simm14 : Operand<i32>, ImmLeaf<i32, [{return isInt<14>(Imm);}]> {
+  let OperandType = "OPERAND_SIMM14";
+  let OperandNamespace = "PARISCOp";
+  // 14-bit low-sign-unextended displacement; an expression relocates as
+  // R_PARISC_DIR14R (or TPREL14R).
+  let EncoderMethod = "getDisp14OpValue";
+  let DecoderMethod = "decodeSimm14";
+}
+// The same displacement seen from wide mode, where the value it is added to is
+// a 64-bit register, so the pattern has to match an i64 immediate.
+def simm14_64 : Operand<i64>, ImmLeaf<i64, [{return isInt<14>(Imm);}]> {
+  let OperandType = "OPERAND_SIMM14";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp14OpValue";
+  let DecoderMethod = "decodeSimm14";
+}
+// The same field as seen by ldd and std.  A doubleword access spends the low
+// three bits of the displacement field on something else, so it can only reach
+// a multiple of eight -- GNU as says "field not properly aligned [8]" for the
+// rest -- and folding an offset into one has to check.
+def simm14_64_d : Operand<i64>,
+                  ImmLeaf<i64, [{return isInt<14>(Imm) && (Imm % 8) == 0;}]> {
+  let OperandType = "OPERAND_SIMM14_D8";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp14OpValue";
+  let DecoderMethod = "decodeSimm14";
+}
+// The same, for the base-modifying forms, whose base is a word in narrow mode.
+def simm14_d : Operand<i32> {
+  let OperandType = "OPERAND_SIMM14_D8";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp14OpValue";
+  let DecoderMethod = "decodeSimm14";
+}
 def simm21 : Operand<i32>, ImmLeaf<i32, [{return isInt<21>(Imm);}]> {
   let OperandType = "OPERAND_IMMEDIATE";
   // 21-bit assemble_21-scrambled immediate; an expression relocates as
   // R_PARISC_DIR21L (or TPREL21L / DLTIND21L).  Used by ldil/addil.
   let EncoderMethod = "getAssemble21OpValue";
   let DecoderMethod = "decodeAssemble21";
+}
+// 11-bit low-sign-unextended immediate at Inst[10:0] (addi / addi,cond /
+// subi,cond / cmpiclr).  Immediate-only (no relocation form).
+def imm11 : Operand<i32> {
+  let OperandType = "OPERAND_SIMM11";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getImm11OpValue";
+  let DecoderMethod = "decodeSimm11";
+}
+// 5-bit low-sign-unextended immediate at Inst[20:16] (movib source).
+def imm5 : Operand<i32> {
+  let OperandType = "OPERAND_SIMM5";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getImm5OpValue";
+  let DecoderMethod = "decodeSimm5";
 }
 // Space-register selector at Inst[15:13]: the 3-bit space number is stored
 // rotated as ((sr&3)<<1)|(sr>>2) (mtsp/mfsp).
@@ -31,6 +84,42 @@ def spacereg : Operand<i32> {
   let PrintMethod = "printSpaceReg";
 }
 
+// Space selector that maps "no space" (-1) to sr0 (TLB / cache / lci).  The
+// field is three bits on the instruction side and two on the data side (bit
+// 12 set), where bit 13 belongs to the sub-opcode.
+def spacesel0 : Operand<i32> {
+  let OperandType = "OPERAND_CACHE_SP";
+  let OperandNamespace = "PARISCOp";
+  let PrintMethod = "printSpaceSel";
+  let EncoderMethod = "getSpaceSelOrZeroOpValue";
+  // The field holds the space number scrambled, the same way the three-bit
+  // selector above does, so it comes back out the same way; zero is the form
+  // written without one.
+  let DecoderMethod = "decodeSpaceSelOrNone";
+}
+// 2-bit space selector (sr & 3) at Inst[15:14], for the loads and stores and
+// the probe forms.
+def spacesel2 : Operand<i32> {
+  let OperandType = "OPERAND_SPACE2";
+  let OperandNamespace = "PARISCOp";
+  let PrintMethod = "printSpaceSel";
+  let EncoderMethod = "getSpaceSel2OrZeroOpValue";
+  let DecoderMethod = "decodeSpaceSel2OrNone";
+}
+// Word extract/deposit length field, encoded as (32 - len) at Inst[4:0].
+def deplen : Operand<i32> {
+  let OperandType = "OPERAND_LEN32";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDepLenOpValue";
+  let DecoderMethod = "decodeDepLen";
+}
+// Deposit bit position, encoded as (31 - p) at Inst[9:5].
+def deppos : Operand<i32> {
+  let OperandType = "OPERAND_POS32";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDepPosOpValue";
+  let DecoderMethod = "decodeDepPos";
+}
 // Deposit merge/zero-fill flag: Inst[10] holds NOT z (0 for the ,z zero-fill
 // form, 1 for the plain merge form).
 def depnotz : Operand<i32> {
@@ -38,6 +127,32 @@ def depnotz : Operand<i32> {
   let EncoderMethod = "getDepNotZeroOpValue";
   let DecoderMethod = "decodeDepNotZero";
   let PrintMethod = "printDepZ";
+}
+// Extract bit position, stored as written: the word forms take 0..31 and the
+// doubleword forms 0..63.
+def xpos : Operand<i32> {
+  let OperandType = "OPERAND_POS32";
+  let OperandNamespace = "PARISCOp";
+}
+def xdpos : Operand<i32> {
+  let OperandType = "OPERAND_POS64";
+  let OperandNamespace = "PARISCOp";
+}
+
+// 64-bit deposit/extract length: (64 - len) with bit 5 inverted (see the
+// encoder); the .td scatters it to Inst[12] and Inst[4:0].
+def dclen : Operand<i32> {
+  let OperandType = "OPERAND_LEN64";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDep64LenOpValue";
+  let DecoderMethod = "decodeDep64Len";
+}
+// 64-bit deposit position: 63 - p, scattered by the .td bit bindings.
+def dcpos : Operand<i32> {
+  let OperandType = "OPERAND_POS64";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDep63PosOpValue";
+  let DecoderMethod = "decodeDep63Pos";
 }
 // Compare-condition completer already shifted into place at Inst[15:12] by the
 // parser ((field<<13)|(f<<12)); the encoder un-shifts it back into the field.
@@ -229,6 +344,7 @@ let isCodeGenOnly = 1, isReturn = 1, isBarrier = 1, isTerminator = 1,
 def RET64_NODE : PARISCInst<(outs), (ins), "bve\t(%r2)", []> {
   let Inst = 0xe840d000;
 }
+
 // bv %r0(%r2) -- return with delay slot executed (N=0).  The filler turns RET
 // into it when it has an instruction for the slot.
 def RET_NODE : PARISCInst<(outs), (ins), "bv\t%r0(%r2)", []> {
@@ -238,6 +354,10 @@ def RET_NODE : PARISCInst<(outs), (ins), "bv\t%r0(%r2)", []> {
   let Uses = [R2];
   let Inst = 0xe840c000;
 }
+
+
+
+
 
 // bv,n %r0($target) -- opcode 0x3a, base $target[25:21], sub-op 0xc000, nullify.
 def BV : PARISCInst<(outs), (ins GPRC:$target),
@@ -274,6 +394,8 @@ def BV0 : PARISCInst<(outs), (ins GPRC:$target), "bv\t%r0($target)", []> {
   let isBarrier = 1;
   let Inst{20-16} = 0; let Inst{11-2} = 0; let Inst{0} = 0;
 }
+
+
 // The word divides and remainders select to these, and the custom inserter
 // moves the operands into place around a BL_MILLI_DIV(_W, _LONG).
 class MilliDiv<SDNode op> : PARISCInst<(outs GPRC:$dst), (ins GPRC:$a, GPRC:$b),
@@ -325,6 +447,7 @@ class BVEbase<bit nul, string sfx>
 }
 def BVE   : BVEbase<0, "">;
 def BVE_N : BVEbase<1, ",n">;
+
 // bve,l ($base),%r2 -- Branch Vectored External and Link.  Indirect call to the
 // 64-bit code address in $base, return address in %r2.  Used by wide-mode long
 // indirect calls (through a function descriptor).
@@ -358,6 +481,10 @@ class BLR0base<bit nul, string sfx>
   let isBarrier = 1;
   let Inst{1} = nul; let Inst{0} = 0;
 }
+
+
+
+
 // Register/register arithmetic-logical, opcode 0x02.  ext is the 6-bit
 // sub-opcode in [11:6]; the condition [15:13] and f [12] fields are 0 for the
 // plain forms.  The two sources sit in the b-field [25:21] and r-field [20:16].
@@ -644,6 +771,7 @@ def ALU_CC : PARISCInst<(outs GPRC:$rd),
   let Inst{5}     = cond{4};
   let Inst{4-0}   = rd;
 }
+
 // add that sets the carry bit -- used as the low-word of i64 additions.
 let Defs = [CARRY] in
 let isCodeGenOnly = 1 in def ADDCC : ALUrrC<"add", addc, 0x18>;
@@ -675,6 +803,17 @@ def LDIL : PARISCInst<(outs GPRC:$rd), (ins simm21:$imm),
 // full 64-bit register), but GPRC64 results.  isCodeGenOnly: bit-identical to
 // LDO/LDIL, so they must not enter the disassembler/asm-matcher tables.
 let isCodeGenOnly = 1 in {
+def LDO64 : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$rb, simm14_64:$imm),
+    "ldo\t$imm($rb), $rd", []> {
+  bits<5>  rd;
+  bits<5>  rb;
+  bits<14> imm;
+  let Inst{31-26} = 0b001101;   // 0x0d
+  let Inst{25-21} = rb;
+  let Inst{20-16} = rd;
+  let Inst{15-14} = 0;
+  let Inst{13-0}  = imm;
+}
 def LDIL64 : PARISCInst<(outs GPRC64:$rd), (ins simm21:$imm),
     "ldil\t$imm, $rd", []> {
   let hasSideEffects = 0;
@@ -717,6 +856,7 @@ def MFIA : PARISCInst<(outs GPRC:$rd), (ins), "mfia\t$rd", []> {
   let Inst{12-5}  = 0xa5;
   let Inst{4-0}   = rd;
 }
+
 def MFCTL : PARISCInst<(outs GPRC:$rd), (ins i32imm:$ct),
     "mfctl\t%cr$ct,$rd", []> {
   bits<5> rd;
@@ -738,6 +878,95 @@ def MFCTL_W : PARISCInst<(outs GPRC:$rd), (ins i32imm:$ct),
   let Inst{4-0}   = rd;
   let Inst{20-15} = 0; let Inst{13-12} = 0;
 }
+
+
+// fdc d(sr,b) -- PA2.0's displacement form of fdc: bit 13 set, the 5-bit
+// displacement where the index goes, and a 2-bit space field.  The parser
+// picks it for a number from .level 2.0 on, as GNU as does; below that the
+// number is the index register.  It is decoded by hand with the rest of
+// opcode one.
+let isCodeGenOnly = 1 in def FDC_DISP : PARISCInst<(outs),
+    (ins imm5:$d, spacesel2:$s, GPRC:$b), "fdc\t$d($s$b)", []> {
+  bits<5> d; bits<2> s; bits<5> b;
+  let Inst{31-26} = 0b000001;
+  let Inst{25-21} = b;
+  let Inst{20-16} = d;
+  let Inst{15-14} = s;
+  let Inst{13-6}  = 0b11001010;
+  let Inst{5-0}   = 0;
+}
+// Short/absolute stores (stbs/sths/stws/stwas [,ma/,mb]) -- opcode 0x03.
+// The parser packs the size/absolute/modify/pre bits into $ext; the emitter
+// adds base[25:21], source[20:16], space[15:14] and the 5-bit displacement.
+let isCodeGenOnly = 1 in def STORE_SHORT : PARISCInst<(outs),
+    (ins GPRC:$r, spacesel2:$s, GPRC:$b, imm5:$off, shortmemop:$ext),
+    "$ext\t$r, $off($s$b)", []> {
+  bits<5> r; bits<2> s; bits<5> b; bits<5> off; bits<14> ext;
+  let Inst{31-26} = 0b000011;
+  let Inst{25-21} = b;
+  let Inst{20-16} = r;
+  let Inst{15-14} = s;
+  let Inst{13-5}  = ext{13-5};
+  let Inst{4-0}   = off;
+}
+
+// Short-displacement loads with a space register (ldw/ldh/ldb off(sr,b)) --
+// opcode 0x03, bit12=1.  $ext carries ext4<<6 (ldb 0, ldh 1, ldw 2).
+let isCodeGenOnly = 1 in def LOAD_SHORT : PARISCInst<(outs GPRC:$t),
+    (ins spacesel2:$s, GPRC:$b, imm5:$off, shortmemop:$ext),
+    "$ext\t$off($s$b), $t", []> {
+  bits<5> t; bits<2> s; bits<5> b; bits<5> off; bits<14> ext;
+  let Inst{31-26} = 0b000011;
+  let Inst{25-21} = b;
+  let Inst{20-16} = off;
+  let Inst{15-14} = s;
+  let Inst{13}    = ext{13};
+  let Inst{12}    = 1;
+  let Inst{11-5}  = ext{11-5};
+  let Inst{4-0}   = t;
+}
+
+// Register-indexed loads (ldwx/ldbx/ldhx/ldwax [,s/,m]) -- opcode 0x03.
+// The parser packs ext4/shift/modify into $ext; the emitter adds base[25:21],
+// index[20:16], space[15:14] and target[4:0].
+let isCodeGenOnly = 1 in def LOAD_INDEXED : PARISCInst<(outs GPRC:$t),
+    (ins GPRC:$x, spacesel2:$s, GPRC:$b, indexedloadop:$ext),
+    "$ext\t$x($s$b), $t", []> {
+  bits<5> t; bits<2> s; bits<5> b; bits<5> x; bits<14> ext;
+  let Inst{31-26} = 0b000011;
+  let Inst{25-21} = b;
+  let Inst{20-16} = x;
+  let Inst{15-14} = s;
+  let Inst{13-5}  = ext{13-5};
+  let Inst{4-0}   = t;
+}
+
+// Word load/store short base-modify (opcode 0x03, bit12, ext sub-op, modify bit5).
+let SchedRW = [WriteLoad] in
+class LoadShortM<bits<2> size, bit pre, string mnem>
+    : PARISCInst<(outs GPRC:$t), (ins GPRC:$b, imm5:$off),
+                 mnem # "\t$off($b), $t", []> {
+  bits<5> t; bits<5> b; bits<5> off;
+  let Inst{31-26} = 0b000011; let Inst{25-21} = b; let Inst{20-16} = off;
+  // Bit 8 is the high bit of the size field, zero for these; leaving it open
+  // let the store-bytes forms decode as one of these instead.
+  let Inst{13} = pre; let Inst{12} = 1; let Inst{8} = 0; let Inst{7-6} = size;
+  let Inst{5} = 1;
+  let Inst{9} = 0;
+  let Inst{4-0} = t; let mayLoad = 1;
+}
+class LoadWordShortM<bit pre, string mnem> : LoadShortM<0b10, pre, mnem>;
+let SchedRW = [WriteStore] in
+class StoreShortM<bits<2> size, bit pre, string mnem>
+    : PARISCInst<(outs), (ins GPRC:$rs, GPRC:$b, imm5:$off),
+                 mnem # "\t$rs,$off($b)", []> {
+  bits<5> rs; bits<5> b; bits<5> off;
+  let Inst{31-26} = 0b000011; let Inst{25-21} = b; let Inst{20-16} = rs;
+  let Inst{13} = pre; let Inst{12} = 1; let Inst{9} = 1; let Inst{8} = 0;
+  let Inst{7-6} = size;
+  let Inst{5} = 1; let Inst{4-0} = off; let mayStore = 1;
+}
+class StoreWordShortM<bit pre, string mnem> : StoreShortM<0b10, pre, mnem>;
 // FP base-modify (opcode 0x09 word / 0x0b double, bit12 short form, store bit9,
 // modify bit5).
 // Bit 6 is the right half of a word register.
@@ -767,6 +996,46 @@ class FPIdx<bits<6> opc, bit store, bit scale, bit modify, bit word,
   let Inst{9} = store; let Inst{8-7} = 0; let Inst{6} = !if(word, fr{5}, 0);
   let Inst{5} = modify; let Inst{4-0} = fr{4-0};
 }
+multiclass FPIdxForms<bits<6> opc, bit store, string mnem, RegisterClass RC,
+                      bit word> {
+  foreach f = 0...3 in {
+    defvar sc = !and(f, 1);
+    defvar m = !srl(f, 1);
+    defvar suffix = !cond(!eq(f, 1): ",s", !eq(f, 2): ",m", !eq(f, 3): ",sm",
+                          true: "");
+    defvar name = mnem # suffix;
+    def !toupper(!subst(",", "_", suffix)) : FPIdx<opc, store, sc, m, word,
+                     !if(store, name # "\t$fr, $x($s$b)",
+                                name # "\t$x($s$b), $fr"),
+                     !if(store, (outs), (outs RC:$fr)),
+                     !if(store, (ins RC:$fr, GPRC:$x, spacesel2:$s, GPRC:$b),
+                                (ins GPRC:$x, spacesel2:$s, GPRC:$b))>;
+  }
+}
+
+defm FLDDX : FPIdxForms<0b001011, 0, "flddx", FPR64, 0>;
+defm FSTDX : FPIdxForms<0b001011, 1, "fstdx", FPR64, 0>;
+defm FLDWX : FPIdxForms<0b001001, 0, "fldwx", FPR32, 1>;
+defm FSTWX : FPIdxForms<0b001001, 1, "fstwx", FPR32, 1>;
+
+// cmpiclr/comiclr im, r, t -- compare immediate and clear (assembler only).
+// opcode 0x24, r[25:21], t[20:16], cond bits in [15:12], 11-bit signed imm.
+// cmpiclr,cond im, r, t -- opcode 0x24, r[25:21], t[20:16], cond[15:12], d[11]
+// (,* in PA2.0), im[10:0].
+def CMPICLR : PARISCInst<(outs GPRC:$t), (ins imm11:$im, GPRC:$r, condimm:$cond),
+    "cmpiclr$cond\t$im, $r, $t", []> {
+  bits<5>  t;
+  bits<11> im;
+  bits<5>  r;
+  bits<16> cond;
+  let Inst{31-26} = 0b100100;   // 0x24
+  let Inst{25-21} = r;
+  let Inst{20-16} = t;
+  let Inst{15-12} = cond{15-12};
+  let Inst{11}    = cond{4};
+  let Inst{10-0}  = im;
+}
+
 // shladd r1, sa, r2, t (and sh1add/sh2add/sh3add) -- shift r1 left by sa and
 // add r2.  opcode 0x02, r2[25:21], r1[20:16], cond[15:13], sub-opcode
 // (0x18+sa)[11:6], t[4:0].
@@ -798,6 +1067,36 @@ class SHLADDbase<bits<2> kind, string sfx, RegisterClass RC = GPRC>
 // the width of the condition.  isCodeGenOnly: bit-identical to SHLADD_L.
 let isCodeGenOnly = 1, SchedRW = [WriteALU] in
 def SHLADD_L64 : SHLADDbase<0b10, "l", GPRC64>;
+
+// subi/addi im, rs, rd with a compare-condition (assembler only): opcode
+// 0x25/0x2d, rs[25:21], rd[20:16], cond[15:12], 11-bit signed immediate.
+// Bit 11 is ,tsv, trap on signed overflow; addi's opcode 0x2c is addi,tc, trap
+// on the condition.
+let SchedRW = [WriteALU] in
+class SUBADDI_CC<string mnem, bits<6> op, bit tsv = 0>
+    : PARISCInst<(outs GPRC:$rd), (ins imm11:$im, GPRC:$rs, condimm:$cond),
+                 mnem # "$cond\t$im, $rs, $rd", []> {
+  bits<5>  rd;
+  bits<11> im;
+  bits<5>  rs;
+  bits<16> cond;
+  let Inst{31-26} = op;
+  let Inst{25-21} = rs;
+  let Inst{20-16} = rd;
+  let Inst{15-12} = cond{15-12};
+  let Inst{11}    = tsv;
+  let Inst{10-0}  = im;
+}
+let Defs = [CARRY] in {
+def SUBI_CC        : SUBADDI_CC<"subi", 0b100101>;          // 0x25
+def SUBI_TSV_CC    : SUBADDI_CC<"subi,tsv", 0b100101, 1>;
+def ADDI_CC        : SUBADDI_CC<"addi", 0b101101>;          // 0x2d
+def ADDI_TSV_CC    : SUBADDI_CC<"addi,tsv", 0b101101, 1>;
+def ADDI_TC_CC     : SUBADDI_CC<"addi,tc", 0b101100>;       // 0x2c
+def ADDI_TC_TSV_CC : SUBADDI_CC<"addi,tc,tsv", 0b101100, 1>;
+}
+
+
 // The shifts of a pair for code generation, which rotates and funnel shifts
 // select: shd (the PA 1.1 name of shrpw, which gas takes on both targets) and
 // vshd for a word, and shrpd on doubleword registers.
@@ -811,6 +1110,19 @@ class ShiftPairCG<RegisterClass RC, dag pos, string asm>
   let Inst{15-13} = 0;
   let Inst{4-0}   = t;
 }
+def SHD : ShiftPairCG<GPRC, (ins deppos:$sa), "shd\t$r1, $r2, $sa, $t"> {
+  bits<5> sa;
+  let Inst{12-10} = 0b010;
+  let Inst{9-5}   = sa;
+}
+def SHRPD64_I : ShiftPairCG<GPRC64, (ins dcpos:$sa),
+                            "shrpd\t$r1, $r2, $sa, $t"> {
+  bits<6> sa;
+  let Inst{12}    = 0;
+  let Inst{11}    = sa{5};
+  let Inst{10}    = 1;
+  let Inst{9-5}   = sa{4-0};
+}
 let Uses = [SAR] in {
 def VSHDP : ShiftPairCG<GPRC, (ins), "vshd\t$r1, $r2, $t"> {
   let Inst{12-5} = 0;
@@ -822,8 +1134,103 @@ def SHRPD64_SAR : ShiftPairCG<GPRC64, (ins), "shrpd\t$r1, $r2, %sar, $t"> {
 }
 }
 }
+
 // syncdma -- synchronize DMA (fixed encoding).
 def SYNCDMA : PARISCInst<(outs), (ins), "syncdma", []> { let Inst = 0x00100400; }
+
+// lci x(b), t -- load coherence index (opcode 0x01, ext 0x1300).
+def LCI : PARISCInst<(outs GPRC:$t), (ins GPRC:$x, spacesel0:$s, GPRC:$b),
+    "lci\t$x($s$b), $t", []> {
+  bits<5> t; bits<5> x; bits<3> s; bits<5> b;
+  let Inst{31-26} = 0b000001;
+  let Inst{25-21} = b;
+  let Inst{20-16} = x;
+  // Data-side only: the assembler takes %sr0-%sr3, whose field leaves bit 13
+  // clear, and GNU as refuses it set.
+  let Inst{15-14} = s{2-1};
+  let Inst{13}    = 0;
+  let Inst{12}    = 1;
+  let Inst{11-10} = 0;
+  let Inst{9}     = 1;
+  let Inst{8}     = 1;          // 0x1300
+  // Pinned so the decoder does not read the unset bits as don't-care and
+  // claim the cache and probe operations that share the sub-opcode field.
+  let Inst{7-6}   = 0;
+  let Inst{5}     = 0;
+  let Inst{4-0}   = t;
+}
+
+// lpa x(s,b), t -- load physical address, the same shape as lci with one more
+// sub-opcode bit.  The kernel's cache flushing uses it to find out whether a
+// page is present before touching it.
+class LpaOp<bit m, string asmstr>
+    : PARISCInst<(outs GPRC:$t), (ins GPRC:$x, spacesel0:$s, GPRC:$b),
+                 asmstr#"\t$x($s$b), $t", []> {
+  bits<5> t; bits<5> x; bits<3> s; bits<5> b;
+  let Inst{31-26} = 0b000001;
+  let Inst{25-21} = b;
+  let Inst{20-16} = x;
+  // Data-side only: the assembler takes %sr0-%sr3, whose field leaves bit 13
+  // clear, and GNU as refuses it set.
+  let Inst{15-14} = s{2-1};
+  let Inst{13}    = 0;
+  let Inst{12}    = 1;
+  let Inst{11-10} = 0;
+  let Inst{9}     = 1;
+  let Inst{8}     = 1;
+  let Inst{7}     = 0;
+  let Inst{6}     = 1;
+  let Inst{5}     = m;          // ,m: modify the base by the index
+  let Inst{4-0}   = t;
+}
+
+
+// Probe access (prober/proberi/probew/probewi) -- opcode 0x01, `(sr,b),priv,t`.
+// $flags packs the immediate-priv bit13 and write bit6; fixed bits 0x1180.
+let isCodeGenOnly = 1 in def PROBE_I : PARISCInst<(outs GPRC:$t),
+    (ins spacesel2:$sr, GPRC:$b, i32imm:$priv, probeop:$flags),
+    "$flags\t($sr$b), $priv, $t", []> {
+  bits<5> t; bits<2> sr; bits<5> b; bits<5> priv; bits<14> flags;
+  let Inst{31-26} = 0b000001;
+  let Inst{25-21} = b;
+  let Inst{20-16} = priv;
+  let Inst{15-14} = sr;
+  let Inst{13}    = flags{13};
+  let Inst{12}    = 1;
+  let Inst{8}     = 1;
+  let Inst{7}     = 1;          // 0x1180
+  let Inst{6}     = flags{6};
+  let Inst{4-0}   = t;
+}
+let isCodeGenOnly = 1 in def PROBE_R : PARISCInst<(outs GPRC:$t),
+    (ins spacesel2:$sr, GPRC:$b, GPRC:$rpriv, probeop:$flags),
+    "$flags\t($sr$b), $rpriv, $t", []> {
+  bits<5> t; bits<2> sr; bits<5> b; bits<5> rpriv; bits<14> flags;
+  let Inst{31-26} = 0b000001;
+  let Inst{25-21} = b;
+  let Inst{20-16} = rpriv;
+  let Inst{15-14} = sr;
+  let Inst{13}    = flags{13};
+  let Inst{12}    = 1;
+  let Inst{8}     = 1;
+  let Inst{7}     = 1;
+  let Inst{6}     = flags{6};
+  let Inst{4-0}   = t;
+}
+
+// TLB insert address/protection (idtlba/idtlbp/iitlba/iitlbp) -- opcode 0x01,
+// `r,(sr,b)`: base[25:21], r[20:16], space[15:13], $ext = data(bit12)+addr(bit6).
+let isCodeGenOnly = 1 in def TLB_INSERT : PARISCInst<(outs),
+    (ins GPRC:$r, spacesel0:$sr, GPRC:$b, tlbinsertop:$ext),
+    "$ext\t$r, ($sr$b)", []> {
+  bits<5> r; bits<3> sr; bits<5> b; bits<13> ext;
+  let Inst{31-26} = 0b000001;
+  let Inst{25-21} = b;
+  let Inst{20-16} = r;
+  let Inst{15-13} = sr;
+  let Inst{12-0}  = ext;
+}
+
 // TLB insert tag (idtlbt/iitlbt) -- opcode 0x01, `pte,prot`: prot[25:21],
 // pte[20:16], $ext = data(bit12)+bit11.
 let isCodeGenOnly = 1 in def TLB_INSERT_T : PARISCInst<(outs),
@@ -835,6 +1242,63 @@ let isCodeGenOnly = 1 in def TLB_INSERT_T : PARISCInst<(outs),
   let Inst{20-16} = pte;
   let Inst{12-0}  = ext;
 }
+
+// FP double load/store with base modify (,ma = post, ,mb = pre) -- assembler.
+def FLDD_MA : FPDblM<0, 0, "fldd,ma\t$off($b), $fr",
+                    (outs FPR64:$fr), (ins GPRC:$b, imm5:$off)>;
+def FLDD_MB : FPDblM<1, 0, "fldd,mb\t$off($b), $fr",
+                    (outs FPR64:$fr), (ins GPRC:$b, imm5:$off)>;
+def FSTD_MA : FPDblM<0, 1, "fstd,ma\t$fr, $off($b)",
+                    (outs), (ins FPR64:$fr, GPRC:$b, imm5:$off)>;
+def FSTD_MB : FPDblM<1, 1, "fstd,mb\t$fr, $off($b)",
+                    (outs), (ins FPR64:$fr, GPRC:$b, imm5:$off)>;
+
+// zdep with a condition completer (assembler only): cc in bits[15:13].
+let isCodeGenOnly = 1 in def ZDEP_CC : PARISCInst<(outs GPRC:$rd),
+    (ins GPRC:$rs, deppos:$p, deplen:$len, extractcond:$cc),
+    "zdep$cc\t$rs, $p, $len, $rd", []> {
+  bits<5> rd; bits<5> rs; bits<5> p; bits<5> len; bits<3> cc;
+  let Inst{31-26} = 0b110101;
+  let Inst{25-21} = rd;
+  let Inst{20-16} = rs;
+  let Inst{15-13} = cc;
+  let Inst{11}    = 1;
+  let Inst{9-5}   = p;
+  let Inst{4-0}   = len;
+}
+
+// Deposit (merge) register/immediate into a field of the target -- assembler.
+// depw:  opcode 0x35, t[25:21], r[20:16], cc[15:13], bits[11:10]=11,
+//        cpos=31-p in [9:5], clen=32-len in [4:0].
+// depwi: same with bit12=1 and a 5-bit signed immediate in [20:16].
+def DEPW  : PARISCInst<(outs GPRC:$t),
+    (ins GPRC:$r, deppos:$p, deplen:$len, extractcond:$cc, depnotz:$z),
+    "depw$z$cc\t$r, $p, $len, $t", []> {
+  bits<5> t; bits<5> r; bits<5> p; bits<5> len; bits<3> cc; bits<1> z;
+  let Inst{31-26} = 0b110101;
+  let Inst{25-21} = t;
+  let Inst{20-16} = r;
+  let Inst{15-13} = cc;
+  let Inst{11}    = 1;
+  let Inst{10}    = z;          // encoder supplies NOT-z
+  let Inst{9-5}   = p;
+  let Inst{4-0}   = len;
+}
+def DEPWI : PARISCInst<(outs GPRC:$t),
+    (ins imm5:$im, deppos:$p, deplen:$len, extractcond:$cc, depnotz:$z),
+    "depwi$z$cc\t$im, $p, $len, $t", []> {
+  bits<5> t; bits<5> im; bits<5> p; bits<5> len; bits<3> cc; bits<1> z;
+  let Inst{31-26} = 0b110101;
+  let Inst{25-21} = t;
+  let Inst{20-16} = im;
+  let Inst{15-13} = cc;
+  let Inst{12}    = 1;
+  let Inst{11}    = 1;
+  let Inst{10}    = z;
+  let Inst{9-5}   = p;
+  let Inst{4-0}   = len;
+}
+
 // dep, depi, depd and depdi for code generation: merge a register's low bits
 // or a 5-bit immediate into a field of the target, which is also a source.
 let isCodeGenOnly = 1, hasSideEffects = 0, SchedRW = [WriteShift],
@@ -847,6 +1311,18 @@ class DepCG<dag ins, string asm> : PARISCInst<(outs GPRC:$t), ins, asm, []> {
   let Inst{11-10} = 0b11;
   let Inst{9-5}   = p;
   let Inst{4-0}   = len;
+}
+def DEP : DepCG<(ins GPRC:$src, GPRC:$r, deppos:$p, deplen:$len),
+                "dep\t$r, $p, $len, $t"> {
+  bits<5> r;
+  let Inst{20-16} = r;
+  let Inst{12}    = 0;
+}
+def DEPI : DepCG<(ins GPRC:$src, imm5:$im, deppos:$p, deplen:$len),
+                 "depi\t$im, $p, $len, $t"> {
+  bits<5> im;
+  let Inst{20-16} = im;
+  let Inst{12}    = 1;
 }
 class DepD64CG<bit I, dag ins, string asm>
     : PARISCInst<(outs GPRC64:$t), ins, asm, []> {
@@ -866,7 +1342,104 @@ def DEPD64 : DepD64CG<0, (ins GPRC64:$src, GPRC64:$r, depdpos:$p, shlen6:$len),
   bits<5> r;
   let Inst{20-16} = r;
 }
+def DEPDI64 : DepD64CG<1, (ins GPRC64:$src, imm5:$im, depdpos:$p, shlen6:$len),
+                       "depdi\t$im, $p, $len, $t"> {
+  bits<5> im;
+  let Inst{20-16} = im;
 }
+}
+
+
+// extru/extrs with a condition completer (assembler only): cc in bits[15:13].
+// Word extract with a condition completer (raw 3-bit field at [15:13]).
+let SchedRW = [WriteShift] in
+class ExtractWCC<string mnem, bit sgn>
+    : PARISCInst<(outs GPRC:$rd),
+                 (ins GPRC:$rs, xpos:$p, deplen:$len, extractcond:$cc),
+                 mnem # "$cc\t$rs, $p, $len, $rd", []> {
+  bits<5> rd;
+  bits<5> rs;
+  bits<5> p;
+  bits<5> len;
+  bits<3> cc;
+  let Inst{31-26} = 0b110100;   // 0x34
+  let Inst{25-21} = rs;
+  let Inst{20-16} = rd;
+  let Inst{15-13} = cc;
+  let Inst{12} = 1;
+  let Inst{11} = 1;             // 3 << 11
+  let Inst{10} = sgn;
+  let Inst{9-5} = p;
+  let Inst{4-0} = len;
+}
+let isCodeGenOnly = 1 in def EXTRU_CC : ExtractWCC<"extru", 0>;
+let isCodeGenOnly = 1 in def EXTR_CC  : ExtractWCC<"extrs", 1>;
+
+
+
+
+
+
+
+
+// add immediate: addi imm11, rs, rd (assembler only).
+let Defs = [CARRY] in
+def ADDI : PARISCInst<(outs GPRC:$rd), (ins imm11:$imm, GPRC:$rs),
+    "addi\t$imm,$rs,$rd", []> {
+  let hasSideEffects = 0;
+  bits<5>  rd;
+  bits<11> imm;
+  bits<5>  rs;
+  let Inst{31-26} = 0b101101;   // 0x2d
+  let Inst{25-21} = rs;
+  let Inst{20-16} = rd;
+  let Inst{15-11} = 0;          // no condition, no trap: those are ADDI_CC's
+  let Inst{10-0}  = imm;
+}
+
+// Load and clear word (atomic) -- the kernel's spinlock primitive.
+// ldcw[,co] d(b),t -- opcode 0x03 short form (bit12=1), ext 0x07 in [8:6];
+// the ,co (coherent) variant sets bit10.  Parser routes plain "ldcw" through
+// LOAD_SHORT, so these records exist mainly for disassembly.
+let SchedRW = [WriteLoad] in
+class LoadClearWord<bit co, string asm>
+    : PARISCInst<(outs GPRC:$t), (ins GPRC:$b, imm5:$off),
+                 asm # "\t$off($b), $t", []> {
+  bits<5> t; bits<5> b; bits<5> off;
+  let Inst{31-26} = 0b000011;
+  let Inst{25-21} = b;
+  let Inst{20-16} = off;
+  let Inst{12}    = 1;
+  let Inst{10}    = co;
+  let Inst{8-6}   = 0b111;   // ext 0x07
+  let Inst{13}    = 0; let Inst{9} = 0; let Inst{5} = 0;
+  let Inst{4-0}   = t;
+}
+def LDCW    : LoadClearWord<0, "ldcw">;
+def LDCW_CO : LoadClearWord<1, "ldcw,co">;
+
+// Word load/store with base modify (,ma = post, ,mb = pre) -- 0x03 short form.
+def LDW_MA : LoadWordShortM<0, "ldw,ma">;
+def LDW_MB : LoadWordShortM<1, "ldw,mb">;
+def STW_MA : StoreWordShortM<0, "stw,ma">;
+def STW_MB : StoreWordShortM<1, "stw,mb">;
+
+// The byte and halfword base-modify forms share the encoding, differing only
+// in the size field.
+// The wide ABI's doubleword shares the same encoding, size three.
+def LDD_MA : LoadShortM<0b11, 0, "ldd,ma">;
+def LDD_MB : LoadShortM<0b11, 1, "ldd,mb">;
+def STD_MA : StoreShortM<0b11, 0, "std,ma">;
+def STD_MB : StoreShortM<0b11, 1, "std,mb">;
+
+def LDB_MA : LoadShortM<0b00, 0, "ldb,ma">;
+def LDB_MB : LoadShortM<0b00, 1, "ldb,mb">;
+def LDH_MA : LoadShortM<0b01, 0, "ldh,ma">;
+def LDH_MB : LoadShortM<0b01, 1, "ldh,mb">;
+def STB_MA : StoreShortM<0b00, 0, "stb,ma">;
+def STB_MB : StoreShortM<0b00, 1, "stb,mb">;
+def STH_MA : StoreShortM<0b01, 0, "sth,ma">;
+def STH_MB : StoreShortM<0b01, 1, "sth,mb">;
 
 // Assembler-only system/privileged instructions.
 def SYNC  : PARISCInst<(outs), (ins), "sync", []> { let Inst = 0x00000400; }
@@ -919,10 +1492,12 @@ def MTSM  : PARISCInst<(outs), (ins GPRC:$rs), "mtsm\t$rs", []> {
   let Inst{12-5}  = 0xC3;
   let Inst{25-21} = 0; let Inst{15-13} = 0; let Inst{4-0} = 0;
 }
+
 // Assembler-only 3-register ALU ops (and-complement, logical add, unit-add-cm).
 def ANDCM  : ALUrrNbare<"andcm",  0x00>;
 def ADDL   : ALUrrNbare<"add,l",  0x28>;
 def UADDCM : ALUrrNbare<"uaddcm", 0x26>;
+
 // hshl x, sa, t: x[20:16]; hshr[,s|,u] b, sa, t: b[25:21], bit 10 signed.
 // sa is four bits at [9:6].
 class HalfShiftOp<bit right, bit signed, string n, RegisterClass RC = GPRC>
@@ -965,6 +1540,133 @@ def MFSP : PARISCInst<(outs GPRC:$rd), (ins spacereg:$sr),
   let Inst{25-16} = 0;
 }
 
+// The same with a space register, off(sr,base), which only narrow mode can
+// tell apart from a displacement; the disassembler decodes it by hand.
+let SchedRW = [WriteLoad], isCodeGenOnly = 1 in
+class LoadDisp14SR<bits<6> op, string mnem, RegisterClass RC, Operand Off>
+    : PARISCInst<(outs RC:$rd), (ins spacesel2:$s, RC:$base, Off:$off),
+                 mnem # "\t$off($s$base), $rd", []> {
+  bits<5>  rd;
+  bits<2>  s;
+  bits<5>  base;
+  bits<14> off;
+  let Inst{31-26} = op;
+  let Inst{25-21} = base;
+  let Inst{20-16} = rd;
+  let Inst{15-14} = s;
+  let Inst{13-0}  = off;
+  let mayLoad = 1;
+}
+let SchedRW = [WriteStore], isCodeGenOnly = 1 in
+class StoreDisp14SR<bits<6> op, string mnem, RegisterClass RC, Operand Off>
+    : PARISCInst<(outs), (ins RC:$rs, spacesel2:$s, RC:$base, Off:$off),
+                 mnem # "\t$rs, $off($s$base)", []> {
+  bits<5>  rs;
+  bits<2>  s;
+  bits<5>  base;
+  bits<14> off;
+  let Inst{31-26} = op;
+  let Inst{25-21} = base;
+  let Inst{20-16} = rs;
+  let Inst{15-14} = s;
+  let Inst{13-0}  = off;
+  let mayStore = 1;
+}
+
+//===----------------------------------------------------------------------===//
+// Wide-mode (hppa64) sub-word load/store into 64-bit registers.  Same encodings
+// as ldb/ldh/stb/sth/ldw, GPRC64 operands; ldb/ldh/ldw zero-extend into the full
+// 64-bit register.  Zero-offset only (frame offsets set at MI level).
+//===----------------------------------------------------------------------===//
+let SchedRW = [WriteLoad] in
+class LoadDisp14_64<bits<6> op, string mnem>
+    : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$base, simm14_64:$off),
+                 mnem # "\t$off($base), $rd", []> {
+  bits<5> rd; bits<5> base; bits<14> off;
+  let Inst{31-26} = op; let Inst{25-21} = base; let Inst{20-16} = rd;
+  let Inst{13-0} = off; let mayLoad = 1; let isCodeGenOnly = 1;
+}
+let SchedRW = [WriteStore] in
+class StoreDisp14_64<bits<6> op, string mnem>
+    : PARISCInst<(outs), (ins GPRC64:$rs, GPRC64:$base, simm14_64:$off),
+                 mnem # "\t$rs, $off($base)", []> {
+  bits<5> rs; bits<5> base; bits<14> off;
+  let Inst{31-26} = op; let Inst{25-21} = base; let Inst{20-16} = rs;
+  let Inst{13-0} = off; let mayStore = 1; let isCodeGenOnly = 1;
+}
+def LDB64 : LoadDisp14_64<0b010000, "ldb">;   // 0x10
+def LDH64 : LoadDisp14_64<0b010001, "ldh">;   // 0x11
+def LDW64 : LoadDisp14_64<0b010010, "ldw">;   // 0x12
+def STB64 : StoreDisp14_64<0b011000, "stb">;  // 0x18
+def STH64 : StoreDisp14_64<0b011001, "sth">;  // 0x19
+def STW64 : StoreDisp14_64<0b011010, "stw">;  // 0x1a
+// zdep  rs, p, len, rd  -- zero-and-deposit (left shift / zero-extend)
+let isCodeGenOnly = 1 in def ZDEP : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs, deppos:$p, deplen:$len),
+    "zdep\t$rs, $p, $len, $rd", []> {
+  let hasSideEffects = 0;
+  bits<5> rd; bits<5> rs; bits<5> p; bits<5> len;
+  let Inst{31-26} = 0b110101;   // 0x35
+  let Inst{25-21} = rd;
+  let Inst{20-16} = rs;
+  let Inst{11}    = 1;
+  let Inst{9-5}   = p;
+  let Inst{4-0}   = len;
+}
+// zdepi im, p, len, rd -- a sign-extended 5-bit immediate deposited into a
+// zeroed register: a constant that is a run of ones, or a small value,
+// shifted, as gcc materialises one.
+let isCodeGenOnly = 1, hasSideEffects = 0, SchedRW = [WriteShift] in {
+def ZDEPI : PARISCInst<(outs GPRC:$rd), (ins imm5:$im, deppos:$p, deplen:$len),
+    "zdepi\t$im, $p, $len, $rd", []> {
+  bits<5> rd; bits<5> im; bits<5> p; bits<5> len;
+  let Inst{31-26} = 0b110101;   // 0x35
+  let Inst{25-21} = rd;
+  let Inst{20-16} = im;
+  let Inst{12}    = 1;
+  let Inst{11}    = 1;
+  let Inst{9-5}   = p;
+  let Inst{4-0}   = len;
+}
+def DEPDIZ64 : PARISCInst<(outs GPRC64:$rd),
+                          (ins imm5:$im, depdpos:$pos, shlen6:$len),
+                          "depdi,z\t$im, $pos, $len, $rd", []> {
+  bits<5> rd; bits<5> im; bits<6> pos; bits<6> len;
+  let Inst{31-26} = 0b111101;   // 0x3d
+  let Inst{25-21} = rd;
+  let Inst{20-16} = im;
+  let Inst{15-13} = 0;
+  let Inst{12}    = len{5};
+  let Inst{11}    = pos{5};
+  let Inst{10}    = 0;
+  let Inst{9-5}   = pos{4-0};
+  let Inst{4-0}   = len{4-0};
+}
+}
+// extru rs, p, len, rd  -- extract unsigned (logical right shift)
+// Word extract: opcode 0x34, rs[25:21], rd[20:16], [12:11]=3, sign bit10,
+// position p[9:5], length (32-len)[4:0].
+let SchedRW = [WriteShift] in
+class ExtractW<bit sgn, string mnem>
+    : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs, xpos:$p, deplen:$len),
+                 mnem # "\t$rs, $p, $len, $rd", []> {
+  bits<5> rd;
+  bits<5> rs;
+  bits<5> p;
+  bits<5> len;
+  let Inst{31-26} = 0b110100;   // 0x34
+  let Inst{25-21} = rs;
+  let Inst{20-16} = rd;
+  // No condition completer: the field has to be pinned, or the decoder reads
+  // it as a don't-care and claims the ,cond forms as well.
+  let Inst{15-13} = 0;
+  let Inst{12} = 1;
+  let Inst{11} = 1;             // 3 << 11
+  let Inst{10} = sgn;
+  let Inst{9-5} = p;
+  let Inst{4-0} = len;
+}
+def EXTRU : ExtractW<0, "extru">;
+def EXTR  : ExtractW<1, "extrs">;   // extract signed (arithmetic right shift)
 // mtsar rs  -- move rs to SAR (CR11).  Used before variable-shift ops.
 def MTSAR : PARISCInst<(outs), (ins GPRC:$rs), "mtsar\t$rs", []> {
   let hasSideEffects = 0;
@@ -979,6 +1681,22 @@ def MTSAR : PARISCInst<(outs), (ins GPRC:$rs), "mtsar\t$rs", []> {
   // Bit 7 set is mtsarcm.
   let Inst{15-13} = 0; let Inst{10-7} = 0; let Inst{5-0} = 0;
 }
+// subi imm, rs, rd  -- rd = sext(imm) - rs  (used to compute 31-n for SHL/SRA)
+// The immediate is 11 bits; above it are the condition (15-12) and the trap on
+// overflow bit (11), all clear here.
+let Defs = [CARRY] in
+def SUBI : PARISCInst<(outs GPRC:$rd), (ins imm11:$imm, GPRC:$rs),
+    "subi\t$imm, $rs, $rd", []> {
+  let hasSideEffects = 0;
+  bits<5>  rd;
+  bits<11> imm;
+  bits<5>  rs;
+  let Inst{31-26} = 0b100101;   // 0x25
+  let Inst{25-21} = rs;
+  let Inst{20-16} = rd;
+  let Inst{15-11} = 0;
+  let Inst{10-0}  = imm;
+}
 // zvdep rs, 32, rd  -- zero-variable-deposit: rd = rs << SAR (logical left shift)
 let isCodeGenOnly = 1 in def ZVDEP : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs),
     "zvdep\t$rs, 32, $rd", []> {
@@ -991,6 +1709,22 @@ let isCodeGenOnly = 1 in def ZVDEP : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs),
   // No condition, and a length of 32, stored as 32 - len.
   let Inst{15-0}  = 0;
 }
+// zvdepi im, len, rd -- zero and deposit immediate variable: rd = the low
+// len bits of the sign-extended im, shifted left by 31 - SAR.
+// opcode 0x35, rd[25:21], 5-bit signed immediate[20:16], bit12, 32 - len[4:0].
+let isCodeGenOnly = 1 in def ZVDEPI : PARISCInst<(outs GPRC:$rd),
+    (ins imm5:$im, deplen:$len), "zvdepi\t$im, $len, $rd", []> {
+  let hasSideEffects = 0;
+  bits<5> rd; bits<5> im; bits<5> len;
+  let Inst{31-26} = 0b110101;   // 0x35
+  let Inst{25-21} = rd;
+  let Inst{20-16} = im;
+  let Inst{12}    = 1;
+  let Uses = [SAR];
+  let Inst{15-13} = 0; let Inst{11-5} = 0;
+  let Inst{4-0}   = len;
+}
+
 // vshd r0, rs, rd  -- variable-shift-double: rd = {r0:rs} >> SAR (logical right shift)
 let isCodeGenOnly = 1 in def VSHD : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs),
     "vshd\t%r0, $rs, $rd", []> {
@@ -1041,7 +1775,51 @@ def LDWX64_S : LoadIdx<2, 1, "ldwx,s", GPRC64>;
 // No lddx: the doubleword form only has the PA 2.0 name.
 def LDDX     : LoadIdx<3, 0, "ldd", GPRC64>;
 def LDDX_S   : LoadIdx<3, 1, "ldd,s", GPRC64>;
+// FP loads -- PA-RISC FP short memory uses a 5-bit signed displacement.
+// FP short-displacement load/store: opcode 9 (word) / 11 (double), base[25:21],
+// 5-bit displacement [20:16], short-form bit12, store bit9, freg[4:0].
+let SchedRW = [WriteFPLoad] in
+class FPLoadShort<bits<6> opc, RegisterClass RC, string mnem>
+    : PARISCInst<(outs RC:$rd), (ins GPRC:$base, imm5:$off),
+                 mnem # "\t$off($base), $rd", []> {
+  bits<6> rd;
+  bits<5> base;
+  bits<5> off;
+  let Inst{31-26} = opc;
+  let Inst{25-21} = base;
+  let Inst{20-16} = off;
+  let Inst{12}    = 1;
+  // No base modify; the ,ma and ,mb forms are separate defs or none.  Bit 6 is
+  // the right half of a word register.  Bits 11-10 are the cache hint, which
+  // only the carriers below name.
+  let Inst{13} = 0; let Inst{11-10} = 0; let Inst{9-7} = 0;
+  let Inst{6} = rd{5}; let Inst{5} = 0;
+  let Inst{4-0}   = rd{4-0};
+  let mayLoad = 1;
+}
+let SchedRW = [WriteFPStore] in
+class FPStoreShort<bits<6> opc, RegisterClass RC, string mnem>
+    : PARISCInst<(outs), (ins RC:$rs, GPRC:$base, imm5:$off),
+                 mnem # "\t$rs, $off($base)", []> {
+  bits<6> rs;
+  bits<5> base;
+  bits<5> off;
+  let Inst{31-26} = opc;
+  let Inst{25-21} = base;
+  let Inst{20-16} = off;
+  let Inst{12}    = 1;
+  let Inst{9}     = 1;
+  let Inst{13} = 0; let Inst{11-10} = 0; let Inst{8-7} = 0;
+  let Inst{6} = rs{5}; let Inst{5} = 0;
+  let Inst{4-0}   = rs{4-0};
+  let mayStore = 1;
+}
+def FLDWS : FPLoadShort<9,  FPR32, "fldws">;
+def FLDDS : FPLoadShort<11, FPR64, "fldds">;
 
+// FP stores
+def FSTWS : FPStoreShort<9,  FPR32, "fstws">;
+def FSTDS : FPStoreShort<11, FPR64, "fstds">;
 // FP arithmetic (3-operand: src1, src2, dst)
 // FP two-source arithmetic: opcode 0x0C, r1[25:21], r2[20:16], sub-op [15:13]
 // (fadd=0 fsub=1 fmpy=2 fdiv=3), format [12:11] (sgl=0 dbl=1), class bits

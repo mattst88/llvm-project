@@ -8,8 +8,10 @@
 
 #include "PARISCMCAsmInfo.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
@@ -136,6 +138,11 @@ PARISCMCAsmInfo::PARISCMCAsmInfo(const Triple &TT,
   // PA-RISC stack grows toward higher addresses.
   StackGrowsUp = true;
   CommentString = ";";
+  // PA-RISC assembly uses '!' to separate statements on one line (GNU as and
+  // HP as convention); ';' is the comment character.
+  SeparatorString = "!";
+  // Millicode routines are named with a leading '$$' (e.g. $$divI, $$remU).
+  AllowDollarAtStartOfIdentifier = true;
   AlignmentIsInBytes = false;
   UsesELFSectionDirectiveForBSS = true;
   SupportsDebugInformation = true;

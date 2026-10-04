@@ -63,6 +63,7 @@ class AsmLexer {
   bool SkipSpace = true;
   bool AllowAtInIdentifier = false;
   bool AllowHashInIdentifier = false;
+  bool AllowQuoteInIdentifier = false;
   bool IsAtStartOfStatement = true;
   bool LexMasmHexFloats = false;
   bool LexMasmIntegers = false;
@@ -158,6 +159,11 @@ public:
 
   void setAllowHashInIdentifier(bool V) { AllowHashInIdentifier = V; }
 
+  /// PA-RISC spells its field selectors with a trailing quote (LT'sym), so an
+  /// assembler for it needs identifiers to absorb the quote rather than the
+  /// lexer reading a character literal.
+  void setAllowQuoteInIdentifier(bool V) { AllowQuoteInIdentifier = V; }
+
   void setCommentConsumer(AsmCommentConsumer *CommentConsumer) {
     this->CommentConsumer = CommentConsumer;
   }
@@ -203,9 +209,11 @@ public:
 
   const MCAsmInfo &getMAI() const { return MAI; }
 
-  static bool isIdentifierChar(char C, bool AllowAt, bool AllowHash) {
+  static bool isIdentifierChar(char C, bool AllowAt, bool AllowHash,
+                               bool AllowQuote = false) {
     return isAlnum(C) || C == '_' || C == '$' || C == '.' || C == '?' ||
-           (AllowAt && C == '@') || (AllowHash && C == '#');
+           (AllowAt && C == '@') || (AllowHash && C == '#') ||
+           (AllowQuote && C == '\'');
   }
 
 private:

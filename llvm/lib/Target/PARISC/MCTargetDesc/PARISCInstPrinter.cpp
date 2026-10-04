@@ -93,7 +93,14 @@ void PARISCInstPrinter::printAluCond(const MCInst *MI, int OpNum,
       "", ",=", ",<", ",<=", ",<<", ",<<=", ",sv", ",od"};
   static const char *const Inv[8] = {",tr",  ",<>", ",>=",  ",>",
                                      ",>>=", ",>>", ",nsv", ",ev"};
-  O << (Rev ? Inv : Fwd)[Field];
+  StringRef Cond = (Rev ? Inv : Fwd)[Field];
+  // A doubleword condition is written with the star right after the comma the
+  // condition would have carried: andcm,* and add,*< are each one completer.
+  if ((Enc >> 4) & 1) {
+    O << ",*" << Cond.drop_front(Cond.empty() ? 0 : 1);
+    return;
+  }
+  O << Cond;
 }
 
 // The register/register ALU operations share one encoding and differ only in
@@ -151,9 +158,9 @@ void PARISCInstPrinter::printShortMemOp(const MCInst *MI, int OpNum,
   bool Modify = (Ext >> 5) & 1;
   bool Pre = (Ext >> 13) & 1;
 
-  static const char *const Loads[8] = {"ldb",   "ldh",   "ldw",  "<bad>",
+  static const char *const Loads[8] = {"ldb",   "ldh",   "ldw",  "ldd",
                                        "<bad>", "<bad>", "ldwa", "ldcw"};
-  static const char *const Stores[8] = {"stb",   "sth",   "stw",  "<bad>",
+  static const char *const Stores[8] = {"stb",   "sth",   "stw",  "std",
                                         "<bad>", "<bad>", "stwa", "<bad>"};
   O << (Store ? Stores : Loads)[Size];
   if (Modify)
@@ -230,7 +237,7 @@ void PARISCInstPrinter::printProbeOp(const MCInst *MI, int OpNum,
 void PARISCInstPrinter::printIndexedLoadOp(const MCInst *MI, int OpNum,
                                            raw_ostream &O) {
   uint64_t Ext = MI->getOperand(OpNum).getImm();
-  static const char *const Widths[8] = {"ldbx",  "ldhx",  "ldwx",  "<bad>",
+  static const char *const Widths[8] = {"ldbx",  "ldhx",  "ldwx",  "lddx",
                                         "<bad>", "<bad>", "ldwax", "ldcwx"};
   O << Widths[(Ext >> 6) & 7];
   if ((Ext >> 13) & 1)

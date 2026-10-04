@@ -39,5 +39,6 @@ add_llvm_target(PARISCCodeGen
   PARISC
   )
 
+add_subdirectory(AsmParser)
 add_subdirectory(MCTargetDesc)
 add_subdirectory(TargetInfo)
