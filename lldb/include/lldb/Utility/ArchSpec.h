@@ -123,6 +123,12 @@ public:
     eLoongArchSubType_loongarch64,
   };
 
+  enum PARISCSubType {
+    ePARISCSubType_unknown,
+    ePARISCSubType_hppa,
+    ePARISCSubType_hppa64,
+  };
+
   enum Core {
     eCore_arm_generic,
     eCore_arm_armv4,
@@ -319,6 +325,8 @@ public:
     eCore_amd_gpu_gcn_GFX11_7_GENERIC,
     eCore_amd_gpu_gcn_GFX13_GENERIC,
     eCore_amd_gpu_unknown,
+    eCore_hppa,
+    eCore_hppa64,
 
     kNumCores,
 

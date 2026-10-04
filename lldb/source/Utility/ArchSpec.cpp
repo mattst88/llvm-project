@@ -351,6 +351,9 @@ static constexpr const CoreDefinition g_core_definitions[] = {
     AMD_GPU_CORE_DEF_GCN(GFX13_GENERIC),
     {eByteOrderLittle, 8, 4, 16, llvm::Triple::amdgpu,
      ArchSpec::eCore_amd_gpu_unknown, "amdgpu"},
+    {eByteOrderBig, 4, 4, 4, llvm::Triple::hppa, ArchSpec::eCore_hppa, "hppa"},
+    {eByteOrderBig, 8, 4, 4, llvm::Triple::hppa64, ArchSpec::eCore_hppa64,
+     "hppa64"},
 };
 
 // Ensure that we have an entry in the g_core_definitions for each core. If you
@@ -604,6 +607,10 @@ static const ArchDefinitionEntry g_elf_arch_entries[] = {
     AMD_GPU_ARCH_DEF_GCN(GFX13_GENERIC),
     // Any AMDGPU object with no recognized model resolves here.
     {ArchSpec::eCore_amd_gpu_unknown, llvm::ELF::EM_AMDGPU},
+    // Both PA-RISC ABIs share EM_PARISC; the ELF class tells them apart and
+    // reaches this table as a sub-type.
+    {ArchSpec::eCore_hppa,            llvm::ELF::EM_PARISC,     ArchSpec::ePARISCSubType_hppa}, // PA-RISC
+    {ArchSpec::eCore_hppa64,          llvm::ELF::EM_PARISC,     ArchSpec::ePARISCSubType_hppa64}, // PA-RISC 2.0 wide
 };
 // clang-format on
 

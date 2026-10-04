@@ -382,6 +382,18 @@ static uint32_t AMDGPUVariantFromElfFlags(const elf::ELFHeader &header) {
   return LLDB_INVALID_CPUTYPE;
 }
 
+static uint32_t pariscVariantFromElfFlags(const elf::ELFHeader &header) {
+  // hppa and hppa64 share EM_PARISC; only the ELF class distinguishes them.
+  switch (header.e_ident[EI_CLASS]) {
+  case llvm::ELF::ELFCLASS32:
+    return ArchSpec::ePARISCSubType_hppa;
+  case llvm::ELF::ELFCLASS64:
+    return ArchSpec::ePARISCSubType_hppa64;
+  default:
+    return ArchSpec::ePARISCSubType_unknown;
+  }
+}
+
 static uint32_t subTypeFromElfHeader(const elf::ELFHeader &header) {
   if (header.e_machine == llvm::ELF::EM_MIPS)
     return mipsVariantFromElfFlags(header);
@@ -393,6 +405,8 @@ static uint32_t subTypeFromElfHeader(const elf::ELFHeader &header) {
     return loongarchVariantFromElfFlags(header);
   else if (header.e_machine == llvm::ELF::EM_AMDGPU)
     return AMDGPUVariantFromElfFlags(header);
+  else if (header.e_machine == llvm::ELF::EM_PARISC)
+    return pariscVariantFromElfFlags(header);
 
   return LLDB_INVALID_CPUTYPE;
 }

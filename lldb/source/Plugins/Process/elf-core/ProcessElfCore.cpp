@@ -1165,15 +1165,20 @@ llvm::Error ProcessElfCore::ParseThreadContextsFromNoteSegment(
     return parseNetBSDNotes(*notes_or_error);
   case llvm::Triple::OpenBSD:
     return parseOpenBSDNotes(*notes_or_error);
-  default:
-    // Treat bare-metal 32-bit RISC-V like Linux.
-    if (GetTarget().GetArchitecture().GetMachine() == llvm::Triple::riscv32 &&
-        GetTarget().GetArchitecture().GetTriple().getOS() ==
-            llvm::Triple::UnknownOS)
+  default: {
+    const ArchSpec &target_arch = GetTarget().GetArchitecture();
+    const llvm::Triple::ArchType machine = target_arch.GetMachine();
+    // Treat bare-metal 32-bit RISC-V like Linux.  PA-RISC too: its notes are
+    // all owned by "CORE", so nothing in a core file says which OS wrote it,
+    // and Linux is the only one LLVM's PA-RISC support targets.
+    if ((machine == llvm::Triple::riscv32 || machine == llvm::Triple::hppa ||
+         machine == llvm::Triple::hppa64) &&
+        target_arch.GetTriple().getOS() == llvm::Triple::UnknownOS)
       return parseLinuxNotes(*notes_or_error);
     else
       return llvm::createStringError(
           "don't know how to parse core file: unsupported OS");
+  }
   }
 }
 

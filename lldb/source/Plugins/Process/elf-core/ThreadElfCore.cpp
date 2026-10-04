@@ -165,6 +165,19 @@ ThreadElfCore::CreateRegisterContextForFrame(StackFrame *frame) {
     }
 
     default:
+      // A PA-RISC core file names no OS -- every note it carries is owned by
+      // "CORE" -- so ProcessElfCore reads its notes as Linux ones.  Pick the
+      // matching register layout rather than none at all.
+      switch (arch.GetMachine()) {
+      case llvm::Triple::hppa:
+        reg_interface = new RegisterContextLinux_hppa(arch);
+        break;
+      case llvm::Triple::hppa64:
+        reg_interface = new RegisterContextLinux_hppa64(arch);
+        break;
+      default:
+        break;
+      }
       break;
     }
 

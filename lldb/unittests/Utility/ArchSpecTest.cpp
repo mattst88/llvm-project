@@ -548,6 +548,26 @@ TEST(ArchSpecTest, WasmCompatibility) {
   }
 }
 
+TEST(ArchSpecTest, PARISCSubTypes) {
+  // hppa and hppa64 share EM_PARISC, so the sub-type derived from the ELF
+  // class is the only thing that tells them apart.
+  ArchSpec A, B;
+  A.SetArchitecture(eArchTypeELF, llvm::ELF::EM_PARISC,
+                    ArchSpec::ePARISCSubType_hppa, llvm::ELF::ELFOSABI_LINUX);
+  B.SetArchitecture(eArchTypeELF, llvm::ELF::EM_PARISC,
+                    ArchSpec::ePARISCSubType_hppa64, llvm::ELF::ELFOSABI_LINUX);
+
+  EXPECT_EQ(ArchSpec::eCore_hppa, A.GetCore());
+  EXPECT_EQ(llvm::Triple::ArchType::hppa, A.GetTriple().getArch());
+  EXPECT_EQ(4u, A.GetAddressByteSize());
+
+  EXPECT_EQ(ArchSpec::eCore_hppa64, B.GetCore());
+  EXPECT_EQ(llvm::Triple::ArchType::hppa64, B.GetTriple().getArch());
+  EXPECT_EQ(8u, B.GetAddressByteSize());
+
+  EXPECT_FALSE(A.IsExactMatch(B));
+}
+
 TEST(ArchSpecTest, OperatorBool) {
   EXPECT_FALSE(ArchSpec());
   EXPECT_TRUE(ArchSpec("x86_64-pc-linux"));
