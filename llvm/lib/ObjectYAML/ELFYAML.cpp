@@ -591,6 +591,17 @@ void ScalarBitSetTraits<ELFYAML::ELF_EF>::bitset(IO &IO,
     BCaseMask(EF_XTENSA_MACH_NONE, EF_XTENSA_MACH);
     BCase(EF_XTENSA_XT_LIT);
     break;
+  case ELF::EM_PARISC:
+    BCaseMask(EFA_PARISC_1_0, EF_PARISC_ARCH);
+    BCaseMask(EFA_PARISC_1_1, EF_PARISC_ARCH);
+    BCaseMask(EFA_PARISC_2_0, EF_PARISC_ARCH);
+    BCase(EF_PARISC_TRAPNIL);
+    BCase(EF_PARISC_EXT);
+    BCase(EF_PARISC_LSB);
+    BCase(EF_PARISC_WIDE);
+    BCase(EF_PARISC_NO_KABP);
+    BCase(EF_PARISC_LAZYSWAP);
+    break;
   case ELF::EM_AMDGPU:
     BCaseMask(EF_AMDGPU_MACH_NONE, EF_AMDGPU_MACH);
 #define X(NUM, ENUM, NAME) BCaseMask(ENUM, EF_AMDGPU_MACH);
@@ -924,6 +935,9 @@ void ScalarEnumerationTraits<ELFYAML::ELF_REL>::enumeration(
     break;
   case ELF::EM_XTENSA:
 #include "llvm/BinaryFormat/ELFRelocs/Xtensa.def"
+    break;
+  case ELF::EM_PARISC:
+#include "llvm/BinaryFormat/ELFRelocs/PARISC.def"
     break;
   default:
     // Nothing to do.

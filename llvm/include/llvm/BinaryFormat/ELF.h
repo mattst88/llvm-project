@@ -1105,6 +1105,32 @@ enum {
 #include "ELFRelocs/Xtensa.def"
 };
 
+// PARISC Specific e_flags
+enum : unsigned {
+  EF_PARISC_TRAPNIL = 0x00010000,  // Trap null address dereferences
+  EF_PARISC_EXT = 0x00020000,      // .PARISC.archext section present
+  EF_PARISC_LSB = 0x00040000,      // Little-endian mode
+  EF_PARISC_WIDE = 0x00080000,     // Wide (64-bit) mode
+  EF_PARISC_NO_KABP = 0x00100000,  // Disable kernel-assisted branch prediction
+  EF_PARISC_LAZYSWAP = 0x00400000, // Lazy swap for dynamic segments
+  EF_PARISC_ARCH = 0x0000ffff,     // Architecture version mask
+  EFA_PARISC_1_0 = 0x020b,
+  EFA_PARISC_1_1 = 0x0210,
+  EFA_PARISC_2_0 = 0x0214,
+};
+
+// PARISC Specific section types.
+enum : unsigned {
+  SHT_PARISC_EXT = 0x70000000,    // Product-specific extension bits
+  SHT_PARISC_UNWIND = 0x70000001, // Unwind table entries
+  SHT_PARISC_DOC = 0x70000002,    // Debug info for optimized code
+};
+
+// ELF Relocation types for PARISC
+enum {
+#include "ELFRelocs/PARISC.def"
+};
+
 #undef ELF_RELOC
 
 // Section header.

@@ -434,6 +434,23 @@ static bool supportsHexagon(uint64_t Type) {
   return Type == ELF::R_HEX_32;
 }
 
+static bool supportsPARISC32(uint64_t Type) {
+  switch (Type) {
+  case ELF::R_PARISC_DIR32:
+  case ELF::R_PARISC_SECREL32:
+    return true;
+  default:
+    return false;
+  }
+}
+
+static uint64_t resolvePARISC32(uint64_t Type, uint64_t Offset, uint64_t S,
+                                uint64_t LocData, int64_t Addend) {
+  if (Type == ELF::R_PARISC_DIR32 || Type == ELF::R_PARISC_SECREL32)
+    return S + Addend;
+  return LocData;
+}
+
 static uint64_t resolveHexagon(uint64_t Type, uint64_t Offset, uint64_t S,
                                uint64_t /*LocData*/, int64_t Addend) {
   if (Type == ELF::R_HEX_32)
@@ -874,6 +891,8 @@ getRelocationResolver(const ObjectFile &Obj) {
       return {supportsMSP430, resolveMSP430};
     case Triple::sparc:
       return {supportsSparc32, resolveSparc32};
+    case Triple::hppa:
+      return {supportsPARISC32, resolvePARISC32};
     case Triple::hexagon:
       return {supportsHexagon, resolveHexagon};
     case Triple::r600:
