@@ -438,6 +438,7 @@ static bool supportsPARISC32(uint64_t Type) {
   switch (Type) {
   case ELF::R_PARISC_DIR32:
   case ELF::R_PARISC_SECREL32:
+  case ELF::R_PARISC_PCREL32:
     return true;
   default:
     return false;
@@ -446,9 +447,37 @@ static bool supportsPARISC32(uint64_t Type) {
 
 static uint64_t resolvePARISC32(uint64_t Type, uint64_t Offset, uint64_t S,
                                 uint64_t LocData, int64_t Addend) {
-  if (Type == ELF::R_PARISC_DIR32 || Type == ELF::R_PARISC_SECREL32)
+  switch (Type) {
+  case ELF::R_PARISC_DIR32:
+  case ELF::R_PARISC_SECREL32:
+    return (S + Addend) & 0xFFFFFFFF;
+  case ELF::R_PARISC_PCREL32:
+    return (S + Addend - Offset) & 0xFFFFFFFF;
+  default:
+    return LocData;
+  }
+}
+
+static bool supportsPARISC64(uint64_t Type) {
+  switch (Type) {
+  case ELF::R_PARISC_DIR64:
+  case ELF::R_PARISC_PCREL64:
+    return true;
+  default:
+    return supportsPARISC32(Type);
+  }
+}
+
+static uint64_t resolvePARISC64(uint64_t Type, uint64_t Offset, uint64_t S,
+                                uint64_t LocData, int64_t Addend) {
+  switch (Type) {
+  case ELF::R_PARISC_DIR64:
     return S + Addend;
-  return LocData;
+  case ELF::R_PARISC_PCREL64:
+    return S + Addend - Offset;
+  default:
+    return resolvePARISC32(Type, Offset, S, LocData, Addend);
+  }
 }
 
 static uint64_t resolveHexagon(uint64_t Type, uint64_t Offset, uint64_t S,
@@ -858,6 +887,8 @@ getRelocationResolver(const ObjectFile &Obj) {
       case Triple::riscv64:
       case Triple::riscv64be:
         return {supportsRISCV, resolveRISCV};
+      case Triple::hppa64:
+        return {supportsPARISC64, resolvePARISC64};
       default:
         if (isAMDGPU(Obj))
           return {supportsAmdgpu, resolveAmdgpu};
