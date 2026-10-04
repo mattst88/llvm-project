@@ -389,8 +389,14 @@ def SDT_PARISCxmpyu : SDTypeProfile<1, 2,
     [SDTCisVT<0, f64>, SDTCisVT<1, f32>, SDTCisVT<2, f32>]>;
 def PARISCxmpyu : SDNode<"PARISCISD::XMPYU", SDT_PARISCxmpyu>;
 
+// PARISCISD::PLABEL_ADDR -- load function plabel from GOT-indexed .data.rel.ro.local slot.
+def PARISCplabel : SDNode<"PARISCISD::PLABEL_ADDR", SDTIntUnaryOp>;
+
 // PARISCISD::DYNALLOC_ADDR -- a dynamic allocation's address from the old SP.
 def PARISCdynallocaddr : SDNode<"PARISCISD::DYNALLOC_ADDR", SDTIntUnaryOp>;
+
+// PARISCISD::GOT_ADDR -- load data-symbol address from GOT via DLTIND relocations.
+def PARISCgotaddr : SDNode<"PARISCISD::GOT_ADDR", SDTIntUnaryOp>;
 
 //===----------------------------------------------------------------------===//
 // Call-sequence markers.
@@ -489,6 +495,7 @@ let isCodeGenOnly = 1 in def PARISC_SELECT_F64 : PARISCInst<
   let Inst = 0;
 }
 
+//===----------------------------------------------------------------------===//
 // Emitted by the setjmp inserter at the end of the block holding the setjmp.
 // It encodes nothing, but it is a branch to the block a returning longjmp
 // resumes at: that edge is real and leaves the block with two successors, and
@@ -518,6 +525,34 @@ def DYNALLOC_ADDR : Pseudo<(outs GPRC:$rd), (ins GPRC:$sp), "",
     [(set GPRC:$rd, (PARISCdynallocaddr GPRC:$sp))]>;
 def DYNALLOC_ADDR64 : Pseudo<(outs GPRC64:$rd), (ins GPRC64:$sp), "",
     [(set GPRC64:$rd, (PARISCdynallocaddr GPRC64:$sp))]>;
+
+// Pseudo: load function plabel from GOT-indexed .data.rel.ro.local slot.
+// Expanded in PARISCAsmPrinter::emitInstruction to:
+//   addil LT'.LPL_N, %r19   ; R_PARISC_DLTIND21L -- GOT-relative
+//   ldw   RT'.LPL_N(%r1), rd ; R_PARISC_DLTIND14R
+// where .LPL_N: .word P%function  in .data.rel.ro.local (R_PARISC_PLABEL32).
+//===----------------------------------------------------------------------===//
+
+// The addil the AsmPrinter expands these to reads the linkage-table register --
+// %r19 in narrow mode, %dp in wide -- but nothing in the pseudo's operands says
+// so.  Declare it: a call to another DSO or another module changes %dp, and the
+// restore afterwards is a copy into %dp that the scheduler will happily sink
+// past a GOT access that does not admit to reading it.
+let Uses = [R19] in
+def LOAD_FUNC_PLABEL : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
+    [(set GPRC:$rd, (PARISCplabel tglobaladdr:$sym))]>;
+
+//===----------------------------------------------------------------------===//
+// Pseudo: load data-symbol address from GOT.
+// Expanded in PARISCAsmPrinter::emitInstruction to:
+//   addil LT%sym, %r19   ; R_PARISC_DLTIND21L -- GOT-relative high
+//   ldw   RT%sym(%r1), rd ; R_PARISC_DLTIND14R -- GOT-relative low
+// rd = runtime address of sym (from GOT entry filled by the dynamic linker).
+//===----------------------------------------------------------------------===//
+
+let Uses = [R19] in
+def LOAD_DATA_GOT : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
+    [(set GPRC:$rd, (PARISCgotaddr tglobaladdr:$sym))]>;
 
 //===----------------------------------------------------------------------===//
 // NOP
@@ -3049,6 +3084,12 @@ def : Pat<(PARISCHi tblockaddress:$addr),   (LDIL tblockaddress:$addr)>;
 def : Pat<(PARISCLo GPRC:$hi, tblockaddress:$addr), (LDO GPRC:$hi, tblockaddress:$addr)>;
 def : Pat<(PARISCHi tconstpool:$addr),   (LDIL tconstpool:$addr)>;
 def : Pat<(PARISCLo GPRC:$hi, tconstpool:$addr), (LDO GPRC:$hi, tconstpool:$addr)>;
+// Position-independent code takes the same local addresses from the linkage
+// table.
+def : Pat<(PARISCgotaddr tjumptable:$addr), (LOAD_DATA_GOT tjumptable:$addr)>;
+def : Pat<(PARISCgotaddr tblockaddress:$addr),
+          (LOAD_DATA_GOT tblockaddress:$addr)>;
+def : Pat<(PARISCgotaddr tconstpool:$addr), (LOAD_DATA_GOT tconstpool:$addr)>;
 
 // Large integer constant materialisation (also via PARISCISD::HI/LO).
 def : Pat<(PARISCHi timm:$imm),            (LDIL timm:$imm)>;

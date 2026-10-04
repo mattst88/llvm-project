@@ -13,9 +13,44 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/MC/TargetRegistry.h"
 
 using namespace llvm;
+
+namespace {
+// A function pointer embedded in read-only data needs a function descriptor
+// relocation (R_PARISC_FPTR64 in wide mode, R_PARISC_PLABEL32 in narrow), which
+// the PA-RISC linker cannot place in a pure read-only section.  In the static
+// relocation model the generic classifier drops such data into .rodata; promote
+// any relocation-bearing read-only object to .data.rel.ro (matching GCC).
+class PARISCELFTargetObjectFile : public TargetLoweringObjectFileELF {
+  // A read-only global whose initializer needs a relocation must not stay
+  // read-only: its function-descriptor relocation cannot be applied in a pure
+  // read-only section.  Promote it so the section gets SHF_WRITE (.data.rel.ro
+  // flags), for both compiler-selected and explicitly-named sections.
+  static SectionKind promote(const GlobalObject *GO, SectionKind Kind) {
+    if (Kind.isReadOnly())
+      if (const auto *GV = dyn_cast<GlobalVariable>(GO))
+        if (GV->hasInitializer() && GV->getInitializer()->needsRelocation())
+          return SectionKind::getReadOnlyWithRel();
+    return Kind;
+  }
+
+public:
+  MCSection *SelectSectionForGlobal(const GlobalObject *GO, SectionKind Kind,
+                                    const TargetMachine &TM) const override {
+    return TargetLoweringObjectFileELF::SelectSectionForGlobal(
+        GO, promote(GO, Kind), TM);
+  }
+
+  MCSection *getExplicitSectionGlobal(const GlobalObject *GO, SectionKind Kind,
+                                      const TargetMachine &TM) const override {
+    return TargetLoweringObjectFileELF::getExplicitSectionGlobal(
+        GO, promote(GO, Kind), TM);
+  }
+};
+} // end anonymous namespace
 
 extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   RegisterTargetMachine<PARISCTargetMachine> X(getThePARISCTarget());
@@ -37,7 +72,7 @@ PARISCTargetMachine::PARISCTargetMachine(const Target &T, const Triple &TT,
     : CodeGenTargetMachineImpl(T, TT, CPU, FS, Options,
                                getEffectiveRelocModel(JIT, RM),
                                getEffectiveCodeModel(CM, CodeModel::Small), OL),
-      TLOF(std::make_unique<TargetLoweringObjectFileELF>()) {
+      TLOF(std::make_unique<PARISCELFTargetObjectFile>()) {
   initAsmInfo();
 }
 

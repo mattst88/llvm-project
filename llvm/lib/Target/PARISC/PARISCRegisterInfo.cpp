@@ -77,7 +77,9 @@ BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   markSuperRegs(Reserved, PARISC::R1);
   // r2 is the return pointer.
   markSuperRegs(Reserved, PARISC::R2);
-  // r27 is the data pointer (GOT pointer).
+  // r19 is the GOT/DP pointer set by PLT stubs; must not be clobbered.
+  Reserved.set(PARISC::R19);
+  // r27 is the static link register (callee-saved, used as DP in some ABIs).
   markSuperRegs(Reserved, PARISC::R27);
   // r30 is the stack pointer.
   markSuperRegs(Reserved, PARISC::R30);

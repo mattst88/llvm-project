@@ -171,8 +171,8 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // BR_CC is handled in PARISCISelDAGToDAG::Select.
   setOperationAction(ISD::BR_CC, MVT::i32, Legal);
   setOperationAction(ISD::BRCOND, MVT::Other, Legal);
-  // Jump tables use absolute target addresses (EK_BlockAddress, see
-  // getJumpTableEncoding).  The generic BR_JT expansion loads the entry and
+  // The generic BR_JT expansion loads the entry, adds the table's address to
+  // it when the entries are relative to the table (getJumpTableEncoding), and
   // branches through it via BRIND -> bv, so BR_JT only needs to be Expand.
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   // Expand stack save/restore to CopyFromReg/CopyToReg of SP.
@@ -347,6 +347,10 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::LO";
   case PARISCISD::SELECT_CC:
     return "PARISCISD::SELECT_CC";
+  case PARISCISD::PLABEL_ADDR:
+    return "PARISCISD::PLABEL_ADDR";
+  case PARISCISD::GOT_ADDR:
+    return "PARISCISD::GOT_ADDR";
   case PARISCISD::FP_SETCC:
     return "PARISCISD::FP_SETCC";
   case PARISCISD::FP_SELECT:
@@ -830,12 +834,23 @@ SDValue PARISCTargetLowering::LowerGlobalAddress(SDValue Op,
   const GlobalValue *GV = GAN->getGlobal();
   int64_t Offset = GAN->getOffset();
 
-  SDValue GAHi =
-      DAG.getTargetGlobalAddress(GV, DL, MVT::i32, Offset, PARISCMO::MO_HI);
-  SDValue GALo =
-      DAG.getTargetGlobalAddress(GV, DL, MVT::i32, Offset, PARISCMO::MO_LO);
-  SDValue Hi = DAG.getNode(PARISCISD::HI, DL, MVT::i32, GAHi);
-  return DAG.getNode(PARISCISD::LO, DL, MVT::i32, Hi, GALo);
+  // Functions need a plabel (PLT slot with {code_ptr, dp}) so $dyncall can
+  // set r19. Load the plabel slot via the GOT using DLTIND relocations.
+  if (isFunctionAddress(GV) && Offset == 0) {
+    SDValue GA = DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0);
+    return DAG.getNode(PARISCISD::PLABEL_ADDR, DL, MVT::i32, GA);
+  }
+
+  // Non-function globals: use GOT-relative addressing to avoid TEXTREL in PIE.
+  // The GOT entry holds the runtime address; DLTIND relocations are used.
+  SDValue GA = DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0);
+  SDValue Addr = DAG.getNode(PARISCISD::GOT_ADDR, DL, MVT::i32, GA);
+  // The offset is signed (a negative offset into a global is valid), so it has
+  // to be built with getSignedConstant; getConstant takes a uint64_t.
+  if (Offset != 0)
+    Addr = DAG.getNode(ISD::ADD, DL, MVT::i32, Addr,
+                       DAG.getSignedConstant(Offset, DL, MVT::i32));
+  return Addr;
 }
 
 SDValue PARISCTargetLowering::LowerRETURNADDR(SDValue Op,
@@ -879,7 +894,8 @@ SDValue PARISCTargetLowering::LowerBlockAddress(SDValue Op,
   const BlockAddress *BA = BAN->getBlockAddress();
   int64_t Offset = BAN->getOffset();
   // Block addresses live in the current function's text; materialize the
-  // absolute address with ldil L%/ldo R% (DIR21L/DIR14R), same as jump tables.
+  // absolute address with ldil L%/ldo R% (DIR21L/DIR14R), same as jump tables,
+  // or take it from the linkage table in position-independent code.
   SDValue Hi = DAG.getTargetBlockAddress(BA, MVT::i32, Offset, PARISCMO::MO_HI);
   SDValue Lo = DAG.getTargetBlockAddress(BA, MVT::i32, Offset, PARISCMO::MO_LO);
   SDValue R = DAG.getNode(PARISCISD::HI, DL, MVT::i32, Hi);
@@ -887,9 +903,12 @@ SDValue PARISCTargetLowering::LowerBlockAddress(SDValue Op,
 }
 
 unsigned PARISCTargetLowering::getJumpTableEncoding() const {
-  // Emit jump tables as absolute target addresses (R_PARISC_DIR32).  This
-  // matches the static relocation model used for the kernel and avoids the
-  // implicit bias of PC-relative table entries.
+  // Position-independent code holds each target as its distance from the
+  // table, as gcc's branch tables do, since an absolute address in read-only
+  // data needs a dynamic relocation there.  Static code (the kernel) holds
+  // absolute target addresses (R_PARISC_DIR32).
+  if (isPositionIndependent())
+    return MachineJumpTableInfo::EK_LabelDifference32;
   return MachineJumpTableInfo::EK_BlockAddress;
 }
 
@@ -910,7 +929,8 @@ SDValue PARISCTargetLowering::LowerConstantPool(SDValue Op,
   SDLoc DL(Op);
   auto *CP = cast<ConstantPoolSDNode>(Op);
   // Constant-pool entries live in this module's read-only data; materialize
-  // their absolute address with ldil L%/ldo R%, same as jump tables.
+  // their absolute address with ldil L%/ldo R%, same as jump tables, or take
+  // it from the linkage table in position-independent code.
   auto GetAddr = [&](unsigned Flag) {
     if (CP->isMachineConstantPoolEntry())
       return DAG.getTargetConstantPool(CP->getMachineCPVal(), MVT::i32,
@@ -921,6 +941,120 @@ SDValue PARISCTargetLowering::LowerConstantPool(SDValue Op,
   SDValue Hi =
       DAG.getNode(PARISCISD::HI, DL, MVT::i32, GetAddr(PARISCMO::MO_HI));
   return DAG.getNode(PARISCISD::LO, DL, MVT::i32, Hi, GetAddr(PARISCMO::MO_LO));
+}
+
+Register PARISCTargetLowering::getLinkageVReg(MachineFunction &MF) const {
+  auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
+  if (!FuncInfo->getLinkageVReg())
+    FuncInfo->setLinkageVReg(
+        MF.getRegInfo().createVirtualRegister(&PARISC::GPRCRegClass));
+  return FuncInfo->getLinkageVReg();
+}
+
+void PARISCTargetLowering::copyLinkageRegAtEntry(MachineFunction &MF) const {
+  Register LinkageVReg = getLinkageVReg(MF);
+  if (MF.getRegInfo().getVRegDef(LinkageVReg))
+    return;
+  // Place it after the arguments' copies and their DBG_VALUEs: an instruction
+  // ahead of those starts every parameter's location after it, and a debugger
+  // stopped at the entry could no longer find any of them.
+  MachineBasicBlock &Entry = MF.front();
+  auto I = Entry.begin();
+  while (I != Entry.end() &&
+         (I->isDebugInstr() ||
+          (I->isCopy() && I->getOperand(1).getReg().isPhysical())))
+    ++I;
+  BuildMI(Entry, I, DebugLoc(),
+          Subtarget.getInstrInfo()->get(TargetOpcode::COPY), LinkageVReg)
+      .addReg(PARISC::R19);
+}
+
+/// Whether %r19 may be read after \p Def, which sets it, before something
+/// sets it again.  A call reads it: a PLT stub finds the callee's entry
+/// through it.  Returning does not: every caller restores its own.
+static bool isLinkageRegReadAfter(MachineInstr &Def,
+                                  const TargetRegisterInfo *TRI) {
+  // 1 if [I, E) reads %r19 before setting it, 0 if it sets it first, -1 if
+  // neither.
+  auto Scan = [&](MachineBasicBlock::iterator I,
+                  MachineBasicBlock::iterator E) {
+    for (; I != E; ++I) {
+      if (I->isCall() || I->readsRegister(PARISC::R19, TRI))
+        return 1;
+      if (I->modifiesRegister(PARISC::R19, TRI))
+        return 0;
+    }
+    return -1;
+  };
+  MachineBasicBlock *MBB = Def.getParent();
+  int R = Scan(std::next(Def.getIterator()), MBB->end());
+  if (R >= 0)
+    return R;
+  SmallVector<MachineBasicBlock *, 8> Work(MBB->successors());
+  SmallPtrSet<MachineBasicBlock *, 8> Seen;
+  while (!Work.empty()) {
+    MachineBasicBlock *B = Work.pop_back_val();
+    if (!Seen.insert(B).second)
+      continue;
+    R = Scan(B->begin(), B->end());
+    if (R == 1)
+      return true;
+    if (R < 0)
+      append_range(Work, B->successors());
+  }
+  return false;
+}
+
+void PARISCTargetLowering::finalizeLowering(MachineFunction &MF) const {
+  // Both selectors call this (GlobalISel from InstructionSelect and again from
+  // FinalizeISel), so do the work once.
+  auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
+  Register LinkageVReg = FuncInfo->getLinkageVReg();
+  if (LinkageVReg && !FuncInfo->isLinkageVRegFinalized()) {
+    FuncInfo->setLinkageVRegFinalized();
+    const TargetInstrInfo *TII = Subtarget.getInstrInfo();
+    const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
+    MachineRegisterInfo &MRI = MF.getRegInfo();
+    // GlobalISel defines it as soon as a call asks for it, since the verifier
+    // runs between its passes; SelectionDAG leaves it to here.
+    copyLinkageRegAtEntry(MF);
+    // A landing pad is entered from the unwinder, not from the call that
+    // threw, so the restore that follows the call never runs and %r19 is
+    // whatever the unwinder left there: libgcc_s's own, which is not this
+    // module's.  Restore it on entry, as gcc's landing pads copy it back from
+    // the register that holds it.
+    for (MachineBasicBlock &MBB : MF) {
+      if (!MBB.isEHPad())
+        continue;
+      // The pad's PHIs come before its EH label, and both before the restore.
+      auto I = MBB.SkipPHIsAndLabels(MBB.begin());
+      BuildMI(MBB, I, DebugLoc(), TII->get(TargetOpcode::COPY), PARISC::R19)
+          .addReg(LinkageVReg);
+    }
+    // A call leaves the callee's %r19 behind.  The call-preserved mask says
+    // so, but a mask is not a def, and a reserved register nothing defines is
+    // taken for a constant: once the restores below go, the sinking and
+    // rematerializing passes would move a linkage-table read past the call.
+    for (MachineBasicBlock &MBB : MF)
+      for (MachineInstr &MI : MBB)
+        if (MI.isCall() && !MI.isReturn() &&
+            !MI.definesRegister(PARISC::R19, TRI))
+          MI.addOperand(MF, MachineOperand::CreateReg(PARISC::R19,
+                                                      /*isDef=*/true,
+                                                      /*isImp=*/true));
+    // A restore that nothing reads is dropped, as gcc drops the one after a
+    // function's last call, so the entry value need not live that long.
+    SmallVector<MachineInstr *, 8> Dead;
+    for (MachineInstr &UseMI : MRI.use_instructions(LinkageVReg))
+      if (UseMI.isCopy() && UseMI.getOperand(0).getReg() == PARISC::R19 &&
+          !isLinkageRegReadAfter(UseMI, TRI))
+        Dead.push_back(&UseMI);
+    for (MachineInstr *MI : Dead)
+      MI->eraseFromParent();
+    if (MRI.use_nodbg_empty(LinkageVReg))
+      MRI.getVRegDef(LinkageVReg)->eraseFromParent();
+  }
+  TargetLowering::finalizeLowering(MF);
 }
 
 SDValue PARISCTargetLowering::LowerExternalSymbol(SDValue Op,

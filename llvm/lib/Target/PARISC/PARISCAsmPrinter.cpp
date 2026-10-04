@@ -12,15 +12,23 @@
 #include "TargetInfo/PARISCTargetInfo.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/AsmPrinter.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstr.h"
+#include "llvm/IR/Constant.h"
+#include "llvm/IR/DataLayout.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/GlobalValue.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/Casting.h"
 #include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
@@ -29,6 +37,18 @@ using namespace llvm;
 
 namespace {
 class PARISCAsmPrinter : public AsmPrinter {
+  // Plabel slots collected during a function body: local symbol -> function GV.
+  // Each slot gets a .word P%GV entry in .data.rel.ro.local, emitted after the
+  // function body in emitFunctionBodyEnd.
+  SmallVector<std::pair<MCSymbol *, const GlobalValue *>, 4> PLABELSlots;
+  unsigned PLABELCounter = 0;
+
+  // Set while inside emitGlobalVariable so that lowerConstant can apply
+  // R_PARISC_PLABEL32 to function-pointer fields.  Must not be set for
+  // alias definitions (emitGlobalAlias), where a plain symbol reference is
+  // correct.
+  bool InGlobalVariableEmit = false;
+
 public:
   explicit PARISCAsmPrinter(TargetMachine &TM,
                             std::unique_ptr<MCStreamer> Streamer)
@@ -38,6 +58,11 @@ public:
 
   void emitStartOfAsmFile(Module &M) override;
   void emitInstruction(const MachineInstr *MI) override;
+  void emitFunctionBodyEnd() override;
+  void emitXXStructor(const DataLayout &DL, const Constant *CV) override;
+  void emitGlobalVariable(const GlobalVariable *GV) override;
+  const MCExpr *lowerConstant(const Constant *CV, const Constant *BaseCV,
+                              uint64_t Offset) override;
 
 private:
   bool lowerOperand(const MachineOperand &MO, MCOperand &MCOp) const;
@@ -155,6 +180,71 @@ void PARISCAsmPrinter::lowerMachineInstrToMCInst(const MachineInstr *MI,
   }
 }
 
+void PARISCAsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
+  InGlobalVariableEmit = true;
+  AsmPrinter::emitGlobalVariable(GV);
+  InGlobalVariableEmit = false;
+}
+
+const MCExpr *PARISCAsmPrinter::lowerConstant(const Constant *CV,
+                                              const Constant *BaseCV,
+                                              uint64_t Offset) {
+  // Function pointers stored in global data need R_PARISC_PLABEL32 so the
+  // dynamic linker creates a function descriptor (code addr + GP).  Without
+  // this, the kernel cannot restore r19 when delivering signals or when
+  // $dyncall dispatches through a stored function pointer.
+  //
+  // Only apply inside emitGlobalVariable: alias definitions (emitGlobalAlias)
+  // emit plain symbol assignments where P% would be syntactically invalid.
+  auto *GV = dyn_cast<GlobalValue>(CV);
+  if (InGlobalVariableEmit && GV && isFunctionAddress(GV)) {
+    MCContext &Ctx = OutContext;
+    const MCExpr *Expr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
+    return MCSpecifierExpr::create(Expr, ELF::R_PARISC_PLABEL32, Ctx);
+  }
+  return AsmPrinter::lowerConstant(CV, BaseCV, Offset);
+}
+
+void PARISCAsmPrinter::emitXXStructor(const DataLayout &DL,
+                                      const Constant *CV) {
+  // PA-RISC indirect calls go through $dyncall millicode, which checks bit 1
+  // of the function pointer. If clear, $dyncall jumps without loading r19
+  // (the GOT/DP pointer), so our module's DP is never set up. Emitting
+  // P%symbol forces R_PARISC_PLABEL32, creating a PLT entry with code+DP so
+  // $dyncall sets r19 correctly when calling global constructors/destructors.
+  if (auto *GV = dyn_cast<GlobalValue>(CV->stripPointerCasts())) {
+    MCContext &Ctx = OutContext;
+    const MCExpr *Expr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
+    Expr = MCSpecifierExpr::create(Expr, ELF::R_PARISC_PLABEL32, Ctx);
+    OutStreamer->emitValue(Expr, 4);
+    return;
+  }
+  emitGlobalConstant(DL, CV);
+}
+
+void PARISCAsmPrinter::emitFunctionBodyEnd() {
+  if (PLABELSlots.empty())
+    return;
+
+  MCContext &Ctx = OutContext;
+  MCSection *DataSection = Ctx.getELFSection(
+      ".data.rel.ro.local", ELF::SHT_PROGBITS, ELF::SHF_ALLOC | ELF::SHF_WRITE);
+
+  OutStreamer->pushSection();
+  OutStreamer->switchSection(DataSection);
+  OutStreamer->emitValueToAlignment(Align(4));
+
+  for (auto &[LocalSym, GV] : PLABELSlots) {
+    OutStreamer->emitLabel(LocalSym);
+    const MCExpr *Expr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
+    Expr = MCSpecifierExpr::create(Expr, ELF::R_PARISC_PLABEL32, Ctx);
+    OutStreamer->emitValue(Expr, 4);
+  }
+
+  OutStreamer->popSection();
+  PLABELSlots.clear();
+}
+
 void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   // PARISC_FSETCC32/64: FP compare -> i32 0/1.
   // Expands to the branchless sequence:
@@ -207,6 +297,72 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     LDO0.addOperand(MCOperand::createReg(PARISC::R0));
     LDO0.addOperand(MCOperand::createImm(0));
     OutStreamer->emitInstruction(LDO0, getSubtargetInfo());
+    return;
+  }
+
+  if (MI->getOpcode() == PARISC::LOAD_FUNC_PLABEL) {
+    // Expand to: addil LT'.LPL_N, %r19 ; ldw RT'.LPL_N(%r1), rd
+    // The plabel slot .LPL_N is collected and emitted in emitFunctionBodyEnd.
+    MCContext &Ctx = OutContext;
+    Register DstReg = MI->getOperand(0).getReg();
+    const GlobalValue *GV = MI->getOperand(1).getGlobal();
+
+    MCSymbol *PlabelSym =
+        Ctx.createTempSymbol("PL" + Twine(PLABELCounter++), true);
+    PLABELSlots.push_back({PlabelSym, GV});
+
+    const MCExpr *SymExpr = MCSymbolRefExpr::create(PlabelSym, Ctx);
+
+    // addil LT'.LPL_N, %r19  -- result always in %r1
+    MCInst AddIL;
+    AddIL.setOpcode(PARISC::ADDIL);
+    AddIL.addOperand(MCOperand::createExpr(
+        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND21L, Ctx)));
+    AddIL.addOperand(MCOperand::createReg(PARISC::R19));
+    OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+
+    // ldw RT'.LPL_N(%r1), rd  -- rd = address of the plabel slot
+    MCInst Load;
+    Load.setOpcode(PARISC::LDW);
+    Load.addOperand(MCOperand::createReg(DstReg));
+    Load.addOperand(MCOperand::createReg(PARISC::R1));
+    Load.addOperand(MCOperand::createExpr(
+        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND14R, Ctx)));
+    OutStreamer->emitInstruction(Load, getSubtargetInfo());
+
+    // ldw 0(rd), rd  -- rd = plabel value (PLT stub address | bit 1)
+    MCInst Deref;
+    Deref.setOpcode(PARISC::LDW);
+    Deref.addOperand(MCOperand::createReg(DstReg));
+    Deref.addOperand(MCOperand::createReg(DstReg));
+    Deref.addOperand(MCOperand::createImm(0));
+    OutStreamer->emitInstruction(Deref, getSubtargetInfo());
+    return;
+  }
+
+  if (MI->getOpcode() == PARISC::LOAD_DATA_GOT) {
+    // Expand to: addil LT%sym, %r19 ; ldw RT%sym(%r1), rd
+    // GOT entry holds the runtime address of the data symbol.
+    MCContext &Ctx = OutContext;
+    Register DstReg = MI->getOperand(0).getReg();
+    const GlobalValue *GV = MI->getOperand(1).getGlobal();
+
+    const MCExpr *SymExpr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
+
+    MCInst AddIL;
+    AddIL.setOpcode(PARISC::ADDIL);
+    AddIL.addOperand(MCOperand::createExpr(
+        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND21L, Ctx)));
+    AddIL.addOperand(MCOperand::createReg(PARISC::R19));
+    OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+
+    MCInst Load;
+    Load.setOpcode(PARISC::LDW);
+    Load.addOperand(MCOperand::createReg(DstReg));
+    Load.addOperand(MCOperand::createReg(PARISC::R1));
+    Load.addOperand(MCOperand::createExpr(
+        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND14R, Ctx)));
+    OutStreamer->emitInstruction(Load, getSubtargetInfo());
     return;
   }
 

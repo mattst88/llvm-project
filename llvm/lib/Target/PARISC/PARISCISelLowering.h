@@ -36,6 +36,15 @@ enum NodeType : unsigned {
   // Operands: LHS, RHS, TrueVal, FalseVal, CondCode
   SELECT_CC,
 
+  // Function-pointer plabel: load the plabel slot address from the GOT.
+  // Expands to ADDIL LT'.LPL_N(%r19) + LDW RT'.LPL_N(%r1) where .LPL_N is
+  // a .data.rel.ro.local word holding P%function (R_PARISC_PLABEL32).
+  PLABEL_ADDR,
+
+  // Data-symbol address via GOT: ADDIL LT%sym(%r19) + LDW RT%sym(%r1).
+  // Returns the runtime address of the global variable.
+  GOT_ADDR,
+
   // FP compare: (lhs, rhs, CondCodeSDNode) -> i32 (0 or 1).
   // Lowered to PARISC_FSETCC32/64 pseudo via ISelDAGToDAG.
   FP_SETCC,
@@ -125,11 +134,20 @@ private:
 public:
   unsigned getJumpTableEncoding() const override;
 
-  // Jump-table entries are absolute target addresses (EK_BlockAddress), so the
-  // generic BR_JT expansion must use the loaded entry directly and must not add
-  // the table base -- even in PIC, where the default would treat entries as
-  // base-relative and send every switch to a bogus address.
-  bool isJumpTableRelative() const override { return false; }
+  // Position-independent jump-table entries are distances from the table
+  // (EK_LabelDifference32), so the generic BR_JT expansion adds the table's
+  // address to them; static entries are absolute and are used as loaded.
+  bool isJumpTableRelative() const override { return isPositionIndependent(); }
+
+  /// Narrow ABI: the virtual register holding the %r19 this function was
+  /// entered with, created on first use.  A call leaves the callee's %r19
+  /// behind, and the caller restores its own from here.
+  Register getLinkageVReg(MachineFunction &MF) const;
+
+  /// Define the linkage vreg in the entry block, if nothing does yet.
+  void copyLinkageRegAtEntry(MachineFunction &MF) const;
+
+  void finalizeLowering(MachineFunction &MF) const override;
 
 private:
   SDValue LowerRETURNADDR(SDValue Op, SelectionDAG &DAG) const;

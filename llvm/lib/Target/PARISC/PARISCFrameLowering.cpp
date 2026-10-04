@@ -13,6 +13,7 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/Target/TargetMachine.h"
 
@@ -67,11 +68,6 @@ PARISCFrameLowering::PARISCFrameLowering(const PARISCSubtarget &STI)
                           Align(64)),
       STI(STI) {}
 
-// Varargs callees (e.g. printf) save incoming arg registers at
-// callee_incoming_SP - 36..48, which is inside the caller's frame.
-// A frame smaller than 64 bytes lets those saves land outside the
-// caller's frame, corrupting the stack.
-static constexpr uint64_t MinFrameSize = 64;
 // Returns the final frame size: the PEI-computed size plus the ABI
 // callee-scratch reservation, which PEI knows nothing about.
 //
@@ -125,9 +121,19 @@ PARISCFrameLowering::getCallScratchSize(const MachineFrameInfo &MFI) const {
   // A variadic narrow callee spills no further than -48.
   return STI.isWide() ? 112 + alignTo(MaxCFSize, (uint64_t)16) : 48 + MaxCFSize;
 }
+
+// Called by PEI before it finalizes frame object offsets.  Allocate the R3
+// (frame pointer) save slot here so it gets a proper offset that cannot collide
+// with callee-saved register slots (which are already in the frame at this
+// point).
 void PARISCFrameLowering::processFunctionBeforeFrameFinalized(
     MachineFunction &MF, RegScavenger *RS) const {
+  auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
   MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (hasFP(MF)) {
+    int FI = MFI.CreateStackObject(4, Align(4), false);
+    FuncInfo->setFPSaveFI(FI);
+  }
 
   // A dynamic allocation's block starts below the outgoing-call area, which is
   // known from here on (PEI has computed the call frames).  Rounding the area
@@ -269,7 +275,6 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
   // Grow the stack upward; use ADDIL+LDO for frames too large for LDO alone.
   emitSPAdjust(MBB, MBBI, TII, DL, (int64_t)StackSize);
 
-  // Set frame pointer: R3 = incoming SP = current R30 - StackSize.
   // Each CFI record follows the instruction that makes it true, so that the
   // table is right at every instruction, as gcc's is.
   // CFA = R30 + (-StackSize) = old SP.
@@ -280,7 +285,29 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
         .addCFIIndex(CFIIndex);
   }
 
+  // Save R3 (callee-saved) before overwriting it with the frame pointer value.
+  // Then set R3 = incoming SP = current R30 - StackSize.
   if (hasFP(MF)) {
+    auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
+    int64_t FPSaveOff =
+        MFI.getObjectOffset(FuncInfo->getFPSaveFI()) - (int64_t)StackSize;
+    BuildMI(MBB, MBBI, DL, TII.get(PARISC::STW))
+        .addReg(PARISC::R3)
+        .addReg(PARISC::R30)
+        .addImm(FPSaveOff);
+    // R3 is reserved (not in CalleeSavedInfo), so record its save location
+    // explicitly. The old R3 is at CFA + FPSaveFI offset, which lets
+    // libunwind restore the caller's frame pointer when unwinding.
+    unsigned DwarfFP =
+        MF.getSubtarget().getRegisterInfo()->getDwarfRegNum(PARISC::R3, true);
+    if (MF.needsFrameMoves()) {
+      int64_t FPOffset = MFI.getObjectOffset(FuncInfo->getFPSaveFI());
+      unsigned CFIIdx = MF.addFrameInst(
+          MCCFIInstruction::createOffset(nullptr, DwarfFP, FPOffset));
+      BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+          .addCFIIndex(CFIIdx);
+    }
+
     if (isInt<14>(-(int64_t)StackSize)) {
       BuildMI(MBB, MBBI, DL, TII.get(PARISC::LDO), PARISC::R3)
           .addReg(PARISC::R30)
@@ -294,27 +321,19 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
           .addReg(PARISC::R1)
           .addImm(FPLo);
     }
+    // CFA = R3 + 0 (R3 = incoming SP).
+    if (MF.needsFrameMoves()) {
+      unsigned CFIIdx =
+          MF.addFrameInst(MCCFIInstruction::cfiDefCfa(nullptr, DwarfFP, 0));
+      BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+          .addCFIIndex(CFIIdx);
+    }
   }
 
   // The callee-saved registers' records go after their stores.
   if (MF.needsFrameMoves()) {
-    if (hasFP(MF)) {
-      // CFA = R3 + 0 (R3 = incoming SP; cfi_startproc initial CFA offset was
-      // 0).
-      unsigned DwarfFP =
-          MF.getSubtarget().getRegisterInfo()->getDwarfRegNum(PARISC::R3, true);
-      unsigned CFIIdx = MF.addFrameInst(
-          MCCFIInstruction::createDefCfaRegister(nullptr, DwarfFP));
-      BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
-          .addCFIIndex(CFIIdx);
-    } else {
-      // CFA = R30 + (-StackSize) = old SP.
-      unsigned CFIIndex = MF.addFrameInst(
-          MCCFIInstruction::cfiDefCfaOffset(nullptr, -(int64_t)StackSize));
-      BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
-          .addCFIIndex(CFIIndex);
-    }
-
+    while (MBBI != MBB.end() && MBBI->getFlag(MachineInstr::FrameSetup))
+      ++MBBI;
     emitCalleeSavedCFI(MF, MBB, MBBI, DL);
   }
 }
@@ -331,6 +350,34 @@ void PARISCFrameLowering::emitEpilogue(MachineFunction &MF,
   uint64_t StackSize = MFI.getStackSize();
   if (StackSize == 0)
     return;
+
+  auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
+
+  // When the function has dynamic stack allocation (alloca / VLA), SP has moved
+  // by an unknown amount, so neither the saved-register slots nor the incoming
+  // SP can be reached at a fixed offset from the current SP.  The frame pointer
+  // R3 holds the incoming SP, and every save slot sits at R3 + ObjectOffset, so
+  // restore through R3 and recover SP from it.
+  if (MFI.hasVarSizedObjects()) {
+    assert(hasFP(MF) && "alloca function must have a frame pointer");
+    // SP = incoming SP = R3.  Do this before clobbering R3 below.
+    BuildMI(MBB, MBBI, DL, TII.get(PARISC::COPY), PARISC::R30)
+        .addReg(PARISC::R3);
+    // Restore the caller's R3 from its slot, now reachable off the restored SP.
+    BuildMI(MBB, MBBI, DL, TII.get(PARISC::LDW), PARISC::R3)
+        .addReg(PARISC::R30)
+        .addImm(MFI.getObjectOffset(FuncInfo->getFPSaveFI()));
+    return;
+  }
+
+  // Restore R3 (frame pointer / callee-saved) before shrinking the stack.
+  if (hasFP(MF)) {
+    int64_t FPSaveOff =
+        MFI.getObjectOffset(FuncInfo->getFPSaveFI()) - (int64_t)StackSize;
+    BuildMI(MBB, MBBI, DL, TII.get(PARISC::LDW), PARISC::R3)
+        .addReg(PARISC::R30)
+        .addImm(FPSaveOff);
+  }
 
   // Shrink the stack back; use ADDIL+LDO for large frames.
   emitSPAdjust(MBB, MBBI, TII, DL, -(int64_t)StackSize);

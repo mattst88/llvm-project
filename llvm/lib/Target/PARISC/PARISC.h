@@ -12,11 +12,19 @@
 
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/IR/Function.h"
 #include "llvm/Support/CodeGen.h"
 
 namespace llvm {
 class FunctionPass;
 class PassRegistry;
+
+// Whether \p GV's address is a function pointer, which in this ABI is a plabel:
+// a function's, or an alias's or ifunc's of one, as C++ complete-object
+// destructors are aliases of the base-object ones.
+inline bool isFunctionAddress(const GlobalValue *GV) {
+  return isa_and_nonnull<Function>(GV->getAliaseeObject());
+}
 
 // MachineOperand target flags for PA-RISC symbol references.
 // Used to tag the hi/lo halves of a global-address operand so the
@@ -26,6 +34,8 @@ enum : unsigned {
   MO_NO_FLAG = 0,
   MO_HI = 1, // LDIL operand: emit L%symbol
   MO_LO = 2, // LDO  operand: emit R%symbol
+  MO_PLABEL_HI = 5, // LDIL operand: emit LP%symbol  -> R_PARISC_PLABEL21L
+  MO_PLABEL_LO = 6, // LDO  operand: emit RP%symbol  -> R_PARISC_PLABEL14R
 };
 } // namespace PARISCMO
 
@@ -33,6 +43,15 @@ enum : unsigned {
 class PARISCMachineFunctionInfo : public MachineFunctionInfo {
   // Frame index of the first variable argument (for va_start).
   int VarArgsFrameIndex = 0;
+  // Narrow ABI only: the virtual register holding the %r19 (linkage-table
+  // pointer) this function was entered with, from which every call and landing
+  // pad restores it; none until the first call asks for it.  It is copied
+  // from %r19 at the top of the entry block, and restores nothing reads are
+  // dropped, in PARISCTargetLowering::finalizeLowering.
+  Register LinkageVReg;
+  bool LinkageVRegFinalized = false;
+  // Frame index of the R3 (frame pointer) save slot; -1 = not yet allocated.
+  int FPSaveFI = -1;
   SmallVector<int, 4> TransferFIs;
   // Whether llvm.get.dynamic.area.offset was lowered, leaving a DYNALLOC_ADDR
   // to expand even if the function has no variable-sized objects.
@@ -51,6 +70,14 @@ public:
 
   int getVarArgsFrameIndex() const { return VarArgsFrameIndex; }
   void setVarArgsFrameIndex(int FI) { VarArgsFrameIndex = FI; }
+
+  Register getLinkageVReg() const { return LinkageVReg; }
+  void setLinkageVReg(Register Reg) { LinkageVReg = Reg; }
+  bool isLinkageVRegFinalized() const { return LinkageVRegFinalized; }
+  void setLinkageVRegFinalized() { LinkageVRegFinalized = true; }
+
+  int getFPSaveFI() const { return FPSaveFI; }
+  void setFPSaveFI(int FI) { FPSaveFI = FI; }
   void addTransferFI(int FI) { TransferFIs.push_back(FI); }
   bool isTransferFI(int FI) const { return is_contained(TransferFIs, FI); }
   ArrayRef<int> getTransferFIs() const { return TransferFIs; }
