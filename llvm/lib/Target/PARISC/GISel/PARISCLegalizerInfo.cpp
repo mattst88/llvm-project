@@ -51,6 +51,7 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   // register and a leftover no rule takes, as the other path widens it too.
   getActionDefinitionsBuilder({G_ADD, G_SUB, G_AND, G_OR, G_XOR})
       .legalFor({sNat})
+      .scalarize(0)
       .widenScalarToNextPow2(0)
       .clampScalar(0, sNat, sNat);
 
@@ -65,18 +66,20 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
 
   getActionDefinitionsBuilder({G_SHL, G_LSHR, G_ASHR})
       .legalFor({{sNat, sNat}})
+      .scalarize(0)
       .widenScalarToNextPow2(0)
       .clampScalar(0, sNat, sNat)
       .clampScalar(1, sNat, sNat);
 
   // PA-RISC has no integer multiply or divide in the general registers.  A
   // word multiply is done on the floating-point unit, as the SelectionDAG
-  // path does, and a doubleword one goes to libgcc's __muldi3 (libgcc has no
-  // __mulsi3).
+  // path does, and a doubleword one is put together from word products.  A
+  // multiply by a constant can be shifts and adds instead.  Wide, a quadword
+  // multiply goes to __multi3, as gcc's does.
   getActionDefinitionsBuilder(G_MUL)
-      .customFor({s32})
-      .libcallFor({s64})
+      .customFor({s32, s64})
       .libcallFor(IsWide, {s128})
+      .scalarize(0)
       .widenScalarToNextPow2(0)
       .clampScalar(0, s32, s64);
   // The combiner divides by a constant through a multiply-high.  A word's is
@@ -107,6 +110,7 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
       .legalFor({s32})
       .libcallFor({s64})
       .libcallFor(IsWide, {s128})
+      .scalarize(0)
       .widenScalarToNextPow2(0)
       .clampScalar(0, s32, s64);
   // A quotient and remainder together are the two operations apart.
@@ -225,6 +229,7 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
         return MemSize > sNat.getSizeInBits() && !isPowerOf2_64(MemSize);
       })
       .narrowScalarIf(WiderThanWideMem, NarrowToMem)
+      .scalarize(0)
       .clampScalar(0, sNat, sNat)
       .lower();
 
@@ -263,9 +268,16 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   getActionDefinitionsBuilder({G_SEXT, G_ZEXT, G_ANYEXT})
       .legalFor({{sNat, s1}, {sNat, s8}, {sNat, s16}})
       .legalFor(IsWide, {{s64, s32}})
+      .scalarize(0)
       .clampScalar(0, sNat, sNat);
 
   getActionDefinitionsBuilder(G_TRUNC).alwaysLegal();
+
+  // There are no vector registers: a shuffle becomes element extracts and a
+  // build, which the vector's scalarized uses then take apart.
+  getActionDefinitionsBuilder(
+      {G_SHUFFLE_VECTOR, G_EXTRACT_VECTOR_ELT, G_INSERT_VECTOR_ELT})
+      .lower();
 
   // fcmp sets the status register's C bit, which ftest turns into 0 or 1.
   getActionDefinitionsBuilder(G_FCMP)
@@ -277,6 +289,7 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   // operands are extended (by the predicate's signedness) and wider ones split.
   getActionDefinitionsBuilder(G_ICMP)
       .legalFor({{sNat, sNat}, {sNat, p0}})
+      .scalarize(0)
       .widenScalarToNextPow2(1)
       .clampScalar(0, sNat, sNat)
       .clampScalar(1, sNat, sNat);
@@ -289,6 +302,7 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
       .legalFor({{s32, sNat}, {sNat, sNat}, {p0, sNat}})
       .minScalar(1, sNat)
       .customFor(!IsWide, {{s64, s32}})
+      .scalarize(0)
       .widenScalarToNextPow2(0)
       .clampScalar(0, s32, sNat);
 
@@ -346,15 +360,26 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   // A float is an s32 in either ABI, and widening its phi to s64 would move it
   // into the general registers; wide, a phi keeps s32 and the bank decides.
   // Narrow, a doubleword stays whole when it is a double, as a select does.
+  // A vector has no register, so its phi is a phi per element, as the
+  // operations that feed it are split.
   getActionDefinitionsBuilder(G_PHI)
       .legalFor({s32, sNat, p0})
       .customFor(!IsWide, {s64})
+      .scalarize(0)
       .widenScalarToNextPow2(0)
       .clampScalar(0, s32, sNat);
   // A freeze moves its value as a phi does, and is a copy once selected.
   getActionDefinitionsBuilder(G_FREEZE)
       .legalFor({s32, sNat, p0})
       .customFor(!IsWide, {s64})
+      .scalarize(0)
+      .widenScalarToNextPow2(0)
+      .clampScalar(0, s32, sNat);
+  // The barrier constant hoisting puts on an integer constant is dropped by
+  // the selector; a doubleword's is a barrier per word.
+  getActionDefinitionsBuilder(G_CONSTANT_FOLD_BARRIER)
+      .legalFor({s32, sNat, p0})
+      .scalarize(0)
       .widenScalarToNextPow2(0)
       .clampScalar(0, s32, sNat);
 
@@ -364,17 +389,20 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   // it does on the other path; its sign is cleared in a general register.
   getActionDefinitionsBuilder({G_FADD, G_FSUB, G_FMUL, G_FDIV, G_FSQRT})
       .legalFor({s32, s64})
-      .libcallFor({s128});
+      .libcallFor({s128})
+      .scalarize(0);
   getActionDefinitionsBuilder(G_FABS).legalFor({s32, s64}).lowerFor({s128});
 
   // PA 2.0 has fneg and fmpyfadd.  Before it, a negation flips the sign bit in
   // memory and a fused multiply-add goes out of line, as on the other path.
   getActionDefinitionsBuilder(G_FNEG)
       .legalFor(ST.hasPA20Insns(), {s32, s64})
-      .customFor({s32, s64});
+      .customFor({s32, s64})
+      .scalarize(0);
   getActionDefinitionsBuilder(G_FMA)
       .legalFor(ST.hasPA20Insns(), {s32, s64})
-      .libcallFor({s32, s64});
+      .libcallFor({s32, s64})
+      .scalarize(0);
 
   // G_FREM is C's fmod; the frem instruction is the IEEE remainder.
   getActionDefinitionsBuilder(G_FREM).libcallFor({s32, s64});
@@ -1176,13 +1204,61 @@ bool PARISCLegalizerInfo::legalizeCustom(
   }
   case TargetOpcode::G_MUL:
   case TargetOpcode::G_UMULH: {
+    // A multiply by a constant is shifts and adds, when few enough, as in the
+    // DAG.  Narrow, where a doubleword is two registers and has no shladd,
+    // each shift and add is two instructions, so it is only what the DAG's
+    // combiner makes: +/-(2^N +/- 1) * 2^M, one add or subtract and a shift
+    // either side of it.  The legalizer also makes these itself, scaling a
+    // vector element's index, after the combiner has run.
+    Register Src2 = MI.getOperand(2).getReg();
     bool High = MI.getOpcode() == TargetOpcode::G_UMULH;
     unsigned Bits = DstTy.getSizeInBits();
     bool Pair = Bits == 64 &&
                 !MIRBuilder.getMF().getSubtarget<PARISCSubtarget>().isWide();
+    for (auto [Val, Other] : {std::pair(Src2, Src), std::pair(Src, Src2)}) {
+      if (High)
+        break;
+      auto C = getIConstantVRegValWithLookThrough(Val, *MIRBuilder.getMRI());
+      if (!C)
+        continue;
+      if (Pair) {
+        if (!buildPairMulByConst(Dst, Other, C->Value, MIRBuilder))
+          break;
+        MI.eraseFromParent();
+        return true;
+      }
+      PARISCMulSynthesis Synth(Bits);
+      if (Synth.cost(C->Value.getZExtValue()) >
+          PARISCMulSynthesis::maxCost(Bits))
+        break;
+      auto Sub = [&](Register A, Register B) {
+        return MIRBuilder.buildSub(DstTy, A, B).getReg(0);
+      };
+      Register Prod = Synth.build<Register>(
+          Other,
+          [&](Register T, unsigned Sh) {
+            return MIRBuilder
+                .buildShl(DstTy, T, MIRBuilder.buildConstant(DstTy, Sh))
+                .getReg(0);
+          },
+          [&](Register A, Register B) {
+            return MIRBuilder.buildAdd(DstTy, A, B).getReg(0);
+          },
+          Sub,
+          [&](Register A) {
+            return Sub(MIRBuilder.buildConstant(DstTy, 0).getReg(0), A);
+          });
+      // The last step defines the product itself: a copy would keep a load
+      // from folding a scaled index.
+      if (Prod == Other)
+        MIRBuilder.buildCopy(Dst, Prod);
+      else
+        MIRBuilder.getMRI()->getVRegDef(Prod)->getOperand(0).setReg(Dst);
+      MI.eraseFromParent();
+      return true;
+    }
     // Both words cross into floating-point registers through a stack slot,
     // xmpyu forms their 64-bit product there, and the low word -- at the
-    Register Src2 = MI.getOperand(2).getReg();
     // higher address -- the high word, or the whole product comes back the
     // same way.
     const LLT S32 = LLT::scalar(32), S64 = LLT::scalar(64);

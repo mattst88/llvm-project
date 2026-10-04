@@ -144,6 +144,23 @@ bool PARISCGISel::isFPDef(Register Reg, const MachineRegisterInfo &MRI) {
     return false;
   if (Def->isCopy())
     return isFPRPhysReg(Def->getOperand(1).getReg());
+  // An element of a vector being scalarized comes from wherever the vector
+  // does: the matching element of a build, or an operation not split yet.
+  if (Def->getOpcode() == TargetOpcode::G_UNMERGE_VALUES) {
+    Register Vec = Def->getOperand(Def->getNumDefs()).getReg();
+    const MachineInstr *VecDef = MRI.getVRegDef(Vec);
+    if (!MRI.getType(Vec).isVector() || !VecDef)
+      return false;
+    if (VecDef->getOpcode() == TargetOpcode::G_BUILD_VECTOR &&
+        VecDef->getNumOperands() == Def->getNumOperands())
+      return isFPDef(
+          VecDef
+              ->getOperand(
+                  Def->findRegisterDefOperandIdx(Reg, /*TRI=*/nullptr) + 1)
+              .getReg(),
+          MRI);
+    return isFPOpcode(VecDef->getOpcode());
+  }
   if (Def->getOpcode() == TargetOpcode::G_FREEZE)
     return isFPDef(Def->getOperand(1).getReg(), MRI);
   return isFPOpcode(Def->getOpcode());
@@ -159,6 +176,22 @@ static bool hasFPUse(Register Reg, const MachineRegisterInfo &MRI,
       return true;
     if (Use.isCopy() && isFPRPhysReg(Use.getOperand(0).getReg()))
       return true;
+    // An element built into a vector being scalarized goes wherever the
+    // vector goes: to an operation not split yet, or out of the matching
+    // element of its split.
+    if (Use.getOpcode() == TargetOpcode::G_BUILD_VECTOR) {
+      unsigned Idx = Use.findRegisterUseOperandIdx(Reg, /*TRI=*/nullptr) - 1;
+      for (const MachineInstr &VecUse :
+           MRI.use_nodbg_instructions(Use.getOperand(0).getReg())) {
+        if (isFPOpcode(VecUse.getOpcode()))
+          return true;
+        if (VecUse.getOpcode() == TargetOpcode::G_UNMERGE_VALUES &&
+            VecUse.getNumOperands() == Use.getNumOperands() &&
+            hasFPUse(VecUse.getOperand(Idx).getReg(), MRI, Visited))
+          return true;
+      }
+      continue;
+    }
     // A select or a phi only moves the value: it goes where the other values
     // moved with it come from or where the result goes.
     unsigned First;
