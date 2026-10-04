@@ -39,6 +39,29 @@ enum NodeType : unsigned {
   // Direct tail call: bl target, %r0 (r0=zero; discards link, reuses caller RP)
   TAIL_CALL,
 
+  // Read thread pointer from %cr27.
+  TLSTP,
+
+  // TLS Local Exec address: ADDIL LR%sym(%tp) + LDO RR%sym(%r1).
+  // Operands: (tp, sym_hi, sym_lo).
+  TLS_LE_LO,
+
+  // TLS Initial Exec: load the TP-relative offset from the GOT via
+  // ADDIL LT'sym(%r19) + LDW RT'sym(%r1), using the LTOFF_TP relocations.
+  // Returns that offset; the caller adds the thread pointer.
+  TLS_IE,
+
+  // TLS General/Local-Dynamic descriptor address: ADDIL LT'sym(%r19) +
+  // LDO RT'sym(%r1), using the TLS_GD / TLS_LDM relocations.  The result is
+  // the __tls_get_addr argument.
+  TLS_GD_DESC,
+  TLS_LDM_DESC,
+
+  // TLS Local-Dynamic per-variable offset from the module base:
+  // ADDIL LR'sym(%base) + LDO RR'sym(%r1) with the TLS_LDO relocations.
+  // Operands: (module_base, sym_hi, sym_lo).
+  TLS_LDO,
+
   // Function-pointer plabel: load the plabel slot address from the GOT.
   // Expands to ADDIL LT'.LPL_N(%r19) + LDW RT'.LPL_N(%r1) where .LPL_N is
   // a .data.rel.ro.local word holding P%function (R_PARISC_PLABEL32).
@@ -130,6 +153,7 @@ private:
                           SelectionDAG &DAG) const override;
   SDValue LowerDYNAMIC_STACKALLOC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerGET_DYNAMIC_AREA_OFFSET(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerJumpTable(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerBlockAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantPool(SDValue Op, SelectionDAG &DAG) const;

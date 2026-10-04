@@ -104,8 +104,33 @@ bool PARISCAsmPrinter::lowerOperand(const MachineOperand &MO,
     const MCSymbol *Sym = getSymbol(MO.getGlobal());
     const MCExpr *Expr = MCSymbolRefExpr::create(Sym, Ctx);
     if (unsigned TF = MO.getTargetFlags()) {
-      uint16_t Spec =
-          (TF == PARISCMO::MO_HI) ? ELF::R_PARISC_DIR21L : ELF::R_PARISC_DIR14R;
+      uint16_t Spec;
+      switch (TF) {
+      default:
+        Spec = ELF::R_PARISC_DIR21L;
+        break;
+      case PARISCMO::MO_LO:
+        Spec = ELF::R_PARISC_DIR14R;
+        break;
+      case PARISCMO::MO_TLS_LE_HI:
+        Spec = ELF::R_PARISC_TPREL21L;
+        break;
+      case PARISCMO::MO_TLS_LE_LO:
+        Spec = ELF::R_PARISC_TPREL14R;
+        break;
+      case PARISCMO::MO_PLABEL_HI:
+        Spec = ELF::R_PARISC_PLABEL21L;
+        break;
+      case PARISCMO::MO_PLABEL_LO:
+        Spec = ELF::R_PARISC_PLABEL14R;
+        break;
+      case PARISCMO::MO_TLS_LDO_HI:
+        Spec = ELF::R_PARISC_TLS_LDO21L;
+        break;
+      case PARISCMO::MO_TLS_LDO_LO:
+        Spec = ELF::R_PARISC_TLS_LDO14R;
+        break;
+      }
       Expr = MCSpecifierExpr::create(Expr, Spec, Ctx);
     }
     MCOp = MCOperand::createExpr(Expr);
@@ -381,6 +406,62 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
       Br.addOperand(Target);
       OutStreamer->emitInstruction(Br, getSubtargetInfo());
     }
+    return;
+  }
+
+  if (MI->getOpcode() == PARISC::LOAD_TLS_IE) {
+    // TLS Initial-Exec: addil LT'sym, %r19 ; ldw RT'sym(%r1), rd
+    // The GOT entry holds the thread-pointer-relative offset of the variable.
+    MCContext &Ctx = OutContext;
+    Register DstReg = MI->getOperand(0).getReg();
+    const GlobalValue *GV = MI->getOperand(1).getGlobal();
+
+    const MCExpr *SymExpr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
+
+    MCInst AddIL;
+    AddIL.setOpcode(PARISC::ADDIL);
+    AddIL.addOperand(MCOperand::createExpr(
+        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_LTOFF_TP21L, Ctx)));
+    AddIL.addOperand(MCOperand::createReg(PARISC::R19));
+    OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+
+    MCInst Load;
+    Load.setOpcode(PARISC::LDW);
+    Load.addOperand(MCOperand::createReg(DstReg));
+    Load.addOperand(MCOperand::createReg(PARISC::R1));
+    Load.addOperand(MCOperand::createExpr(
+        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_LTOFF_TP14R, Ctx)));
+    OutStreamer->emitInstruction(Load, getSubtargetInfo());
+    return;
+  }
+
+  if (MI->getOpcode() == PARISC::LOAD_TLS_GD ||
+      MI->getOpcode() == PARISC::LOAD_TLS_LDM) {
+    // TLS General/Local-Dynamic descriptor:
+    //   addil LT'sym, %r19 ; ldo RT'sym(%r1), rd
+    // rd is the __tls_get_addr argument.
+    bool IsGD = MI->getOpcode() == PARISC::LOAD_TLS_GD;
+    MCContext &Ctx = OutContext;
+    Register DstReg = MI->getOperand(0).getReg();
+    const GlobalValue *GV = MI->getOperand(1).getGlobal();
+    const MCExpr *SymExpr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
+
+    MCInst AddIL;
+    AddIL.setOpcode(PARISC::ADDIL);
+    AddIL.addOperand(MCOperand::createExpr(MCSpecifierExpr::create(
+        SymExpr, IsGD ? ELF::R_PARISC_TLS_GD21L : ELF::R_PARISC_TLS_LDM21L,
+        Ctx)));
+    AddIL.addOperand(MCOperand::createReg(PARISC::R19));
+    OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+
+    MCInst Ldo;
+    Ldo.setOpcode(PARISC::LDO);
+    Ldo.addOperand(MCOperand::createReg(DstReg));
+    Ldo.addOperand(MCOperand::createReg(PARISC::R1));
+    Ldo.addOperand(MCOperand::createExpr(MCSpecifierExpr::create(
+        SymExpr, IsGD ? ELF::R_PARISC_TLS_GD14R : ELF::R_PARISC_TLS_LDM14R,
+        Ctx)));
+    OutStreamer->emitInstruction(Ldo, getSubtargetInfo());
     return;
   }
 

@@ -32,10 +32,16 @@ inline bool isFunctionAddress(const GlobalValue *GV) {
 namespace PARISCMO {
 enum : unsigned {
   MO_NO_FLAG = 0,
-  MO_HI = 1, // LDIL operand: emit L%symbol
-  MO_LO = 2, // LDO  operand: emit R%symbol
+  MO_HI = 1,        // LDIL operand: emit L%symbol   -> R_PARISC_DIR21L
+  MO_LO = 2,        // LDO  operand: emit R%symbol   -> R_PARISC_DIR14R
+  MO_TLS_LE_HI = 3, // ADDIL operand: emit LR%symbol -> R_PARISC_TPREL21L
+  MO_TLS_LE_LO = 4, // LDO   operand: emit RR%symbol -> R_PARISC_TPREL14R
   MO_PLABEL_HI = 5, // LDIL operand: emit LP%symbol  -> R_PARISC_PLABEL21L
   MO_PLABEL_LO = 6, // LDO  operand: emit RP%symbol  -> R_PARISC_PLABEL14R
+  MO_TLS_LDO_HI =
+      7, // ADDIL operand: emit LR'sym-$tls_dtpoff$ -> R_PARISC_TLS_LDO21L
+  MO_TLS_LDO_LO =
+      8, // LDO   operand: emit RR'sym-$tls_dtpoff$ -> R_PARISC_TLS_LDO14R
 };
 } // namespace PARISCMO
 

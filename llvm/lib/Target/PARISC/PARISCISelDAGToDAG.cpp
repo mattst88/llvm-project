@@ -501,6 +501,44 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   }
 
   // -----------------------------------------------------------------------
+  // TLS Local Exec: PARISCISD::TLS_LE_LO -> ADDIL LR%sym(%tp) + LDO RR%sym(%r1)
+  // ADDIL writes to R1 (physical); LDO reads R1 explicitly.
+  // -----------------------------------------------------------------------
+  case PARISCISD::TLS_LE_LO: {
+    SDValue TP = Node->getOperand(0);    // thread pointer
+    SDValue SymHi = Node->getOperand(1); // tglobaltlsaddr with MO_TLS_LE_HI
+    SDValue SymLo = Node->getOperand(2); // tglobaltlsaddr with MO_TLS_LE_LO
+
+    // addil LR%sym(%tp) -- result always in %r1
+    SDNode *Addil =
+        CurDAG->getMachineNode(PARISC::ADDIL, DL, MVT::Glue, SymHi, TP);
+    // ldo RR%sym(%r1) -- result in destination register
+    SDValue R1 = CurDAG->getRegister(PARISC::R1, MVT::i32);
+    SDNode *Ldo = CurDAG->getMachineNode(PARISC::LDO, DL, MVT::i32, R1, SymLo,
+                                         SDValue(Addil, 0));
+    ReplaceNode(Node, Ldo);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // TLS Local-Dynamic offset: PARISCISD::TLS_LDO -> ADDIL LR'sym($base) +
+  // LDO RR'sym(%r1).  Same shape as TLS_LE_LO but the base is the module
+  // address returned by __tls_get_addr and the relocations are TLS_LDO.
+  // -----------------------------------------------------------------------
+  case PARISCISD::TLS_LDO: {
+    SDValue Base = Node->getOperand(0);  // module base
+    SDValue SymHi = Node->getOperand(1); // MO_TLS_LDO_HI
+    SDValue SymLo = Node->getOperand(2); // MO_TLS_LDO_LO
+    SDNode *Addil =
+        CurDAG->getMachineNode(PARISC::ADDIL, DL, MVT::Glue, SymHi, Base);
+    SDValue R1 = CurDAG->getRegister(PARISC::R1, MVT::i32);
+    SDNode *Ldo = CurDAG->getMachineNode(PARISC::LDO, DL, MVT::i32, R1, SymLo,
+                                         SDValue(Addil, 0));
+    ReplaceNode(Node, Ldo);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
   // Conditional branch: ISD::BR_CC -> PARISC::COMB_*
   // -----------------------------------------------------------------------
   case ISD::BR_CC: {

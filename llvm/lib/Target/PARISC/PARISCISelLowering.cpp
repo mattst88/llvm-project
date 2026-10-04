@@ -349,6 +349,18 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::SELECT_CC";
   case PARISCISD::TAIL_CALL:
     return "PARISCISD::TAIL_CALL";
+  case PARISCISD::TLSTP:
+    return "PARISCISD::TLSTP";
+  case PARISCISD::TLS_LE_LO:
+    return "PARISCISD::TLS_LE_LO";
+  case PARISCISD::TLS_IE:
+    return "PARISCISD::TLS_IE";
+  case PARISCISD::TLS_GD_DESC:
+    return "PARISCISD::TLS_GD_DESC";
+  case PARISCISD::TLS_LDM_DESC:
+    return "PARISCISD::TLS_LDM_DESC";
+  case PARISCISD::TLS_LDO:
+    return "PARISCISD::TLS_LDO";
   case PARISCISD::PLABEL_ADDR:
     return "PARISCISD::PLABEL_ADDR";
   case PARISCISD::GOT_ADDR:
@@ -379,7 +391,7 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
   case ISD::ExternalSymbol:
     return LowerExternalSymbol(Op, DAG);
   case ISD::GlobalTLSAddress:
-    return LowerGlobalAddress(Op, DAG);
+    return LowerGlobalTLSAddress(Op, DAG);
   case ISD::JumpTable:
     return LowerJumpTable(Op, DAG);
   case ISD::BlockAddress:
@@ -902,6 +914,79 @@ SDValue PARISCTargetLowering::LowerBlockAddress(SDValue Op,
   SDValue Lo = DAG.getTargetBlockAddress(BA, MVT::i32, Offset, PARISCMO::MO_LO);
   SDValue R = DAG.getNode(PARISCISD::HI, DL, MVT::i32, Hi);
   return DAG.getNode(PARISCISD::LO, DL, MVT::i32, R, Lo);
+}
+
+SDValue PARISCTargetLowering::LowerGlobalTLSAddress(SDValue Op,
+                                                    SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  auto *GAN = cast<GlobalAddressSDNode>(Op);
+  const GlobalValue *GV = GAN->getGlobal();
+  TLSModel::Model Model = getTargetMachine().getTLSModel(GV);
+
+  SDValue TP = DAG.getNode(PARISCISD::TLSTP, DL, MVT::i32);
+
+  if (Model == TLSModel::LocalExec) {
+    // Local Exec: the offset is a link-time constant relative to the thread
+    // pointer.
+    //   mfctl %cr27, %tp
+    //   addil LR%var(%tp), %r1       ; R_PARISC_TPREL21L
+    //   ldo   RR%var(%r1), %rd       ; R_PARISC_TPREL14R
+    SDValue SymHi =
+        DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0, PARISCMO::MO_TLS_LE_HI);
+    SDValue SymLo =
+        DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0, PARISCMO::MO_TLS_LE_LO);
+    return DAG.getNode(PARISCISD::TLS_LE_LO, DL, MVT::i32, TP, SymHi, SymLo);
+  }
+
+  if (Model == TLSModel::InitialExec) {
+    // Initial Exec: the thread-pointer-relative offset lives in the GOT.  Load
+    // it via the LTOFF_TP relocations, then add the thread pointer.
+    //   addil LT'var(%r19), %r1      ; R_PARISC_LTOFF_TP21L
+    //   ldw   RT'var(%r1), %off      ; R_PARISC_LTOFF_TP14R
+    //   mfctl %cr27, %tp
+    //   add   %off, %tp, %rd
+    SDValue Sym = DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0);
+    SDValue Off = DAG.getNode(PARISCISD::TLS_IE, DL, MVT::i32, Sym);
+    return DAG.getNode(ISD::ADD, DL, MVT::i32, Off, TP);
+  }
+
+  // General-Dynamic / Local-Dynamic: build the __tls_get_addr descriptor in the
+  // GOT and call the runtime helper.
+  //   addil LT'var(%r19), %r1      ; TLS_GD21L / TLS_LDM21L
+  //   ldo   RT'var(%r1), %r26      ; TLS_GD14R / TLS_LDM14R  (the argument)
+  //   bl    __tls_get_addr, %r2
+  SDValue Sym = DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0);
+  bool IsLD = Model == TLSModel::LocalDynamic;
+  SDValue Desc =
+      DAG.getNode(IsLD ? PARISCISD::TLS_LDM_DESC : PARISCISD::TLS_GD_DESC, DL,
+                  MVT::i32, Sym);
+
+  // call i8* __tls_get_addr(i8* desc)
+  Type *PtrTy = PointerType::getUnqual(*DAG.getContext());
+  TargetLowering::ArgListTy Args;
+  Args.emplace_back(/*Val=*/nullptr, Desc, PtrTy);
+  TargetLowering::CallLoweringInfo CLI(DAG);
+  CLI.setDebugLoc(DL)
+      .setChain(DAG.getEntryNode())
+      .setLibCallee(CallingConv::C, PtrTy,
+                    DAG.getExternalSymbol("__tls_get_addr",
+                                          getPointerTy(DAG.getDataLayout())),
+                    std::move(Args));
+  std::pair<SDValue, SDValue> CallResult = LowerCallTo(CLI);
+
+  if (!IsLD)
+    return CallResult.first; // GD: the call returns the variable address.
+
+  // Local-Dynamic: the call returns the module base; add the variable's
+  // dtprel offset.
+  //   addil LR'var(%base), %r1     ; TLS_LDO21L
+  //   ldo   RR'var(%r1), %rd       ; TLS_LDO14R
+  SDValue Base = CallResult.first;
+  SDValue SymHi =
+      DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0, PARISCMO::MO_TLS_LDO_HI);
+  SDValue SymLo =
+      DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0, PARISCMO::MO_TLS_LDO_LO);
+  return DAG.getNode(PARISCISD::TLS_LDO, DL, MVT::i32, Base, SymHi, SymLo);
 }
 
 Register

@@ -388,6 +388,8 @@ def PARISCtailcall : SDNode<"PARISCISD::TAIL_CALL", SDT_PARISCTailCall,
 
 // PARISCISD::TLSTP -- read thread pointer from %cr27.
 def SDT_PARISC_TLSTP : SDTypeProfile<1, 0, [SDTCisVT<0, i32>]>;
+def PARISCtlstp : SDNode<"PARISCISD::TLSTP", SDT_PARISC_TLSTP, []>;
+
 // xmpyu: two f32 operands (each an integer in the FP register's low half) ->
 // f64 holding the 64-bit unsigned product.
 def SDT_PARISCxmpyu : SDTypeProfile<1, 2,
@@ -402,6 +404,15 @@ def PARISCdynallocaddr : SDNode<"PARISCISD::DYNALLOC_ADDR", SDTIntUnaryOp>;
 
 // PARISCISD::GOT_ADDR -- load data-symbol address from GOT via DLTIND relocations.
 def PARISCgotaddr : SDNode<"PARISCISD::GOT_ADDR", SDTIntUnaryOp>;
+
+// PARISCISD::TLS_IE -- load a TP-relative TLS offset from the GOT via the
+// LTOFF_TP relocations (Initial-Exec model).
+def PARISCtlsie : SDNode<"PARISCISD::TLS_IE", SDTIntUnaryOp>;
+
+// PARISCISD::TLS_GD_DESC / TLS_LDM_DESC -- materialize the __tls_get_addr
+// descriptor address via the TLS_GD / TLS_LDM relocations.
+def PARISCtlsgd  : SDNode<"PARISCISD::TLS_GD_DESC",  SDTIntUnaryOp>;
+def PARISCtlsldm : SDNode<"PARISCISD::TLS_LDM_DESC", SDTIntUnaryOp>;
 
 //===----------------------------------------------------------------------===//
 // Call-sequence markers.
@@ -558,6 +569,22 @@ def LOAD_FUNC_PLABEL : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
 let Uses = [R19] in
 def LOAD_DATA_GOT : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
     [(set GPRC:$rd, (PARISCgotaddr tglobaladdr:$sym))]>;
+
+// TLS Initial-Exec: load the TP-relative offset from the GOT.  Expanded in the
+// AsmPrinter to addil LT'sym(%r19) + ldw RT'sym(%r1) with the LTOFF_TP relocs.
+let Uses = [R19] in
+def LOAD_TLS_IE : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
+    [(set GPRC:$rd, (PARISCtlsie tglobaltlsaddr:$sym))]>;
+
+// TLS General/Local-Dynamic descriptor: addil LT'sym(%r19) + ldo RT'sym(%r1),
+// expanded in the AsmPrinter with the TLS_GD / TLS_LDM relocations.  The result
+// is passed to __tls_get_addr.
+let Uses = [R19] in {
+def LOAD_TLS_GD : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
+    [(set GPRC:$rd, (PARISCtlsgd tglobaltlsaddr:$sym))]>;
+def LOAD_TLS_LDM : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
+    [(set GPRC:$rd, (PARISCtlsldm tglobaltlsaddr:$sym))]>;
+}
 
 //===----------------------------------------------------------------------===//
 // NOP
@@ -1631,6 +1658,18 @@ def ADDIL : PARISCInst<(outs), (ins simm21:$imm, GPRC:$base),
   let Inst{20-0}  = imm;
   let Defs = [R1];
   let hasSideEffects = 0;
+}
+
+// mfctl %cr27, dst -- read thread pointer (control register 27)
+def MFCTL_CR27 : PARISCInst<(outs GPRC:$dst), (ins),
+    "mfctl\t%cr27, $dst",
+    [(set GPRC:$dst, (PARISCtlstp))]> {
+  bits<5> dst;
+  let Inst{31-26} = 0b000000;
+  let Inst{25-21} = 27;         // %cr27
+  let Inst{11-5}  = 0x45;
+  let Inst{4-0}   = dst;
+  let Inst{20-12} = 0;
 }
 
 // Generic control-register moves (assembler only).
