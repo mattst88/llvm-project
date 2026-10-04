@@ -19,6 +19,7 @@
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/CommandLine.h"
 
 using namespace llvm;
 
@@ -140,9 +141,16 @@ public:
 };
 } // end anonymous namespace
 
+static cl::opt<bool>
+    EnableFoldAddressPhis("parisc-enable-fold-address-phis", cl::Hidden,
+                          cl::init(true),
+                          cl::desc("Recompute pointer phis of one address"));
+
 void PARISCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
+  if (getOptLevel() != CodeGenOptLevel::None && EnableFoldAddressPhis)
+    addPass(createPARISCFoldAddressPhisPass());
 }
 
 bool PARISCPassConfig::addInstSelector() {

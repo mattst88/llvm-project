@@ -19,6 +19,9 @@ namespace llvm {
 class FunctionPass;
 class PassRegistry;
 
+FunctionPass *createPARISCFoldAddressPhisPass();
+void initializePARISCFoldAddressPhisPass(PassRegistry &);
+
 // Whether \p GV's address is a function pointer, which in this ABI is a plabel:
 // a function's, or an alias's or ifunc's of one, as C++ complete-object
 // destructors are aliases of the base-object ones.
