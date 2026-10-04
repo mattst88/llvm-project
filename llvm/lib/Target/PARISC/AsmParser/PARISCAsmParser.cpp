@@ -17,11 +17,13 @@
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstrInfo.h"
+#include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCParser/AsmLexer.h"
 #include "llvm/MC/MCParser/MCAsmParser.h"
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
 #include "llvm/MC/MCParser/MCTargetAsmParser.h"
 #include "llvm/MC/MCRegisterInfo.h"
+#include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/MCSymbol.h"
@@ -290,6 +292,39 @@ class PARISCAsmParser : public MCTargetAsmParser {
   // GNU as writes as `name: .reg %rN`.
   std::string LastLabel;
 
+  // GNU as's current label, which a `.proc` makes a function, and the
+  // function `.procend` closes.  As in GNU as, an instruction does not end
+  // the label's turn; .procend does, and so does leaving its section.
+  MCSymbol *PendingLabel = nullptr;
+  MCSymbol *ProcSym = nullptr;
+
+  // The size each .procend gave its function.  GNU as keeps it over any
+  // .size for the same symbol, before or after, so it is set again at the
+  // end of the file.
+  SmallVector<std::pair<MCSymbol *, const MCExpr *>, 0> ProcSizes;
+
+  // The unwind entry of the procedure being assembled, as GNU as builds it:
+  // .callinfo fills the descriptor, and the first .exit (or the .procend)
+  // marks the end.  PendingStart is a temporary label beside PendingLabel, so
+  // the entry's start reduces to a section offset, as GNU as's L$start does.
+  MCSymbol *PendingStart = nullptr;
+  MCSymbol *ProcStart = nullptr;
+  MCSymbol *ProcEnd = nullptr;
+  bool CallInfoSeen = false;
+  bool InEntry = false;
+  bool UnwindDone = false;
+  uint32_t UnwindLow = 0;
+  uint32_t UnwindHigh = 0;
+  bool parseCallInfo();
+  void markProcEnd();
+  void emitUnwindEntry();
+  MCSymbol *currentLabel() {
+    if (PendingLabel && PendingLabel->isInSection() &&
+        &PendingLabel->getSection() == getStreamer().getCurrentSectionOnly())
+      return PendingLabel;
+    return nullptr;
+  }
+
   // A name without '%' is a register only when .reg (or `name = reg`) made it
   // one, as in GNU as; otherwise it is a symbol, so a label called sp or ap
   // stays a label.
@@ -528,9 +563,33 @@ public:
                                   const OperandVector &Operands) override {}
   ParseStatus parseDirective(AsmToken DirectiveID) override;
 
+  void onEndOfFile() override {
+    for (auto [Sym, Size] : ProcSizes)
+      getStreamer().emitELFSize(Sym, Size);
+  }
+
   void onLabelParsed(MCSymbol *Symbol) override {
     LastLabel = Symbol->getName().str();
+    PendingLabel = Symbol;
+    PendingStart = nullptr;
+    if (!getStreamer().hasRawTextSupport()) {
+      PendingStart = getContext().createTempSymbol();
+      getStreamer().emitLabel(PendingStart);
+    }
   }
+
+  // `name: .reg %rN` names a register, not a location: GNU as moves the label
+  // into its register section and writes no symbol.  Decline the label so
+  // parseInstruction sees the statement and binds the alias.
+  bool isLabel(AsmToken &Token) override { return !atRegDirective(); }
+  bool atRegDirective() {
+    if (getLexer().isNot(AsmToken::Colon))
+      return false;
+    const AsmToken &Next = getLexer().peekTok();
+    return Next.is(AsmToken::Identifier) &&
+           Next.getString().equals_insensitive(".reg");
+  }
+  bool parseRegAlias(StringRef Name);
 
   // Treat `name = reg` as a register-alias definition rather than a symbol
   // assignment: when the token after '=' names a register (or an existing
@@ -1408,6 +1467,127 @@ ParseStatus PARISCAsmParser::parseOperand(OperandVector &Operands) {
 // Instruction parsing
 // ---------------------------------------------------------------------------
 
+// .callinfo's comma-separated list, as GNU as reads it into the unwind
+// descriptor: frame= in bytes (stored in 8-byte units), the callee-saved
+// register counts, and the flags.  calls/no_calls only document.
+bool PARISCAsmParser::parseCallInfo() {
+  CallInfoSeen = true;
+  while (getLexer().isNot(AsmToken::EndOfStatement)) {
+    SMLoc Loc = getLexer().getLoc();
+    StringRef Name;
+    if (getParser().parseIdentifier(Name))
+      return Error(Loc, "expected .callinfo argument");
+    std::string Key = Name.lower();
+    auto value = [&](int64_t &V) {
+      return getParser().parseToken(AsmToken::Equal, "expected '='") ||
+             getParser().parseAbsoluteExpression(V);
+    };
+    int64_t V;
+    if (Key == "frame") {
+      if (value(V))
+        return true;
+      if (V & 3)
+        return Error(Loc, "frame must be a multiple of 8");
+      UnwindHigh = (UnwindHigh & ~0x7ffffffu) | ((V / 8) & 0x7ffffff);
+    } else if (Key == "entry_gr") {
+      if (value(V))
+        return true;
+      if (V < 3 || V > 18)
+        return Error(Loc, "entry_gr must be in the range 3..18");
+      UnwindLow = (UnwindLow & ~(0x1fu << 16)) | ((V - 2) << 16);
+    } else if (Key == "entry_fr") {
+      if (value(V))
+        return true;
+      if (V < 12 || V > 21)
+        return Error(Loc, "entry_fr must be in the range 12..21");
+      UnwindLow = (UnwindLow & ~(0xfu << 21)) | ((V - 11) << 21);
+    } else if (Key == "entry_sr") {
+      if (value(V))
+        return true;
+      if (V != 3)
+        return Error(Loc, "entry_sr must be 3");
+    } else if (Key == "calls" || Key == "caller" || Key == "no_calls") {
+    } else if (Key == "save_rp") {
+      UnwindLow |= 1u << 3;
+    } else if (Key == "save_sp") {
+      UnwindLow |= 1u << 4;
+    } else if (Key == "no_unwind") {
+      UnwindLow |= 1u << 31;
+    } else if (Key == "millicode") {
+      UnwindLow |= 1u << 30;
+    } else if (Key == "hpux_int") {
+      UnwindHigh |= 1u << 30;
+    } else {
+      return Error(Loc, "invalid .callinfo argument: " + Name);
+    }
+    if (getLexer().is(AsmToken::EndOfStatement))
+      break;
+    if (getParser().parseToken(AsmToken::Comma, "expected ','"))
+      return true;
+  }
+  return getParser().parseEOL();
+}
+
+// The end of the procedure is the first .exit, or the .procend.
+void PARISCAsmParser::markProcEnd() {
+  if (ProcEnd || getStreamer().hasRawTextSupport())
+    return;
+  ProcEnd = getContext().createTempSymbol();
+  getStreamer().emitLabel(ProcEnd);
+}
+
+// One 16-byte entry per procedure: the segment-relative offsets of its first
+// and last instructions, then the descriptor.  Only for code, as GNU as does.
+void PARISCAsmParser::emitUnwindEntry() {
+  MCStreamer &S = getStreamer();
+  if (UnwindDone || !ProcStart || !ProcEnd || S.hasRawTextSupport())
+    return;
+  auto *Sec = static_cast<const MCSectionELF *>(S.getCurrentSectionOnly());
+  if (!Sec ||
+      (Sec->getFlags() & (ELF::SHF_ALLOC | ELF::SHF_WRITE)) != ELF::SHF_ALLOC ||
+      Sec->getType() == ELF::SHT_NOBITS)
+    return;
+  UnwindDone = true;
+  MCContext &Ctx = getContext();
+  MCSection *Unwind = Ctx.getELFSection(
+      ".PARISC.unwind", isWide() ? ELF::SHT_PARISC_UNWIND : ELF::SHT_PROGBITS,
+      ELF::SHF_ALLOC, 4);
+  auto segrel = [&](const MCExpr *E) {
+    return MCSpecifierExpr::create(E, ELF::R_PARISC_SEGREL32, Ctx);
+  };
+  S.pushSection();
+  S.switchSection(Unwind);
+  S.emitValueToAlignment(Align(4));
+  S.emitValue(segrel(MCSymbolRefExpr::create(ProcStart, Ctx)), 4);
+  S.emitValue(
+      segrel(MCBinaryExpr::createAdd(MCSymbolRefExpr::create(ProcEnd, Ctx),
+                                     MCConstantExpr::create(-4, Ctx), Ctx)),
+      4);
+  S.emitInt32(UnwindLow);
+  S.emitInt32(UnwindHigh);
+  S.popSection();
+}
+
+// Bind Name to the register that follows, with or without its '%'.
+bool PARISCAsmParser::parseRegAlias(StringRef Name) {
+  if (getLexer().is(AsmToken::Percent))
+    getParser().Lex(); // eat '%'
+  if (getLexer().isNot(AsmToken::Identifier))
+    return Error(getLexer().getLoc(), "expected register");
+  StringRef RHS = getLexer().getTok().getString();
+  MCRegister Reg;
+  unsigned Num;
+  bool IsCR;
+  if (matchGPRByName(RHS, Reg) || matchFPRByName(RHS, Reg))
+    RegAliases[Name] = Reg;
+  else if (matchCtrlOrSpace(RHS, Num, IsCR))
+    (IsCR ? CRegAliases : SRegAliases)[Name] = Num;
+  else
+    return Error(getLexer().getLoc(), "expected register");
+  getParser().Lex(); // eat register
+  return false;
+}
+
 bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
                                        StringRef Name, SMLoc NameLoc,
                                        OperandVector &Operands) {
@@ -1417,20 +1597,13 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
   // mapping and emit no instruction.
   if (getLexer().is(AsmToken::Equal)) {
     getParser().Lex(); // eat '='
-    if (getLexer().isNot(AsmToken::Identifier))
-      return Error(getLexer().getLoc(), "expected register after '='");
-    StringRef RHS = getLexer().getTok().getString();
-    MCRegister Reg;
-    unsigned Num;
-    bool IsCR;
-    if (matchGPRByName(RHS, Reg) || matchFPRByName(RHS, Reg))
-      RegAliases[Name] = Reg;
-    else if (matchCtrlOrSpace(RHS, Num, IsCR))
-      (IsCR ? CRegAliases : SRegAliases)[Name] = Num;
-    else
-      return Error(getLexer().getLoc(), "expected register after '='");
-    getParser().Lex(); // eat register
-    return false;
+    return parseRegAlias(Name);
+  }
+  // `name: .reg %rN`, whose label isLabel declined.
+  if (atRegDirective()) {
+    getParser().Lex(); // eat ':'
+    getParser().Lex(); // eat '.reg'
+    return parseRegAlias(Name);
   }
 
   // Build the mnemonic. We use a SmallString so extensions below can append
@@ -5289,16 +5462,109 @@ ParseStatus PARISCAsmParser::parseDirective(AsmToken DirectiveID) {
     return ParseStatus::Success;
   }
 
-  // GNU as spells these in either case, and the AsmPrinter writes ".LEVEL".
-  if (IDStr.equals_insensitive(".callinfo") ||
+  // The procedure directives.  .proc makes the label before it (or, failing
+  // that, the one current at .procend) a function, and .procend gives it the
+  // size up to the first .exit or to there.  .callinfo, .entry and .exit build
+  // the procedure's .PARISC.unwind entry, as GNU as does.  Text output passes
+  // the directives on for the assembler to do the same.
+  if (IDStr.equals_insensitive(".proc") ||
+      IDStr.equals_insensitive(".callinfo") ||
       IDStr.equals_insensitive(".entry") || IDStr.equals_insensitive(".exit") ||
-      IDStr.equals_insensitive(".leave") ||
+      IDStr.equals_insensitive(".procend")) {
+    const char *Begin = DirectiveID.getLoc().getPointer();
+    std::string Dir = IDStr.lower();
+    bool Raw = getStreamer().hasRawTextSupport();
+    if (Dir == ".proc") {
+      if (getParser().parseEOL())
+        return ParseStatus::Failure;
+      ProcSym = currentLabel();
+      ProcStart = ProcSym ? PendingStart : nullptr;
+      ProcEnd = nullptr;
+      CallInfoSeen = InEntry = UnwindDone = false;
+      // region_desc is 1 unless the procedure says otherwise.
+      UnwindLow = 1u << 27;
+      UnwindHigh = 0;
+      if (ProcSym && !Raw)
+        getStreamer().emitSymbolAttribute(ProcSym, MCSA_ELF_TypeFunction);
+    } else if (Dir == ".callinfo") {
+      if (parseCallInfo())
+        return ParseStatus::Failure;
+    } else if (Dir == ".entry") {
+      if (getParser().parseEOL())
+        return ParseStatus::Failure;
+      if (!CallInfoSeen)
+        return Error(DirectiveID.getLoc(), "missing .callinfo");
+      InEntry = true;
+    } else if (Dir == ".exit") {
+      if (getParser().parseEOL())
+        return ParseStatus::Failure;
+      if (!InEntry)
+        return Error(DirectiveID.getLoc(), "no .entry for this .exit");
+      InEntry = false;
+      markProcEnd();
+      emitUnwindEntry();
+    } else {
+      if (getParser().parseEOL())
+        return ParseStatus::Failure;
+      if (!ProcSym) {
+        ProcSym = currentLabel();
+        ProcStart = ProcSym ? PendingStart : nullptr;
+        if (ProcSym && !Raw)
+          getStreamer().emitSymbolAttribute(ProcSym, MCSA_ELF_TypeFunction);
+      }
+      if (ProcSym && !CallInfoSeen)
+        return Error(DirectiveID.getLoc(),
+                     "missing .callinfo for this procedure");
+      if (InEntry)
+        return Error(DirectiveID.getLoc(), "missing .exit for a .entry");
+      if (ProcSym && !Raw) {
+        markProcEnd();
+        const MCExpr *Size = MCBinaryExpr::createSub(
+            MCSymbolRefExpr::create(ProcEnd, getContext()),
+            MCSymbolRefExpr::create(ProcSym, getContext()), getContext());
+        getStreamer().emitELFSize(ProcSym, Size);
+        ProcSizes.push_back({ProcSym, Size});
+      }
+      ProcSym = PendingLabel = nullptr;
+    }
+    if (Raw) {
+      const char *End = getTok().getLoc().getPointer();
+      getStreamer().emitRawText(StringRef(Begin, End - Begin).rtrim());
+    }
+    return ParseStatus::Success;
+  }
+
+  // `.label name` is the HP spelling of `name:`, as in GMP and libgcrypt's
+  // PA-RISC assembly.
+  if (IDStr.equals_insensitive(".label")) {
+    SMLoc Loc = getTok().getLoc();
+    StringRef Name;
+    if (getParser().parseIdentifier(Name))
+      return Error(Loc, "expected a label name");
+    if (getParser().parseEOL())
+      return ParseStatus::Failure;
+    MCSymbol *Sym = getContext().getOrCreateSymbol(Name);
+    if (Sym->isDefined())
+      return Error(Loc, "invalid symbol redefinition");
+    getStreamer().emitLabel(Sym, Loc);
+    onLabelParsed(Sym);
+    return ParseStatus::Success;
+  }
+
+  // `.code` is GNU as's ELF spelling of `.text`, as in libgcrypt's
+  // udiv-qrnnd.
+  if (IDStr.equals_insensitive(".code")) {
+    if (getParser().parseEOL())
+      return ParseStatus::Failure;
+    getStreamer().switchSection(
+        getContext().getObjectFileInfo()->getTextSection());
+    return ParseStatus::Success;
+  }
+
+  // GNU as spells these in either case, and the AsmPrinter writes ".LEVEL".
+  if (IDStr.equals_insensitive(".leave") ||
       IDStr.equals_insensitive(".param") || IDStr.equals_insensitive(".end") ||
-      IDStr.equals_insensitive(".proc") ||
-      IDStr.equals_insensitive(".procend") ||
-      IDStr.equals_insensitive(".label") || IDStr.equals_insensitive(".code") ||
-      IDStr.equals_insensitive(".import") ||
-      IDStr.equals_insensitive(".comm")) {
+      IDStr.equals_insensitive(".import")) {
     getParser().eatToEndOfStatement();
     return ParseStatus::Success;
   }
