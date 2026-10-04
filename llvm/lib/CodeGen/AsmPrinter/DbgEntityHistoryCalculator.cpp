@@ -14,6 +14,7 @@
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstr.h"
+#include "llvm/CodeGen/MachineInstrBundle.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -501,7 +502,10 @@ void llvm::calculateDbgEntityHistory(const MachineFunction *MF,
         continue;
 
       // Other instructions may clobber registers which describe some variables.
-      for (const MachineOperand &MO : MI.operands()) {
+      // A bundle's header does not carry its instructions' register masks, so
+      // look at every operand in the bundle: a call in a delay-slot bundle
+      // clobbers what its mask does not preserve.
+      for (const MachineOperand &MO : const_mi_bundle_ops(MI)) {
         if (MO.isReg() && MO.isDef() && MO.getReg()) {
           // Ignore call instructions that claim to clobber SP. The AArch64
           // backend does this for aggregate function arguments.
