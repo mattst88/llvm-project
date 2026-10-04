@@ -51,6 +51,45 @@ static void emitSPAdjust(MachineBasicBlock &MBB,
   }
 }
 
+// Emit a frame store `Opc SrcReg, Off(BaseReg)`, materializing the address via
+// ADDIL+base into %r1 when Off is outside the 14-bit displacement range (large
+// frames).  %r1 is the ABI scratch register and is free at prologue/epilogue.
+static void emitLargeFrameStore(MachineBasicBlock &MBB,
+                                MachineBasicBlock::iterator MBBI,
+                                const PARISCInstrInfo &TII, DebugLoc DL,
+                                unsigned Opc, Register SrcReg, Register BaseReg,
+                                int64_t Off) {
+  if (isInt<14>(Off)) {
+    BuildMI(MBB, MBBI, DL, TII.get(Opc))
+        .addReg(SrcReg)
+        .addReg(BaseReg)
+        .addImm(Off);
+  } else {
+    auto [Hi, Lo] = splitPARISC(Off);
+    BuildMI(MBB, MBBI, DL, TII.get(PARISC::ADDIL)).addImm(Hi).addReg(BaseReg);
+    BuildMI(MBB, MBBI, DL, TII.get(Opc))
+        .addReg(SrcReg)
+        .addReg(PARISC::R1)
+        .addImm(Lo);
+  }
+}
+
+// Emit a frame load `Opc DstReg, Off(BaseReg)`, with the same large-offset
+// handling as emitLargeFrameStore.
+static void emitLargeFrameLoad(MachineBasicBlock &MBB,
+                               MachineBasicBlock::iterator MBBI,
+                               const PARISCInstrInfo &TII, DebugLoc DL,
+                               unsigned Opc, Register DstReg, Register BaseReg,
+                               int64_t Off) {
+  if (isInt<14>(Off)) {
+    BuildMI(MBB, MBBI, DL, TII.get(Opc), DstReg).addReg(BaseReg).addImm(Off);
+  } else {
+    auto [Hi, Lo] = splitPARISC(Off);
+    BuildMI(MBB, MBBI, DL, TII.get(PARISC::ADDIL)).addImm(Hi).addReg(BaseReg);
+    BuildMI(MBB, MBBI, DL, TII.get(Opc), DstReg).addReg(PARISC::R1).addImm(Lo);
+  }
+}
+
 // PA-RISC stack grows upward (toward higher addresses).
 // LocalAreaOffset=0 means the first local variable is right at the incoming SP.
 // The PA-RISC stack pointer is 64-byte aligned, and it has to stay that way
@@ -81,10 +120,6 @@ PARISCFrameLowering::computeFinalStackSize(const MachineFrameInfo &MFI) const {
   uint64_t StackSize = MFI.getStackSize();
   if (!MFI.hasCalls())
     return alignTo(StackSize, getStackAlign());
-  // Arg5 through argN are passed at new_sp-52, new_sp-56, ...,
-  // new_sp-(48+MaxCallFrameSize).  Ensure the arg build area does not
-  // overlap PEI-allocated objects: scratch must be >= 48 + MaxCallFrameSize.
-  // CalleeScratchSize (64) already covers up to 4 stack args (arg5-arg8).
   // PEI has already rounded the locals up to the stack alignment, and added
   // the largest call frame, which the reservation below covers again.  Start
   // from the objects' extent instead, so that a function with a few words of
@@ -130,8 +165,9 @@ void PARISCFrameLowering::processFunctionBeforeFrameFinalized(
     MachineFunction &MF, RegScavenger *RS) const {
   auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
   MachineFrameInfo &MFI = MF.getFrameInfo();
+  unsigned Sz = MF.getSubtarget<PARISCSubtarget>().isWide() ? 8 : 4;
   if (hasFP(MF)) {
-    int FI = MFI.CreateStackObject(4, Align(4), false);
+    int FI = MFI.CreateStackObject(Sz, Align(Sz), false);
     FuncInfo->setFPSaveFI(FI);
   }
 
@@ -257,6 +293,10 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
   MachineBasicBlock::iterator MBBI = MBB.begin();
   DebugLoc DL;
 
+  // In wide mode R3 is 64-bit and must be saved/restored with std/ldd.
+  bool Wide = MF.getSubtarget<PARISCSubtarget>().isWide();
+  unsigned StOpc = Wide ? PARISC::STD : PARISC::STW;
+
   uint64_t StackSize = computeFinalStackSize(MFI);
   MFI.setStackSize(StackSize);
 
@@ -291,10 +331,8 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
     auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
     int64_t FPSaveOff =
         MFI.getObjectOffset(FuncInfo->getFPSaveFI()) - (int64_t)StackSize;
-    BuildMI(MBB, MBBI, DL, TII.get(PARISC::STW))
-        .addReg(PARISC::R3)
-        .addReg(PARISC::R30)
-        .addImm(FPSaveOff);
+    emitLargeFrameStore(MBB, MBBI, TII, DL, StOpc, PARISC::R3, PARISC::R30,
+                        FPSaveOff);
     // R3 is reserved (not in CalleeSavedInfo), so record its save location
     // explicitly. The old R3 is at CFA + FPSaveFI offset, which lets
     // libunwind restore the caller's frame pointer when unwinding.
@@ -347,6 +385,10 @@ void PARISCFrameLowering::emitEpilogue(MachineFunction &MF,
   MachineBasicBlock::iterator MBBI = MBB.getLastNonDebugInstr();
   DebugLoc DL = MBBI->getDebugLoc();
 
+  // In wide mode R3 is 64-bit and must be reloaded with ldd.
+  bool Wide = MF.getSubtarget<PARISCSubtarget>().isWide();
+  unsigned LdOpc = Wide ? PARISC::LDD : PARISC::LDW;
+
   uint64_t StackSize = MFI.getStackSize();
   if (StackSize == 0)
     return;
@@ -364,9 +406,8 @@ void PARISCFrameLowering::emitEpilogue(MachineFunction &MF,
     BuildMI(MBB, MBBI, DL, TII.get(PARISC::COPY), PARISC::R30)
         .addReg(PARISC::R3);
     // Restore the caller's R3 from its slot, now reachable off the restored SP.
-    BuildMI(MBB, MBBI, DL, TII.get(PARISC::LDW), PARISC::R3)
-        .addReg(PARISC::R30)
-        .addImm(MFI.getObjectOffset(FuncInfo->getFPSaveFI()));
+    emitLargeFrameLoad(MBB, MBBI, TII, DL, LdOpc, PARISC::R3, PARISC::R30,
+                       MFI.getObjectOffset(FuncInfo->getFPSaveFI()));
     return;
   }
 
@@ -374,9 +415,8 @@ void PARISCFrameLowering::emitEpilogue(MachineFunction &MF,
   if (hasFP(MF)) {
     int64_t FPSaveOff =
         MFI.getObjectOffset(FuncInfo->getFPSaveFI()) - (int64_t)StackSize;
-    BuildMI(MBB, MBBI, DL, TII.get(PARISC::LDW), PARISC::R3)
-        .addReg(PARISC::R30)
-        .addImm(FPSaveOff);
+    emitLargeFrameLoad(MBB, MBBI, TII, DL, LdOpc, PARISC::R3, PARISC::R30,
+                       FPSaveOff);
   }
 
   // Shrink the stack back; use ADDIL+LDO for large frames.

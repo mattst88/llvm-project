@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefix=WIDE
 
 ; %fr0 is the floating-point status register and %fr1-%fr3 are the exception
 ; registers; none of them hold data, so the allocator must never use them --
@@ -10,8 +12,11 @@
 
 define void @pressure(ptr %p, ptr %out) {
 ; CHECK-LABEL: pressure:
+; WIDE-LABEL: pressure:
 ; CHECK-NOT: {{%fr[0-3]L?[,)]}}
 ; CHECK: bv,n %r0(%r2)
+; WIDE-NOT: {{%fr[0-3]L?[,)]}}
+; WIDE: bve,n (%r2)
 entry:
   br label %loop
 loop:
@@ -46,8 +51,11 @@ loop:
 ; without the L/R half suffix.
 define void @pressure_double(ptr %p, ptr %out) {
 ; CHECK-LABEL: pressure_double:
+; WIDE-LABEL: pressure_double:
 ; CHECK-NOT: {{%fr[0-3][,)]}}
 ; CHECK: bv,n %r0(%r2)
+; WIDE-NOT: {{%fr[0-3][,)]}}
+; WIDE: bve,n (%r2)
 entry:
   %a0 = load volatile double, ptr %p
   %a1 = load volatile double, ptr %p

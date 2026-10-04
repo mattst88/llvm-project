@@ -58,6 +58,27 @@ def CC_PARISC_C : CallingConv<[
   CCIfType<[f64], CCAssignToStack<8, 8>>
 ]>;
 
+// 64-bit wide (hppa64 / PA2.0 wide) calling convention.
+//
+// LP64: a long/pointer occupies one 64-bit register.  Eight doubleword
+// argument registers r26, r25, r24, r23, r22, r21, r20, r19; return in r28.
+// A 32-bit int argument occupies a full doubleword (promoted), so promote i32
+// to i64 first and let both share one register pool.
+def RetCC_PARISC64 : CallingConv<[
+  CCIfType<[i32], CCPromoteToType<i64>>,
+  CCIfType<[i64], CCAssignToReg<[R28, R29]>>,
+  CCIfType<[f32], CCAssignToReg<[FR4L]>>,
+  CCIfType<[f64], CCAssignToReg<[FR4]>>
+]>;
+
+def CC_PARISC64 : CallingConv<[
+  CCIfSRet<CCIfType<[i64], CCAssignToReg<[R28]>>>,
+  CCIfType<[i32], CCPromoteToType<i64>>,
+  CCIfType<[i64],
+           CCAssignToReg<[R26, R25, R24, R23, R22, R21, R20, R19]>>,
+  CCIfType<[i64], CCAssignToStack<8, 8>>
+]>;
+
 // Callee-saved registers: integer (r3-r18) plus callee-saved FP (FR12-FR21).
 // R2 (rp) is included in the save list for the prologue/epilogue but removed
 // from the call-preserved mask (the caller writes it).

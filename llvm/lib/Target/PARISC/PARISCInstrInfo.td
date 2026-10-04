@@ -34,6 +34,7 @@ def simm14_64 : Operand<i64>, ImmLeaf<i64, [{return isInt<14>(Imm);}]> {
   let EncoderMethod = "getDisp14OpValue";
   let DecoderMethod = "decodeSimm14";
 }
+
 // The same field as seen by ldd and std.  A doubleword access spends the low
 // three bits of the displacement field on something else, so it can only reach
 // a multiple of eight -- GNU as says "field not properly aligned [8]" for the
@@ -118,6 +119,7 @@ def simm14_wm : Operand<i32> {
   let DecoderMethod = "decodeSimm14";
   let PrintMethod = "printModifyDisp";
 }
+
 def simm21 : Operand<i32>, ImmLeaf<i32, [{return isInt<21>(Imm);}]> {
   let OperandType = "OPERAND_IMMEDIATE";
   // 21-bit assemble_21-scrambled immediate; an expression relocates as
@@ -362,6 +364,8 @@ def immSExt14 : PatLeaf<(imm), [{
 def addr14     : ComplexPattern<i32, 2, "selectAddrImm<14, 1>",
                                 [add, or, frameindex]>;
 def addr5      : ComplexPattern<i32, 2, "selectAddrImm<5, 1, false>",
+                                [add, or, frameindex]>;
+def addr14d_64 : ComplexPattern<i64, 2, "selectAddrImm<14, 8>",
                                 [add, or, frameindex]>;
 //===----------------------------------------------------------------------===//
 // SDNode definitions
@@ -1433,6 +1437,7 @@ def ADDL64 : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$r1, GPRC64:$r2),
   let Inst{5}     = 0;
   let Inst{4-0}   = rd;
 }
+
 // Wide-mode 64-bit sub/and/or/xor.  Same encodings as the 32-bit ALU ops (in
 // wide mode they operate on the full 64-bit registers), GPRC64 operands, i64
 // patterns.  isCodeGenOnly: bit-identical to the 32-bit forms.
@@ -3169,6 +3174,7 @@ def MFSP : PARISCInst<(outs GPRC:$rd), (ins spacereg:$sr),
 // without needing the constant in a register first, and unlike add it leaves
 // the carry bit alone.  The immediate is an ImmLeaf, which GlobalISel imports.
 def : Pat<(add i32:$rb, simm14:$imm), (LDO GPRC:$rb, simm14:$imm)>;
+def : Pat<(add i64:$rb, simm14_64:$imm), (LDO64 GPRC64:$rb, simm14_64:$imm)>;
 
 // Global address / external-symbol materialisation: ldil L%sym, r1 ; ldo R%sym(r1), rd
 def : Pat<(PARISCHi tglobaladdr:$addr),   (LDIL tglobaladdr:$addr)>;
@@ -3338,6 +3344,7 @@ def LDD : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$base, disp16_64_d:$off),
   let Inst{1}     = 0;          // 1 is fldd/fstd
   let mayLoad = 1;
 }
+
 def STD : PARISCInst<(outs), (ins GPRC64:$rs, GPRC64:$base, disp16_64_d:$off),
                      "std\t$rs, $off($base)", []> {
   bits<5>  rs;
@@ -3352,6 +3359,20 @@ def STD : PARISCInst<(outs), (ins GPRC64:$rs, GPRC64:$base, disp16_64_d:$off),
   let Inst{1}     = 0;          // 1 is fldd/fstd
   let mayStore = 1;
 }
+
+// i64 load/store, with a constant offset folded into the displacement where it
+// fits.  Everything the wide ABI addresses off the argument pointer or the
+// stack pointer is at a constant offset, so this is most of them.
+def : Pat<(i64 (load (addr14d_64 GPRC64:$base, simm14_64_d:$off))),
+          (LDD GPRC64:$base, simm14_64_d:$off)>;
+def : Pat<(i64 (load i64:$addr)),
+          (LDD GPRC64:$addr, 0)>;
+def : Pat<(store GPRC64:$rs, (addr14d_64 GPRC64:$base, simm14_64_d:$off)),
+          (STD GPRC64:$rs, GPRC64:$base, simm14_64_d:$off)>;
+def : Pat<(store GPRC64:$rs, i64:$addr),
+          (STD GPRC64:$rs, GPRC64:$addr, 0)>;
+
+//===----------------------------------------------------------------------===//
 // Memory: halfword and byte loads/stores
 //===----------------------------------------------------------------------===//
 
@@ -3415,6 +3436,14 @@ def LDW64 : LoadDisp14_64<0b010010, "ldw">;   // 0x12
 def STB64 : StoreDisp14_64<0b011000, "stb">;  // 0x18
 def STH64 : StoreDisp14_64<0b011001, "sth">;  // 0x19
 def STW64 : StoreDisp14_64<0b011010, "stw">;  // 0x1a
+// Zero/any-extending sub-word loads: ldb/ldh/ldw zero-extend natively.
+// i1 (bool) loads: the byte in memory is 0/1, so ldb already zero-extends it.
+def : Pat<(i64 (zextloadi1  i64:$addr)), (LDB64 GPRC64:$addr, 0)>;
+def : Pat<(i64 (extloadi1   i64:$addr)), (LDB64 GPRC64:$addr, 0)>;
+def : Pat<(i32 (zextloadi1  i64:$addr)),
+          (COPY_TO_REGCLASS (LDB64 GPRC64:$addr, 0), GPRC)>;
+def : Pat<(i32 (extloadi1   i64:$addr)),
+          (COPY_TO_REGCLASS (LDB64 GPRC64:$addr, 0), GPRC)>;
 //===----------------------------------------------------------------------===//
 // Constant materialisation
 //===----------------------------------------------------------------------===//
@@ -3961,6 +3990,17 @@ def : Pat<(store FPR64:$rs, (addr5 GPRC:$base, simm5:$off)),
           (FSTDS FPR64:$rs, GPRC:$base, simm5:$off)>;
 def : Pat<(store FPR64:$rs, i32:$addr),
           (FSTDS FPR64:$rs, GPRC:$addr, 0)>;
+
+// Wide-mode: the address is a 64-bit register; the FP mem ops use it as a base
+// (same physical registers), so reinterpret the GPRC64 address as GPRC.
+def : Pat<(f32 (load i64:$addr)),
+          (FLDWS (COPY_TO_REGCLASS GPRC64:$addr, GPRC), 0)>;
+def : Pat<(f64 (load i64:$addr)),
+          (FLDDS (COPY_TO_REGCLASS GPRC64:$addr, GPRC), 0)>;
+def : Pat<(store FPR32:$rs, i64:$addr),
+          (FSTWS FPR32:$rs, (COPY_TO_REGCLASS GPRC64:$addr, GPRC), 0)>;
+def : Pat<(store FPR64:$rs, i64:$addr),
+          (FSTDS FPR64:$rs, (COPY_TO_REGCLASS GPRC64:$addr, GPRC), 0)>;
 
 // FP arithmetic (3-operand: src1, src2, dst)
 // FP two-source arithmetic: opcode 0x0C, r1[25:21], r2[20:16], sub-op [15:13]

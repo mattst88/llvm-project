@@ -58,6 +58,13 @@ class PARISCMachineFunctionInfo : public MachineFunctionInfo {
   bool LinkageVRegFinalized = false;
   // Frame index of the R3 (frame pointer) save slot; -1 = not yet allocated.
   int FPSaveFI = -1;
+  // Wide ABI only: the virtual register holding the argument pointer this
+  // function was entered with (%r29), and the offset from it to the first
+  // unnamed argument.  Incoming memory arguments and the va_list are addressed
+  // from there rather than from the stack pointer, because the caller decides
+  // where the argument block sits.
+  Register ArgPointerVReg;
+  int64_t VarArgsApOffset = 0;
   SmallVector<int, 4> TransferFIs;
   // Whether llvm.get.dynamic.area.offset was lowered, leaving a DYNALLOC_ADDR
   // to expand even if the function has no variable-sized objects.
@@ -84,6 +91,12 @@ public:
 
   int getFPSaveFI() const { return FPSaveFI; }
   void setFPSaveFI(int FI) { FPSaveFI = FI; }
+
+  Register getArgPointerVReg() const { return ArgPointerVReg; }
+  void setArgPointerVReg(Register Reg) { ArgPointerVReg = Reg; }
+
+  int64_t getVarArgsApOffset() const { return VarArgsApOffset; }
+  void setVarArgsApOffset(int64_t Off) { VarArgsApOffset = Off; }
   void addTransferFI(int FI) { TransferFIs.push_back(FI); }
   bool isTransferFI(int FI) const { return is_contained(TransferFIs, FI); }
   ArrayRef<int> getTransferFIs() const { return TransferFIs; }

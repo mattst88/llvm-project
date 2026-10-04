@@ -211,10 +211,13 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   // -----------------------------------------------------------------------
   case ISD::FrameIndex: {
     int FI = cast<FrameIndexSDNode>(Node)->getIndex();
-    SDValue TFI = CurDAG->getTargetFrameIndex(FI, MVT::i32);
-    SDNode *N =
-        CurDAG->getMachineNode(PARISC::LDO, DL, MVT::i32, TFI,
-                               CurDAG->getTargetConstant(0, DL, MVT::i32));
+    // In wide mode a frame index is a 64-bit address (ldo produces GPRC64);
+    // eliminateFrameIndex later folds the real SP offset into the immediate.
+    MVT PtrVT = Node->getSimpleValueType(0);
+    unsigned Opc = PtrVT == MVT::i64 ? PARISC::LDO64 : PARISC::LDO;
+    SDValue TFI = CurDAG->getTargetFrameIndex(FI, PtrVT);
+    SDNode *N = CurDAG->getMachineNode(
+        Opc, DL, PtrVT, TFI, CurDAG->getTargetConstant(0, DL, MVT::i32));
     ReplaceNode(Node, N);
     return;
   }
@@ -229,13 +232,15 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     if (isInt<14>(Val))
       break; // small constant -- table-driven Pat<(i32 immSExt14), LDO R0>
 
-    // PA-RISC L%/R% split: R% is the signed 11-bit low portion;
-    // L% is the matching high portion that, when loaded by LDIL
-    // (which places the 21-bit value at bits 31..11), sums to Val.
-    int64_t Lo = Val & 0x7FF;
-    if (Lo >= 0x400)
-      Lo -= 0x800;                 // sign-extend from 11 bits
-    int64_t Hi = (Val - Lo) >> 11; // upper 21 bits
+    // PA-RISC L%/R% split.  In wide mode LDIL sign-extends bit 31 into bits
+    // [32:63], so keep the ldil intermediate's bit 31 equal to Val's (plain
+    // unsigned split: Hi = bits[11:31], Lo = bits[0:10]); otherwise a positive
+    // value like INT_MAX 0x7fffffff would round up through ldil 0x80000000 and
+    // land as 0xffffffff7fffffff after ldo -1.  This is also correct for narrow
+    // mode (the 32-bit result is identical).
+    uint32_t U = (uint32_t)Val;
+    int64_t Lo = U & 0x7FF;
+    int64_t Hi = (U >> 11) & 0x1FFFFF;
 
     SDNode *LdilN =
         CurDAG->getMachineNode(PARISC::LDIL, DL, MVT::i32,

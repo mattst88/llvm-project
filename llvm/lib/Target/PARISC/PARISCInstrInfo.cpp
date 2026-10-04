@@ -77,6 +77,8 @@ void PARISCInstrInfo::storeRegToStackSlot(
     StOpc = PARISC::FSTDS;
   else if (PARISC::FPR32RegClass.hasSubClassEq(RC))
     StOpc = PARISC::FSTWS;
+  else if (PARISC::GPRC64RegClass.hasSubClassEq(RC))
+    StOpc = PARISC::STD; // wide-mode 64-bit GPR spill
   else
     StOpc = PARISC::STW;
   BuildMI(MBB, MBBI, DL, get(StOpc))
@@ -366,6 +368,8 @@ void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
     LdOpc = PARISC::FLDDS;
   else if (PARISC::FPR32RegClass.hasSubClassEq(RC))
     LdOpc = PARISC::FLDWS;
+  else if (PARISC::GPRC64RegClass.hasSubClassEq(RC))
+    LdOpc = PARISC::LDD; // wide-mode 64-bit GPR reload
   else
     LdOpc = PARISC::LDW;
   BuildMI(MBB, MBBI, DL, get(LdOpc), DestReg)

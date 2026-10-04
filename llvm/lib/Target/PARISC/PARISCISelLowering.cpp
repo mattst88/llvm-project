@@ -152,6 +152,45 @@ static bool CC_PARISC_Assign_i32(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
   return false;
 }
 
+// Wide: an argument larger than a doubleword (an i128, or an aggregate, which
+// clang passes as an [N x i64] in consecutive registers) starts on an even
+// argument slot, as gcc's pa_function_arg aligns it.  The slot skipped is a
+// general register and its shadowing FP register, or a stack slot once the
+// eight register slots are gone (stack offset 0 is slot 8).  The rest of the
+// argument may run from the registers onto the stack.
+static bool CC_PARISC64_Assign_i64(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
+                                   CCValAssign::LocInfo &LocInfo,
+                                   ISD::ArgFlagsTy &ArgFlags, CCState &State) {
+  static const MCPhysReg ArgRegs[] = {PARISC::R26, PARISC::R25, PARISC::R24,
+                                      PARISC::R23, PARISC::R22, PARISC::R21,
+                                      PARISC::R20, PARISC::R19};
+  static const MCPhysReg FPRegs[] = {PARISC::FR4,  PARISC::FR5, PARISC::FR6,
+                                     PARISC::FR7,  PARISC::FR8, PARISC::FR9,
+                                     PARISC::FR10, PARISC::FR11};
+  bool MultiWordHead =
+      (ArgFlags.isSplit() && !ArgFlags.isSplitEnd()) ||
+      (ArgFlags.isInConsecutiveRegs() && !ArgFlags.isInConsecutiveRegsLast() &&
+       State.getPendingLocs().empty());
+  if (ArgFlags.isInConsecutiveRegs()) {
+    // Track whether we are inside an array: a pending entry marks it.
+    if (ArgFlags.isInConsecutiveRegsLast())
+      State.getPendingLocs().clear();
+    else if (State.getPendingLocs().empty())
+      State.getPendingLocs().push_back(
+          CCValAssign::getReg(ValNo, ValVT, PARISC::R26, LocVT, LocInfo));
+  }
+  unsigned Idx = State.getFirstUnallocated(ArgRegs);
+  if (MultiWordHead && Idx < std::size(ArgRegs) && (Idx & 1))
+    State.AllocateReg(ArgRegs[Idx], FPRegs[Idx]);
+  if (MCPhysReg Reg = State.AllocateReg(ArgRegs, FPRegs)) {
+    State.addLoc(CCValAssign::getReg(ValNo, ValVT, Reg, LocVT, LocInfo));
+    return true;
+  }
+  unsigned Off = State.AllocateStack(8, Align(MultiWordHead ? 16 : 8));
+  State.addLoc(CCValAssign::getMem(ValNo, ValVT, Off, LocVT, LocInfo));
+  return true;
+}
+
 #define GET_CALLING_CONV_IMPL
 #include "PARISCGenCallingConv.inc"
 
@@ -490,9 +529,43 @@ SDValue PARISCTargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {
 SDValue PARISCTargetLowering::LowerSELECT_CC(SDValue Op,
                                              SelectionDAG &DAG) const {
   SDLoc DL(Op);
-  return DAG.getNode(PARISCISD::SELECT_CC, DL, Op.getValueType(),
-                     Op.getOperand(0), Op.getOperand(1), Op.getOperand(2),
-                     Op.getOperand(3), Op.getOperand(4));
+  SDValue LHS = Op.getOperand(0);
+  SDValue RHS = Op.getOperand(1);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(4))->get();
+
+  // ISelDAGToDAG picks the compare-branch width for PARISCISD::SELECT_CC from
+  // the *result* type (i64 -> the 64-bit cmpb,*).  But the condition can
+  // compare i32 operands whose high 32 bits are unconstrained -- e.g. a
+  // sign-extended i32 constant from `ldil` versus a value zero-extended by
+  // `depw,z` -- which cmpb,* would then compare unequal.  When the result is
+  // i64 but the operands are i32, extend both to i64 with the comparison's
+  // signedness so the doubleword compare sees matching halves.
+  if (Op.getValueType() == MVT::i64 && LHS.getValueType() == MVT::i32) {
+    unsigned Ext =
+        ISD::isUnsignedIntSetCC(CC) ? ISD::ZERO_EXTEND : ISD::SIGN_EXTEND;
+    LHS = DAG.getNode(Ext, DL, MVT::i64, LHS);
+    RHS = DAG.getNode(Ext, DL, MVT::i64, RHS);
+  }
+
+  // The mirror image: an i32-valued select (e.g. `num -= K`) whose *condition*
+  // compares i64 operands (`word < 2^N`).  ISelDAGToDAG derives the compare
+  // width from the select's result type, so an i32 result picks the 32-bit
+  // PARISC_SELECT pseudo -- whose comb compares only the low 32 bits of the
+  // i64 operands.  Promote the whole select to i64 (any-extend the values,
+  // select with the doubleword cmpb,*, then truncate) so the compare stays
+  // 64-bit; the extended high bits are discarded by the truncate.
+  if (Op.getValueType() == MVT::i32 && LHS.getValueType() == MVT::i64) {
+    SDValue TrueV =
+        DAG.getNode(ISD::ANY_EXTEND, DL, MVT::i64, Op.getOperand(2));
+    SDValue FalseV =
+        DAG.getNode(ISD::ANY_EXTEND, DL, MVT::i64, Op.getOperand(3));
+    SDValue Sel = DAG.getNode(PARISCISD::SELECT_CC, DL, MVT::i64, LHS, RHS,
+                              TrueV, FalseV, Op.getOperand(4));
+    return DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, Sel);
+  }
+
+  return DAG.getNode(PARISCISD::SELECT_CC, DL, Op.getValueType(), LHS, RHS,
+                     Op.getOperand(2), Op.getOperand(3), Op.getOperand(4));
 }
 
 // Emit PARISCISD::FP_SETCC: (lhs, rhs, CondCode) -> i32 (0 or 1).
@@ -602,7 +675,7 @@ SDValue PARISCTargetLowering::LowerSINT_TO_FP(SDValue Op,
 
   MachineFunction &MF = DAG.getMachineFunction();
   int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
-  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+  SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
   // Store the integer to the stack slot.
   SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, IntVal, FIPtr,
@@ -630,7 +703,7 @@ SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
 
   MachineFunction &MF = DAG.getMachineFunction();
   int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
-  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+  SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
   // Convert the FP value to integer bits stored in an f32 FP register.
   unsigned ConvOpc = (SourceVT == MVT::f32) ? PARISCISD::FP_TO_SINT32
@@ -666,12 +739,13 @@ SDValue PARISCTargetLowering::LowerMUL(SDValue Op, SelectionDAG &DAG) const {
   SDValue FB = DAG.getNode(ISD::BITCAST, DL, MVT::f32, Op.getOperand(1));
   SDValue Prod = DAG.getNode(PARISCISD::XMPYU, DL, MVT::f64, FA, FB);
   int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
-  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+  MVT PtrVT = getPointerTy(DAG.getDataLayout());
+  SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
   SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, Prod, FIPtr,
                                MachinePointerInfo::getFixedStack(MF, FI));
   // Big-endian: the high word is at offset 0, so the low word is at +4.
-  SDValue LoPtr = DAG.getNode(ISD::ADD, DL, MVT::i32, FIPtr,
-                              DAG.getConstant(4, DL, MVT::i32));
+  SDValue LoPtr =
+      DAG.getNode(ISD::ADD, DL, PtrVT, FIPtr, DAG.getConstant(4, DL, PtrVT));
   return DAG.getLoad(MVT::i32, DL, Store, LoPtr,
                      MachinePointerInfo::getFixedStack(MF, FI, 4));
 }
@@ -693,7 +767,7 @@ SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
 
   MachineFunction &MF = DAG.getMachineFunction();
   int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
-  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+  SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
   SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, Src, FIPtr,
                                MachinePointerInfo::getFixedStack(MF, FI));
@@ -714,9 +788,10 @@ SDValue PARISCTargetLowering::LowerConstantFP(SDValue Op,
   if (CFP->isPosZero())
     return Op;
 
+  MVT PtrVT = getPointerTy(DAG.getDataLayout());
   if (VT == MVT::f32) {
     int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
-    SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+    SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
     uint32_t Bits = CFP->getValueAPF().bitcastToAPInt().getLimitedValue();
     SDValue Store = DAG.getStore(DAG.getEntryNode(), DL,
                                  DAG.getConstant(Bits, DL, MVT::i32), FIPtr,
@@ -727,15 +802,15 @@ SDValue PARISCTargetLowering::LowerConstantFP(SDValue Op,
 
   // f64: big-endian, high 32 bits at lower address.
   int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
-  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+  SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
   APInt Bits = CFP->getValueAPF().bitcastToAPInt();
   uint32_t Hi = Bits.extractBits(32, 32).getLimitedValue();
   uint32_t Lo = Bits.extractBits(32, 0).getLimitedValue();
   SDValue StoreHi =
       DAG.getStore(DAG.getEntryNode(), DL, DAG.getConstant(Hi, DL, MVT::i32),
                    FIPtr, MachinePointerInfo::getFixedStack(MF, FI));
-  SDValue FIPtr4 = DAG.getNode(ISD::ADD, DL, MVT::i32, FIPtr,
-                               DAG.getConstant(4, DL, MVT::i32));
+  SDValue FIPtr4 =
+      DAG.getNode(ISD::ADD, DL, PtrVT, FIPtr, DAG.getConstant(4, DL, PtrVT));
   SDValue StoreLo =
       DAG.getStore(StoreHi, DL, DAG.getConstant(Lo, DL, MVT::i32), FIPtr4,
                    MachinePointerInfo::getFixedStack(MF, FI, 4));
@@ -1296,8 +1371,14 @@ PARISCTargetLowering::getRegForInlineAsmConstraint(
       (VT.isInteger() || VT.isFloatingPoint()) && VT.getSizeInBits() == 32;
   if (Constraint.size() == 1) {
     switch (Constraint[0]) {
+    // 'q' is GCC's shift-amount register; accept it as a general register
+    // (it appears only in empty scheduling-hint asms).
+    case 'q':
     case 'r':
-      // A 64-bit value bound to "r" needs an even/odd GPR pair.
+      // In wide mode a 64-bit integer lives in a single register.
+      if (VT == MVT::i64 && Subtarget.isWide())
+        return {0U, &PARISC::GPRC64RegClass};
+      // In narrow mode a 64-bit value bound to "r" needs an even/odd GPR pair.
       if (VT == MVT::i64 || VT == MVT::f64)
         return {0U, &PARISC::GR64RegClass};
       return {0U, &PARISC::GPRCRegClass};
@@ -1549,18 +1630,36 @@ SDValue PARISCTargetLowering::LowerFormalArguments(
 
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
-  CCInfo.AnalyzeFormalArguments(Ins, CC_PARISC_C);
+  CCInfo.AnalyzeFormalArguments(Ins,
+                                Subtarget.isWide() ? CC_PARISC64 : CC_PARISC_C);
 
   // PA-RISC 32-bit ABI passes i64 "register-little-endian": the low word
   // lands in the lower-numbered register of each pair (R26 for arg0, R24
   // for arg1), while the high word is in the higher-numbered register
   // (R25 and R23).  LLVM's big-endian i64 split puts Hi first, so swap
   // consecutive split-pair CCValAssigns here so the correct register ends
-  // up holding each half.
-  for (unsigned i = 0; i + 1 < ArgLocs.size(); ++i) {
+  // up holding each half.  The wide ABI numbers its slots upwards in memory,
+  // so an i128's high doubleword is already in the lower-numbered register.
+  for (unsigned i = 0; !Subtarget.isWide() && i + 1 < ArgLocs.size(); ++i) {
     if (Ins[i].Flags.isSplit() && !Ins[i].Flags.isSplitEnd() &&
         Ins[i + 1].Flags.isSplitEnd())
       std::swap(ArgLocs[i], ArgLocs[i + 1]);
+  }
+
+  // Wide ABI: %r29 arrives holding the argument pointer, which is where the
+  // caller built the argument block.  Everything the caller passed in memory --
+  // the arguments past the eighth, and the home slots a variadic callee spills
+  // its argument registers into -- is addressed from it, so capture it once on
+  // entry.  It is call-clobbered, hence the copy rather than a use in place.
+  SDValue ArgPointer;
+  if (Subtarget.isWide() &&
+      (IsVarArg || llvm::any_of(ArgLocs, [](const CCValAssign &VA) {
+         return VA.isMemLoc();
+       }))) {
+    Register ApVReg = RegInfo.createVirtualRegister(&PARISC::GPRC64RegClass);
+    RegInfo.addLiveIn(PARISC::R29, ApVReg);
+    ArgPointer = DAG.getCopyFromReg(Chain, DL, ApVReg, MVT::i64);
+    MF.getInfo<PARISCMachineFunctionInfo>()->setArgPointerVReg(ApVReg);
   }
 
   for (auto &VA : ArgLocs) {
@@ -1571,30 +1670,82 @@ SDValue PARISCTargetLowering::LowerFormalArguments(
         RC = &PARISC::FPR32RegClass;
       else if (VA.getLocVT() == MVT::f64)
         RC = &PARISC::FPR64RegClass;
+      else if (VA.getLocVT() == MVT::i64)
+        RC = &PARISC::GPRC64RegClass;
       else
         RC = &PARISC::GPRCRegClass;
       Register VReg = RegInfo.createVirtualRegister(RC);
       RegInfo.addLiveIn(VA.getLocReg(), VReg);
       SDValue Val = DAG.getCopyFromReg(Chain, DL, VReg, VA.getLocVT());
+      // A wide-mode i32 was promoted into its doubleword; the caller extended
+      // it as the flags asked.
+      if (VA.getLocInfo() == CCValAssign::SExt)
+        Val = DAG.getNode(ISD::AssertSext, DL, VA.getLocVT(), Val,
+                          DAG.getValueType(VA.getValVT()));
+      else if (VA.getLocInfo() == CCValAssign::ZExt)
+        Val = DAG.getNode(ISD::AssertZext, DL, VA.getLocVT(), Val,
+                          DAG.getValueType(VA.getValVT()));
+      if (VA.getLocVT() != VA.getValVT())
+        Val = DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), Val);
       InVals.push_back(Val);
     } else {
       assert(VA.isMemLoc() && "Unknown CCValAssign");
       unsigned Size = VA.getLocVT().getStoreSize();
-      // PA-RISC stack args are at incoming_sp - 52 - LocMemOffset.  The
-      // argument area grows down, so each further word is at a lower address
-      // and a value spanning several words begins at the address of its last
-      // one -- an 8-byte argument at offset 0 covers words 4 and 5, which is
-      // -56, not -52.
+      if (Subtarget.isWide()) {
+        // The arguments past the eighth start at the argument pointer and run
+        // upwards, one doubleword each.  A narrower value was promoted into its
+        // slot, so read the whole doubleword and take the part asked for --
+        // reading the slot's first word would give the sign extension.  A
+        // float is not promoted, and sits in the low-order end of its slot.
+        int64_t Offset = VA.getLocMemOffset() + (Size < 8 ? 8 - Size : 0);
+        SDValue Addr = DAG.getNode(ISD::ADD, DL, MVT::i64, ArgPointer,
+                                   DAG.getConstant(Offset, DL, MVT::i64));
+        SDValue Load =
+            DAG.getLoad(VA.getLocVT(), DL, Chain, Addr, MachinePointerInfo());
+        if (VA.getLocVT() != VA.getValVT())
+          Load = DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), Load);
+        InVals.push_back(Load);
+        continue;
+      }
+      // Narrow ABI: the legacy 52-byte-marker, grows-down layout.
       int FIOffset = -52 - (int)VA.getLocMemOffset() - ((int)Size - 4);
       int FI = MFI.CreateFixedObject(Size, FIOffset, true);
-      SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+      SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
       SDValue Load = DAG.getLoad(VA.getValVT(), DL, Chain, FIPtr,
                                  MachinePointerInfo::getFixedStack(MF, FI));
       InVals.push_back(Load);
     }
   }
 
-  if (IsVarArg) {
+  if (IsVarArg && Subtarget.isWide()) {
+    // The eight doubleword argument registers have home slots immediately below
+    // the argument pointer -- arg0 at ap-64 through arg7 at ap-8 -- and the
+    // stack arguments continue upwards from ap, so the whole argument list is
+    // one ascending block and va_arg walks it forward.  Save the registers the
+    // fixed arguments did not consume; va_list starts at the first unnamed one.
+    static const MCPhysReg WideArgRegs[] = {
+        PARISC::R26, PARISC::R25, PARISC::R24, PARISC::R23,
+        PARISC::R22, PARISC::R21, PARISC::R20, PARISC::R19};
+    unsigned NumFixed = CCInfo.getFirstUnallocated(WideArgRegs);
+    SmallVector<SDValue, 8> OutChains;
+    for (unsigned i = NumFixed; i < 8; ++i) {
+      Register VReg =
+          MF.getRegInfo().createVirtualRegister(&PARISC::GPRC64RegClass);
+      MF.getRegInfo().addLiveIn(WideArgRegs[i], VReg);
+      SDValue RegVal = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i64);
+      SDValue Addr = DAG.getNode(
+          ISD::ADD, DL, MVT::i64, ArgPointer,
+          DAG.getSignedConstant(-64 + 8 * (int64_t)i, DL, MVT::i64));
+      OutChains.push_back(
+          DAG.getStore(Chain, DL, RegVal, Addr, MachinePointerInfo()));
+    }
+    // Named arguments past the eighth are on the stack, and the first unnamed
+    // one follows them.
+    MF.getInfo<PARISCMachineFunctionInfo>()->setVarArgsApOffset(
+        -64 + 8 * (int64_t)NumFixed + CCInfo.getStackSize());
+    if (!OutChains.empty())
+      Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, OutChains);
+  } else if (IsVarArg) {
     // PA-RISC 32-bit ABI argument save area: argument registers are saved at
     // fixed negative offsets from the incoming SP (= frame pointer r3):
     //   R26 -> -36,  R25 -> -40,  R24 -> -44,  R23 -> -48
@@ -1645,11 +1796,25 @@ SDValue PARISCTargetLowering::LowerFormalArguments(
 SDValue PARISCTargetLowering::LowerVASTART(SDValue Op,
                                            SelectionDAG &DAG) const {
   MachineFunction &MF = DAG.getMachineFunction();
-  int FI = MF.getInfo<PARISCMachineFunctionInfo>()->getVarArgsFrameIndex();
+  auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
   const Value *SV = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
   SDLoc DL(Op);
 
+  // Wide ABI: the argument list lives where the caller put it, so va_list is
+  // the argument pointer this function was entered with plus the offset of the
+  // first unnamed argument.
+  if (Subtarget.isWide()) {
+    SDValue Ap = DAG.getCopyFromReg(Op.getOperand(0), DL,
+                                    FuncInfo->getArgPointerVReg(), MVT::i64);
+    SDValue Start = DAG.getNode(
+        ISD::ADD, DL, MVT::i64, Ap,
+        DAG.getSignedConstant(FuncInfo->getVarArgsApOffset(), DL, MVT::i64));
+    return DAG.getStore(Ap.getValue(1), DL, Start, Op.getOperand(1),
+                        MachinePointerInfo(SV));
+  }
+
   // Store the address of the VarArgs save area to the va_list pointer.
+  int FI = FuncInfo->getVarArgsFrameIndex();
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
   return DAG.getStore(Op.getOperand(0), DL, FIPtr, Op.getOperand(1),
                       MachinePointerInfo(SV));
@@ -1661,6 +1826,26 @@ SDValue PARISCTargetLowering::LowerVAARG(SDValue Op, SelectionDAG &DAG) const {
   SDValue VAListPtr = Node->getOperand(1);
   EVT VT = Node->getValueType(0);
   SDLoc DL(Node);
+
+  if (Subtarget.isWide()) {
+    // 64-bit ABI: each argument occupies one or more forward doubleword slots.
+    SDValue VAList =
+        DAG.getLoad(MVT::i64, DL, Chain, VAListPtr, MachinePointerInfo());
+    Chain = VAList.getValue(1);
+    unsigned TypeSize = VT.getStoreSize();
+    unsigned Slots = alignTo(TypeSize, 8u);
+    // Big-endian: a value narrower than its doubleword slot is right-justified.
+    SDValue ValAddr = VAList;
+    if (TypeSize < 8)
+      ValAddr = DAG.getNode(ISD::ADD, DL, MVT::i64, VAList,
+                            DAG.getConstant(8 - TypeSize, DL, MVT::i64));
+    SDValue NewPtr = DAG.getNode(ISD::ADD, DL, MVT::i64, VAList,
+                                 DAG.getConstant(Slots, DL, MVT::i64));
+    Chain = DAG.getStore(Chain, DL, NewPtr, VAListPtr, MachinePointerInfo());
+    SDValue Val = DAG.getLoad(VT, DL, Chain, ValAddr, MachinePointerInfo());
+    Chain = Val.getValue(1);
+    return DAG.getMergeValues({Val, Chain}, DL);
+  }
 
   // Load the current va_list pointer value.
   SDValue VAList =
@@ -1787,6 +1972,34 @@ PARISCTargetLowering::LowerGET_DYNAMIC_AREA_OFFSET(SDValue Op,
                      DAG.getConstant(0, DL, VT));
 }
 
+bool PARISCTargetLowering::functionArgumentNeedsConsecutiveRegisters(
+    Type *Ty, CallingConv::ID CallConv, bool IsVarArg,
+    const DataLayout &DL) const {
+  // clang passes a wide aggregate as an [N x i64]; the calling convention
+  // needs to see where it starts to align it (CC_PARISC64_Assign_i64).
+  return Subtarget.isWide() && Ty->isArrayTy();
+}
+
+// A return value that does not fit the return registers (an i128 on narrow)
+// is demoted to a hidden sret pointer, which the argument convention puts in
+// %r28 as gcc does.
+bool PARISCTargetLowering::CanLowerReturn(
+    CallingConv::ID CallConv, MachineFunction &MF, bool IsVarArg,
+    const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
+    const Type *RetTy) const {
+  SmallVector<CCValAssign, 16> RVLocs;
+  CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, Context);
+  return CCInfo.CheckReturn(Outs, Subtarget.isWide() ? RetCC_PARISC64
+                                                     : RetCC_PARISC_C);
+}
+
+EVT PARISCTargetLowering::getTypeForExtReturn(LLVMContext &Context, EVT VT,
+                                              ISD::NodeType ExtendKind) const {
+  if (Subtarget.isWide() && VT.isInteger() && VT.bitsLT(MVT::i64))
+    return MVT::i64;
+  return TargetLowering::getTypeForExtReturn(Context, VT, ExtendKind);
+}
+
 SDValue
 PARISCTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
                                   bool IsVarArg,
@@ -1796,7 +2009,8 @@ PARISCTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   SmallVector<CCValAssign, 16> RVLocs;
   CCState CCInfo(CallConv, IsVarArg, DAG.getMachineFunction(), RVLocs,
                  *DAG.getContext());
-  CCInfo.AnalyzeReturn(Outs, RetCC_PARISC_C);
+  CCInfo.AnalyzeReturn(Outs,
+                       Subtarget.isWide() ? RetCC_PARISC64 : RetCC_PARISC_C);
 
   SDValue Flag;
   SmallVector<SDValue, 4> RetOps(1, Chain);
@@ -1805,7 +2019,28 @@ PARISCTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     CCValAssign &VA = RVLocs[i];
     assert(VA.isRegLoc() && "Can only return in registers");
 
-    Chain = DAG.getCopyToReg(Chain, DL, VA.getLocReg(), OutVals[i], Flag);
+    // The wide ABI returns a narrow integer in a whole doubleword, extended
+    // by its signedness, and gcc callers use the doubleword without extending
+    // it again.  Without a signext or zeroext attribute nothing is promised
+    // about the upper word, and the value is copied as it stands: an
+    // ANY_EXTEND would cost an extrd,u, or more for a constant, which getNode
+    // folds as a zero extension.
+    SDValue Val = OutVals[i];
+    switch (VA.getLocInfo()) {
+    case CCValAssign::Full:
+    case CCValAssign::AExt:
+      break;
+    case CCValAssign::SExt:
+      Val = DAG.getNode(ISD::SIGN_EXTEND, DL, VA.getLocVT(), Val);
+      break;
+    case CCValAssign::ZExt:
+      Val = DAG.getNode(ISD::ZERO_EXTEND, DL, VA.getLocVT(), Val);
+      break;
+    default:
+      report_fatal_error("unhandled PARISC return value location");
+    }
+
+    Chain = DAG.getCopyToReg(Chain, DL, VA.getLocReg(), Val, Flag);
     Flag = Chain.getValue(1);
     RetOps.push_back(DAG.getRegister(VA.getLocReg(), VA.getLocVT()));
   }
@@ -1863,6 +2098,19 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
       const ISD::OutputArg &Out = Outs[I];
       SDValue Val = OutVals[I];
+      // The wide ABI gives an unnamed floating-point argument one 64-bit
+      // general argument slot, holding its bits, as gcc does.
+      if (Subtarget.isWide() && Out.Flags.isVarArg() &&
+          (Out.VT == MVT::f64 || Out.VT == MVT::f32)) {
+        MVT IntVT = Out.VT == MVT::f64 ? MVT::i64 : MVT::i32;
+        ISD::OutputArg NewArg = Out;
+        NewArg.VT = IntVT;
+        NewArg.ArgVT = IntVT;
+        AdjOuts.push_back(NewArg);
+        AdjOutVals.push_back(DAG.getNode(ISD::BITCAST, DL, IntVT, Val));
+        FPShadow.push_back(Out.VT == MVT::f64 ? Val : SDValue());
+        continue;
+      }
       if (Out.Flags.isVarArg() && Out.VT == MVT::f64) {
         int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
         SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
@@ -1937,15 +2185,19 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     IsTailCall = false;
   }
 
+  // Wide mode passes pointers and the GOT register as i64.
+  MVT PtrVT = Subtarget.isWide() ? MVT::i64 : MVT::i32;
+
   // Analyze call arguments.
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
-  CCInfo.AnalyzeCallOperands(AdjOuts, CC_PARISC_C);
+  CCInfo.AnalyzeCallOperands(AdjOuts,
+                             Subtarget.isWide() ? CC_PARISC64 : CC_PARISC_C);
 
   // Swap split i64 pairs: same rationale as LowerFormalArguments.  The generic
   // legalizer splits an i64 into two i32 parts high-word-first, but the PA-RISC
   // ABI passes the low word in the first (lower-numbered) register.
-  for (unsigned i = 0; i + 1 < ArgLocs.size(); ++i) {
+  for (unsigned i = 0; !Subtarget.isWide() && i + 1 < ArgLocs.size(); ++i) {
     if (AdjOuts[i].Flags.isSplit() && !AdjOuts[i].Flags.isSplitEnd() &&
         AdjOuts[i + 1].Flags.isSplitEnd()) {
       std::swap(ArgLocs[i], ArgLocs[i + 1]);
@@ -1972,6 +2224,14 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   if (!IsTailCall)
     Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
 
+  // Wide ABI: the callee finds its memory arguments through the argument
+  // pointer in %r29, which the caller sets.  It points at the first stack
+  // argument, with the eight register home slots in the 64 bytes below it and
+  // the frame marker in the 48 bytes above it, so the whole outgoing block sits
+  // just under the stack pointer.  Every call sets it, since the callee may be
+  // variadic and a call through a pointer cannot know.
+  const int64_t ArgPointerOffset = -48 - (int64_t)alignTo(NumBytes, Align(16));
+
   // Copy arguments to registers / stack slots.
   SmallVector<std::pair<Register, SDValue>, 4> RegsToPass;
   SmallVector<SDValue, 8> MemOpChains;
@@ -1979,6 +2239,31 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   for (unsigned i = 0, e = ArgLocs.size(); i != e; ++i) {
     CCValAssign &VA = ArgLocs[i];
     SDValue Arg = AdjOutVals[i];
+
+    // Apply the promotion the calling convention requested.  The parisc64
+    // psABI keeps 32-bit (and narrower) integers sign-extended in their 64-bit
+    // register/slot, so promote i32->i64 with SIGN extension even when the CC
+    // defaulted to AExt -- variadic arguments carry no signext attribute but
+    // the ABI still sign-extends them, and a callee reading them with va_arg
+    // (e.g. a negative printf field width) relies on that sign extension.
+    switch (VA.getLocInfo()) {
+    case CCValAssign::Full:
+      break;
+    case CCValAssign::SExt:
+      Arg = DAG.getNode(ISD::SIGN_EXTEND, DL, VA.getLocVT(), Arg);
+      break;
+    case CCValAssign::ZExt:
+      Arg = DAG.getNode(ISD::ZERO_EXTEND, DL, VA.getLocVT(), Arg);
+      break;
+    case CCValAssign::AExt:
+      if (VA.getValVT().isInteger() && VA.getLocVT().isInteger())
+        Arg = DAG.getNode(ISD::SIGN_EXTEND, DL, VA.getLocVT(), Arg);
+      else
+        Arg = DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), Arg);
+      break;
+    default:
+      break;
+    }
 
     if (VA.isRegLoc()) {
       RegsToPass.push_back({VA.getLocReg(), Arg});
@@ -1988,18 +2273,22 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
              FPShadow[i]});
     } else {
       assert(VA.isMemLoc());
-      // PA-RISC stack args go at incoming_sp - 52 - LocMemOffset (below
-      // the callee's frame base, in the caller's reserved frame marker area).
-      // At call time R30 = callee's incoming_sp, so addr = R30 - 52 - offset.
-      // The area grows down, so a value spanning several words begins at the
-      // address of its last one (see LowerFormalArguments).
+      // Wide ABI: the arguments past the eighth start at the argument pointer
+      // and run upwards, and the eight register home slots sit just below it,
+      // so the callee sees one ascending block; a float, the one value not
+      // promoted to fill its doubleword, goes in the low-order end of it.
+      // Narrow ABI keeps the legacy 52-byte-marker, grows-down layout.
       int64_t Size = VA.getLocVT().getStoreSize();
-      int64_t Offset = -52 - (int64_t)VA.getLocMemOffset() - (Size - 4);
-      SDValue SP = DAG.getCopyFromReg(Chain, DL, PARISC::R30, MVT::i32);
+      MVT PtrVT = getPointerTy(DAG.getDataLayout());
+      int64_t Offset = Subtarget.isWide()
+                           ? ArgPointerOffset + (int64_t)VA.getLocMemOffset() +
+                                 (Size < 8 ? 8 - Size : 0)
+                           : -52 - (int64_t)VA.getLocMemOffset() - (Size - 4);
+      SDValue SP = DAG.getCopyFromReg(Chain, DL, PARISC::R30, PtrVT);
       // The offset is negative, so it has to be built as a signed constant;
       // getIntPtrConstant takes a uint64_t.
-      SDValue Addr = DAG.getNode(ISD::ADD, DL, MVT::i32, SP,
-                                 DAG.getSignedConstant(Offset, DL, MVT::i32));
+      SDValue Addr = DAG.getNode(ISD::ADD, DL, PtrVT, SP,
+                                 DAG.getSignedConstant(Offset, DL, PtrVT));
       SDValue MemOp = DAG.getStore(Chain, DL, Arg, Addr,
                                    MachinePointerInfo::getStack(MF, Offset));
       MemOpChains.push_back(MemOp);
@@ -2008,6 +2297,16 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   if (!MemOpChains.empty())
     Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOpChains);
+
+  // Hand the callee the argument pointer.  Millicode takes its operands in
+  // fixed registers and returns in %r29 itself, so it is left out.
+  if (Subtarget.isWide() && !IsMillicode) {
+    SDValue SP = DAG.getCopyFromReg(Chain, DL, PARISC::R30, MVT::i64);
+    SDValue Ap =
+        DAG.getNode(ISD::ADD, DL, MVT::i64, SP,
+                    DAG.getSignedConstant(ArgPointerOffset, DL, MVT::i64));
+    RegsToPass.push_back({PARISC::R29, Ap});
+  }
 
 
   // Copy args into registers, chaining glue.
@@ -2020,9 +2319,9 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   // Wrap the callee as a target node so it survives legalization.
   bool IsIndirectCall = false;
   if (auto *G = dyn_cast<GlobalAddressSDNode>(Callee))
-    Callee = DAG.getTargetGlobalAddress(G->getGlobal(), DL, MVT::i32, 0);
+    Callee = DAG.getTargetGlobalAddress(G->getGlobal(), DL, PtrVT, 0);
   else if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee))
-    Callee = DAG.getTargetExternalSymbol(E->getSymbol(), MVT::i32);
+    Callee = DAG.getTargetExternalSymbol(E->getSymbol(), PtrVT);
   else {
     // Indirect call through a function pointer.  PA-RISC uses $$dyncall
     // millicode to dispatch through PLABELs (function descriptors with bit 1
@@ -2067,7 +2366,8 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   // Copy return values out of physical registers.
   SmallVector<CCValAssign, 16> RVLocs;
   CCState RetInfo(CallConv, IsVarArg, MF, RVLocs, *DAG.getContext());
-  RetInfo.AnalyzeCallResult(Ins, RetCC_PARISC_C);
+  RetInfo.AnalyzeCallResult(Ins, Subtarget.isWide() ? RetCC_PARISC64
+                                                    : RetCC_PARISC_C);
 
   for (auto &VA : RVLocs) {
     // Millicode returns the result in r29 (ret1) instead of the standard r28.
@@ -2076,6 +2376,34 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
         DAG.getCopyFromReg(Chain, DL, RetReg, VA.getLocVT(), InFlag);
     Chain = RetVal.getValue(1);
     InFlag = RetVal.getValue(2);
+
+    // The wide ABI returns a narrow integer promoted to a doubleword, so undo
+    // the promotion the calling convention applied before handing the value
+    // back; the caller expects the original type.  A signext or zeroext
+    // result was extended by the callee, so extending it again is redundant.
+    switch (VA.getLocInfo()) {
+    case CCValAssign::Full:
+      break;
+    case CCValAssign::BCvt:
+      RetVal = DAG.getNode(ISD::BITCAST, DL, VA.getValVT(), RetVal);
+      break;
+    case CCValAssign::SExt:
+      RetVal = DAG.getNode(ISD::AssertSext, DL, VA.getLocVT(), RetVal,
+                           DAG.getValueType(VA.getValVT()));
+      RetVal = DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), RetVal);
+      break;
+    case CCValAssign::ZExt:
+      RetVal = DAG.getNode(ISD::AssertZext, DL, VA.getLocVT(), RetVal,
+                           DAG.getValueType(VA.getValVT()));
+      RetVal = DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), RetVal);
+      break;
+    case CCValAssign::AExt:
+      RetVal = DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), RetVal);
+      break;
+    default:
+      report_fatal_error("unhandled PARISC call result location");
+    }
+
     InVals.push_back(RetVal);
   }
 

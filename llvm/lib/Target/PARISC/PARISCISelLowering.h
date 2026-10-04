@@ -134,6 +134,24 @@ public:
   EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
                          EVT VT) const override;
 
+  bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AddrSpace,
+                                      Align Alignment,
+                                      MachineMemOperand::Flags Flags,
+                                      unsigned *Fast) const override {
+    // PA-RISC faults on unaligned loads/stores (ldw/ldd/stw/std require natural
+    // alignment).  Only report an access as allowed/fast when its alignment
+    // meets the type's natural size; otherwise LLVM would widen byte accesses
+    // (e.g. inlined memcmp/memcpy scanning an arbitrary string position) into a
+    // single unaligned ldw/ldd that traps -- there is no early unaligned-trap
+    // handler, so such a trap is fatal.  A naturally-aligned wide access still
+    // stays a single ldd/std because its alignment satisfies the check.
+    uint64_t Size = VT.getStoreSize();
+    bool Aligned = Size != 0 && Alignment.value() >= Size;
+    if (Fast)
+      *Fast = Aligned;
+    return Aligned;
+  }
+
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
 
   MachineBasicBlock *
@@ -146,6 +164,16 @@ public:
                                const SDLoc &DL, SelectionDAG &DAG,
                                SmallVectorImpl<SDValue> &InVals) const override;
 
+  bool functionArgumentNeedsConsecutiveRegisters(
+      Type *Ty, CallingConv::ID CallConv, bool IsVarArg,
+      const DataLayout &DL) const override;
+  // A wide-ABI signext/zeroext return is extended to the whole doubleword.
+  EVT getTypeForExtReturn(LLVMContext &Context, EVT VT,
+                          ISD::NodeType ExtendKind) const override;
+  bool CanLowerReturn(CallingConv::ID CallConv, MachineFunction &MF,
+                      bool IsVarArg,
+                      const SmallVectorImpl<ISD::OutputArg> &Outs,
+                      LLVMContext &Context, const Type *RetTy) const override;
   SDValue LowerReturn(SDValue Chain, CallingConv::ID CallConv, bool IsVarArg,
                       const SmallVectorImpl<ISD::OutputArg> &Outs,
                       const SmallVectorImpl<SDValue> &OutVals, const SDLoc &DL,

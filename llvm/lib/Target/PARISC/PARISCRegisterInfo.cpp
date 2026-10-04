@@ -85,8 +85,13 @@ BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   markSuperRegs(Reserved, PARISC::R1);
   // r2 is the return pointer.
   markSuperRegs(Reserved, PARISC::R2);
-  // r19 is the GOT/DP pointer set by PLT stubs; must not be clobbered.
-  Reserved.set(PARISC::R19);
+  // In the narrow (32-bit) ABI r19 is the GOT/DP pointer set by PLT stubs and
+  // must not be clobbered.  In the wide (64-bit) ABI dp is r27 and r19 is an
+  // ordinary caller-saved argument register (arg7) -- reserving it there would
+  // corrupt the 8th register argument across a call (it is not spilled because
+  // the allocator believes r19 holds a stable value).
+  if (!MF.getSubtarget<PARISCSubtarget>().isWide())
+    markSuperRegs(Reserved, PARISC::R19);
   // r27 is the static link register (callee-saved, used as DP in some ABIs).
   markSuperRegs(Reserved, PARISC::R27);
   // r30 is the stack pointer.

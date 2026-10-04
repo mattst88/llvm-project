@@ -251,6 +251,13 @@ PARISCDelaySlotFiller::findCandidate(MachineBasicBlock &MBB,
     --I;
     if (I->isDebugInstr())
       continue;
+    // Stop at any instruction already bundled into an earlier branch's delay
+    // slot: such a bundle wraps a (barrier) call, and stealing its slot
+    // instruction would both cross the call and leave the earlier bundle
+    // malformed (its header keeps the moved instruction's def/use flags but
+    // loses the instruction, so the AsmPrinter drops it).
+    if (I->isBundledWithPred() || I->isBundledWithSucc())
+      break;
     --Limit;
     if (!isMovable(*I, ForReturn)) {
       // Stop at anything whose position is meaningful and cannot be crossed:

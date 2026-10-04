@@ -19,9 +19,6 @@ class MachineFrameInfo;
 
 class PARISCFrameLowering : public TargetFrameLowering {
 public:
-  // Space the ABI requires at the top of the caller's frame for callees
-  // to save their return pointer and spill argument registers.
-  static constexpr uint64_t CalleeScratchSize = 64;
   // ABI minimum frame size for non-leaf functions.
   static constexpr uint64_t MinFrameSize = 64;
 
