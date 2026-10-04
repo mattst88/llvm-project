@@ -124,6 +124,8 @@ FunctionPass *createPARISCISelDag(PARISCTargetMachine &TM,
 FunctionPass *createPARISCDelaySlotFillerPass();
 FunctionPass *createPARISCAddImmBranchPass();
 void initializePARISCAddImmBranchPass(PassRegistry &);
+FunctionPass *createPARISCSpeculateArmPass();
+void initializePARISCSpeculateArmPass(PassRegistry &);
 
 } // namespace llvm
 

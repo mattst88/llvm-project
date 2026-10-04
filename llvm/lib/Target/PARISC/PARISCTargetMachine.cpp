@@ -159,6 +159,10 @@ bool PARISCPassConfig::addInstSelector() {
 }
 
 void PARISCPassConfig::addPreEmitPass() {
+  // Turn a branch around a one-instruction arm into one branch; before
+  // relaxation, which must see the new branch's distance.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCSpeculateArmPass());
   // Relax conditional/unconditional branches whose displacement exceeds the
   // PA-RISC comb/b field range.
   addPass(&BranchRelaxationPassID);
