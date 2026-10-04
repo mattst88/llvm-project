@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=WIDE
 
 ; The setjmp lowering stores the frame address in the jump buffer, so it reads
 ; the frame register, which nothing defines until the prologue is inserted
@@ -22,6 +23,7 @@ define i32 @sj() nounwind {
 ; CHECK-LABEL: sj:
 ; The frame pointer is set up and handed to the buffer.
 ; CHECK: stw %r3,
+; WIDE: std %r3,
 entry:
   %r = call i32 @llvm.eh.sjlj.setjmp(ptr @buf)
   %c = icmp eq i32 %r, 0

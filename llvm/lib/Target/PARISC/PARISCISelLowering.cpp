@@ -972,13 +972,14 @@ SDValue PARISCTargetLowering::LowerConstantFP(SDValue Op,
                      MachinePointerInfo::getFixedStack(MF, FI));
 }
 
-// The setjmp buffer holds three words, matching what the clang frontend fills
-// in for a non-SystemZ target: buf[0] = frame pointer (frameaddress), buf[2] =
-// stack pointer (stacksave).  The backend owns buf[1], the address to resume
-// at when longjmp returns.
-static constexpr int64_t SjLjFPOffset = 0;
-static constexpr int64_t SjLjIPOffset = 4;
-static constexpr int64_t SjLjSPOffset = 8;
+// The setjmp buffer holds three pointer-sized slots, matching what the clang
+// frontend fills in for a non-SystemZ target: buf[0] = frame pointer
+// (frameaddress), buf[2] = stack pointer (stacksave).  The backend owns
+// buf[1], the address to resume at when longjmp returns.  The offsets are in
+// slots; a slot is a word, or a doubleword in wide mode.
+static constexpr int64_t SjLjFPSlot = 0;
+static constexpr int64_t SjLjIPSlot = 1;
+static constexpr int64_t SjLjSPSlot = 2;
 
 // __builtin_setjmp: store the resume label in buf[1], then return 0 on the
 // direct call and 1 when longjmp branches back to the restore block.
@@ -1002,6 +1003,8 @@ PARISCTargetLowering::emitEHSjLjSetJmp(MachineInstr &MI,
   Register BufReg = MI.getOperand(1).getReg();
   Register DstReg = MI.getOperand(0).getReg();
   const TargetRegisterClass *RC = MRI.getRegClass(DstReg);
+  bool Wide = MI.getOpcode() == PARISC::EH_SJLJ_SETJMP64;
+  int64_t Slot = Wide ? 8 : 4;
   Register MainDestReg = MRI.createVirtualRegister(RC);
   Register RestoreDestReg = MRI.createVirtualRegister(RC);
 
@@ -1023,17 +1026,21 @@ PARISCTargetLowering::emitEHSjLjSetJmp(MachineInstr &MI,
 
   // ThisMBB: materialize the absolute address of RestoreMBB (ldil L%/ldo R%,
   // as for a block address) and store it in buf[1].
-  Register HiReg = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
-  Register LabelReg = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
-  BuildMI(*ThisMBB, MI, DL, TII->get(PARISC::LDIL), HiReg)
+  const TargetRegisterClass *PtrRC =
+      Wide ? &PARISC::GPRC64RegClass : &PARISC::GPRCRegClass;
+  Register HiReg = MRI.createVirtualRegister(PtrRC);
+  Register LabelReg = MRI.createVirtualRegister(PtrRC);
+  BuildMI(*ThisMBB, MI, DL, TII->get(Wide ? PARISC::LDIL64 : PARISC::LDIL),
+          HiReg)
       .addMBB(RestoreMBB, PARISCMO::MO_HI);
-  BuildMI(*ThisMBB, MI, DL, TII->get(PARISC::LDO), LabelReg)
+  BuildMI(*ThisMBB, MI, DL, TII->get(Wide ? PARISC::LDO64 : PARISC::LDO),
+          LabelReg)
       .addReg(HiReg)
       .addMBB(RestoreMBB, PARISCMO::MO_LO);
-  BuildMI(*ThisMBB, MI, DL, TII->get(PARISC::STW))
+  BuildMI(*ThisMBB, MI, DL, TII->get(Wide ? PARISC::STD : PARISC::STW))
       .addReg(LabelReg)
       .addReg(BufReg)
-      .addImm(SjLjIPOffset);
+      .addImm(SjLjIPSlot * Slot);
 
   // The setup names RestoreMBB as its branch target: control really can leave
   // this block for RestoreMBB, through the address stored just above, and
@@ -1088,18 +1095,37 @@ PARISCTargetLowering::emitEHSjLjLongJmp(MachineInstr &MI,
   MachineRegisterInfo &MRI = MF->getRegInfo();
   Register BufReg = MI.getOperand(0).getReg();
 
+  if (MI.getOpcode() == PARISC::EH_SJLJ_LONGJMP64) {
+    // The same in wide mode, with doubleword slots.  bv takes a GPRC operand
+    // (and branches to all 64 bits of it in wide mode), so the resume address
+    // goes through the reserved scratch register %r1 rather than a GPRC64
+    // virtual register.
+    BuildMI(*MBB, MI, DL, TII->get(PARISC::LDD), PARISC::R1)
+        .addReg(BufReg)
+        .addImm(SjLjIPSlot * 8);
+    BuildMI(*MBB, MI, DL, TII->get(PARISC::LDD), PARISC::R3)
+        .addReg(BufReg)
+        .addImm(SjLjFPSlot * 8);
+    BuildMI(*MBB, MI, DL, TII->get(PARISC::LDD), PARISC::R30)
+        .addReg(BufReg)
+        .addImm(SjLjSPSlot * 8);
+    BuildMI(*MBB, MI, DL, TII->get(PARISC::BV)).addReg(PARISC::R1);
+    MI.eraseFromParent();
+    return MBB;
+  }
+
   Register IPReg = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
   // Load IP before SP/FP are clobbered; the buffer address stays live because
   // the allocator will not place BufReg in R3/R30 across their reloads.
   BuildMI(*MBB, MI, DL, TII->get(PARISC::LDW), PARISC::R3)
       .addReg(BufReg)
-      .addImm(SjLjFPOffset);
+      .addImm(SjLjFPSlot * 4);
   BuildMI(*MBB, MI, DL, TII->get(PARISC::LDW), IPReg)
       .addReg(BufReg)
-      .addImm(SjLjIPOffset);
+      .addImm(SjLjIPSlot * 4);
   BuildMI(*MBB, MI, DL, TII->get(PARISC::LDW), PARISC::R30)
       .addReg(BufReg)
-      .addImm(SjLjSPOffset);
+      .addImm(SjLjSPSlot * 4);
   BuildMI(*MBB, MI, DL, TII->get(PARISC::BV)).addReg(IPReg);
 
   MI.eraseFromParent();
@@ -1115,9 +1141,9 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   MachineFunction *F = BB->getParent();
   unsigned Opc = MI.getOpcode();
 
-  if (Opc == PARISC::EH_SJLJ_SETJMP)
+  if (Opc == PARISC::EH_SJLJ_SETJMP || Opc == PARISC::EH_SJLJ_SETJMP64)
     return emitEHSjLjSetJmp(MI, BB);
-  if (Opc == PARISC::EH_SJLJ_LONGJMP)
+  if (Opc == PARISC::EH_SJLJ_LONGJMP || Opc == PARISC::EH_SJLJ_LONGJMP64)
     return emitEHSjLjLongJmp(MI, BB);
 
   // -----------------------------------------------------------------------

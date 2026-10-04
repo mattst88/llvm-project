@@ -555,6 +555,20 @@ def EH_SJLJ_LONGJMP : PARISCInst<(outs), (ins GPRC:$buf), "",
   let Inst = 0;
 }
 
+// The wide forms: the buffer is a 64-bit pointer to doubleword slots.
+let isCodeGenOnly = 1, usesCustomInserter = 1 in
+def EH_SJLJ_SETJMP64 : PARISCInst<(outs GPRC:$dst), (ins GPRC64:$buf), "",
+    [(set GPRC:$dst, (parisc_setjmp GPRC64:$buf))]> {
+  let Inst = 0;
+}
+
+let isCodeGenOnly = 1, usesCustomInserter = 1,
+    isTerminator = 1, isBarrier = 1, isBranch = 1, isIndirectBranch = 1 in
+def EH_SJLJ_LONGJMP64 : PARISCInst<(outs), (ins GPRC64:$buf), "",
+    [(parisc_longjmp GPRC64:$buf)]> {
+  let Inst = 0;
+}
+
 // Emitted by the setjmp inserter at the end of the block holding the setjmp.
 // It encodes nothing, but it is a branch to the block a returning longjmp
 // resumes at: that edge is real and leaves the block with two successors, and
