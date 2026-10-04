@@ -1773,10 +1773,13 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
            getLexer().getTok().getString() == "!" &&
            StringRef(MnemonicBuf).starts_with("fcmp");
   };
-  if (is_contained({"fadd",    "fsub",     "fmpy",      "fdiv",    "frem",
-                    "fcpy",    "fabs",     "fsqrt",     "frnd",    "fneg",
-                    "fnegabs", "fcmp",     "fcnvff",    "fcnvxf",  "fcnvfx",
-                    "fcnvfxt", "fmpyfadd", "fmpynfadd", "fmpyadd", "fmpysub"},
+  if (is_contained({"fadd",    "fsub",    "fmpy",     "fdiv",      "frem",
+                    "fcpy",    "fabs",    "fsqrt",    "frnd",      "fneg",
+                    "fnegabs", "fcmp",    "fcnv",     "fcnvff",    "fcnvxf",
+                    "fcnvfx",  "fcnvfxt", "fmpyfadd", "fmpynfadd", "fmpyadd",
+                    "fmpysub", "hadd",    "hsub",     "hshr",      "mixh",
+                    "mixw",    "permh",   "spop0",    "spop1",     "spop2",
+                    "spop3",   "copr"},
                    StringRef(MnemonicBuf))) {
     while (getLexer().is(AsmToken::Comma)) {
       getParser().Lex(); // eat ','
@@ -3963,6 +3966,101 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     Inst.setOpcode(Mnemonic == "mtsar" ? PARISC::MTSAR : PARISC::MTSARCM);
     Inst.addOperand(MCOperand::createReg(RS));
     return emit(Inst);
+  }
+
+  // ---- PA 2.0 halfword operations ----------------------------------------
+  {
+    // Opcodes are all past the generic ones, so these never collide.
+    enum : unsigned { HShAdd = 1, HShift, HPermh };
+    unsigned HOpc = StringSwitch<unsigned>(Mnemonic)
+                        .Case("hadd", PARISC::HADD)
+                        .Case("hadd,ss", PARISC::HADD_SS)
+                        .Case("hadd,us", PARISC::HADD_US)
+                        .Case("hsub", PARISC::HSUB)
+                        .Case("hsub,ss", PARISC::HSUB_SS)
+                        .Case("hsub,us", PARISC::HSUB_US)
+                        .Case("havg", PARISC::HAVG)
+                        .Case("mixh,l", PARISC::MIXH_L)
+                        .Case("mixh,r", PARISC::MIXH_R)
+                        .Case("mixw,l", PARISC::MIXW_L)
+                        .Case("mixw,r", PARISC::MIXW_R)
+                        .Cases({"hshladd", "hshradd"}, HShAdd)
+                        .Cases({"hshl", "hshr", "hshr,s", "hshr,u"}, HShift)
+                        .Default(0);
+    if (Mnemonic.starts_with("permh,"))
+      HOpc = HPermh;
+    auto Imm = [&](unsigned Idx, int64_t Lo, int64_t Hi, int64_t &V) {
+      const MCExpr *E;
+      if (!getImmOp(Operands, Idx, E))
+        return false;
+      auto *CE = dyn_cast<MCConstantExpr>(E);
+      if (!CE || CE->getValue() < Lo || CE->getValue() > Hi)
+        return false;
+      V = CE->getValue();
+      return true;
+    };
+    MCRegister R1, R2, T;
+    int64_t V;
+    if (HOpc == HShAdd) {
+      // hshladd/hshradd x, sa, b, t
+      NEED(4);
+      if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 3, R2) ||
+          !getRegOp(Operands, 4, T))
+        return err(("expected: " + Mnemonic + " x, sa, b, t").str());
+      if (!Imm(2, 1, 3, V))
+        return err("shift amount must be 1..3");
+      Inst.setOpcode(Mnemonic == "hshladd" ? PARISC::HSHLADD : PARISC::HSHRADD);
+      Inst.addOperand(MCOperand::createReg(T));
+      Inst.addOperand(MCOperand::createReg(R1));
+      Inst.addOperand(MCOperand::createImm(V));
+      Inst.addOperand(MCOperand::createReg(R2));
+      return emit(Inst);
+    }
+    if (HOpc == HShift) {
+      // hshl x, sa, t and hshr[,s|,u] b, sa, t
+      NEED(3);
+      if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 3, T))
+        return err(("expected: " + Mnemonic + " r, sa, t").str());
+      if (!Imm(2, 0, 15, V))
+        return err("shift amount must be 0..15");
+      Inst.setOpcode(Mnemonic == "hshl"     ? PARISC::HSHL
+                     : Mnemonic == "hshr,u" ? PARISC::HSHR_U
+                                            : PARISC::HSHR);
+      Inst.addOperand(MCOperand::createReg(T));
+      Inst.addOperand(MCOperand::createReg(R1));
+      Inst.addOperand(MCOperand::createImm(V));
+      return emit(Inst);
+    }
+    if (HOpc == HPermh) {
+      // permh,c0c1c2c3 r, t
+      NEED(2);
+      StringRef Sel = Mnemonic.drop_front(6);
+      if (Sel.size() != 4 ||
+          !all_of(Sel, [](char C) { return C >= '0' && C <= '3'; }))
+        return err("expected four halfword selectors 0..3 after permh,");
+      unsigned S = 0;
+      for (char C : Sel)
+        S = (S << 2) | (C - '0');
+      if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 2, T))
+        return err("expected: permh,c r, t");
+      Inst.setOpcode(PARISC::PERMH);
+      Inst.addOperand(MCOperand::createReg(T));
+      Inst.addOperand(MCOperand::createReg(R1));
+      Inst.addOperand(MCOperand::createImm(S));
+      return emit(Inst);
+    }
+    if (HOpc) {
+      // x, b, t
+      NEED(3);
+      if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 2, R2) ||
+          !getRegOp(Operands, 3, T))
+        return err(("expected: " + Mnemonic + " x, b, t").str());
+      Inst.setOpcode(HOpc);
+      Inst.addOperand(MCOperand::createReg(T));
+      Inst.addOperand(MCOperand::createReg(R1));
+      Inst.addOperand(MCOperand::createReg(R2));
+      return emit(Inst);
+    }
   }
 
   // ---- the branch target stack ------------------------------------------

@@ -120,6 +120,14 @@ void PARISCInstPrinter::printOperand(const MCInst *MI, int OpNum,
 // A PC-relative target.  A number is a byte displacement from the branch plus
 // 8: objdump prints the address it reaches, and otherwise it prints as the
 // assembler reads it.
+// permh's four 2-bit halfword selectors, most significant first.
+void PARISCInstPrinter::printPermhSel(const MCInst *MI, int OpNum,
+                                      raw_ostream &O) {
+  unsigned Sel = MI->getOperand(OpNum).getImm();
+  for (int Shift = 6; Shift >= 0; Shift -= 2)
+    O << ((Sel >> Shift) & 3);
+}
+
 // fcmp's conditions, in the order of the field, as GNU as names them.
 void PARISCInstPrinter::printFCmpCond(const MCInst *MI, int OpNum,
                                       raw_ostream &O) {

@@ -195,6 +195,20 @@ static DecodeStatus decodeFPR32Hi(MCInst &Inst, unsigned Field, uint64_t,
   return MCDisassembler::Success;
 }
 
+// permh names its source in both register fields; GNU as writes it twice and
+// a word with two different registers is no instruction.
+static DecodeStatus decodePermh(MCInst &Inst, uint32_t Insn, uint64_t Address,
+                                const MCDisassembler *Decoder) {
+  unsigned R = (Insn >> 21) & 0x1f;
+  if (((Insn >> 16) & 0x1f) != R)
+    return MCDisassembler::Fail;
+  DecodeGPRCRegisterClass(Inst, Insn & 0x1f, Address, Decoder);
+  DecodeGPRCRegisterClass(Inst, R, Address, Decoder);
+  unsigned Sel = (((Insn >> 13) & 3) << 6) | ((Insn >> 6) & 0x3f);
+  Inst.addOperand(MCOperand::createImm(Sel));
+  return MCDisassembler::Success;
+}
+
 // Reverse of low_sign_unext(len): the field holds the value with its sign in
 // bit 0 and magnitude in bits[len-1:1].
 static int32_t lowSignExt(uint32_t V, unsigned Len) {

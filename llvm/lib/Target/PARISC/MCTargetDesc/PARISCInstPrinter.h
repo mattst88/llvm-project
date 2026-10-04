@@ -59,6 +59,7 @@ public:
   void printProbeOp(const MCInst *MI, int OpNum, raw_ostream &O);
   void printCacheHint(uint64_t Ext, bool Store, raw_ostream &O);
   void printIndexedLoadOp(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printPermhSel(const MCInst *MI, int OpNum, raw_ostream &O);
   void printFCmpCond(const MCInst *MI, int OpNum, raw_ostream &O);
   void printFCmpQueue(const MCInst *MI, int OpNum, raw_ostream &O);
 };

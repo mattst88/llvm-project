@@ -2750,6 +2750,29 @@ def DCOR   : DCORForm<0x2e, "dcor">;
 def DCOR_I : DCORForm<0x2f, "dcor,i">;
 }
 
+// PA 2.0's halfword (multimedia) operations on the four 16-bit parts of a
+// register.  Assembler and disassembler only.  Opcode 0x02 carries the
+// arithmetic: x[20:16], b[25:21], a fixed sub-op in [15:8] and [5], and
+// [7:6] either the saturation (hadd/hsub: 3 modulo, 1 ,ss, 0 ,us) or the
+// shift amount (hshladd/hshradd).  Opcode 0x3e carries the rest.
+class HalfOp<bits<8> subop, bits<2> low, string n>
+    : PARISCInst<(outs GPRC:$t), (ins GPRC:$x, GPRC:$b), n # "\t$x, $b, $t",
+                 []> {
+  bits<5> t; bits<5> x; bits<5> b;
+  let Inst{31-26} = 0b000010;
+  let Inst{25-21} = b; let Inst{20-16} = x;
+  let Inst{15-8} = subop; let Inst{7-6} = low; let Inst{5} = 0;
+  let Inst{4-0} = t;
+}
+class HalfShAddOp<bits<8> subop, string n>
+    : PARISCInst<(outs GPRC:$t), (ins GPRC:$x, i32imm:$sa, GPRC:$b),
+                 n # "\t$x, $sa, $b, $t", []> {
+  bits<5> t; bits<5> x; bits<5> b; bits<2> sa;
+  let Inst{31-26} = 0b000010;
+  let Inst{25-21} = b; let Inst{20-16} = x;
+  let Inst{15-8} = subop; let Inst{7-6} = sa; let Inst{5} = 0;
+  let Inst{4-0} = t;
+}
 // hshl x, sa, t: x[20:16]; hshr[,s|,u] b, sa, t: b[25:21], bit 10 signed.
 // sa is four bits at [9:6].
 class HalfShiftOp<bit right, bit signed, string n, RegisterClass RC = GPRC>
@@ -2762,12 +2785,62 @@ class HalfShiftOp<bit right, bit signed, string n, RegisterClass RC = GPRC>
   let Inst{10} = signed; let Inst{9-6} = sa; let Inst{5} = 0;
   let Inst{4-0} = t;
 }
+// mixh/mixw,l|r x, b, t: bit 10 set for mixh, bit 14 set for ,r.
+class MixOp<bit half, bit right, string n>
+    : PARISCInst<(outs GPRC:$t), (ins GPRC:$x, GPRC:$b), n # "\t$x, $b, $t",
+                 []> {
+  bits<5> t; bits<5> x; bits<5> b;
+  let Inst{31-26} = 0b111110;
+  let Inst{25-21} = b; let Inst{20-16} = x;
+  let Inst{15} = 1; let Inst{14} = right; let Inst{13} = 0;
+  let Inst{12-11} = 0; let Inst{10} = half; let Inst{9-5} = 0;
+  let Inst{4-0} = t;
+}
+def permhsel : Operand<i32> {
+  let PrintMethod = "printPermhSel";
+}
+// permh,c0c1c2c3 r, t: r in both [25:21] and [20:16], and the four 2-bit
+// halfword selectors at [14:13], [11:10], [9:8] and [7:6].
+class PermhOp<RegisterClass RC>
+    : PARISCInst<(outs RC:$t), (ins RC:$r, permhsel:$sel),
+                 "permh,$sel\t$r, $t", []> {
+  bits<5> t; bits<5> r; bits<8> sel;
+  let Inst{31-26} = 0b111110;
+  let Inst{25-21} = r; let Inst{20-16} = r;
+  let Inst{15} = 0; let Inst{14-13} = sel{7-6}; let Inst{12} = 0;
+  let Inst{11-6} = sel{5-0}; let Inst{5} = 0;
+  let Inst{4-0} = t;
+  let SchedRW = [WriteShift];
+  let DecoderMethod = "decodePermh";
+}
+def PERMH : PermhOp<GPRC>;
+// Codegen-only doubleword forms, for a doubleword bswap on the wide target.
+let isCodeGenOnly = 1 in def PERMH64 : PermhOp<GPRC64>;
+let SchedRW = [WriteALU] in {
+def HADD    : HalfOp<0x03, 0b11, "hadd">;
+def HADD_SS : HalfOp<0x03, 0b01, "hadd,ss">;
+def HADD_US : HalfOp<0x03, 0b00, "hadd,us">;
+def HSUB    : HalfOp<0x01, 0b11, "hsub">;
+def HSUB_SS : HalfOp<0x01, 0b01, "hsub,ss">;
+def HSUB_US : HalfOp<0x01, 0b00, "hsub,us">;
+def HAVG    : HalfOp<0x02, 0b11, "havg">;
+def HSHLADD : HalfShAddOp<0x07, "hshladd">;
+def HSHRADD : HalfShAddOp<0x05, "hshradd">;
+}
 let SchedRW = [WriteShift] in {
+def HSHL   : HalfShiftOp<0, 0, "hshl">;
+def HSHR   : HalfShiftOp<1, 1, "hshr,s">;
+def HSHR_U : HalfShiftOp<1, 0, "hshr,u">;
 let isCodeGenOnly = 1 in {
 def HSHL64   : HalfShiftOp<0, 0, "hshl", GPRC64>;
 def HSHR_U64 : HalfShiftOp<1, 0, "hshr,u", GPRC64>;
 }
+def MIXH_L : MixOp<1, 0, "mixh,l">;
+def MIXH_R : MixOp<1, 1, "mixh,r">;
+def MIXW_L : MixOp<0, 0, "mixw,l">;
+def MIXW_R : MixOp<0, 1, "mixw,r">;
 }
+
 // Space-register moves (assembler only).
 def MTSP : PARISCInst<(outs), (ins GPRC:$rs, spacereg:$sr),
     "mtsp\t$rs, $sr", []> {
