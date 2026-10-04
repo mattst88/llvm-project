@@ -757,8 +757,17 @@ static void addPltEntry(Ctx &ctx, PltSection &plt, GotPltSection &gotPlt,
   bool isPreemptible = sym.isPreemptible;
   RelExpr expr = isPreemptible ? R_ADDEND : R_ABS;
   if (!ctx.target->usesGotPlt) {
-    rel.addReloc(
-        {type, &plt, sym.getPltOffset(ctx), isPreemptible, sym, 0, expr});
+    uint64_t off = sym.getPltOffset(ctx);
+    if (ctx.arg.emachine == EM_PARISC && ctx.arg.is64) {
+      // The wide ABI's descriptor keeps the pair the dynamic linker writes at
+      // 0x10, not at its start.
+      off += 16;
+      // Nothing preempts this symbol and there is no dynamic linker to run, so
+      // the descriptor is written at link time instead of being relocated.
+      if (!isPreemptible && !ctx.arg.isPic)
+        return;
+    }
+    rel.addReloc({type, &plt, off, isPreemptible, sym, 0, expr});
     return;
   }
   gotPlt.addEntry(sym);

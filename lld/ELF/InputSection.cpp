@@ -853,9 +853,11 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
     // Straight from the data pointer, with no DLT slot in between.
     return r.sym->getVA(ctx, a) - ctx.sym.pariscGlobal->getVA(ctx);
   case RE_PARISC_PLABEL:
-    // A procedure label points two bytes past the descriptor.  The low bit
-    // set is what tells $$dyncall that a data pointer follows the address.
-    return r.sym->getPltVA(ctx) + a + 2;
+    // A narrow procedure label points two bytes past the descriptor: the low
+    // bit set is what tells $$dyncall that a data pointer follows the address.
+    // The wide ABI has no such marker, because every function pointer there is
+    // a descriptor already.
+    return r.sym->getPltVA(ctx) + a + (ctx.arg.is64 ? 0 : 2);
   case RE_PARISC_TLSGD_DLT:
     return ctx.in.got->getGlobalDynAddr(*r.sym) + a -
            ctx.sym.pariscGlobal->getVA(ctx);

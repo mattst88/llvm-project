@@ -55,19 +55,34 @@ public:
 
 Parisc::Parisc(Ctx &ctx) : TargetInfo(ctx) {
   copyRel = R_PARISC_COPY;
-  gotRel = R_PARISC_DIR32;
   pltRel = R_PARISC_IPLT;
-  relativeRel = R_PARISC_DIR32;
-  symbolicRel = R_PARISC_DIR32;
-  tlsModuleIndexRel = R_PARISC_TLS_DTPMOD32;
-  tlsOffsetRel = R_PARISC_TLS_DTPOFF32;
-  tlsGotRel = R_PARISC_TPREL32;
+  // Every word-sized relocation doubles in the wide ABI.
+  if (ctx.arg.is64) {
+    gotRel = relativeRel = symbolicRel = R_PARISC_DIR64;
+    tlsModuleIndexRel = R_PARISC_TLS_DTPMOD64;
+    tlsOffsetRel = R_PARISC_TLS_DTPOFF64;
+    tlsGotRel = R_PARISC_TPREL64;
+  } else {
+    gotRel = relativeRel = symbolicRel = R_PARISC_DIR32;
+    tlsModuleIndexRel = R_PARISC_TLS_DTPMOD32;
+    tlsOffsetRel = R_PARISC_TLS_DTPOFF32;
+    tlsGotRel = R_PARISC_TPREL32;
+  }
 
-  // A PA-RISC PLT entry is a plain function descriptor -- a pair of words
-  // holding the target address and the data pointer -- rather than code.  The
-  // code that switches %dp lives at the call site, in a stub the linker
-  // synthesises, so there is no PLT header at all.
-  pltEntrySize = 8;
+  // A PA-RISC PLT entry is a plain function descriptor -- the target address
+  // and the data pointer to run it with -- rather than code.  The code that
+  // switches %dp lives at the call site, in a stub the linker synthesises, so
+  // there is no PLT header at all.
+  //
+  // The wide ABI's descriptor is thirty-two bytes with the address at 0x10 and
+  // the data pointer at 0x18; the first sixteen are not read.  That is the
+  // shape the compiler generates for an indirect call -- `ldd 0x10(%rN),%r1'
+  // then `bve,l (%r1)' with `ldd 0x18(%rN),%dp' in the delay slot -- and the
+  // shape the kernel's Elf64_Fdesc describes.  GNU ld reaches the same layout
+  // by packing address/pointer pairs and letting a descriptor's first sixteen
+  // bytes overlap the previous pair; keeping them separate costs sixteen bytes
+  // an entry and reads identically.
+  pltEntrySize = ctx.arg.is64 ? 32 : 8;
   pltHeaderSize = 0;
   // A PLT entry is itself the descriptor its relocation fills in, so there is
   // no .got.plt.
@@ -89,7 +104,9 @@ Parisc::Parisc(Ctx &ctx) : TargetInfo(ctx) {
 uint32_t Parisc::calcEFlags() const {
   uint32_t arch = 0, rest = 0;
   for (InputFile *f : ctx.objectFiles) {
-    uint32_t flags = cast<ObjFile<ELF32BE>>(f)->getObj().getHeader().e_flags;
+    uint32_t flags =
+        ctx.arg.is64 ? cast<ObjFile<ELF64BE>>(f)->getObj().getHeader().e_flags
+                     : cast<ObjFile<ELF32BE>>(f)->getObj().getHeader().e_flags;
     arch = std::max(arch, flags & EF_PARISC_ARCH);
     rest |= flags & (EF_PARISC_WIDE | EF_PARISC_TRAPNIL);
   }
@@ -159,6 +176,7 @@ RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
   case R_PARISC_PLABEL32:
   case R_PARISC_PLABEL21L:
   case R_PARISC_PLABEL14R:
+  case R_PARISC_FPTR64:
     // scanSectionImpl decides between a descriptor and a plain address; this
     // is the answer for the cases that reach here, where no descriptor is
     // wanted.
@@ -279,16 +297,39 @@ void Parisc::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     case R_PARISC_PLABEL21L:
     case R_PARISC_PLABEL14R:
     case R_PARISC_PLABEL32:
+    case R_PARISC_FPTR64:
       // An undefined symbol has no descriptor to point at: its label is zero,
       // which is what the code testing a weak function pointer expects to see.
+      //
+      // The wide ABI needs a descriptor even when nothing is preemptible and
+      // the link is not position-independent, because there is no other form a
+      // function pointer can take: code calling through one reads an address
+      // from 0x10 past it and a data pointer from 0x18.  Handing it the
+      // function's own address instead sends the call to whatever the first
+      // few instructions of that function happen to encode.  The narrow ABI
+      // does have another form -- the address itself, with the low bit set --
+      // so it keeps using that here, as GNU ld does.
+      if (ctx.arg.is64 && !sym.isUndefined()) {
+        sym.setFlags(NEEDS_PLT);
+        if (ctx.arg.isPic && type == R_PARISC_FPTR64) {
+          ctx.in.relaDyn->addRelativeReloc<true>(ctx.target->relativeRel, sec,
+                                                 offset, sym, addend, type,
+                                                 RE_PARISC_PLABEL, shard);
+          continue;
+        }
+        sec.addReloc({RE_PARISC_PLABEL, type, offset, addend, &sym});
+        continue;
+      }
       if ((ctx.arg.isPic || sym.isPreemptible) && !sym.isUndefined()) {
         sym.setFlags(NEEDS_PLT);
-        if (type == R_PARISC_PLABEL32 && ctx.arg.isPic) {
+        if ((type == R_PARISC_PLABEL32 || type == R_PARISC_FPTR64) &&
+            ctx.arg.isPic) {
           // The descriptor's own address moves with the load bias, so the word
           // holding the label needs a relative relocation on top of the IPLT
           // that fills the descriptor in.
-          ctx.in.relaDyn->addRelativeReloc(ctx.target->relativeRel, sec, offset,
-                                           sym, addend, type, RE_PARISC_PLABEL);
+          ctx.in.relaDyn->addRelativeReloc<true>(ctx.target->relativeRel, sec,
+                                                 offset, sym, addend, type,
+                                                 RE_PARISC_PLABEL, shard);
           continue;
         }
         sec.addReloc({RE_PARISC_PLABEL, type, offset, addend, &sym});
@@ -306,7 +347,10 @@ void Parisc::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
 }
 
 void Parisc::scanSection(InputSectionBase &sec, unsigned shard) {
-  elf::scanSection1<Parisc, ELF32BE>(*this, sec, shard);
+  if (ctx.arg.is64)
+    elf::scanSection1<Parisc, ELF64BE>(*this, sec, shard);
+  else
+    elf::scanSection1<Parisc, ELF32BE>(*this, sec, shard);
 }
 
 // A 14-bit displacement, in the format GNU ld picks from the major opcode
@@ -395,6 +439,7 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     write32be(loc, val);
     break;
   case R_PARISC_DIR64:
+  case R_PARISC_FPTR64:
   case R_PARISC_TPREL64:
   case R_PARISC_TLS_DTPMOD64:
   case R_PARISC_TLS_DTPOFF64:
@@ -563,12 +608,20 @@ bool Parisc::inBranchRange(RelType type, uint64_t src, uint64_t dst) const {
 
 void Parisc::writePlt(uint8_t *buf, const Symbol &sym,
                       uint64_t pltEntryAddr) const {
-  // A PLT entry is a function descriptor, not code: the first word is the
-  // target address and the second the data pointer to run it with.  Every
-  // entry carries an IPLT relocation -- against the symbol when it is
-  // preemptible, otherwise a relative one whose addend is the function's
-  // address -- so the dynamic linker fills both words in and nothing is
-  // written here.
+  // A PLT entry is a function descriptor, not code: the target address and the
+  // data pointer to run it with.  When the entry carries an IPLT relocation --
+  // against the symbol when it is preemptible, otherwise a relative one whose
+  // addend is the function's address -- the dynamic linker fills it in and
+  // nothing needs writing here.
+  //
+  // A wide-ABI descriptor for a symbol nothing can preempt in a link with no
+  // dynamic linker to do the filling is written now instead.  Its address sits
+  // at 0x10 and its data pointer at 0x18.
+  if (!ctx.arg.is64 || sym.isPreemptible || ctx.arg.isPic)
+    return;
+  write64be(buf + 16, sym.getVA(ctx));
+  write64be(buf + 24,
+            ctx.sym.pariscGlobal ? ctx.sym.pariscGlobal->getVA(ctx) : 0);
 }
 
 void elf::setPARISCTargetInfo(Ctx &ctx) { ctx.target.reset(new Parisc(ctx)); }

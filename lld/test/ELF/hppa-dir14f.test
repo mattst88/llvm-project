@@ -1,0 +1,73 @@
+# REQUIRES: parisc
+# RUN: yaml2obj -DCLASS=ELFCLASS32 %s -o %t.o
+# RUN: ld.lld %t.o --defsym=far=0x1ff0 --defsym=neg=-0x1000 -o %t
+# RUN: llvm-objdump -d %t | FileCheck %s
+# RUN: yaml2obj -DCLASS=ELFCLASS64 %s -o %t64.o
+# RUN: ld.lld %t64.o --defsym=far=0x1ff0 --defsym=neg=-0x1000 -o %t64
+# RUN: llvm-objdump -d %t64 | FileCheck %s
+
+## R_PARISC_DIR14F is a bare symbol in a 14-bit displacement: the whole
+## address, in the opcode's format.  GNU as emits it for `ldw sym(%r0)`; the
+## object is written by hand because llvm-mc does not.  The words are GNU
+## ld's, except that GNU ld also turns the fldd into ldd in the wide ABI.
+## -0x1000 is low-sign: the sign in bit 0.
+
+# CHECK:      48 02 3f e0 ldw 8176(%r0), %r2
+# CHECK-NEXT: 50 04 3f e2 fldd 8176(%r0), %fr4
+# CHECK-NEXT: 7c 05 3f f0 fstw %fr5L, 8184(%r0)
+# CHECK-NEXT: 34 03 20 01 ldo -4096(%r0), %r3
+
+## The whole address must fit fourteen bits, in the wide ABI too, where the
+## loads, the stores and ldo have sixteen but R_PARISC_DIR16F to fill them;
+## GNU ld wraps.  And it must leave the fixed bits clear.
+# RUN: not ld.lld %t.o --defsym=far=0x2000 --defsym=neg=0 -o /dev/null 2>&1 | \
+# RUN:   FileCheck --check-prefix=RANGE %s
+# RUN: not ld.lld %t64.o --defsym=far=0x2000 --defsym=neg=0 -o /dev/null 2>&1 | \
+# RUN:   FileCheck --check-prefix=RANGE %s
+# RUN: not ld.lld %t.o --defsym=far=0x1ff4 --defsym=neg=0 -o /dev/null 2>&1 | \
+# RUN:   FileCheck --check-prefix=ALIGN %s
+
+# RANGE:      error: {{.*}}.text+0x0): relocation R_PARISC_DIR14F out of range: 8192 is not in [-8192, 8191]; references 'far'
+# RANGE:      error: {{.*}}.text+0x4): relocation R_PARISC_DIR14F out of range: 8192 is not in [-8192, 8191]; references 'far'
+# RANGE:      error: {{.*}}.text+0x8): relocation R_PARISC_DIR14F out of range: 8200 is not in [-8192, 8191]; references 'far'
+# ALIGN:      error: {{.*}}.text+0x4): improper alignment for relocation R_PARISC_DIR14F: 0x1FF4 is not aligned to 8 bytes
+
+--- !ELF
+FileHeader:
+  Class:   [[CLASS]]
+  Data:    ELFDATA2MSB
+  Type:    ET_REL
+  Machine: EM_PARISC
+  Flags:   [ EFA_PARISC_2_0 ]
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    ## ldw 0(%r0), %r2 ; fldd 0(%r0), %fr4 ; fstw %fr5, 0(%r0)
+    ## ldo 0(%r0), %r3
+    Content: '48020000500400027C05000034030000'
+  - Name:    .rela.text
+    Type:    SHT_RELA
+    Info:    .text
+    Relocations:
+      - Offset: 0x0
+        Symbol: far
+        Type:   R_PARISC_DIR14F
+      - Offset: 0x4
+        Symbol: far
+        Type:   R_PARISC_DIR14F
+      - Offset: 0x8
+        Symbol: far
+        Addend: 8
+        Type:   R_PARISC_DIR14F
+      - Offset: 0xc
+        Symbol: neg
+        Type:   R_PARISC_DIR14F
+Symbols:
+  - Name:    _start
+    Section: .text
+    Binding: STB_GLOBAL
+  - Name:    far
+    Binding: STB_GLOBAL
+  - Name:    neg
+    Binding: STB_GLOBAL
