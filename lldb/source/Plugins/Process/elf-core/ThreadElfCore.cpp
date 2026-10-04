@@ -20,6 +20,7 @@
 #include "Plugins/Process/Utility/RegisterContextFreeBSD_powerpc.h"
 #include "Plugins/Process/Utility/RegisterContextFreeBSD_x86_64.h"
 #include "Plugins/Process/Utility/RegisterContextLinux_hppa.h"
+#include "Plugins/Process/Utility/RegisterContextLinux_hppa64.h"
 #include "Plugins/Process/Utility/RegisterContextLinux_i386.h"
 #include "Plugins/Process/Utility/RegisterContextLinux_s390x.h"
 #include "Plugins/Process/Utility/RegisterContextLinux_x86_64.h"
@@ -138,6 +139,9 @@ ThreadElfCore::CreateRegisterContextForFrame(StackFrame *frame) {
       case llvm::Triple::hppa:
         reg_interface = new RegisterContextLinux_hppa(arch);
         break;
+      case llvm::Triple::hppa64:
+        reg_interface = new RegisterContextLinux_hppa64(arch);
+        break;
       case llvm::Triple::systemz:
         reg_interface = new RegisterContextLinux_s390x(arch);
         break;
@@ -227,7 +231,11 @@ ThreadElfCore::CreateRegisterContextForFrame(StackFrame *frame) {
       m_thread_reg_ctx_sp = std::make_shared<RegisterContextCorePOSIX_ppc64le>(
           *this, reg_interface, m_gpregset_data, m_notes);
       break;
+    // Both PA-RISC ABIs describe the same registers at the same DWARF numbers
+    // and differ only in width, which the register info carries, so one core
+    // register context serves them both.
     case llvm::Triple::hppa:
+    case llvm::Triple::hppa64:
       m_thread_reg_ctx_sp = std::make_shared<RegisterContextCorePOSIX_hppa>(
           *this, reg_interface, m_gpregset_data);
       break;

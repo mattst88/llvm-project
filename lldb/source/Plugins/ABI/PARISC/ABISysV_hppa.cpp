@@ -22,8 +22,6 @@
 using namespace lldb;
 using namespace lldb_private;
 
-LLDB_PLUGIN_DEFINE_ADV(ABISysV_hppa, ABIPARISC)
-
 // The 32-bit PA-RISC ABI passes the first four words of arguments in %r26
 // through %r23, decreasing, and returns in %r28 (with %r29 holding the low
 // word of a 64-bit value).  %r2 is the return pointer, %r30 the stack pointer,

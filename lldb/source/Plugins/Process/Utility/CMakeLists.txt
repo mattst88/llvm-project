@@ -33,6 +33,7 @@ add_lldb_library(lldbPluginProcessUtility
   RegisterContextLinux_i386.cpp
   RegisterContextLinux_x86_64.cpp
   RegisterContextLinux_hppa.cpp
+  RegisterContextLinux_hppa64.cpp
   RegisterContextLinux_s390x.cpp
   RegisterContextMach_arm.cpp
   RegisterContextMach_x86_64.cpp
