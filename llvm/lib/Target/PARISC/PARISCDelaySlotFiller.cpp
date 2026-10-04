@@ -391,10 +391,11 @@ bool PARISCDelaySlotFiller::isStealable(const MachineInstr &MI) const {
 bool PARISCDelaySlotFiller::trySuccessorNullifyFill(
     MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
     const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const {
-  // cmpib carries its nullify completer as operand 3; comb and cmpb have
-  // nullified twins.
+  // cmpib and addib carry their nullify completer as operand 3; comb and cmpb
+  // have nullified twins.
   unsigned NOpc = nullifiedComb(MI->getOpcode());
-  bool NullifyOperand = PARISC::isCompareImmBranch(MI->getOpcode());
+  bool NullifyOperand = PARISC::isCompareImmBranch(MI->getOpcode()) ||
+                        PARISC::isAddImmBranch(MI->getOpcode());
   if (!NOpc && !NullifyOperand)
     return false;
   // Must be the block's sole terminator so the fall-through is well defined.
@@ -446,7 +447,8 @@ bool PARISCDelaySlotFiller::tryBranchNullifyFill(
     MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
     const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const {
   unsigned NOpc = nullifiedComb(MI->getOpcode());
-  bool NullifyOperand = PARISC::isCompareImmBranch(MI->getOpcode());
+  bool NullifyOperand = PARISC::isCompareImmBranch(MI->getOpcode()) ||
+                        PARISC::isAddImmBranch(MI->getOpcode());
   if (!NOpc && !NullifyOperand)
     return false;
   MachineBasicBlock::instr_iterator Br = std::next(MI);

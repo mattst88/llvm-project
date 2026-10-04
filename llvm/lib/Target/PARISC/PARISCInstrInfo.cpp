@@ -141,6 +141,26 @@ bool PARISC::getZdepiField(uint64_t C, unsigned Bits, int &Im, unsigned &Pos,
   return true;
 }
 
+bool PARISC::isAddImmBranch(unsigned Opc) {
+  switch (Opc) {
+  case PARISC::ADDIB_EQ:
+  case PARISC::ADDIB_NE:
+  case PARISC::ADDIB_LT:
+  case PARISC::ADDIB_LE:
+  case PARISC::ADDIB_GT:
+  case PARISC::ADDIB_GE:
+  case PARISC::ADDIB_D_EQ:
+  case PARISC::ADDIB_D_NE:
+  case PARISC::ADDIB_D_LT:
+  case PARISC::ADDIB_D_LE:
+  case PARISC::ADDIB_D_GT:
+  case PARISC::ADDIB_D_GE:
+    return true;
+  default:
+    return false;
+  }
+}
+
 bool PARISC::isCompareImmBranch(unsigned Opc) {
   switch (Opc) {
   case PARISC::CMPIB_EQ:

@@ -97,6 +97,8 @@ bool hasDelaySlot(const MachineInstr &MI);
 
 /// cmpib: an imm5, a register, the target and the nullify flag.
 bool isCompareImmBranch(unsigned Opc);
+/// addib, with a condition codegen forms: the operands of cmpib.
+bool isAddImmBranch(unsigned Opc);
 
 /// The compare-and-branch that tests the same condition with its operands
 /// exchanged: comb,< a,b is comb,> b,a.

@@ -162,6 +162,10 @@ void PARISCPassConfig::addPreEmitPass() {
   // Relax conditional/unconditional branches whose displacement exceeds the
   // PA-RISC comb/b field range.
   addPass(&BranchRelaxationPassID);
+  // Close counted loops with addib; relaxation has left every branch in
+  // addib's reach, and dropping the ldo keeps it there.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCAddImmBranchPass());
   // Fill branch/call delay slots (after relaxation, so it does not perturb
   // branch-distance decisions).
   addPass(createPARISCDelaySlotFillerPass());
