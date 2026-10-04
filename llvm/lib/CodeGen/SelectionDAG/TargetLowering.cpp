@@ -12659,6 +12659,23 @@ void TargetLowering::forceExpandWideMUL(SelectionDAG &DAG, const SDLoc &dl,
     return;
   }
 
+  // A legal WideVT is passed and returned whole, and its halves are taken
+  // from the product.
+  if (isTypeLegal(WideVT)) {
+    unsigned Ext = Signed ? ISD::SIGN_EXTEND : ISD::ZERO_EXTEND;
+    TargetLowering::MakeLibCallOptions CallOptions;
+    CallOptions.setIsSigned(Signed);
+    SDValue Args[] = {DAG.getNode(Ext, dl, WideVT, LHS),
+                      DAG.getNode(Ext, dl, WideVT, RHS)};
+    SDValue Ret = makeLibCall(DAG, LC, WideVT, Args, CallOptions, dl).first;
+    Lo = DAG.getNode(ISD::TRUNCATE, dl, VT, Ret);
+    SDValue Shift =
+        DAG.getShiftAmountConstant(VT.getFixedSizeInBits(), WideVT, dl);
+    Hi = DAG.getNode(ISD::TRUNCATE, dl, VT,
+                     DAG.getNode(ISD::SRL, dl, WideVT, Ret, Shift));
+    return;
+  }
+
   SDValue HiLHS, HiRHS;
   if (Signed) {
     // The high part is obtained by SRA'ing all but one of the bits of low
