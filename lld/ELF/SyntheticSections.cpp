@@ -466,7 +466,8 @@ bool EhFrameHeader::updateAllocSize(Ctx &ctx) {
       auto *isec = cast<EhInputSection>(fde->sec);
       auto &reloc = isec->rels[fde->firstRelocation];
       assert(isa<Defined>(reloc.sym) && "isFdeLive should have checked this");
-      int64_t pcRel = reloc.sym->getVA(ctx) + reloc.addend - hdrVA;
+      int64_t pcRel = reloc.sym->getVA(ctx) + reloc.addend -
+                      ctx.target->getPcRelBias(reloc.type) - hdrVA;
       int64_t fdeVARel = ehFrame->getParent()->addr + fde->outputOff - hdrVA;
       fdes.push_back({pcRel, fdeVARel});
       newLarge |= !isInt<32>(pcRel) || !isInt<32>(fdeVARel);

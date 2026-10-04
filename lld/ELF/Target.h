@@ -42,6 +42,10 @@ public:
   virtual void writeGotPlt(uint8_t *buf, const Symbol &s) const {}
   virtual void writeIgotPlt(uint8_t *buf, const Symbol &s) const {}
   virtual int64_t getImplicitAddend(const uint8_t *buf, RelType type) const;
+  // The amount a PC-relative relocation of this type subtracts from S + A - P.
+  // Code that needs the address a resolved relocation names, rather than the
+  // value it writes, subtracts this from S + A.
+  virtual int64_t getPcRelBias(RelType type) const { return 0; }
 
   // If lazy binding is supported, the first entry of the PLT has code
   // to call the dynamic linker to resolve PLT entries the first time

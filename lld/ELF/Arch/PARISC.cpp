@@ -36,6 +36,7 @@ public:
                      const uint8_t *loc) const override;
   RelType getDynRel(RelType type) const override;
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
+  int64_t getPcRelBias(RelType type) const override;
   template <class ELFT, class RelTy>
   void scanSectionImpl(InputSectionBase &, Relocs<RelTy>, unsigned shard);
   void scanSection(InputSectionBase &, unsigned shard) override;
@@ -195,6 +196,11 @@ RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
 // a function that may not exist -- an undefined weak one, which glibc resolves
 // to zero.  GNU ld does the same; a relocation within an instruction has no
 // dynamic form.
+int64_t Parisc::getPcRelBias(RelType type) const {
+  // relocate() writes S + A - P - 8 for these; see the comment there.
+  return type == R_PARISC_PCREL32 || type == R_PARISC_PCREL64 ? 8 : 0;
+}
+
 RelType Parisc::getDynRel(RelType type) const {
   if (type == symbolicRel || type == R_PARISC_PLABEL32 ||
       type == R_PARISC_FPTR64)
