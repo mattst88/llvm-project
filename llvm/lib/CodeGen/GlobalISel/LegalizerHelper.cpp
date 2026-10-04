@@ -4305,10 +4305,6 @@ LegalizerHelper::LegalizeResult LegalizerHelper::lowerLoad(GAnyLoad &LoadMI) {
     return Legalized;
   }
 
-  // Big endian lowering not implemented.
-  if (MIRBuilder.getDataLayout().isBigEndian())
-    return UnableToLegalize;
-
   // This load needs splitting into power of 2 sized loads.
   //
   // Our strategy here is to generate anyextending loads for the smaller
@@ -4385,26 +4381,36 @@ LegalizerHelper::LegalizeResult LegalizerHelper::lowerLoad(GAnyLoad &LoadMI) {
     OffsetCstRes = DstTy.changeElementSize(PtrTy.getSizeInBits());
   }
 
-  auto LargeLoad = MIRBuilder.buildLoadInstr(TargetOpcode::G_ZEXTLOAD, AnyExtTy,
-                                             PtrReg, *LargeMMO);
+  // The part at the higher address holds the most significant bits on a
+  // little-endian target and the least significant on a big-endian one.  The
+  // most significant part keeps the original extension; the other is
+  // zero-extended so that it can be or'd in.
+  bool BigEndian = MIRBuilder.getDataLayout().isBigEndian();
+  unsigned HighOpc = LoadMI.getOpcode();
+  unsigned LowOpc = TargetOpcode::G_ZEXTLOAD;
+  auto LargeLoad = MIRBuilder.buildLoadInstr(BigEndian ? HighOpc : LowOpc,
+                                             AnyExtTy, PtrReg, *LargeMMO);
 
   auto OffsetCst = MIRBuilder.buildConstant(OffsetCstRes, LargeSplitSize / 8);
   Register PtrAddReg = MRI.createGenericVirtualRegister(PtrTy);
   auto SmallPtr = MIRBuilder.buildObjectPtrOffset(PtrAddReg, PtrReg, OffsetCst);
-  auto SmallLoad = MIRBuilder.buildLoadInstr(LoadMI.getOpcode(), AnyExtTy,
-                                             SmallPtr, *SmallMMO);
+  auto SmallLoad = MIRBuilder.buildLoadInstr(BigEndian ? LowOpc : HighOpc,
+                                             AnyExtTy, SmallPtr, *SmallMMO);
 
-  auto ShiftAmt = MIRBuilder.buildConstant(AnyExtTy, LargeSplitSize);
-  auto Shift = MIRBuilder.buildShl(AnyExtTy, SmallLoad, ShiftAmt);
+  Register High = BigEndian ? LargeLoad.getReg(0) : SmallLoad.getReg(0);
+  Register Low = BigEndian ? SmallLoad.getReg(0) : LargeLoad.getReg(0);
+  auto ShiftAmt = MIRBuilder.buildConstant(
+      AnyExtTy, BigEndian ? SmallSplitSize : LargeSplitSize);
+  auto Shift = MIRBuilder.buildShl(AnyExtTy, High, ShiftAmt);
 
   if (AnyExtTy == DstTy)
-    MIRBuilder.buildOr(DstReg, Shift, LargeLoad);
+    MIRBuilder.buildOr(DstReg, Shift, Low);
   else if (AnyExtTy.getSizeInBits() != DstTy.getSizeInBits()) {
-    auto Or = MIRBuilder.buildOr(AnyExtTy, Shift, LargeLoad);
+    auto Or = MIRBuilder.buildOr(AnyExtTy, Shift, Low);
     MIRBuilder.buildTrunc(DstReg, {Or});
   } else {
     assert(DstTy.isPointer() && "expected pointer");
-    auto Or = MIRBuilder.buildOr(AnyExtTy, Shift, LargeLoad);
+    auto Or = MIRBuilder.buildOr(AnyExtTy, Shift, Low);
 
     // FIXME: We currently consider this to be illegal for non-integral address
     // spaces, but we need still need a way to reinterpret the bits.
@@ -4489,9 +4495,20 @@ LegalizerHelper::LegalizeResult LegalizerHelper::lowerStore(GStore &StoreMI) {
 
   auto ExtVal = MIRBuilder.buildAnyExtOrTrunc(NewSrcTy, SrcReg);
 
-  // Obtain the smaller value by shifting away the larger value.
-  auto ShiftAmt = MIRBuilder.buildConstant(NewSrcTy, LargeSplitSize);
-  auto SmallVal = MIRBuilder.buildLShr(NewSrcTy, ExtVal, ShiftAmt);
+  // The truncating stores keep the low bits of what they store.  On a
+  // little-endian target the larger part at the lower address holds the least
+  // significant bits, so the smaller value is obtained by shifting away the
+  // larger one; on a big-endian target the larger part holds the most
+  // significant bits and is shifted down past the smaller one.
+  Register LargeVal = ExtVal.getReg(0);
+  Register SmallVal = ExtVal.getReg(0);
+  if (MIRBuilder.getDataLayout().isBigEndian()) {
+    auto ShiftAmt = MIRBuilder.buildConstant(NewSrcTy, SmallSplitSize);
+    LargeVal = MIRBuilder.buildLShr(NewSrcTy, ExtVal, ShiftAmt).getReg(0);
+  } else {
+    auto ShiftAmt = MIRBuilder.buildConstant(NewSrcTy, LargeSplitSize);
+    SmallVal = MIRBuilder.buildLShr(NewSrcTy, ExtVal, ShiftAmt).getReg(0);
+  }
 
   // Generate the PtrAdd and truncating stores.
   LLT PtrTy = MRI.getType(PtrReg);
@@ -4503,7 +4520,7 @@ LegalizerHelper::LegalizeResult LegalizerHelper::lowerStore(GStore &StoreMI) {
     MF.getMachineMemOperand(&MMO, 0, LargeSplitSize / 8);
   MachineMemOperand *SmallMMO =
     MF.getMachineMemOperand(&MMO, LargeSplitSize / 8, SmallSplitSize / 8);
-  MIRBuilder.buildStore(ExtVal, PtrReg, *LargeMMO);
+  MIRBuilder.buildStore(LargeVal, PtrReg, *LargeMMO);
   MIRBuilder.buildStore(SmallVal, SmallPtr, *SmallMMO);
   StoreMI.eraseFromParent();
   return Legalized;
@@ -5698,7 +5715,10 @@ LegalizerHelper::reduceLoadStoreWidth(GLoadStore &LdStMI, unsigned TypeIdx,
   // is a load, return the new registers in ValRegs. For a store, each elements
   // of ValRegs should be PartTy. Returns the next offset that needs to be
   // handled.
-  bool isBigEndian = MIRBuilder.getDataLayout().isBigEndian();
+  // A big-endian scalar keeps its low part at the high address, but a vector
+  // keeps element 0 at the low address whatever the byte order.
+  bool isBigEndian =
+      MIRBuilder.getDataLayout().isBigEndian() && !ValTy.isVector();
   auto MMO = LdStMI.getMMO();
   auto splitTypePieces = [=](LLT PartTy, SmallVectorImpl<Register> &ValRegs,
                              unsigned NumParts, unsigned Offset) -> unsigned {
