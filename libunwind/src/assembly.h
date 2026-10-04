@@ -34,6 +34,11 @@
 #define PPC64_OFFS_V      824
 #elif defined(__APPLE__) && defined(__aarch64__)
 #define SEPARATOR %%
+#elif defined(__hppa__)
+// PA-RISC spells the statement separator "!"; ";" starts a comment, so using
+// it here would swallow the rest of every multi-statement macro -- including
+// the label that defines the function.
+#define SEPARATOR !
 #elif defined(__riscv)
 # define RISCV_ISIZE (__riscv_xlen / 8)
 # define RISCV_FOFFSET (RISCV_ISIZE * 32)

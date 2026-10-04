@@ -1406,4 +1406,52 @@ enum {
   UNW_LOONGARCH_F31 = 63,
 };
 
+// PA-RISC (hppa) registers.
+//
+// DWARF numbers the 32 general registers 0-31.  The floating-point registers
+// are numbered as 32-bit *halves*: %fr4L is 32, %fr4R is 33, and so on up to
+// %fr31R at 87, which is why the general FP registers %fr0-%fr3 -- the status
+// and exception registers -- get no numbers at all.  88 is the shift amount
+// register, and 89 is the alternate return address column that unwind
+// information for signal frames uses to describe the interrupted PC.
+enum {
+  UNW_HPPA_R0 = 0,
+  UNW_HPPA_R1 = 1,
+  UNW_HPPA_R2 = 2,
+  UNW_HPPA_R3 = 3,
+  UNW_HPPA_R4 = 4,
+  UNW_HPPA_R5 = 5,
+  UNW_HPPA_R6 = 6,
+  UNW_HPPA_R7 = 7,
+  UNW_HPPA_R8 = 8,
+  UNW_HPPA_R9 = 9,
+  UNW_HPPA_R10 = 10,
+  UNW_HPPA_R11 = 11,
+  UNW_HPPA_R12 = 12,
+  UNW_HPPA_R13 = 13,
+  UNW_HPPA_R14 = 14,
+  UNW_HPPA_R15 = 15,
+  UNW_HPPA_R16 = 16,
+  UNW_HPPA_R17 = 17,
+  UNW_HPPA_R18 = 18,
+  UNW_HPPA_R19 = 19,
+  UNW_HPPA_R20 = 20,
+  UNW_HPPA_R21 = 21,
+  UNW_HPPA_R22 = 22,
+  UNW_HPPA_R23 = 23,
+  UNW_HPPA_R24 = 24,
+  UNW_HPPA_R25 = 25,
+  UNW_HPPA_R26 = 26,
+  UNW_HPPA_R27 = 27,
+  UNW_HPPA_R28 = 28,
+  UNW_HPPA_R29 = 29,
+  UNW_HPPA_R30 = 30,
+  UNW_HPPA_R31 = 31,
+  // Halves of %fr4-%fr31; %frNL is 24 + 2*N and %frNR is 25 + 2*N.
+  UNW_HPPA_FR4L = 32,
+  UNW_HPPA_FR31R = 87,
+  UNW_HPPA_SAR = 88,
+  UNW_HPPA_PC = 89,
+};
+
 #endif

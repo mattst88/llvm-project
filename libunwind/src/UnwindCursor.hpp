@@ -1152,6 +1152,10 @@ private:
   int stepWithCompactEncoding(Registers_sparc64 &) { return UNW_EINVAL; }
 #endif
 
+#if defined(_LIBUNWIND_TARGET_HPPA)
+  int stepWithCompactEncoding(Registers_hppa &) { return UNW_EINVAL; }
+#endif
+
 #if defined (_LIBUNWIND_TARGET_RISCV)
   int stepWithCompactEncoding(Registers_riscv &) {
     return UNW_EINVAL;
@@ -1234,6 +1238,10 @@ private:
   bool compactSaysUseDwarf(Registers_sparc64 &, uint32_t *) const {
     return true;
   }
+#endif
+
+#if defined(_LIBUNWIND_TARGET_HPPA)
+  bool compactSaysUseDwarf(Registers_hppa &, uint32_t *) const { return true; }
 #endif
 
 #if defined (_LIBUNWIND_TARGET_RISCV)
@@ -1324,6 +1332,10 @@ private:
   compact_unwind_encoding_t dwarfEncoding(Registers_sparc64 &) const {
     return 0;
   }
+#endif
+
+#if defined(_LIBUNWIND_TARGET_HPPA)
+  compact_unwind_encoding_t dwarfEncoding(Registers_hppa &) const { return 0; }
 #endif
 
 #if defined (_LIBUNWIND_TARGET_RISCV)

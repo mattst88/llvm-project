@@ -49,6 +49,7 @@ enum {
   REGISTERS_VE,
   REGISTERS_S390X,
   REGISTERS_LOONGARCH,
+  REGISTERS_HPPA,
 };
 
 #if defined(_LIBUNWIND_TARGET_I386)
@@ -5565,6 +5566,180 @@ inline void Registers_loongarch::setVectorRegister(int, v128) {
   _LIBUNWIND_ABORT("loongarch vector support not implemented");
 }
 #endif //_LIBUNWIND_TARGET_LOONGARCH
+
+#if defined(_LIBUNWIND_TARGET_HPPA)
+/// Registers_hppa holds the register state of a thread in a 32-bit PA-RISC
+/// process.
+///
+/// Note that the floating-point registers are deliberately *not* exposed
+/// through the validFloatRegister/getFloatRegister interface.  PA-RISC numbers
+/// them in DWARF as 32-bit halves (%fr4L is 32, %fr4R is 33, ... %fr31R is 87),
+/// and GCC emits one four-byte .cfi_offset per half.  libunwind's float
+/// register path reads a saved value with getDouble(), i.e. eight bytes, which
+/// would consume two halves at once.  Treating the halves as ordinary
+/// register-sized values restores them exactly as the unwind information
+/// describes them, and has the added benefit of moving the bits around without
+/// ever passing them through a floating-point type.
+///
+/// The halves are stored consecutively and eight-byte aligned, so a pair
+/// (%frNL, %frNR) is contiguous and big-endian ordered -- that is, it is
+/// already the in-memory image of %frN and can be reloaded with a single fldd.
+class _LIBUNWIND_HIDDEN Registers_hppa {
+public:
+  Registers_hppa();
+  Registers_hppa(const void *registers);
+
+  typedef uint32_t reg_t;
+  typedef uint32_t link_reg_t;
+  typedef const link_reg_t &link_hardened_reg_arg_t;
+
+  bool validRegister(int num) const;
+  uint32_t getRegister(int num) const;
+  void setRegister(int num, uint32_t value);
+  bool validFloatRegister(int num) const;
+  double getFloatRegister(int num) const;
+  void setFloatRegister(int num, double value);
+  bool validVectorRegister(int num) const;
+  v128 getVectorRegister(int num) const;
+  void setVectorRegister(int num, v128 value);
+  static const char *getRegisterName(int num);
+  void jumpto();
+  static constexpr int lastDwarfRegNum() {
+    return _LIBUNWIND_HIGHEST_DWARF_REGISTER_HPPA;
+  }
+  static int getArch() { return REGISTERS_HPPA; }
+
+  uint64_t getSP() const { return _registers.__r[30]; }
+  void setSP(uint32_t value) { _registers.__r[30] = value; }
+  uint64_t getIP() const { return _registers.__pc; }
+  void setIP(uint32_t value) { _registers.__pc = value; }
+
+private:
+  // Must match the layout written by __unw_getcontext in
+  // UnwindRegistersSave.S and read back by jumpto in UnwindRegistersRestore.S.
+  struct hppa_thread_state_t {
+    uint32_t __r[32]; // offset 0
+    uint32_t __pc;    // offset 128
+    uint32_t __sar;   // offset 132
+  };
+
+  hppa_thread_state_t _registers;
+  // %fr4L through %fr31R, indexed by (dwarf number - UNW_HPPA_FR4L).  Starts
+  // at offset 136, which is eight-byte aligned so that each %frN pair can be
+  // loaded and stored with fldd/fstd.
+  uint32_t _floathalves[UNW_HPPA_FR31R - UNW_HPPA_FR4L + 1];
+};
+
+inline Registers_hppa::Registers_hppa(const void *registers) {
+  static_assert((check_fit<Registers_hppa, unw_context_t>::does_fit),
+                "hppa registers do not fit into unw_context_t");
+  memcpy(&_registers, registers, sizeof(_registers));
+  static_assert(sizeof(hppa_thread_state_t) == 136,
+                "expected float register halves to be at offset 136");
+  memcpy(_floathalves,
+         static_cast<const uint8_t *>(registers) + sizeof(_registers),
+         sizeof(_floathalves));
+}
+
+inline Registers_hppa::Registers_hppa() {
+  memset(&_registers, 0, sizeof(_registers));
+  memset(&_floathalves, 0, sizeof(_floathalves));
+}
+
+inline bool Registers_hppa::validRegister(int regNum) const {
+  if (regNum == UNW_REG_IP || regNum == UNW_REG_SP)
+    return true;
+  if (regNum >= UNW_HPPA_R0 && regNum <= UNW_HPPA_R31)
+    return true;
+  if (regNum >= UNW_HPPA_FR4L && regNum <= UNW_HPPA_FR31R)
+    return true;
+  return regNum == UNW_HPPA_SAR || regNum == UNW_HPPA_PC;
+}
+
+inline uint32_t Registers_hppa::getRegister(int regNum) const {
+  if (regNum >= UNW_HPPA_R0 && regNum <= UNW_HPPA_R31)
+    return _registers.__r[regNum - UNW_HPPA_R0];
+  if (regNum >= UNW_HPPA_FR4L && regNum <= UNW_HPPA_FR31R)
+    return _floathalves[regNum - UNW_HPPA_FR4L];
+  if (regNum == UNW_REG_IP || regNum == UNW_HPPA_PC)
+    return _registers.__pc;
+  if (regNum == UNW_REG_SP)
+    return _registers.__r[30];
+  if (regNum == UNW_HPPA_SAR)
+    return _registers.__sar;
+  _LIBUNWIND_ABORT("unsupported hppa register");
+}
+
+inline void Registers_hppa::setRegister(int regNum, uint32_t value) {
+  if (regNum >= UNW_HPPA_R0 && regNum <= UNW_HPPA_R31)
+    _registers.__r[regNum - UNW_HPPA_R0] = value;
+  else if (regNum >= UNW_HPPA_FR4L && regNum <= UNW_HPPA_FR31R)
+    _floathalves[regNum - UNW_HPPA_FR4L] = value;
+  else if (regNum == UNW_REG_IP || regNum == UNW_HPPA_PC)
+    _registers.__pc = value;
+  else if (regNum == UNW_REG_SP)
+    _registers.__r[30] = value;
+  else if (regNum == UNW_HPPA_SAR)
+    _registers.__sar = value;
+  else
+    _LIBUNWIND_ABORT("unsupported hppa register");
+}
+
+inline const char *Registers_hppa::getRegisterName(int regNum) {
+  static const char *const names[] = {
+      "%r0",  "%r1",  "%r2",  "%r3",  "%r4",  "%r5",  "%r6",  "%r7",
+      "%r8",  "%r9",  "%r10", "%r11", "%r12", "%r13", "%r14", "%r15",
+      "%r16", "%r17", "%r18", "%r19", "%r20", "%r21", "%r22", "%r23",
+      "%r24", "%r25", "%r26", "%r27", "%r28", "%r29", "%r30", "%r31"};
+  static const char *const halves[] = {
+      "%fr4L",  "%fr4R",  "%fr5L",  "%fr5R",  "%fr6L",  "%fr6R",  "%fr7L",
+      "%fr7R",  "%fr8L",  "%fr8R",  "%fr9L",  "%fr9R",  "%fr10L", "%fr10R",
+      "%fr11L", "%fr11R", "%fr12L", "%fr12R", "%fr13L", "%fr13R", "%fr14L",
+      "%fr14R", "%fr15L", "%fr15R", "%fr16L", "%fr16R", "%fr17L", "%fr17R",
+      "%fr18L", "%fr18R", "%fr19L", "%fr19R", "%fr20L", "%fr20R", "%fr21L",
+      "%fr21R", "%fr22L", "%fr22R", "%fr23L", "%fr23R", "%fr24L", "%fr24R",
+      "%fr25L", "%fr25R", "%fr26L", "%fr26R", "%fr27L", "%fr27R", "%fr28L",
+      "%fr28R", "%fr29L", "%fr29R", "%fr30L", "%fr30R", "%fr31L", "%fr31R"};
+
+  if (regNum >= UNW_HPPA_R0 && regNum <= UNW_HPPA_R31)
+    return names[regNum - UNW_HPPA_R0];
+  if (regNum >= UNW_HPPA_FR4L && regNum <= UNW_HPPA_FR31R)
+    return halves[regNum - UNW_HPPA_FR4L];
+  switch (regNum) {
+  case UNW_REG_IP:
+  case UNW_HPPA_PC:
+    return "pc";
+  case UNW_REG_SP:
+    return "%sp";
+  case UNW_HPPA_SAR:
+    return "%sar";
+  default:
+    return "unknown register";
+  }
+}
+
+// See the class comment: the floating-point halves are handled as ordinary
+// registers, so nothing is a float register as far as libunwind is concerned.
+inline bool Registers_hppa::validFloatRegister(int) const { return false; }
+
+inline double Registers_hppa::getFloatRegister(int) const {
+  _LIBUNWIND_ABORT("hppa float registers are unwound as register halves");
+}
+
+inline void Registers_hppa::setFloatRegister(int, double) {
+  _LIBUNWIND_ABORT("hppa float registers are unwound as register halves");
+}
+
+inline bool Registers_hppa::validVectorRegister(int) const { return false; }
+
+inline v128 Registers_hppa::getVectorRegister(int) const {
+  _LIBUNWIND_ABORT("hppa vector support not implemented");
+}
+
+inline void Registers_hppa::setVectorRegister(int, v128) {
+  _LIBUNWIND_ABORT("hppa vector support not implemented");
+}
+#endif // _LIBUNWIND_TARGET_HPPA
 
 } // namespace libunwind
 

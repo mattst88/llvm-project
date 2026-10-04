@@ -1336,6 +1336,91 @@ DEFINE_LIBUNWIND_FUNCTION(__unw_getcontext)
   move     $a0, $zero  // UNW_ESUCCESS
   jr       $ra
 
+#elif defined(__hppa__) && !defined(__LP64__)
+
+//
+// extern int __unw_getcontext(unw_context_t* thread_state)
+//
+// On entry:
+//  thread_state pointer is in %r26
+//
+// Layout (must match struct hppa_thread_state_t in Registers.hpp):
+//    0..127  %r0-%r31
+//       128  pc (the address to resume at, i.e. our return address)
+//       132  %sar
+//  136..359  %fr4-%fr31
+//
+DEFINE_LIBUNWIND_FUNCTION(__unw_getcontext)
+  stw   %r0,    0(%r26)
+  stw   %r1,    4(%r26)
+  stw   %r2,    8(%r26)
+  stw   %r3,   12(%r26)
+  stw   %r4,   16(%r26)
+  stw   %r5,   20(%r26)
+  stw   %r6,   24(%r26)
+  stw   %r7,   28(%r26)
+  stw   %r8,   32(%r26)
+  stw   %r9,   36(%r26)
+  stw   %r10,  40(%r26)
+  stw   %r11,  44(%r26)
+  stw   %r12,  48(%r26)
+  stw   %r13,  52(%r26)
+  stw   %r14,  56(%r26)
+  stw   %r15,  60(%r26)
+  stw   %r16,  64(%r26)
+  stw   %r17,  68(%r26)
+  stw   %r18,  72(%r26)
+  stw   %r19,  76(%r26)
+  stw   %r20,  80(%r26)
+  stw   %r21,  84(%r26)
+  stw   %r22,  88(%r26)
+  stw   %r23,  92(%r26)
+  stw   %r24,  96(%r26)
+  stw   %r25, 100(%r26)
+  stw   %r26, 104(%r26)
+  stw   %r27, 108(%r26)
+  stw   %r28, 112(%r26)
+  stw   %r29, 116(%r26)
+  stw   %r30, 120(%r26)
+  stw   %r31, 124(%r26)
+  // The return address is where an unwind of this context resumes.
+  stw   %r2,  128(%r26)
+  mfctl %cr11, %r1
+  stw   %r1,  132(%r26)
+  // %fr4-%fr31.  The short-form FP store has only a 5-bit displacement, so
+  // walk a pointer with the post-modify form the way GCC does.
+  ldo   136(%r26), %r1
+  fstds,ma %fr4,  8(%r1)
+  fstds,ma %fr5,  8(%r1)
+  fstds,ma %fr6,  8(%r1)
+  fstds,ma %fr7,  8(%r1)
+  fstds,ma %fr8,  8(%r1)
+  fstds,ma %fr9,  8(%r1)
+  fstds,ma %fr10, 8(%r1)
+  fstds,ma %fr11, 8(%r1)
+  fstds,ma %fr12, 8(%r1)
+  fstds,ma %fr13, 8(%r1)
+  fstds,ma %fr14, 8(%r1)
+  fstds,ma %fr15, 8(%r1)
+  fstds,ma %fr16, 8(%r1)
+  fstds,ma %fr17, 8(%r1)
+  fstds,ma %fr18, 8(%r1)
+  fstds,ma %fr19, 8(%r1)
+  fstds,ma %fr20, 8(%r1)
+  fstds,ma %fr21, 8(%r1)
+  fstds,ma %fr22, 8(%r1)
+  fstds,ma %fr23, 8(%r1)
+  fstds,ma %fr24, 8(%r1)
+  fstds,ma %fr25, 8(%r1)
+  fstds,ma %fr26, 8(%r1)
+  fstds,ma %fr27, 8(%r1)
+  fstds,ma %fr28, 8(%r1)
+  fstds,ma %fr29, 8(%r1)
+  fstds,ma %fr30, 8(%r1)
+  fstds,ma %fr31, 8(%r1)
+  bv    %r0(%r2)
+  copy  %r0, %r28                 // return UNW_ESUCCESS
+
 #endif
 
 #ifdef __arm64ec__

@@ -1308,6 +1308,91 @@ DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind19Registers_loongarch6jumptoEv)
 
   jr      $ra
 
+#elif defined(__hppa__) && !defined(__LP64__)
+
+//
+// extern void libunwind::Registers_hppa::jumpto()
+//
+// On entry:
+//  thread_state pointer is in %r26
+//
+// %r1 (the ADDIL scratch) and %r31 (the millicode return pointer) are used to
+// hold the state pointer and the target pc.  Neither is ever callee-saved and
+// no unwind information names them, so nothing is lost by not restoring %r31;
+// %r1 is restored from the delay slot of the final branch, while the state
+// pointer it holds is still live.
+//
+DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind14Registers_hppa6jumptoEv)
+  copy  %r26, %r1
+  // %sar
+  ldw   132(%r1), %r2
+  mtsar %r2
+  // %fr4-%fr31, walked with the post-modify form (5-bit displacement).
+  ldo   136(%r1), %r2
+  fldds,ma 8(%r2), %fr4
+  fldds,ma 8(%r2), %fr5
+  fldds,ma 8(%r2), %fr6
+  fldds,ma 8(%r2), %fr7
+  fldds,ma 8(%r2), %fr8
+  fldds,ma 8(%r2), %fr9
+  fldds,ma 8(%r2), %fr10
+  fldds,ma 8(%r2), %fr11
+  fldds,ma 8(%r2), %fr12
+  fldds,ma 8(%r2), %fr13
+  fldds,ma 8(%r2), %fr14
+  fldds,ma 8(%r2), %fr15
+  fldds,ma 8(%r2), %fr16
+  fldds,ma 8(%r2), %fr17
+  fldds,ma 8(%r2), %fr18
+  fldds,ma 8(%r2), %fr19
+  fldds,ma 8(%r2), %fr20
+  fldds,ma 8(%r2), %fr21
+  fldds,ma 8(%r2), %fr22
+  fldds,ma 8(%r2), %fr23
+  fldds,ma 8(%r2), %fr24
+  fldds,ma 8(%r2), %fr25
+  fldds,ma 8(%r2), %fr26
+  fldds,ma 8(%r2), %fr27
+  fldds,ma 8(%r2), %fr28
+  fldds,ma 8(%r2), %fr29
+  fldds,ma 8(%r2), %fr30
+  fldds,ma 8(%r2), %fr31
+  // The pc to resume at.
+  ldw   128(%r1), %r31
+  // %r2-%r30.  %r0 is hard-wired zero, %r1 is restored below, and %r31 holds
+  // the target pc.
+  ldw     8(%r1), %r2
+  ldw    12(%r1), %r3
+  ldw    16(%r1), %r4
+  ldw    20(%r1), %r5
+  ldw    24(%r1), %r6
+  ldw    28(%r1), %r7
+  ldw    32(%r1), %r8
+  ldw    36(%r1), %r9
+  ldw    40(%r1), %r10
+  ldw    44(%r1), %r11
+  ldw    48(%r1), %r12
+  ldw    52(%r1), %r13
+  ldw    56(%r1), %r14
+  ldw    60(%r1), %r15
+  ldw    64(%r1), %r16
+  ldw    68(%r1), %r17
+  ldw    72(%r1), %r18
+  ldw    76(%r1), %r19
+  ldw    80(%r1), %r20
+  ldw    84(%r1), %r21
+  ldw    88(%r1), %r22
+  ldw    92(%r1), %r23
+  ldw    96(%r1), %r24
+  ldw   100(%r1), %r25
+  ldw   104(%r1), %r26
+  ldw   108(%r1), %r27
+  ldw   112(%r1), %r28
+  ldw   116(%r1), %r29
+  ldw   120(%r1), %r30
+  bv    %r0(%r31)
+  ldw     4(%r1), %r1              // restore %r1 in the delay slot
+
 #endif
 
 #endif /* !defined(__USING_SJLJ_EXCEPTIONS__) */

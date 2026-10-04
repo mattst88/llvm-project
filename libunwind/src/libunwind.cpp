@@ -79,6 +79,8 @@ _LIBUNWIND_HIDDEN int __unw_init_local(unw_cursor_t *cursor,
 # define REGISTER_KIND Registers_s390x
 #elif defined(__loongarch__) && __loongarch_grlen == 64
 #define REGISTER_KIND Registers_loongarch
+#elif defined(__hppa__) && !defined(__LP64__)
+#define REGISTER_KIND Registers_hppa
 #else
 # error Architecture not supported
 #endif
@@ -165,12 +167,16 @@ _LIBUNWIND_HIDDEN int __unw_set_reg(unw_cursor_t *cursor, unw_regnum_t regNum,
 
       // If the original call expects stack adjustment, perform this now.
       // Normal frame unwinding would have included the offset already in the
-      // CFA computation.
-      // Note: for PA-RISC and other platforms where the stack grows up,
-      // this should actually be - info.gp. LLVM doesn't currently support
-      // any such platforms and Clang doesn't export a macro for them.
-      if (info.gp)
+      // CFA computation.  The adjustment moves towards the caller, so on
+      // PA-RISC -- where the stack grows towards higher addresses -- it is
+      // subtracted rather than added.
+      if (info.gp) {
+#if defined(_LIBUNWIND_TARGET_HPPA) && defined(__hppa__)
+        co->setReg(UNW_REG_SP, sp - info.gp);
+#else
         co->setReg(UNW_REG_SP, sp + info.gp);
+#endif
+      }
       co->setReg(UNW_REG_IP, value);
       co->setInfoBasedOnIPRegister(false);
     } else {
