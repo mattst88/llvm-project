@@ -71,8 +71,12 @@ private:
   /// holds it.  Returns the register.
   Register materializeConstant(MachineIRBuilder &MIB, int64_t Val) const;
 
+  /// Fold a constant added to \p MI's address into its displacement, if \p MI
+  /// is a load or store with none and the constant fits.
+  void foldAddressOffset(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   void foldAddressIndex(MachineInstr &MI, Register Addr, MachineInstr *Copy,
                         MachineRegisterInfo &MRI) const;
+
   const PARISCTargetMachine &TM;
   const PARISCSubtarget &STI;
   const PARISCInstrInfo &TII;
@@ -496,6 +500,116 @@ bool PARISCInstructionSelector::selectBrCond(MachineInstr &MI,
   return true;
 }
 
+void PARISCInstructionSelector::foldAddressOffset(
+    MachineInstr &MI, MachineRegisterInfo &MRI) const {
+  auto Fits = [&](int64_t Off) {
+    switch (MI.getOpcode()) {
+    case PARISC::LDW:
+    case PARISC::LDH:
+    case PARISC::LDB:
+    case PARISC::STW:
+    case PARISC::STH:
+    case PARISC::STB:
+    case PARISC::LDW64:
+    case PARISC::LDH64:
+    case PARISC::LDB64:
+    case PARISC::STW64:
+    case PARISC::STH64:
+    case PARISC::STB64:
+      return isInt<14>(Off);
+    case PARISC::LDD:
+    case PARISC::STD:
+      return isInt<14>(Off) && Off % 8 == 0;
+    // Wide, the long forms reach an aligned fourteen bits.
+    case PARISC::FLDWS:
+    case PARISC::FSTWS:
+      return isInt<5>(Off) || (STI.isWide() && isInt<14>(Off) && Off % 4 == 0);
+    case PARISC::FLDDS:
+    case PARISC::FSTDS:
+      return isInt<5>(Off) || (STI.isWide() && isInt<14>(Off) && Off % 8 == 0);
+    default:
+      return false;
+    }
+  };
+  // The long form, where the short one's five bits do not reach.
+  auto SetForm = [&](int64_t Off) {
+    if (isInt<5>(Off))
+      return;
+    switch (MI.getOpcode()) {
+    case PARISC::FLDWS:
+      MI.setDesc(TII.get(PARISC::FLDW));
+      break;
+    case PARISC::FSTWS:
+      MI.setDesc(TII.get(PARISC::FSTW));
+      break;
+    case PARISC::FLDDS:
+      MI.setDesc(TII.get(PARISC::FLDD));
+      break;
+    case PARISC::FSTDS:
+      MI.setDesc(TII.get(PARISC::FSTD));
+      break;
+    }
+  };
+  // Every one of these has its base at operand 1 and its displacement at 2.
+  if (!Fits(0) || !MI.getOperand(2).isImm() || MI.getOperand(2).getImm() != 0)
+    return;
+  Register Addr = MI.getOperand(1).getReg();
+  // The floating-point forms take the address through a copy into GPRC.
+  MachineInstr *Copy = MRI.getVRegDef(Addr);
+  if (Copy && Copy->isCopy() && Copy->getOperand(1).getReg().isVirtual() &&
+      MRI.hasOneNonDBGUse(Addr))
+    Addr = Copy->getOperand(1).getReg();
+  else
+    Copy = nullptr;
+  // Look through a chain of constant adds, as legalization leaves when it
+  // splits an access that already had an offset.  The adds are left for
+  // InstructionSelect to erase once nothing uses them.
+  Register Base = Addr;
+  int64_t Off = 0;
+  for (MachineInstr *Add = MRI.getVRegDef(Addr);
+       Add && Add->getOpcode() == TargetOpcode::G_PTR_ADD;
+       Add = MRI.getVRegDef(Add->getOperand(1).getReg())) {
+    std::optional<int64_t> C =
+        getIConstantVRegSExtVal(Add->getOperand(2).getReg(), MRI);
+    if (!C || !Fits(Off + *C))
+      break;
+    Off += *C;
+    Base = Add->getOperand(1).getReg();
+  }
+  // A frame address goes straight into an integer access, for
+  // eliminateFrameIndex to rewrite, and the ldo that would compute it is erased
+  // once unused.  A narrow floating-point access reaches only five bits, which
+  // a stack slot is rarely within, and it would then need an ldo of its own,
+  // where one register holding the address serves every access to the slot.
+  // The exception is a narrow transfer slot, which is likely to end up at
+  // -16(%sp).  Wide, eliminateFrameIndex picks the long form.
+  MachineInstr *Def = MRI.getVRegDef(Base);
+  bool IsFP =
+      MI.getOpcode() == PARISC::FLDWS || MI.getOpcode() == PARISC::FLDDS ||
+      MI.getOpcode() == PARISC::FSTWS || MI.getOpcode() == PARISC::FSTDS;
+  if (Def && Def->getOpcode() == TargetOpcode::G_FRAME_INDEX &&
+      (!IsFP || STI.isWide() ||
+       MI.getMF()->getInfo<PARISCMachineFunctionInfo>()->isTransferFI(
+           Def->getOperand(1).getIndex()))) {
+    MI.getOperand(1).ChangeToFrameIndex(Def->getOperand(1).getIndex());
+    MI.getOperand(2).setImm(Off);
+    return;
+  }
+  if (Base == Addr) {
+    foldAddressIndex(MI, Addr, Copy, MRI);
+    return;
+  }
+  if (Copy)
+    Copy->getOperand(1).setReg(Base);
+  else
+    MI.getOperand(1).setReg(Base);
+  MI.getOperand(2).setImm(Off);
+  if (IsFP)
+    SetForm(Off);
+  RBI.constrainGenericRegister(
+      Base, STI.isWide() ? PARISC::GPRC64RegClass : PARISC::GPRCRegClass, MRI);
+}
+
 // A load from the sum of two registers is an indexed load, scaled when the
 // index is shifted by the access size, as the SelectionDAG's addrx patterns
 // select it.  A sum something else uses stays one, as there.
@@ -583,10 +697,62 @@ bool PARISCInstructionSelector::select(MachineInstr &MI) {
     return true;
   }
 
+  MachineRegisterInfo &MRI = MI.getParent()->getParent()->getRegInfo();
+
+  // The imported load and store patterns match integers only.  A loaded
+  // pointer's users have all been selected by now, so its type can simply
+  // change; a stored pointer's def may not have been, so it gets a copy.
+  LLT SNat = LLT::scalar(STI.isWide() ? 64 : 32);
+  if (MI.getOpcode() == TargetOpcode::G_LOAD &&
+      MRI.getType(MI.getOperand(0).getReg()).isPointer())
+    MRI.setType(MI.getOperand(0).getReg(), SNat);
+  if (MI.getOpcode() == TargetOpcode::G_STORE &&
+      MRI.getType(MI.getOperand(0).getReg()).isPointer()) {
+    MachineIRBuilder MIB(MI);
+    Register Val = MIB.buildCopy(SNat, MI.getOperand(0)).getReg(0);
+    MI.getOperand(0).setReg(Val);
+    RBI.constrainGenericRegister(
+        Val, STI.isWide() ? PARISC::GPRC64RegClass : PARISC::GPRCRegClass, MRI);
+  }
+
+  // The imported patterns only ever address a register, since G_PTR_ADD is not
+  // the add they are written with; fold the displacement into what they chose.
+  unsigned Opc = MI.getOpcode();
+  if (Opc == TargetOpcode::G_LOAD || Opc == TargetOpcode::G_STORE ||
+      Opc == TargetOpcode::G_ZEXTLOAD || Opc == TargetOpcode::G_SEXTLOAD) {
+    MachineBasicBlock &MBB = *MI.getParent();
+    MachineInstr *Prev = MI.getPrevNode();
+    MachineInstr *Next = MI.getNextNode();
+    // An atomic load is a plain one, which the fences around it order, but the
+    // imported patterns refuse an atomic memory operand; they see a plain copy
+    // of it, and what they chose gets the original back.
+    MachineMemOperand *MMO = *MI.memoperands_begin();
+    bool Atomic = MMO->isAtomic();
+    if (Atomic) {
+      MachineFunction &MF = *MBB.getParent();
+      MI.setMemRefs(MF, {MF.getMachineMemOperand(
+                            MMO->getPointerInfo(), MMO->getFlags(),
+                            MMO->getMemoryType(), MMO->getBaseAlign())});
+    }
+    if (!selectImpl(MI, *CoverageInfo))
+      return false;
+    // Folding may replace an instruction, so gather them first.
+    SmallVector<MachineInstr *, 4> NewMIs;
+    for (MachineInstr &New :
+         make_range(Prev ? std::next(Prev->getIterator()) : MBB.begin(),
+                    Next ? Next->getIterator() : MBB.end()))
+      NewMIs.push_back(&New);
+    for (MachineInstr *New : NewMIs) {
+      if (Atomic && New->mayLoad())
+        New->setMemRefs(*MBB.getParent(), {MMO});
+      foldAddressOffset(*New, MRI);
+    }
+    return true;
+  }
+
   if (selectImpl(MI, *CoverageInfo))
     return true;
 
-  MachineRegisterInfo &MRI = MI.getParent()->getParent()->getRegInfo();
   bool Selected = false;
   switch (MI.getOpcode()) {
   case TargetOpcode::G_CONSTANT:

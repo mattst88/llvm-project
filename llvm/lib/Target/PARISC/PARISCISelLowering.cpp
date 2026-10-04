@@ -2610,6 +2610,19 @@ bool PARISCTargetLowering::CanLowerReturn(
                                                      : RetCC_PARISC_C);
 }
 
+// A GlobalISel memcpy or memset copies in the widest general register that
+// both ends are aligned for, as the SelectionDAG path does.  The generic
+// fallback would drop straight from a doubleword to a byte.
+LLT PARISCTargetLowering::getOptimalMemOpLLT(const MemOp &Op,
+                                             const AttributeList &) const {
+  uint64_t Bytes = Subtarget.isWide() ? 8 : 4;
+  if (Op.isFixedDstAlign())
+    Bytes = std::min<uint64_t>(Bytes, Op.getDstAlign().value());
+  if (!Op.isMemset())
+    Bytes = std::min<uint64_t>(Bytes, Op.getSrcAlign().value());
+  return LLT::scalar(Bytes * 8);
+}
+
 // What selection folds into a load or store: a base register plus a 14-bit
 // displacement, or, for an FP register, the 5-bit short displacement.  A load
 // can instead add an index register, unscaled or scaled by the access size

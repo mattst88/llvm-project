@@ -68,6 +68,13 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
                                  {sNat, p0, s16, 16},
                                  {sNat, p0, s32, 32},
                                  {p0, p0, sNat, 8}})
+      // Wide, a doubleword fills a register of either file: ldd/std for an
+      // integer, fldd/fstd for a double.
+      .legalIf([=](const LegalityQuery &Q) {
+        return IsWide && Q.Types[0] == s64 && Q.Types[1] == p0 &&
+               Q.MMODescrs[0].MemoryTy == s64 &&
+               Q.MMODescrs[0].AlignInBits >= 64;
+      })
       .clampScalar(0, sNat, sNat)
       .lower();
 
