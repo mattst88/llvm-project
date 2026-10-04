@@ -319,6 +319,11 @@ amaclean@nvidia.com (email), [AlexMaclean](https://github.com/AlexMaclean) (GitH
 Durgadoss R \
 durgadossr@nvidia.com (email), [durga4github](https://github.com/durga4github) (GitHub)
 
+#### PA-RISC backend
+
+Matt Turner \
+mattst88@gmail.com (email), [mattst88](https://github.com/mattst88) (GitHub)
+
 #### PowerPC backend
 
 Amy Kwan (esp. release issues) \

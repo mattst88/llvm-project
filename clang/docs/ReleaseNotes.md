@@ -816,6 +816,13 @@ features cannot lower the translation-unit ABI level;
 
 #### NVPTX Support
 
+#### PA-RISC Support
+
+- Added support for the `hppa-linux-gnu` and `hppa64-linux-gnu` targets, backed
+  by the new experimental PA-RISC backend. This covers the PA-RISC ABIs for
+  argument passing and aggregate return, `__builtin_setjmp` /
+  `__builtin_longjmp` lowering, and driver support for the GNU toolchain.
+
 #### X86 Support
 
 - Support `AVX10_V2_AUX` ISA (`-mavx10v2aux`).

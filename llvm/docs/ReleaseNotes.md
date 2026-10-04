@@ -253,6 +253,14 @@ Makes programs 10x faster by doing Special New Thing.
 
 ### Changes to the MIPS Backend
 
+### Changes to the PA-RISC Backend
+
+* A new experimental backend for PA-RISC (`hppa`) has been added, covering the
+  32-bit architecture and PA-RISC 2.0 wide (`hppa64`). It supports instruction
+  selection, the integrated assembler and disassembler, and DWARF unwind
+  information, and can build and boot a Linux kernel for both. Build it with
+  `-DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=PARISC`.
+
 ### Changes to the PowerPC Backend
 
 ### Changes to the RISC-V Backend
