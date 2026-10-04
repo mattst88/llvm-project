@@ -116,6 +116,24 @@ bool PARISCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   return true;
 }
 
+bool PARISC::getZdepiField(uint64_t C, unsigned Bits, int &Im, unsigned &Pos,
+                           unsigned &Len) {
+  if (C == 0)
+    return false;
+  unsigned S = llvm::countr_zero(C);
+  uint64_t V = C >> S;
+  unsigned W = llvm::bit_width(V);
+  if (V < 16)
+    Im = V;
+  else if ((V >> 4) == maskTrailingOnes<uint64_t>(W - 4))
+    Im = int(V & 15) - 16;
+  else
+    return false;
+  Pos = Bits - 1 - S;
+  Len = W;
+  return true;
+}
+
 bool PARISC::isCompareImmBranch(unsigned Opc) {
   switch (Opc) {
   case PARISC::CMPIB_EQ:
@@ -665,6 +683,46 @@ void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       .addFrameIndex(FrameIndex)
       .addImm(0)
       .setMIFlags(Flags);
+}
+
+// ldil's value, for the peephole optimizer to offer foldImmediate its uses.
+bool PARISCInstrInfo::getConstValDefinedInReg(const MachineInstr &MI,
+                                              const Register Reg,
+                                              int64_t &ImmVal) const {
+  if ((MI.getOpcode() != PARISC::LDIL && MI.getOpcode() != PARISC::LDIL64) ||
+      !MI.getOperand(1).isImm() || MI.getOperand(0).getReg() != Reg)
+    return false;
+  ImmVal = int32_t(uint32_t(MI.getOperand(1).getImm()) << 11);
+  return true;
+}
+
+// A constant built by ldil and ldo is one zdepi (depdi,z for a doubleword, of
+// the value ldil sign-extends), as gcc, when it is a shifted run or small
+// value.  This waits until after MachineCSE and MachineLICM so
+// an ldil shared by several constants, each then one ldo, is left alone: a
+// zdepi there saves nothing, and taking a use from the shared register has
+// cost inflate a quarter of a percent in spills.
+bool PARISCInstrInfo::foldImmediate(MachineInstr &UseMI, MachineInstr &DefMI,
+                                    Register Reg,
+                                    MachineRegisterInfo *MRI) const {
+  int64_t Hi;
+  bool D = DefMI.getOpcode() == PARISC::LDIL64;
+  if (!getConstValDefinedInReg(DefMI, Reg, Hi) ||
+      UseMI.getOpcode() != (D ? PARISC::LDO64 : PARISC::LDO) ||
+      UseMI.getOperand(1).getReg() != Reg || !UseMI.getOperand(2).isImm() ||
+      !MRI->hasOneNonDBGUse(Reg))
+    return false;
+  uint64_t V = Hi + UseMI.getOperand(2).getImm();
+  int Im;
+  unsigned Pos, Len;
+  if (!PARISC::getZdepiField(D ? V : uint32_t(V), D ? 64 : 32, Im, Pos, Len))
+    return false;
+  UseMI.setDesc(get(D ? PARISC::DEPDIZ64 : PARISC::ZDEPI));
+  UseMI.removeOperand(2);
+  UseMI.removeOperand(1);
+  MachineInstrBuilder(*UseMI.getMF(), UseMI).addImm(Im).addImm(Pos).addImm(Len);
+  DefMI.eraseFromParent();
+  return true;
 }
 
 std::pair<unsigned, unsigned>

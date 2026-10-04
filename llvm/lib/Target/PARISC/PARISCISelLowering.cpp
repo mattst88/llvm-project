@@ -267,10 +267,12 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setOperationAction(ISD::CTTZ, MVT::i64, Expand);
     setOperationAction(ISD::CTPOP, MVT::i64, Expand);
 
-    // No byte-swap or rotate hardware for i64; expand to shift/mask/or.
-    setOperationAction(ISD::BSWAP, MVT::i64, Expand);
-    setOperationAction(ISD::ROTL, MVT::i64, Expand);
-    setOperationAction(ISD::ROTR, MVT::i64, Expand);
+    // No byte-swap hardware for i64; expand to shift/mask/or.  Rotates and
+    // funnel shifts are shrpd, as for i32 below.
+    // permh, hshl, hshr,u and or reverse a doubleword's bytes.
+    setOperationAction(ISD::BSWAP, MVT::i64, Legal);
+    setOperationAction({ISD::ROTR, ISD::FSHR}, MVT::i64, Legal);
+    setOperationAction({ISD::ROTL, ISD::FSHL}, MVT::i64, Custom);
 
     // Symbol/address operations produce 64-bit addresses in wide mode.
     setOperationAction(ISD::GlobalAddress, MVT::i64, Custom);
@@ -340,17 +342,18 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::SMUL_LOHI, MVT::i32, Expand);
   setOperationAction(ISD::UMUL_LOHI, MVT::i32, Expand);
 
-  // No byte-swap instruction.
-  setOperationAction(ISD::BSWAP, MVT::i32, Expand);
+  // No byte-swap instruction, but shd, dep and shd reverse a word's bytes.
+  setOperationAction(ISD::BSWAP, MVT::i32, Legal);
 
-  // No rotate instruction directly usable by ISel; expand to shift+shift+or.
-  setOperationAction(ISD::ROTL, MVT::i32, Expand);
-  setOperationAction(ISD::ROTR, MVT::i32, Expand);
+  // shd (shrpw) shifts a register pair right, which is a right rotate or
+  // funnel shift, by a constant or by %sar.  The left forms are rewritten as
+  // right ones.
+  setOperationAction({ISD::ROTR, ISD::FSHR}, MVT::i32, Legal);
+  setOperationAction({ISD::ROTL, ISD::FSHL}, MVT::i32, Custom);
 
-  // No sign-extend-in-register instruction pattern; expand to shl+sra pair.
+  // extrs (extrd,s on wide) sign-extends a byte or halfword in place; a
+  // single bit is left to the shl+sra pair.
   setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i1, Expand);
-  setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i8, Expand);
-  setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i16, Expand);
 
   // No bit-counting instructions in PA-RISC 1.x; expand to bit-twiddling.
   setOperationAction(ISD::CTLZ, MVT::i32, Expand);
@@ -548,6 +551,9 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerEH_SJLJ_SETJMP(Op, DAG);
   case ISD::EH_SJLJ_LONGJMP:
     return LowerEH_SJLJ_LONGJMP(Op, DAG);
+  case ISD::ROTL:
+  case ISD::FSHL:
+    return lowerLeftFunnelShift(Op, DAG);
   case ISD::SETCC:
     if (Op.getOperand(0).getValueType().isFloatingPoint())
       return LowerFPSETCC(Op, DAG);
@@ -584,6 +590,35 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     report_fatal_error("unimplemented PARISC LowerOperation opcode " +
                        Twine(Op.getOpcode()));
   }
+}
+
+// shd only shifts right.  rotl x, n is rotr x, -n, since the rotate takes its
+// amount modulo the width, and fshl a, b, c is fshr a, b, width - c for a
+// constant c.  A variable fshl has no such form, because fshr by zero returns
+// b where fshl returns a, so it is expanded.
+SDValue PARISCTargetLowering::lowerLeftFunnelShift(SDValue Op,
+                                                   SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  EVT VT = Op.getValueType();
+  unsigned Bits = VT.getSizeInBits();
+  bool Rot = Op.getOpcode() == ISD::ROTL;
+  SDValue A = Op.getOperand(0);
+  SDValue Amt = Op.getOperand(Rot ? 1 : 2);
+  EVT AmtVT = Amt.getValueType();
+  if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
+    unsigned N = C->getZExtValue() % Bits;
+    if (N == 0)
+      return A;
+    SDValue R = DAG.getConstant(Bits - N, DL, AmtVT);
+    if (Rot)
+      return DAG.getNode(ISD::ROTR, DL, VT, A, R);
+    return DAG.getNode(ISD::FSHR, DL, VT, A, Op.getOperand(1), R);
+  }
+  if (!Rot)
+    return SDValue();
+  return DAG.getNode(
+      ISD::ROTR, DL, VT, A,
+      DAG.getNode(ISD::SUB, DL, AmtVT, DAG.getConstant(0, DL, AmtVT), Amt));
 }
 
 SDValue PARISCTargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {

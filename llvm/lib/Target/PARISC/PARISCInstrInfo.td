@@ -1725,6 +1725,10 @@ def : Pat<(i64 (sext_inreg GPRC64:$src, i32)), (SEXTD32 GPRC64:$src)>;
 // zext i32 -> i64 appears as an AND with the low-32 mask; extract-unsigned the
 // low 32 bits instead of materializing the 0xFFFFFFFF constant.
 def : Pat<(i64 (and GPRC64:$src, (i64 4294967295))), (ZEXTD32 GPRC64:$src)>;
+// Any other mask of the low N bits is an extrd,u of them.
+foreach N = !listremove(!range(1, 64), [32]) in
+def : Pat<(i64 (and GPRC64:$src, (i64 !sub(!shl(1, N), 1)))),
+          (EXTRDU64 GPRC64:$src, 63, N)>;
 
 // zero_extend/sign_extend of an i32 register (GPRC) to i64: reinterpret in a
 // 64-bit register, then extract-unsigned/signed the low 32 bits.
@@ -2245,6 +2249,7 @@ def SHRPD64_SAR : ShiftPairCG<GPRC64, (ins), "shrpd\t$r1, $r2, %sar, $t"> {
 }
 }
 }
+
 // The doubleword load and store with base modify and a long displacement.
 // There is no separate opcode as there is for words: the displacement must be
 // doubleword aligned, which leaves bits 3 and 2 of the field free to say that
@@ -2553,6 +2558,7 @@ def DEPDI64 : DepD64CG<1, (ins GPRC64:$src, imm5:$im, depdpos:$p, shlen6:$len),
   let Inst{20-16} = im;
 }
 }
+
 // 64-bit extract (extrd,u / extrd,s) -- opcode 0x36.  pos is scattered directly
 // and clen=64-len; bit10 selects signed.  cond in [15:13].
 def EXTRD : PARISCInst<(outs),
@@ -3168,6 +3174,14 @@ def ANDCM  : ALUrrNbare<"andcm",  0x00>;
 def ADDL   : ALUrrNbare<"add,l",  0x28>;
 def UADDCM : ALUrrNbare<"uaddcm", 0x26>;
 
+// andcm and uaddcm complement their b operand: x & ~y is andcm x,y and ~x is
+// uaddcm %r0,x, as gcc emits them, where ~x would otherwise be an ldo -1 and
+// an xor.
+def : Pat<(and i32:$a, (not i32:$b)), (ANDCM GPRC:$a, GPRC:$b)>;
+def : Pat<(not i32:$a), (UADDCM R0, GPRC:$a)>;
+def : Pat<(and i64:$a, (not i64:$b)), (ANDCM64 GPRC64:$a, GPRC64:$b)>;
+def : Pat<(not i64:$a), (UADDCM64 (i64 R0), GPRC64:$a)>;
+
 // dcor[,i] r, t -- decimal correct after a BCD add: opcode 0x02, r[25:21],
 // zero [20:16], unit condition [15:12], sub-op 0x2e (0x2f for the intermediate
 // form ,i) [11:6], d[5], t[4:0].  Assembler only.
@@ -3310,6 +3324,17 @@ def MFSP : PARISCInst<(outs GPRC:$rd), (ins spacereg:$sr),
 // the carry bit alone.  The immediate is an ImmLeaf, which GlobalISel imports.
 def : Pat<(add i32:$rb, simm14:$imm), (LDO GPRC:$rb, simm14:$imm)>;
 def : Pat<(add i64:$rb, simm14_64:$imm), (LDO64 GPRC64:$rb, simm14_64:$imm)>;
+
+// A shift left by one to three feeding an add is one sh1add..sh3add.  The ,l
+// form leaves the carry bit alone, as add,l and ldo do.
+foreach sa = [1, 2, 3] in {
+  def : Pat<(add (shl i32:$r1, (i32 sa)), i32:$r2),
+            (SHLADD_L GPRC:$r1, sa, GPRC:$r2, 0)>;
+  def : Pat<(add (shl i32:$r1, (i64 sa)), i32:$r2),
+            (SHLADD_L GPRC:$r1, sa, GPRC:$r2, 0)>;
+  def : Pat<(add (shl i64:$r1, (i64 sa)), i64:$r2),
+            (SHLADD_L64 GPRC64:$r1, sa, GPRC64:$r2, 0)>;
+}
 
 // Global address / external-symbol materialisation: ldil L%sym, r1 ; ldo R%sym(r1), rd
 def : Pat<(PARISCHi tglobaladdr:$addr),   (LDIL tglobaladdr:$addr)>;
@@ -3728,6 +3753,7 @@ def DEPDIZ64 : PARISCInst<(outs GPRC64:$rd),
   let Inst{4-0}   = len{4-0};
 }
 }
+
 // extru rs, p, len, rd  -- extract unsigned (logical right shift)
 // Word extract: opcode 0x34, rs[25:21], rd[20:16], [12:11]=3, sign bit10,
 // position p[9:5], length (32-len)[4:0].

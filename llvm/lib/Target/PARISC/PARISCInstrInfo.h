@@ -71,6 +71,11 @@ public:
                             MachineBasicBlock &RestoreBB, const DebugLoc &DL,
                             int64_t BrOffset, RegScavenger *RS) const override;
 
+  bool getConstValDefinedInReg(const MachineInstr &MI, const Register Reg,
+                               int64_t &ImmVal) const override;
+  bool foldImmediate(MachineInstr &UseMI, MachineInstr &DefMI, Register Reg,
+                     MachineRegisterInfo *MRI) const override;
+
   std::pair<unsigned, unsigned>
   decomposeMachineOperandsTargetFlags(unsigned TF) const override;
 
@@ -79,6 +84,13 @@ public:
 };
 
 namespace PARISC {
+/// Whether \p C, a nonzero \p Bits-bit constant, is one zdepi (depdi,z): the
+/// low \p Len bits of the sign-extended 5-bit \p Im deposited with their
+/// lowest at bit Bits-1-\p Pos in PA-RISC numbering.  That is a small value,
+/// or one whose bits above the low four are all ones, shifted left.
+bool getZdepiField(uint64_t C, unsigned Bits, int &Im, unsigned &Pos,
+                   unsigned &Len);
+
 /// cmpib: an imm5, a register, the target and the nullify flag.
 bool isCompareImmBranch(unsigned Opc);
 
