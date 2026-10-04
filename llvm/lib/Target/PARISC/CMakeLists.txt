@@ -15,6 +15,7 @@ add_public_tablegen_target(PARISCCommonTableGen)
 
 add_llvm_target(PARISCCodeGen
   PARISCAsmPrinter.cpp
+  PARISCDelaySlotFiller.cpp
   PARISCFrameLowering.cpp
   PARISCInstrInfo.cpp
   PARISCISelDAGToDAG.cpp

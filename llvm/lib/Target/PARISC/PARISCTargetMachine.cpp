@@ -148,6 +148,9 @@ void PARISCPassConfig::addPreEmitPass() {
   // Relax conditional/unconditional branches whose displacement exceeds the
   // PA-RISC comb/b field range.
   addPass(&BranchRelaxationPassID);
+  // Fill branch/call delay slots (after relaxation, so it does not perturb
+  // branch-distance decisions).
+  addPass(createPARISCDelaySlotFillerPass());
 }
 
 TargetPassConfig *PARISCTargetMachine::createPassConfig(PassManagerBase &PM) {

@@ -361,6 +361,19 @@ void PARISCAsmPrinter::emitFunctionBodyEnd() {
 }
 
 void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
+  // A bundle (the delay-slot filler pairs a branch with its slot instruction):
+  // emitInstruction is called only for the bundle header, so walk and emit the
+  // bundled instructions in order.
+  if (MI->isBundle()) {
+    const MachineBasicBlock *MBB = MI->getParent();
+    MachineBasicBlock::const_instr_iterator I = ++MI->getIterator();
+    while (I != MBB->instr_end() && I->isInsideBundle()) {
+      emitInstruction(&*I);
+      ++I;
+    }
+    return;
+  }
+
   // PARISC_FSETCC32/64: FP compare -> i32 0/1.
   // Expands to the branchless sequence:
   //   ldo  0(%r0), DST      ; assume false
@@ -569,6 +582,10 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   // The R_PARISC_PCREL17F relocation overwrites bit 1 (the null modifier),
   // so we cannot use the ,n nullify form for these instructions.
   if (MI->isCall() || (MI->isBranch() && !MI->isBarrier())) {
+    // The delay-slot filler bundles a real instruction with the branch when it
+    // fills the slot; that bundled instruction is emitted next, so no NOP.
+    if (MI->isBundledWithSucc())
+      return;
     // $$dyncall millicode requires "copy %r31,%r2" in the delay slot so
     // the callee can return to the instruction after the delay slot via %rp.
     bool IsDyncall =

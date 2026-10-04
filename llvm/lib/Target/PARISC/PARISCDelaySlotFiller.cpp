@@ -1,0 +1,507 @@
+//===-- PARISCDelaySlotFiller.cpp - PARISC delay-slot filler --------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// Every PA-RISC call and (non-nullified) branch is followed by a delay-slot
+// instruction that executes before control transfers.  Without this pass the
+// AsmPrinter fills every slot with a NOP.  This pass instead moves a real
+// instruction into the slot and bundles it with the branch (so it is not a
+// stray non-terminator after the terminator and the AsmPrinter emits it in
+// place of the NOP).  Two strategies:
+//   * predecessor: move a hazard-free earlier instruction forward into the
+//   slot;
+//   * successor + nullify: for a forward conditional branch whose fall-through
+//     block is entered only from here, pull that block's first instruction into
+//     the slot and set the ,n bit -- taken skips it, not-taken runs it.
+//
+// It runs after branch relaxation, at pre-emit.  A fill never changes the
+// function's size (a real instruction replaces the NOP), so relaxation stays
+// valid.
+//
+//===----------------------------------------------------------------------===//
+
+#include "PARISC.h"
+#include "PARISCInstrInfo.h"
+#include "PARISCSubtarget.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/Statistic.h"
+#include "llvm/CodeGen/MachineFunctionPass.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineInstrBundle.h"
+#include "llvm/IR/DebugInfoMetadata.h"
+#include "llvm/Support/CommandLine.h"
+
+using namespace llvm;
+
+#define DEBUG_TYPE "parisc-delay-slot-filler"
+
+STATISTIC(FilledSlots, "Number of delay slots filled");
+
+// Leaving every delay slot a nop is correct, only slower, which makes this the
+// first thing to try when a fault looks like an instruction landed on the
+// wrong side of a branch.  Sparc keeps the same switch for the same reason.
+static cl::opt<bool>
+    DisableDelaySlotFiller("disable-parisc-delay-filler", cl::Hidden,
+                           cl::init(false),
+                           cl::desc("Fill PA-RISC delay slots with nops"));
+
+namespace {
+class PARISCDelaySlotFiller : public MachineFunctionPass {
+public:
+  static char ID;
+  PARISCDelaySlotFiller() : MachineFunctionPass(ID) {}
+
+  StringRef getPassName() const override { return "PARISC delay-slot filler"; }
+
+  bool runOnMachineFunction(MachineFunction &MF) override;
+
+  MachineFunctionProperties getRequiredProperties() const override {
+    return MachineFunctionProperties().set(
+        MachineFunctionProperties::Property::NoVRegs);
+  }
+
+private:
+  const TargetRegisterInfo *TRI = nullptr;
+  const PARISCInstrInfo *TII = nullptr;
+
+  bool needsDelaySlot(const MachineInstr &MI) const;
+  bool isMovable(const MachineInstr &MI, bool ForReturn) const;
+  bool isStealable(const MachineInstr &MI) const;
+  bool trySuccessorNullifyFill(
+      MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
+      const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const;
+  void collectRegs(const MachineInstr &MI, SmallVectorImpl<Register> &Defs,
+                   SmallVectorImpl<Register> &Uses) const;
+  bool overlaps(ArrayRef<Register> A, ArrayRef<Register> B) const;
+  MachineBasicBlock::instr_iterator
+  findCandidate(MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator Slot,
+                bool ForReturn) const;
+  void moveIntoSlot(MachineBasicBlock &MBB, MachineInstr &Cand,
+                    MachineBasicBlock::instr_iterator Slot) const;
+};
+} // end anonymous namespace
+
+char PARISCDelaySlotFiller::ID = 0;
+
+// Map a conditional-branch opcode to its nullified (comb,n or cmpb,*<c>,n)
+// variant, or 0.
+static unsigned nullifiedComb(unsigned Opc) {
+  switch (Opc) {
+  case PARISC::COMB_EQ:
+    return PARISC::COMB_N_EQ;
+  case PARISC::COMB_NE:
+    return PARISC::COMB_N_NE;
+  case PARISC::COMB_LT:
+    return PARISC::COMB_N_LT;
+  case PARISC::COMB_LE:
+    return PARISC::COMB_N_LE;
+  case PARISC::COMB_ULT:
+    return PARISC::COMB_N_ULT;
+  case PARISC::COMB_ULE:
+    return PARISC::COMB_N_ULE;
+  case PARISC::COMB_GE:
+    return PARISC::COMB_N_GE;
+  case PARISC::COMB_GT:
+    return PARISC::COMB_N_GT;
+  case PARISC::COMB_UGE:
+    return PARISC::COMB_N_UGE;
+  case PARISC::COMB_UGT:
+    return PARISC::COMB_N_UGT;
+  case PARISC::CMPB_D_EQ:
+    return PARISC::CMPB_D_EQ_N;
+  case PARISC::CMPB_D_NE:
+    return PARISC::CMPB_D_NE_N;
+  case PARISC::CMPB_D_LT:
+    return PARISC::CMPB_D_LT_N;
+  case PARISC::CMPB_D_LE:
+    return PARISC::CMPB_D_LE_N;
+  case PARISC::CMPB_D_ULT:
+    return PARISC::CMPB_D_ULT_N;
+  case PARISC::CMPB_D_ULE:
+    return PARISC::CMPB_D_ULE_N;
+  case PARISC::CMPB_D_GE:
+    return PARISC::CMPB_D_GE_N;
+  case PARISC::CMPB_D_GT:
+    return PARISC::CMPB_D_GT_N;
+  case PARISC::CMPB_D_UGE:
+    return PARISC::CMPB_D_UGE_N;
+  case PARISC::CMPB_D_UGT:
+    return PARISC::CMPB_D_UGT_N;
+  default:
+    return 0;
+  }
+}
+
+// $$dyncall millicode carries a mandatory "copy %r31,%r2" in its slot, which
+// the AsmPrinter emits; never touch it.
+static bool isDyncall(const MachineInstr &MI) {
+  return MI.getOpcode() == PARISC::BL_MILLICODE && MI.getNumOperands() > 0 &&
+         MI.getOperand(0).isSymbol() &&
+         StringRef(MI.getOperand(0).getSymbolName()) == "$$dyncall";
+}
+
+bool PARISCDelaySlotFiller::needsDelaySlot(const MachineInstr &MI) const {
+  // Mirror the AsmPrinter: calls and non-barrier branches synthesize a NOP.
+  // FTESTBR expands to a b,n, which nullifies its own delay slot, so the
+  // AsmPrinter emits no NOP for it and there is no slot to fill.
+  if (MI.getOpcode() == PARISC::FTESTBR)
+    return false;
+  return (MI.isCall() || (MI.isBranch() && !MI.isBarrier())) && !isDyncall(MI);
+}
+
+bool PARISCDelaySlotFiller::isMovable(const MachineInstr &MI,
+                                      bool ForReturn) const {
+  if (MI.isCall() || MI.isBranch() || MI.isReturn() || MI.isInlineAsm() ||
+      MI.isPseudo() || MI.isTerminator() || MI.hasUnmodeledSideEffects())
+    return false;
+  // Frame setup/destroy carry CFI meaning tied to their position; leave them.
+  // The epilogue emits no CFI, though, so its stack pop may go in the slot of
+  // the return it precedes, which is where gcc puts it.
+  if (MI.getFlag(MachineInstr::FrameSetup) ||
+      (MI.getFlag(MachineInstr::FrameDestroy) && !ForReturn))
+    return false;
+  // An attached label (e.g. an __ex_table fault anchor, or a section-relative
+  // reference) is tied to the instruction's position -- do not relocate it.
+  if (MI.getPreInstrSymbol() || MI.getPostInstrSymbol())
+    return false;
+  // A load or store may fill a slot, as gcc's do: a fault there reports the
+  // slot's own address, and an __ex_table anchor is an attached label, refused
+  // above.  One that is volatile, atomic or has no memory operand to say
+  // otherwise stays where it is.  findCandidate keeps it from passing another
+  // memory instruction.
+  if (MI.mayLoadOrStore() && MI.hasOrderedMemoryRef())
+    return false;
+  // Only a single real 4-byte instruction fits a delay slot.
+  if (TII->getInstSizeInBytes(MI) != 4)
+    return false;
+  return true;
+}
+
+void PARISCDelaySlotFiller::collectRegs(const MachineInstr &MI,
+                                        SmallVectorImpl<Register> &Defs,
+                                        SmallVectorImpl<Register> &Uses) const {
+  for (const MachineOperand &MO : MI.operands()) {
+    if (!MO.isReg() || !MO.getReg())
+      continue;
+    if (MO.isDef())
+      Defs.push_back(MO.getReg());
+    else
+      Uses.push_back(MO.getReg());
+  }
+}
+
+bool PARISCDelaySlotFiller::overlaps(ArrayRef<Register> A,
+                                     ArrayRef<Register> B) const {
+  for (Register RA : A)
+    for (Register RB : B)
+      if (TRI->regsOverlap(RA, RB))
+        return true;
+  return false;
+}
+
+// Search backward from the delay-slot branch for the nearest instruction that
+// can be moved forward into the slot: it must be independent of the branch and
+// of every instruction it would move past.  A return's slot runs before the
+// caller sees anything, so the only register a return candidate must leave
+// alone is the %r2 the return jumps through.
+MachineBasicBlock::instr_iterator
+PARISCDelaySlotFiller::findCandidate(MachineBasicBlock &MBB,
+                                     MachineBasicBlock::instr_iterator Slot,
+                                     bool ForReturn) const {
+  SmallVector<Register, 4> SlotDefs, SlotUses;
+  if (ForReturn)
+    SlotUses.push_back(PARISC::R2);
+  else
+    collectRegs(*Slot, SlotDefs, SlotUses);
+  // A call's def of %r19 is the callee leaving its own there, which happens
+  // after the slot has run; the slot may still save or restore the caller's.
+  // A call's implicit uses are its arguments, %dp and the argument pointer,
+  // which the callee reads after the slot has run; the slot may set them, as
+  // gcc's argument setup does.  The one call that reads an implicit use itself
+  // ($$dyncall's %r22) keeps its own slot.
+  if (Slot->isCall()) {
+    SlotUses.clear();
+    for (const MachineOperand &MO : Slot->operands())
+      if (MO.isReg() && MO.getReg() && MO.isUse() && !MO.isImplicit())
+        SlotUses.push_back(MO.getReg());
+  }
+  if (Slot->isCall())
+    llvm::erase(SlotDefs, PARISC::R19);
+  // Nor does a call move %sp before the callee runs: the def the
+  // SelectionDAG gives it stands for the call frame, so the slot may read %sp
+  // (to set the argument pointer or a return buffer), though not write it.
+  if (Slot->isCall() && is_contained(SlotDefs, PARISC::R30)) {
+    llvm::erase(SlotDefs, PARISC::R30);
+    SlotUses.push_back(PARISC::R30);
+  }
+
+  // Registers defined/used by the instructions between the candidate and the
+  // slot; a candidate may not conflict with any of them.
+  SmallVector<Register, 16> BetweenRegs;
+  // Whether a load or store lies between the candidate and the slot.
+  bool MemBetween = false;
+
+  unsigned Limit = 10; // keep the scan (and code growth) bounded
+  MachineBasicBlock::instr_iterator I = Slot;
+  while (I != MBB.instr_begin() && Limit) {
+    --I;
+    if (I->isDebugInstr())
+      continue;
+    --Limit;
+    if (!isMovable(*I, ForReturn)) {
+      // Stop at anything whose position is meaningful and cannot be crossed:
+      // control flow, side effects, CFI (frame-state PC), attached labels,
+      // frame setup/destroy, inline asm, and other pseudos.
+      if (I->isCall() || I->isBranch() || I->isReturn() || I->isTerminator() ||
+          I->hasUnmodeledSideEffects() || I->isCFIInstruction() ||
+          I->isInlineAsm() || I->getPreInstrSymbol() ||
+          I->getPostInstrSymbol() || I->getFlag(MachineInstr::FrameSetup) ||
+          (I->getFlag(MachineInstr::FrameDestroy) && !ForReturn) ||
+          TII->getInstSizeInBytes(*I) != 4)
+        break;
+      // A plain memory instruction (not relocatable into a slot itself) may
+      // still be hopped over: moving a register-only candidate past it does not
+      // change memory ordering.  Record its registers as a barrier.
+      SmallVector<Register, 4> D, U;
+      collectRegs(*I, D, U);
+      BetweenRegs.append(D.begin(), D.end());
+      BetweenRegs.append(U.begin(), U.end());
+      MemBetween |= I->mayLoadOrStore();
+      continue;
+    }
+
+    SmallVector<Register, 4> Defs, Uses;
+    collectRegs(*I, Defs, Uses);
+
+    // Hazard with the branch: A.defs must not meet B.uses/B.defs; A.uses must
+    // not meet B.defs.
+    bool Hazard = overlaps(Defs, SlotUses) || overlaps(Defs, SlotDefs) ||
+                  overlaps(Uses, SlotDefs);
+    // Hazard with the instructions it would move past.
+    Hazard |= overlaps(Defs, BetweenRegs) || overlaps(Uses, BetweenRegs);
+    // Memory instructions keep their order among themselves.
+    Hazard |= I->mayLoadOrStore() && MemBetween;
+
+    if (!Hazard)
+      return I;
+
+    BetweenRegs.append(Defs.begin(), Defs.end());
+    BetweenRegs.append(Uses.begin(), Uses.end());
+    MemBetween |= I->mayLoadOrStore();
+  }
+  return MBB.instr_end();
+}
+
+// Move Cand, which findCandidate chose from before Slot, into Slot's delay
+// slot.  It then runs after Slot, past the DBG_VALUEs between them: one that
+// describes what Cand writes would describe the register before Cand writes
+// it.  A copy's source still holds the value there, since findCandidate lets
+// nothing in between write it; anything else has no location until the slot
+// has run.  After a call's bundle, what Cand wrote holds the value again if
+// the call preserves it, so describe it there as before.
+void PARISCDelaySlotFiller::moveIntoSlot(
+    MachineBasicBlock &MBB, MachineInstr &Cand,
+    MachineBasicBlock::instr_iterator Slot) const {
+  MachineFunction &MF = *MBB.getParent();
+  std::optional<DestSourcePair> Copy = TII->isCopyInstr(Cand);
+  SmallVector<MachineInstr *, 2> After;
+  for (MachineInstr &DV : make_range(std::next(Cand.getIterator()), Slot)) {
+    if (!DV.isDebugValue())
+      continue;
+    // A later DBG_VALUE of the same variable supersedes an earlier one.
+    DebugVariable Var(DV.getDebugVariable(), DV.getDebugExpression(),
+                      DV.getDebugLoc()->getInlinedAt());
+    llvm::erase_if(After, [&](MachineInstr *Prev) {
+      if (DebugVariable(Prev->getDebugVariable(), Prev->getDebugExpression(),
+                        Prev->getDebugLoc()->getInlinedAt()) == Var) {
+        MF.deleteMachineInstr(Prev);
+        return true;
+      }
+      return false;
+    });
+    MachineInstr *Clone = nullptr;
+    for (MachineOperand &MO : DV.debug_operands()) {
+      if (!MO.isReg() || !MO.getReg() ||
+          !Cand.modifiesRegister(MO.getReg(), TRI))
+        continue;
+      if (!Clone && Slot->isCall() && !Slot->isTerminator() &&
+          !Slot->modifiesRegister(MO.getReg(), TRI))
+        After.push_back(Clone = MF.CloneMachineInstr(&DV));
+      if (Copy && MO.getReg() == Copy->Destination->getReg())
+        MO.setReg(Copy->Source->getReg());
+      else
+        DV.setDebugValueUndef();
+    }
+  }
+  Cand.removeFromParent();
+  MBB.insertAfter(Slot, &Cand);
+  finalizeBundle(MBB, Slot, std::next(Cand.getIterator()));
+  MachineBasicBlock::instr_iterator End = std::next(Cand.getIterator());
+  for (MachineInstr *DV : After)
+    MBB.insert(End, DV);
+}
+
+// Can this instruction be the fall-through block's first instruction that we
+// pull into a nullified delay slot?  Unlike isMovable, memory instructions ARE
+// allowed here: the instruction is not reordered relative to anything -- it
+// just runs in the slot on the not-taken path exactly as it did as FT's first
+// instruction -- so there is no ordering or trap-PC change.
+bool PARISCDelaySlotFiller::isStealable(const MachineInstr &MI) const {
+  if (MI.isCall() || MI.isBranch() || MI.isReturn() || MI.isTerminator() ||
+      MI.isInlineAsm() || MI.isPseudo() || MI.isCFIInstruction() ||
+      MI.hasUnmodeledSideEffects())
+    return false;
+  if (MI.getFlag(MachineInstr::FrameSetup) ||
+      MI.getFlag(MachineInstr::FrameDestroy))
+    return false;
+  if (MI.getPreInstrSymbol() || MI.getPostInstrSymbol())
+    return false;
+  if (TII->getInstSizeInBytes(MI) != 4)
+    return false;
+  return true;
+}
+
+// For a forward conditional branch whose not-taken (fall-through) successor is
+// entered only from here, move that successor's first instruction into the
+// delay slot and nullify the branch: taken skips it (we jump to the target),
+// not-taken runs it and continues into the rest of the block.  Same semantics,
+// and it reaches the common case the predecessor search cannot.
+bool PARISCDelaySlotFiller::trySuccessorNullifyFill(
+    MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
+    const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const {
+  unsigned NOpc = nullifiedComb(MI->getOpcode());
+  if (!NOpc)
+    return false;
+  // Must be the block's sole terminator so the fall-through is well defined.
+  if (std::next(MI) != MBB.instr_end())
+    return false;
+  MachineBasicBlock *FT = MBB.getFallThrough();
+  if (!FT || FT->pred_size() != 1)
+    return false;
+  // Only forward branches: comb,n nullifies the slot when the branch is taken.
+  MachineBasicBlock *Target = MI->getOperand(2).getMBB();
+  auto PMBB = Pos.find(&MBB), PT = Pos.find(Target);
+  if (PMBB == Pos.end() || PT == Pos.end() || PT->second <= PMBB->second)
+    return false;
+  // Grab FT's first real instruction.
+  MachineBasicBlock::instr_iterator A = FT->instr_begin();
+  while (A != FT->instr_end() && A->isDebugInstr())
+    ++A;
+  if (A == FT->instr_end() || !isStealable(*A))
+    return false;
+
+  MI->setDesc(TII->get(NOpc));
+  MachineInstr *AMI = &*A;
+  // The instruction now runs (on the not-taken path) in MBB, so any register it
+  // defines is defined in MBB and live into FT -- record that so liveness stays
+  // consistent.
+  for (const MachineOperand &MO : AMI->operands())
+    if (MO.isReg() && MO.isDef() && MO.getReg() && MO.getReg().isPhysical() &&
+        !FT->isLiveIn(MO.getReg()))
+      FT->addLiveIn(MO.getReg());
+  // A register the instruction killed as FT's first is still among FT's
+  // live-ins, so it must now stay live past the branch out of MBB.
+  AMI->clearKillInfo();
+  AMI->removeFromParent();
+  MBB.insertAfter(MI, AMI);
+  // Bundle the slot instruction with the branch so it is not a stray
+  // non-terminator after the terminator (which the machine verifier rejects).
+  finalizeBundle(MBB, MI, std::next(AMI->getIterator()));
+  return true;
+}
+
+bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
+  if (DisableDelaySlotFiller)
+    return false;
+
+  const PARISCSubtarget &ST = MF.getSubtarget<PARISCSubtarget>();
+  TII = ST.getInstrInfo();
+  TRI = ST.getRegisterInfo();
+
+  // Layout position of each block, for forward/backward branch detection.
+  DenseMap<const MachineBasicBlock *, unsigned> Pos;
+  unsigned Idx = 0;
+  for (MachineBasicBlock &MBB : MF)
+    Pos[&MBB] = Idx++;
+
+  bool Changed = false;
+  for (MachineBasicBlock &MBB : MF) {
+    for (MachineBasicBlock::instr_iterator I = MBB.instr_begin(),
+                                           E = MBB.instr_end();
+         I != E;) {
+      MachineBasicBlock::instr_iterator MI = I++;
+
+      // A return is emitted nullified (bv,n / bve,n); when something can go
+      // in its slot, switch to the form that executes the slot instead.
+      if (MI->getOpcode() == PARISC::RET || MI->getOpcode() == PARISC::RET64) {
+        if (std::next(MI) != MBB.instr_end())
+          continue;
+        MachineBasicBlock::instr_iterator Cand = findCandidate(MBB, MI, true);
+        if (Cand == MBB.instr_end())
+          continue;
+        MI->setDesc(TII->get(MI->getOpcode() == PARISC::RET
+                                 ? PARISC::RET_NODE
+                                 : PARISC::RET64_NODE));
+        MachineInstr *CandMI = &*Cand;
+        // The return's implicit uses of the value it returns would now read
+        // ahead of the slot that defines it; the caller sees the slot's
+        // result, so drop them.
+        for (unsigned OpI = MI->getNumOperands(); OpI-- > 0;) {
+          const MachineOperand &MO = MI->getOperand(OpI);
+          if (MO.isReg() && MO.isImplicit() && MO.isUse() &&
+              CandMI->modifiesRegister(MO.getReg(), TRI))
+            MI->removeOperand(OpI);
+        }
+        moveIntoSlot(MBB, *CandMI, MI);
+        ++FilledSlots;
+        Changed = true;
+        continue;
+      }
+
+      if (!needsDelaySlot(*MI))
+        continue;
+
+      // Preferred: pull the fall-through successor's first instruction into a
+      // nullified slot (reaches the common conditional-branch case).
+      if (trySuccessorNullifyFill(MBB, MI, Pos)) {
+        ++FilledSlots;
+        Changed = true;
+        continue;
+      }
+
+      // Fallback: move a hazard-free earlier instruction forward into the slot.
+      // The slot runs whether or not the branch is taken, so a conditional
+      // branch followed by a b,n is filled as one that ends its block: the
+      // bundle keeps the moved instruction off the b,n.
+      if (MI->isTerminator() && std::next(MI) != MBB.instr_end() &&
+          (std::next(MI)->getOpcode() != PARISC::BRANCH ||
+           std::next(MI, 2) != MBB.instr_end()))
+        continue;
+      MachineBasicBlock::instr_iterator Cand = findCandidate(MBB, MI, false);
+      if (Cand == MBB.instr_end())
+        continue;
+      MachineInstr *CandMI = &*Cand;
+      // Likewise a call's implicit uses of the arguments the slot sets: the
+      // callee reads them after the slot.
+      if (MI->isCall())
+        for (unsigned OpI = MI->getNumOperands(); OpI-- > 0;) {
+          const MachineOperand &MO = MI->getOperand(OpI);
+          if (MO.isReg() && MO.isImplicit() && MO.isUse() &&
+              CandMI->modifiesRegister(MO.getReg(), TRI))
+            MI->removeOperand(OpI);
+        }
+      moveIntoSlot(MBB, *CandMI, MI);
+      ++FilledSlots;
+      Changed = true;
+    }
+  }
+  return Changed;
+}
+
+FunctionPass *llvm::createPARISCDelaySlotFillerPass() {
+  return new PARISCDelaySlotFiller();
+}

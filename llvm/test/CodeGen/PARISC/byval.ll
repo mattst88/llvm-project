@@ -1,0 +1,34 @@
+; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s --check-prefix=NARROW
+
+; A byval argument is passed as a pointer to a copy in the caller's frame: the
+; callee owns what it is handed and may write to it, so passing @g itself
+; would let the callee change the caller's object.  The copy lives in this
+; frame, so the call is not a tail call.
+
+%struct.S = type { i64, i8 }
+@g = global %struct.S zeroinitializer, align 8
+
+declare void @h(ptr byval(%struct.S) align 8)
+
+define void @call() {
+; NARROW-LABEL: call:
+; NARROW:         ldw RT'g(%r1), [[SRC:%r[0-9]+]]
+; NARROW:         ldw 12([[SRC]]), [[W:%r[0-9]+]]
+; NARROW:         stw [[W]], -52(%r30)
+; NARROW:         bl h, %r2
+; NARROW-NEXT:    ldo -64(%r30), %r26
+;
+; GlobalISel makes the same copy inline, in words or doublewords.
+;
+  tail call void @h(ptr byval(%struct.S) align 8 @g)
+  ret void
+}
+
+; The callee writes through the pointer it was given.
+define void @callee(ptr byval(%struct.S) align 8 %p) {
+; NARROW-LABEL: callee:
+; NARROW:         stw {{%r[0-9]+}}, 4(%r26)
+; NARROW:         stw {{%r[0-9]+}}, 0(%r26)
+  store i64 6, ptr %p, align 8
+  ret void
+}

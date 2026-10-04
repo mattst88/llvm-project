@@ -728,6 +728,7 @@ class COMBbase<string mn, bit nul, string cond, bits<6> op, bits<3> condf,
 
 class COMB<string cond, bits<6> op, bits<3> condf>
     : COMBbase<!if(!empty(cond), "comb", "comb,"), 0, cond, op, condf>;
+
 // Nullified variant (comb,cond,n): the delay-slot filler produces these when it
 // moves the fall-through block's first instruction into the slot -- on a taken
 // (forward) branch the nullify bit skips that instruction.  Never created by
@@ -741,6 +742,7 @@ class COMB<string cond, bits<6> op, bits<3> condf>
 // while reading the mnemonic rather than by matching these records.
 class COMBN<string cond, bits<6> op, bits<3> condf>
     : COMBbase<!if(!empty(cond), "comb", "comb,"), 1, cond, op, condf, ",n">;
+
 def COMB_EQ  : COMB<"=",   0b100000, 1>;   // 0x20
 def COMB_NE  : COMB<"<>",  0b100010, 1>;   // 0x22
 def COMB_LT  : COMB<"<",   0b100000, 2>;
@@ -765,6 +767,7 @@ def COMB_N_GE  : COMBN<">=",  0b100010, 2>;
 def COMB_N_GT  : COMBN<">",   0b100010, 3>;
 def COMB_N_UGE : COMBN<">>=", 0b100010, 4>;
 def COMB_N_UGT : COMBN<">>",  0b100010, 5>;
+
 // The rest of the condition field, which code generation never asks for: the
 // never and always conditions and the overflow and parity tests.
 def COMB_NEVER : COMB<"",    0b100000, 0>;

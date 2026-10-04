@@ -168,8 +168,12 @@ bool PARISCInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
   }
 
   unsigned PrevOpc = I->getOpcode();
-  if (!isCOMB(PrevOpc))
+  if (!isCOMB(PrevOpc)) {
+    // A filled conditional branch is a bundle, which cannot be analyzed.
+    if (I->isTerminator())
+      return true;
     return false; // just an unconditional branch
+  }
 
   // COMB cond, r1, r2, T  followed by  BRANCH F
   FBB = TBB;
@@ -273,6 +277,16 @@ bool PARISCInstrInfo::reverseBranchCondition(
 }
 
 unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
+  // A branch bundled with the instruction that fills its delay slot: each
+  // instruction's own size, without the NOP the branch would otherwise carry.
+  if (MI.isBundle()) {
+    unsigned Size = 0;
+    for (auto I = std::next(MI.getIterator());
+         I != MI.getParent()->instr_end() && I->isInsideBundle(); ++I)
+      Size += getInstSizeInBytes(*I) -
+              (I->isCall() || (I->isBranch() && !I->isBarrier()) ? 4 : 0);
+    return Size;
+  }
   switch (MI.getOpcode()) {
   // Pseudos expanded to multiple machine instructions in the AsmPrinter.
   case PARISC::PARISC_FSETCC32:

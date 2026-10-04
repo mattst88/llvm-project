@@ -97,6 +97,8 @@ class FunctionPass;
 FunctionPass *createPARISCISelDag(PARISCTargetMachine &TM,
                                   CodeGenOptLevel OptLevel);
 
+FunctionPass *createPARISCDelaySlotFillerPass();
+
 } // namespace llvm
 
 #endif // LLVM_LIB_TARGET_PARISC_PARISC_H
