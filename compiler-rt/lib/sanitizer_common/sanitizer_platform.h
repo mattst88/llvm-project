@@ -205,6 +205,21 @@
 #  define SANITIZER_MIPS64 0
 #endif
 
+#if defined(__hppa__)
+#  define SANITIZER_PARISC 1
+#  if defined(__LP64__)
+#    define SANITIZER_PARISC32 0
+#    define SANITIZER_PARISC64 1
+#  else
+#    define SANITIZER_PARISC32 1
+#    define SANITIZER_PARISC64 0
+#  endif
+#else
+#  define SANITIZER_PARISC 0
+#  define SANITIZER_PARISC32 0
+#  define SANITIZER_PARISC64 0
+#endif
+
 #if defined(__s390__)
 #  define SANITIZER_S390 1
 #  if defined(__s390x__)

@@ -994,6 +994,7 @@ Linux::getSupportedSanitizers(BoundArch BA,
   const bool IsSystemZ = getTriple().getArch() == llvm::Triple::systemz;
   const bool IsHexagon = getTriple().getArch() == llvm::Triple::hexagon;
   const bool IsAndroid = getTriple().isAndroid();
+  const bool IsPARISC = getTriple().isHPPA() || getTriple().isHPPA64();
   SanitizerMask Res = ToolChain::getSupportedSanitizers(BA, DeviceOffloadKind);
   Res |= SanitizerKind::Address;
   Res |= SanitizerKind::PointerCompare;
@@ -1029,7 +1030,11 @@ Linux::getSupportedSanitizers(BoundArch BA,
   }
   if (IsX86_64)
     Res |= SanitizerKind::NumericalStability;
-  if (!IsAndroid)
+  // MemorySanitizer has no PA-RISC shadow mapping; advertising it would let the
+  // request reach the instrumentation pass, which aborts with
+  // report_fatal_error("unsupported architecture") rather than producing a
+  // driver diagnostic.
+  if (!IsAndroid && !IsPARISC)
     Res |= SanitizerKind::Memory;
 
   // Work around "Cannot represent a difference across sections".

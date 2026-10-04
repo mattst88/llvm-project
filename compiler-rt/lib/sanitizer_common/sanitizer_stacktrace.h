@@ -24,6 +24,11 @@ static const u32 kStackTraceMax = 255;
 
 #if SANITIZER_LINUX && (defined(__mips__) || defined(__alpha__))
 #  define SANITIZER_CAN_FAST_UNWIND 0
+#elif SANITIZER_LINUX && defined(__hppa__)
+// PA-RISC keeps no frame pointer chain to walk -- and its stack grows towards
+// higher addresses, so the usual "follow the saved frame pointer down" is not
+// even the right shape.  Unwind tables are the only way to get a stack.
+#  define SANITIZER_CAN_FAST_UNWIND 0
 #elif SANITIZER_WINDOWS
 #  define SANITIZER_CAN_FAST_UNWIND 0
 #else

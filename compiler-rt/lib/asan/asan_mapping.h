@@ -188,6 +188,15 @@
 #    define ASAN_SHADOW_OFFSET_DYNAMIC
 #  elif defined(__mips__)
 #    define ASAN_SHADOW_OFFSET_CONST 0x0aaa0000
+#  elif defined(__hppa__)
+// PA-RISC/Linux puts everything at or above 0x40000000: the stack starts there
+// and grows towards higher addresses, with the heap above it, and a dynamically
+// linked program has nothing at all below it.  A static one additionally maps
+// its text and data down near 0x10000.  That leaves close to a gigabyte free
+// between them, and the shadow for a three gigabyte address space needs 384MB
+// at scale 3, so place it at 0x01000000 -- above the static low mappings and
+// well below 0x40000000.
+#    define ASAN_SHADOW_OFFSET_CONST 0x01000000
 #  elif SANITIZER_FREEBSD
 #    define ASAN_SHADOW_OFFSET_CONST 0x40000000
 #  elif SANITIZER_NETBSD
