@@ -2373,6 +2373,14 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
   static const char *const AVRLibDirs[] = {"/lib"};
   static const char *const AVRTriples[] = {"avr"};
 
+  static const char *const HPPALibDirs[] = {"/lib"};
+  static const char *const HPPATriples[] = {
+      "hppa-linux-gnu", "hppa-unknown-linux-gnu", "hppa1.1-unknown-linux-gnu",
+      "hppa2.0-unknown-linux-gnu"};
+  static const char *const HPPA64LibDirs[] = {"/lib64", "/lib"};
+  static const char *const HPPA64Triples[] = {"hppa64-linux-gnu",
+                                              "hppa64-unknown-linux-gnu"};
+
   static const char *const CSKYLibDirs[] = {"/lib"};
   static const char *const CSKYTriples[] = {
       "csky-linux-gnuabiv2", "csky-linux-uclibcabiv2", "csky-elf-noneabiv2"};
@@ -2647,6 +2655,14 @@ void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
   case llvm::Triple::avr:
     LibDirs.append(begin(AVRLibDirs), end(AVRLibDirs));
     TripleAliases.append(begin(AVRTriples), end(AVRTriples));
+    break;
+  case llvm::Triple::hppa:
+    LibDirs.append(begin(HPPALibDirs), end(HPPALibDirs));
+    TripleAliases.append(begin(HPPATriples), end(HPPATriples));
+    break;
+  case llvm::Triple::hppa64:
+    LibDirs.append(begin(HPPA64LibDirs), end(HPPA64LibDirs));
+    TripleAliases.append(begin(HPPA64Triples), end(HPPA64Triples));
     break;
   case llvm::Triple::csky:
     LibDirs.append(begin(CSKYLibDirs), end(CSKYLibDirs));
@@ -3096,6 +3112,7 @@ Generic_GCC::getDefaultUnwindTableLevel(const ArgList &Args) const {
   case llvm::Triple::riscv32be:
   case llvm::Triple::riscv64be:
   case llvm::Triple::hppa:
+  case llvm::Triple::hppa64:
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return UnwindTableLevel::Asynchronous;

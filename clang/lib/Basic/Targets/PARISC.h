@@ -97,6 +97,9 @@ public:
     switch (*Name) {
     case 'f': // an FP register
     case 'r':
+    // 'q' is GCC's shift-amount-register (%sar) constraint; it appears only in
+    // scheduling-hint asms, so a general register is an acceptable stand-in.
+    case 'q':
       Info.setAllowsRegister();
       return true;
     // GCC's PA-RISC constant constraints.
