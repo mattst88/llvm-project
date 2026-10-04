@@ -6498,6 +6498,20 @@ bool SelectionDAGBuilder::EmitFuncArgumentDbgValue(
       return true;
     };
 
+    // An argument split across registers by the calling convention is, like
+    // one in a single register above, described by the registers it arrived
+    // in, so that it has a location from the function's entry.
+    if (ArgRegsAndSizes.size() > 1) {
+      MachineRegisterInfo &RegInfo = MF.getRegInfo();
+      SmallVector<std::pair<Register, TypeSize>, 8> LiveIns;
+      for (const auto &[Reg, Size] : ArgRegsAndSizes)
+        if (Reg.isVirtual())
+          if (Register PR = RegInfo.getLiveInPhysReg(Reg))
+            LiveIns.emplace_back(PR, Size);
+      if (LiveIns.size() == ArgRegsAndSizes.size())
+        return splitMultiRegDbgValue(LiveIns);
+    }
+
     // Check if ValueMap has reg number.
     DenseMap<const Value *, Register>::const_iterator
       VMI = FuncInfo.ValueMap.find(V);
