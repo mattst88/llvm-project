@@ -32,6 +32,10 @@ enum NodeType : unsigned {
   // Low 11 bits of a symbol address + base register (for LDO).
   LO,
 
+  // Conditional select -- lowered to PARISC_SELECT pseudo via custom inserter.
+  // Operands: LHS, RHS, TrueVal, FalseVal, CondCode
+  SELECT_CC,
+
   // Unsigned fixed-point multiply on the FP unit (xmpyu): two f32 operands
   // each holding a 32-bit integer in an FP register's low half, producing the
   // full 64-bit unsigned product in an f64 FP register.  Used to implement
@@ -56,6 +60,10 @@ public:
 
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
 
+  MachineBasicBlock *
+  EmitInstrWithCustomInserter(MachineInstr &MI,
+                              MachineBasicBlock *BB) const override;
+
   SDValue LowerFormalArguments(SDValue Chain, CallingConv::ID CallConv,
                                bool IsVarArg,
                                const SmallVectorImpl<ISD::InputArg> &Ins,
@@ -73,6 +81,8 @@ public:
 private:
   SDValue LowerGlobalAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerExternalSymbol(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerSETCC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerSELECT_CC(SDValue Op, SelectionDAG &DAG) const;
 
   const PARISCSubtarget &Subtarget;
 };

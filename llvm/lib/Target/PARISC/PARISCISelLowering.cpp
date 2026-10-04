@@ -8,12 +8,15 @@
 
 #include "PARISCISelLowering.h"
 #include "PARISC.h"
+#include "PARISCInstrInfo.h"
 #include "PARISCSubtarget.h"
 #include "PARISCTargetMachine.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/CallingConvLower.h"
+#include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/IR/GlobalValue.h"
@@ -48,12 +51,14 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::SUBC, MVT::i32, Legal);
   setOperationAction(ISD::SUBE, MVT::i32, Legal);
 
-  // Expand SELECT_CC to branch+phi; SELECT expands too.
-  setOperationAction(ISD::SELECT_CC, MVT::i32, Expand);
-  setOperationAction(ISD::SELECT, MVT::i32, Expand);
+  // SETCC and SELECT_CC are lowered to PARISCISD::SELECT_CC, which is
+  // selected to PARISC_SELECT pseudo and expanded post-ISel via
+  // EmitInstrWithCustomInserter into a triangle branch + phi structure.
+  setOperationAction(ISD::SETCC, MVT::i32, Custom);
+  setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
 
-  // Expand SETCC to SELECT_CC which then expands to br+phi.
-  setOperationAction(ISD::SETCC, MVT::i32, Expand);
+  // SELECT expands to SELECT_CC (which is Custom), so the chain terminates.
+  setOperationAction(ISD::SELECT, MVT::i32, Expand);
 
   // BR_CC is handled in PARISCISelDAGToDAG::Select.
   setOperationAction(ISD::BR_CC, MVT::i32, Legal);
@@ -138,6 +143,8 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::HI";
   case PARISCISD::LO:
     return "PARISCISD::LO";
+  case PARISCISD::SELECT_CC:
+    return "PARISCISD::SELECT_CC";
   }
   return nullptr;
 }
@@ -149,9 +156,92 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerGlobalAddress(Op, DAG);
   case ISD::ExternalSymbol:
     return LowerExternalSymbol(Op, DAG);
+  case ISD::SETCC:
+    return LowerSETCC(Op, DAG);
+  case ISD::SELECT_CC:
+    return LowerSELECT_CC(Op, DAG);
   default:
     llvm_unreachable("unimplemented PARISC LowerOperation");
   }
+}
+
+SDValue PARISCTargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue LHS = Op.getOperand(0);
+  SDValue RHS = Op.getOperand(1);
+  EVT VT = Op.getValueType();
+  return DAG.getNode(PARISCISD::SELECT_CC, DL, VT, LHS, RHS,
+                     DAG.getConstant(1, DL, VT), DAG.getConstant(0, DL, VT),
+                     Op.getOperand(2));
+}
+
+SDValue PARISCTargetLowering::LowerSELECT_CC(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  return DAG.getNode(PARISCISD::SELECT_CC, DL, Op.getValueType(),
+                     Op.getOperand(0), Op.getOperand(1), Op.getOperand(2),
+                     Op.getOperand(3), Op.getOperand(4));
+}
+
+MachineBasicBlock *
+PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
+                                                  MachineBasicBlock *BB) const {
+  assert(MI.getOpcode() == PARISC::PARISC_SELECT &&
+         "Unexpected opcode in EmitInstrWithCustomInserter");
+
+  const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
+  DebugLoc DL = MI.getDebugLoc();
+  const BasicBlock *LLVM_BB = BB->getBasicBlock();
+  MachineFunction *F = BB->getParent();
+
+  // Operands: $dst, $lhs, $rhs, $trueV, $falseV, $comb_opc
+  Register Dest = MI.getOperand(0).getReg();
+  Register LHS = MI.getOperand(1).getReg();
+  Register RHS = MI.getOperand(2).getReg();
+  Register TrueV = MI.getOperand(3).getReg();
+  Register FalseV = MI.getOperand(4).getReg();
+  unsigned CombOpc = MI.getOperand(5).getImm();
+
+  // Split BB into: HeadMBB -> (cond branch) -> TailMBB
+  //                        v fall-through
+  //               IfFalseMBB -> TailMBB
+  //
+  // TailMBB: dst = PHI [HeadMBB: TrueV, IfFalseMBB: FalseV]
+  MachineFunction::iterator I = std::next(BB->getIterator());
+  MachineBasicBlock *HeadMBB = BB;
+  MachineBasicBlock *IfFalseMBB = F->CreateMachineBasicBlock(LLVM_BB);
+  MachineBasicBlock *TailMBB = F->CreateMachineBasicBlock(LLVM_BB);
+
+  F->insert(I, IfFalseMBB);
+  F->insert(I, TailMBB);
+
+  // Move instructions after PARISC_SELECT and HeadMBB's successors to TailMBB.
+  TailMBB->splice(TailMBB->begin(), HeadMBB,
+                  std::next(MachineBasicBlock::iterator(MI)), HeadMBB->end());
+  TailMBB->transferSuccessorsAndUpdatePHIs(HeadMBB);
+
+  // HeadMBB: COMB_cc LHS, RHS, TailMBB  (branch if condition TRUE)
+  // Falls through to IfFalseMBB if FALSE.
+  BuildMI(HeadMBB, DL, TII.get(CombOpc))
+      .addReg(LHS)
+      .addReg(RHS)
+      .addMBB(TailMBB);
+  HeadMBB->addSuccessor(IfFalseMBB);
+  HeadMBB->addSuccessor(TailMBB);
+
+  // IfFalseMBB: unconditional branch to TailMBB (b,n = no delay slot).
+  BuildMI(IfFalseMBB, DL, TII.get(PARISC::BRANCH)).addMBB(TailMBB);
+  IfFalseMBB->addSuccessor(TailMBB);
+
+  // TailMBB: PHI selects TrueV (came from HeadMBB) or FalseV (from IfFalseMBB).
+  BuildMI(*TailMBB, TailMBB->begin(), DL, TII.get(TargetOpcode::PHI), Dest)
+      .addReg(TrueV)
+      .addMBB(HeadMBB)
+      .addReg(FalseV)
+      .addMBB(IfFalseMBB);
+
+  MI.eraseFromParent();
+  return TailMBB;
 }
 
 SDValue PARISCTargetLowering::LowerGlobalAddress(SDValue Op,

@@ -408,6 +408,13 @@ def ADJCALLSTACKUP : Pseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
     [(callseq_end timm:$amt1, timm:$amt2)]>;
 }
 
+//===----------------------------------------------------------------------===//
+// Pseudo: conditional select
+// Lowers PARISCISD::SELECT_CC to a triangle BB structure.
+// Operands: lhs, rhs, trueV, falseV, comb_opcode_imm
+// The usesCustomInserter flag causes EmitInstrWithCustomInserter to run.
+//===----------------------------------------------------------------------===//
+
 // A setcc without a branch, as gcc's: a compare-and-clear of $dst that
 // nullifies the ldi of the true value $t after it.  $cond is the cmpclr
 // (cmpiclr for PARISC_ICLR_SETI, whose $a is an 11-bit immediate) condition
@@ -441,6 +448,14 @@ let isCodeGenOnly = 1, isPseudo = 1, Size = 8, hasSideEffects = 0,
 defm PARISC_ : CompareClearPseudos<GPRC, "">;
 defm PARISC_ : CompareClearPseudos<GPRC64, "_D">;
 }
+let isCodeGenOnly = 1 in def PARISC_SELECT : PARISCInst<
+    (outs GPRC:$dst),
+    (ins GPRC:$lhs, GPRC:$rhs, GPRC:$trueV, GPRC:$falseV, i32imm:$comb_opc),
+    "", []> {
+  let usesCustomInserter = 1;
+  let Inst = 0;
+}
+
 // Emitted by the setjmp inserter at the end of the block holding the setjmp.
 // It encodes nothing, but it is a branch to the block a returning longjmp
 // resumes at: that edge is real and leaves the block with two successors, and

@@ -273,6 +273,69 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   }
 
   // -----------------------------------------------------------------------
+  // Conditional select: PARISCISD::SELECT_CC -> PARISC::PARISC_SELECT pseudo
+  // Operands in: LHS, RHS, TrueVal, FalseVal, CondCode
+  // Operands out: Dest (implicit), LHS, RHS, TrueVal, FalseVal, CombOpc
+  // -----------------------------------------------------------------------
+  case PARISCISD::SELECT_CC: {
+    SDValue LHS = Node->getOperand(0);
+    SDValue RHS = Node->getOperand(1);
+    SDValue TrueV = Node->getOperand(2);
+    SDValue FalseV = Node->getOperand(3);
+    ISD::CondCode CC = cast<CondCodeSDNode>(Node->getOperand(4))->get();
+
+    unsigned CombOpc;
+    bool SwapOps = false;
+    switch (CC) {
+    case ISD::SETEQ:
+      CombOpc = PARISC::COMB_EQ;
+      break;
+    case ISD::SETNE:
+      CombOpc = PARISC::COMB_NE;
+      break;
+    case ISD::SETLT:
+      CombOpc = PARISC::COMB_LT;
+      break;
+    case ISD::SETLE:
+      CombOpc = PARISC::COMB_LE;
+      break;
+    case ISD::SETGT:
+      CombOpc = PARISC::COMB_LT;
+      SwapOps = true;
+      break;
+    case ISD::SETGE:
+      CombOpc = PARISC::COMB_LE;
+      SwapOps = true;
+      break;
+    case ISD::SETULT:
+      CombOpc = PARISC::COMB_ULT;
+      break;
+    case ISD::SETULE:
+      CombOpc = PARISC::COMB_ULE;
+      break;
+    case ISD::SETUGT:
+      CombOpc = PARISC::COMB_ULT;
+      SwapOps = true;
+      break;
+    case ISD::SETUGE:
+      CombOpc = PARISC::COMB_ULE;
+      SwapOps = true;
+      break;
+    default:
+      SelectCode(Node);
+      return;
+    }
+
+    if (SwapOps)
+      std::swap(LHS, RHS);
+
+    SDValue Ops[] = {LHS, RHS, TrueV, FalseV,
+                     CurDAG->getTargetConstant(CombOpc, DL, MVT::i32)};
+    CurDAG->SelectNodeTo(Node, PARISC::PARISC_SELECT, MVT::i32, Ops);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
   // Function call: PARISCISD::CALL -> PARISC::BL
   // -----------------------------------------------------------------------
   case PARISCISD::CALL: {
