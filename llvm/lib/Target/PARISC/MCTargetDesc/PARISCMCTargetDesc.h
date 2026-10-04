@@ -56,6 +56,21 @@ enum OperandType : unsigned {
 };
 } // end namespace PARISCOp
 
+namespace PARISC {
+// The ALU operations name the one condition field by what they compute: a
+// subtract compares, an add tests its carry and overflow, a logical operation
+// tests its result, and a unit operation tests bytes, halfwords and digits.
+// uxor has no carries to test, so it takes only the unit conditions on zero.
+enum class CondClass { Compare, Add, Logical, Unit, UnitNoCarry };
+
+// The name of a condition as Inst{15-12} holds it, the field above its sense,
+// without the comma; null for one the class reserves.
+const char *getAluCondName(CondClass Class, unsigned FieldAndSense);
+
+// The class of the condition an opcode-2 sub-opcode takes.
+CondClass getAluSubopCondClass(unsigned Subop);
+} // end namespace PARISC
+
 } // end namespace llvm
 
 // Defines symbolic names for PARISC registers.

@@ -36,6 +36,7 @@ public:
   // mnemonic rather than as separate opcodes, so those fields are operands that
   // print as part of the mnemonic.
   void printExtractCond(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printExtractCond64(const MCInst *MI, int OpNum, raw_ostream &O);
   void printDepZ(const MCInst *MI, int OpNum, raw_ostream &O);
   void printSignedCompleter(const MCInst *MI, int OpNum, raw_ostream &O);
   void printNullify(const MCInst *MI, int OpNum, raw_ostream &O);

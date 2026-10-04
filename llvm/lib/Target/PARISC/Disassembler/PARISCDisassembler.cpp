@@ -299,13 +299,43 @@ static bool isAluSubop(unsigned Subop) {
   case 0x08: // and
   case 0x09: // or
   case 0x0a: // xor
+  case 0x0e: // uxor
   case 0x10: // sub
+  case 0x11: // ds
+  case 0x13: // sub,tc
   case 0x14: // subb
   case 0x18: // add
   case 0x1c: // addc
   case 0x22: // cmpclr
   case 0x26: // uaddcm
+  case 0x27: // uaddcm,tc
   case 0x28: // add,l
+  case 0x30: // sub,tsv
+  case 0x33: // sub,tc,tsv
+  case 0x34: // sub,b,tsv
+  case 0x38: // add,tsv
+  case 0x3c: // add,c,tsv
+    return true;
+  default:
+    return false;
+  }
+}
+
+// The trapping operations, cmpclr, uxor and ds have no record of their own,
+// with or without a condition, and add,tsv's sub-opcode is also that of
+// sh0addo.
+static bool isCarrierOnlySubop(unsigned Subop) {
+  switch (Subop) {
+  case 0x0e: // uxor
+  case 0x11: // ds
+  case 0x22: // cmpclr
+  case 0x13: // sub,tc
+  case 0x27: // uaddcm,tc
+  case 0x30: // sub,tsv
+  case 0x33: // sub,tc,tsv
+  case 0x34: // sub,b,tsv
+  case 0x38: // add,tsv
+  case 0x3c: // add,c,tsv
     return true;
   default:
     return false;
@@ -323,6 +353,13 @@ static DecodeStatus decodeAluCond(MCInst &MI, uint32_t Insn) {
   const unsigned Rd = Insn & 0x1f;
 
   if (!isAluSubop(Subop))
+    return MCDisassembler::Fail;
+  // ds steps a word: it has no doubleword condition.
+  if (Subop == 0x11 && (Insn & 0x20))
+    return MCDisassembler::Fail;
+  // The logical operations reserve three of the condition fields.
+  if (!PARISC::getAluCondName(PARISC::getAluSubopCondClass(Subop),
+                              (Insn >> 12) & 0xf))
     return MCDisassembler::Fail;
 
   MI.setOpcode(PARISC::ALU_CC);
@@ -453,10 +490,11 @@ PARISCDisassembler::getInstruction(MCInst &MI, uint64_t &Size,
   // All PA-RISC instructions are 32-bit big-endian.
   uint32_t Insn = support::endian::read32be(Bytes.data());
 
-  // An ALU operation with a condition completer is written by the shared
-  // carrier, whose encoding the shift-and-add records also match, so it has to
-  // be taken before the tables get a look.
-  if ((Insn >> 26) == 0x02 && (Insn & 0xf020) != 0 &&
+  // An ALU operation with a condition or trap completer, and uxor and ds, are
+  // written by the shared carrier, whose encoding the shift-and-add records
+  // also match, so it has to be taken before the tables get a look.
+  if ((Insn >> 26) == 0x02 &&
+      ((Insn & 0xf020) != 0 || isCarrierOnlySubop((Insn >> 6) & 0x3f)) &&
       decodeAluCond(MI, Insn) == MCDisassembler::Success)
     return MCDisassembler::Success;
 

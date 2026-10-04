@@ -25,6 +25,26 @@ using namespace llvm;
 void PARISCInstPrinter::printInst(const MCInst *MI, uint64_t Address,
                                   StringRef Annot, const MCSubtargetInfo &STI,
                                   raw_ostream &O) {
+  // GNU as takes a doubleword condition only on shladd, not on the
+  // sh1add..sh3add spellings.
+  unsigned Op = MI->getOpcode();
+  if ((Op == PARISC::SHLADD || Op == PARISC::SHLADD_L ||
+       Op == PARISC::SHLADD_TSV) &&
+      (MI->getOperand(4).getImm() >> 4) & 1) {
+    O << "\tshladd"
+      << (Op == PARISC::SHLADD_L     ? ",l"
+          : Op == PARISC::SHLADD_TSV ? ",tsv"
+                                     : "");
+    printAluCond(MI, 4, O);
+    O << '\t';
+    printOperand(MI, 1, O);
+    O << ", " << MI->getOperand(2).getImm() << ", ";
+    printOperand(MI, 3, O);
+    O << ", ";
+    printOperand(MI, 0, O);
+    printAnnotation(O, Annot);
+    return;
+  }
   printInstruction(MI, Address, O);
   printAnnotation(O, Annot);
 }
@@ -52,6 +72,12 @@ void PARISCInstPrinter::printExtractCond(const MCInst *MI, int OpNum,
                                          raw_ostream &O) {
   static const char *const Conds[8] = {"",    ",=",  ",<",  ",od",
                                        ",tr", ",<>", ",>=", ",ev"};
+  O << Conds[MI->getOperand(OpNum).getImm() & 7];
+}
+void PARISCInstPrinter::printExtractCond64(const MCInst *MI, int OpNum,
+                                           raw_ostream &O) {
+  static const char *const Conds[8] = {"",     ",*=",  ",*<",  ",*od",
+                                       ",*tr", ",*<>", ",*>=", ",*ev"};
   O << Conds[MI->getOperand(OpNum).getImm() & 7];
 }
 
@@ -94,26 +120,47 @@ void PARISCInstPrinter::printMovbCond(const MCInst *MI, int OpNum,
 void PARISCInstPrinter::printAluCond(const MCInst *MI, int OpNum,
                                      raw_ostream &O) {
   uint64_t Enc = MI->getOperand(OpNum).getImm();
-  unsigned Field = (Enc >> 13) & 7;
-  bool Rev = (Enc >> 12) & 1;
-  static const char *const Fwd[8] = {
-      "", ",=", ",<", ",<=", ",<<", ",<<=", ",sv", ",od"};
-  static const char *const Inv[8] = {",tr",  ",<>", ",>=",  ",>",
-                                     ",>>=", ",>>", ",nsv", ",ev"};
-  StringRef Cond = (Rev ? Inv : Fwd)[Field];
+  PARISC::CondClass Class;
+  switch (MI->getOpcode()) {
+  case PARISC::ALU_CC:
+    Class = PARISC::getAluSubopCondClass(MI->getOperand(OpNum - 1).getImm());
+    break;
+  case PARISC::DCOR:
+  case PARISC::DCOR_I:
+    Class = PARISC::CondClass::Unit;
+    break;
+  case PARISC::ADDI_CC:
+  case PARISC::ADDI_TSV_CC:
+  case PARISC::ADDI_TC_CC:
+  case PARISC::ADDI_TC_TSV_CC:
+  case PARISC::SHLADD:
+  case PARISC::SHLADD_L:
+  case PARISC::SHLADD_L64:
+  case PARISC::SHLADD_TSV:
+    Class = PARISC::CondClass::Add;
+    break;
+  default:
+    Class = PARISC::CondClass::Compare;
+    break;
+  }
+  const char *Name = PARISC::getAluCondName(Class, (Enc >> 12) & 0xf);
+  assert(Name && "reserved condition");
+  StringRef Cond = Name ? Name : "";
   // A doubleword condition is written with the star right after the comma the
   // condition would have carried: andcm,* and add,*< are each one completer.
-  if ((Enc >> 4) & 1) {
-    O << ",*" << Cond.drop_front(Cond.empty() ? 0 : 1);
-    return;
-  }
-  O << Cond;
+  if ((Enc >> 4) & 1)
+    O << ",*" << Cond;
+  else if (!Cond.empty())
+    O << ',' << Cond;
 }
 
 // The register/register ALU operations share one encoding and differ only in
 // the sub-opcode field, so the assembler carries it as an operand.
 void PARISCInstPrinter::printAluSubop(const MCInst *MI, int OpNum,
                                       raw_ostream &O) {
+  // The carry and borrow of a doubleword are spelled dc and db: GNU as takes
+  // addc and subb as PA 1.1 mnemonics with only word conditions.
+  bool Wide = (MI->getOperand(OpNum + 1).getImm() >> 4) & 1;
   switch (MI->getOperand(OpNum).getImm()) {
   case 0x00:
     O << "andcm";
@@ -127,17 +174,23 @@ void PARISCInstPrinter::printAluSubop(const MCInst *MI, int OpNum,
   case 0x0a:
     O << "xor";
     break;
+  case 0x0e:
+    O << "uxor";
+    break;
   case 0x10:
     O << "sub";
     break;
+  case 0x11:
+    O << "ds";
+    break;
   case 0x14:
-    O << "subb";
+    O << (Wide ? "sub,db" : "subb");
     break;
   case 0x18:
     O << "add";
     break;
   case 0x1c:
-    O << "addc";
+    O << (Wide ? "add,dc" : "addc");
     break;
   case 0x22:
     O << "cmpclr";
@@ -147,6 +200,27 @@ void PARISCInstPrinter::printAluSubop(const MCInst *MI, int OpNum,
     break;
   case 0x28:
     O << "add,l";
+    break;
+  case 0x13:
+    O << "sub,tc";
+    break;
+  case 0x27:
+    O << "uaddcm,tc";
+    break;
+  case 0x30:
+    O << "sub,tsv";
+    break;
+  case 0x33:
+    O << "sub,tc,tsv";
+    break;
+  case 0x34:
+    O << (Wide ? "sub,db,tsv" : "sub,b,tsv");
+    break;
+  case 0x38:
+    O << "add,tsv";
+    break;
+  case 0x3c:
+    O << (Wide ? "add,dc,tsv" : "add,c,tsv");
     break;
   default:
     O << "<unknown-alu-op>";

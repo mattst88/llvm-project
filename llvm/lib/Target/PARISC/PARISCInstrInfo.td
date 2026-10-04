@@ -196,6 +196,11 @@ def extractcond : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printExtractCond";
 }
+// The doubleword forms' condition, which GNU as wants written ,*=.
+def extractcond64 : Operand<i32> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printExtractCond64";
+}
 // extrd,u vs extrd,s.
 def signcompleter : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
@@ -1084,6 +1089,13 @@ class SHLADDbase<bits<2> kind, string sfx, RegisterClass RC = GPRC>
   let Inst{5}     = cond{4};
   let Inst{4-0}   = t;
 }
+let Defs = [CARRY] in
+def SHLADD : SHLADDbase<0b01, "">;
+let SchedRW = [WriteALU] in {
+def SHLADD_L : SHLADDbase<0b10, "l">;
+let Defs = [CARRY] in
+def SHLADD_TSV : SHLADDbase<0b11, "o">;
+}
 // In wide mode the addition is 64 bits whatever the d bit, which only chooses
 // the width of the condition.  isCodeGenOnly: bit-identical to SHLADD_L.
 let isCodeGenOnly = 1, SchedRW = [WriteALU] in
@@ -1117,6 +1129,46 @@ def ADDI_TC_CC     : SUBADDI_CC<"addi,tc", 0b101100>;       // 0x2c
 def ADDI_TC_TSV_CC : SUBADDI_CC<"addi,tc,tsv", 0b101100, 1>;
 }
 
+// shrpw/shrpd r1, r2, sa, t -- shift the pair r1:r2 right by sa, which is
+// %sar or a constant.  opcode 0x34, r2[25:21], r1[20:16], cond[15:13],
+// target[4:0].  The %sar forms clear bits 12-10 and bit 9 says doubleword;
+// the constant forms hold the complement of the shift, 31-sa at [9:5] for a
+// word and 63-sa scattered to [11] and [9:5] for a doubleword.
+let SchedRW = [WriteShift] in
+class ShiftPair<bit dw, bit var, dag pos, string posstr>
+    : PARISCInst<(outs GPRC:$t),
+                 !con((ins GPRC:$r1, GPRC:$r2), pos,
+                      !if(dw, (ins extractcond64:$cc), (ins extractcond:$cc))),
+                 !if(dw, "shrpd", "shrpw") # "$cc\t$r1, $r2, " # posstr #
+                     ", $t", []> {
+  bits<5> t; bits<5> r1; bits<5> r2; bits<3> cc;
+  let Inst{31-26} = 0b110100;   // 0x34
+  let Inst{25-21} = r2;
+  let Inst{20-16} = r1;
+  let Inst{15-13} = cc;
+  let Inst{4-0}   = t;
+  let Uses = !if(var, [SAR], []);
+}
+class ShiftPairSAR<bit dw> : ShiftPair<dw, 1, (ins), "%sar"> {
+  let Inst{12-10} = 0;
+  let Inst{9}     = dw;
+  let Inst{8-5}   = 0;
+}
+def SHRPW_SAR : ShiftPairSAR<0>;
+def SHRPD_SAR : ShiftPairSAR<1>;
+def SHRPW_I : ShiftPair<0, 0, (ins deppos:$sa), "$sa"> {
+  bits<5> sa;
+  let Inst{12-11} = 0b01;
+  let Inst{10}    = 0;
+  let Inst{9-5}   = sa;
+}
+def SHRPD_I : ShiftPair<1, 0, (ins dcpos:$sa), "$sa"> {
+  bits<6> sa;
+  let Inst{12}    = 0;
+  let Inst{11}    = sa{5};
+  let Inst{10}    = 1;
+  let Inst{9-5}   = sa{4-0};
+}
 
 // The shifts of a pair for code generation, which rotates and funnel shifts
 // select: shd (the PA 1.1 name of shrpw, which gas takes on both targets) and
@@ -1370,7 +1422,114 @@ def DEPDI64 : DepD64CG<1, (ins GPRC64:$src, imm5:$im, depdpos:$p, shlen6:$len),
   let Inst{20-16} = im;
 }
 }
+// 64-bit extract (extrd,u / extrd,s) -- opcode 0x36.  pos is scattered directly
+// and clen=64-len; bit10 selects signed.  cond in [15:13].
+def EXTRD : PARISCInst<(outs),
+    (ins GPRC:$r, GPRC:$t, xdpos:$p, dclen:$len, extractcond64:$cc,
+     signcompleter:$sgn),
+    "extrd$sgn$cc\t$r, $p, $len, $t", []> {
+  bits<5> r; bits<5> t; bits<6> p; bits<6> len; bits<3> cc; bits<1> sgn;
+  let Inst{31-26} = 0b110110;   // 0x36
+  let Inst{25-21} = r;
+  let Inst{20-16} = t;
+  let Inst{15-13} = cc;
+  let Inst{12}    = len{5};
+  let Inst{11}    = p{5};
+  let Inst{10}    = sgn;
+  let Inst{9-6}   = p{4-1};
+  let Inst{5}     = p{0};
+  let Inst{4-0}   = len{4-0};
+}
 
+// 64-bit deposit (depd/depdi) -- opcode 0x3c/0x3d.  cpos=63-p and clen=64-len
+// are scattered across the word; bit10 is the merge (0 for ,z) bit.
+def DEPD  : PARISCInst<(outs GPRC:$t),
+    (ins GPRC:$r, dcpos:$p, dclen:$len, extractcond64:$cc, depnotz:$z),
+    "depd$z$cc\t$r, $p, $len, $t", []> {
+  bits<5> t; bits<5> r; bits<6> p; bits<6> len; bits<3> cc; bits<1> z;
+  let Inst{31-26} = 0b111100;   // 0x3c
+  let Inst{25-21} = t;
+  let Inst{20-16} = r;
+  let Inst{15-13} = cc;
+  let Inst{12}    = len{5};
+  let Inst{11}    = p{5};
+  let Inst{10}    = z;
+  let Inst{9-6}   = p{4-1};
+  let Inst{5}     = p{0};
+  let Inst{4-0}   = len{4-0};
+}
+def DEPDI : PARISCInst<(outs GPRC:$t),
+    (ins imm5:$im, dcpos:$p, dclen:$len, extractcond64:$cc, depnotz:$z),
+    "depdi$z$cc\t$im, $p, $len, $t", []> {
+  bits<5> t; bits<5> im; bits<6> p; bits<6> len; bits<3> cc; bits<1> z;
+  let Inst{31-26} = 0b111101;   // 0x3d
+  let Inst{25-21} = t;
+  let Inst{20-16} = im;
+  let Inst{15-13} = cc;
+  let Inst{12}    = len{5};
+  let Inst{11}    = p{5};
+  let Inst{10}    = z;
+  let Inst{9-6}   = p{4-1};
+  let Inst{5}     = p{0};
+  let Inst{4-0}   = len{4-0};
+}
+
+// The variable forms of extract and deposit, whose position is %sar: bit 11
+// clear where the fixed forms set it, and a zero position field.  The
+// doubleword forms set bit 9 and keep their length's top bit in bit 8.
+let SchedRW = [WriteShift] in
+class ExtractDepositSAR<bits<6> op, dag outs, dag ins, string asmstr>
+    : PARISCInst<outs, ins, asmstr, []> {
+  bits<3> cc;
+  let Inst{31-26} = op;
+  let Inst{15-13} = cc;
+  let Inst{11}    = 0;
+  let Uses = [SAR];
+}
+class ExtractSAR<bit dw>
+    : ExtractDepositSAR<0b110100, (outs GPRC:$t),
+                        !con((ins GPRC:$r),
+                             !if(dw, (ins dclen:$len), (ins deplen:$len)),
+                             !if(dw, (ins extractcond64:$cc),
+                                     (ins extractcond:$cc)),
+                             (ins signcompleter:$sgn)),
+                        !if(dw, "extrd", "extrw") #
+                            "$sgn$cc\t$r, %sar, $len, $t"> {
+  bits<5> r; bits<5> t; bits<6> len; bits<1> sgn;
+  let Inst{25-21} = r;
+  let Inst{20-16} = t;
+  let Inst{12}    = 1;
+  let Inst{10}    = sgn;
+  let Inst{9}     = dw;
+  let Inst{8}     = !if(dw, len{5}, 0);
+  let Inst{7-5}   = 0;
+  let Inst{4-0}   = len{4-0};
+}
+class DepositSAR<bit dw, bit imm>
+    : ExtractDepositSAR<0b110101, (outs GPRC:$t),
+                        !con(!if(imm, (ins imm5:$r), (ins GPRC:$r)),
+                             !if(dw, (ins dclen:$len), (ins deplen:$len)),
+                             !if(dw, (ins extractcond64:$cc),
+                                     (ins extractcond:$cc)),
+                             (ins depnotz:$z)),
+                        !if(dw, "depd", "depw") # !if(imm, "i", "") #
+                            "$z$cc\t$r, %sar, $len, $t"> {
+  bits<5> r; bits<5> t; bits<6> len; bits<1> z;
+  let Inst{25-21} = t;
+  let Inst{20-16} = r;
+  let Inst{12}    = imm;
+  let Inst{10}    = z;
+  let Inst{9}     = dw;
+  let Inst{8}     = !if(dw, len{5}, 0);
+  let Inst{7-5}   = 0;
+  let Inst{4-0}   = len{4-0};
+}
+def EXTRW_SAR : ExtractSAR<0>;
+def EXTRD_SAR : ExtractSAR<1>;
+def DEPW_SAR  : DepositSAR<0, 0>;
+def DEPWI_SAR : DepositSAR<0, 1>;
+def DEPD_SAR  : DepositSAR<1, 0>;
+def DEPDI_SAR : DepositSAR<1, 1>;
 
 // extru/extrs with a condition completer (assembler only): cc in bits[15:13].
 // Word extract with a condition completer (raw 3-bit field at [15:13]).
@@ -1522,6 +1681,28 @@ def MTSM  : PARISCInst<(outs), (ins GPRC:$rs), "mtsm\t$rs", []> {
 def ANDCM  : ALUrrNbare<"andcm",  0x00>;
 def ADDL   : ALUrrNbare<"add,l",  0x28>;
 def UADDCM : ALUrrNbare<"uaddcm", 0x26>;
+
+// dcor[,i] r, t -- decimal correct after a BCD add: opcode 0x02, r[25:21],
+// zero [20:16], unit condition [15:12], sub-op 0x2e (0x2f for the intermediate
+// form ,i) [11:6], d[5], t[4:0].  Assembler only.
+class DCORForm<bits<6> subop, string n>
+    : PARISCInst<(outs GPRC:$t), (ins GPRC:$r, condimm:$cond),
+                 n # "$cond\t$r, $t", []> {
+  bits<5> t;
+  bits<5> r;
+  bits<16> cond;
+  let Inst{31-26} = 0b000010;
+  let Inst{25-21} = r;
+  let Inst{20-16} = 0;
+  let Inst{15-12} = cond{15-12};
+  let Inst{11-6}  = subop;
+  let Inst{5}     = cond{4};
+  let Inst{4-0}   = t;
+}
+let SchedRW = [WriteALU] in {
+def DCOR   : DCORForm<0x2e, "dcor">;
+def DCOR_I : DCORForm<0x2f, "dcor,i">;
+}
 
 // hshl x, sa, t: x[20:16]; hshr[,s|,u] b, sa, t: b[25:21], bit 10 signed.
 // sa is four bits at [9:6].

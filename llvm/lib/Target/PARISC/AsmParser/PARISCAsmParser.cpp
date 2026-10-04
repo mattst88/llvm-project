@@ -45,6 +45,9 @@ class PARISCOperand : public MCParsedAsmOperand {
   };
   struct ImmOp {
     const MCExpr *Val;
+    // Set when the number was written as a control or space register
+    // (%sar, %cr11, %sr3), which is not an immediate.
+    enum { NotReg, CtlReg, SpaceReg } RegKind;
   };
   // Memory: off(base) -- displacement expression + base register.
   struct MemOp {
@@ -95,6 +98,17 @@ public:
   const MCExpr *getImm() const {
     assert(Kind == Immediate);
     return Imm.Val;
+  }
+  bool isCtlOrSpaceReg() const {
+    return Kind == Immediate && Imm.RegKind != ImmOp::NotReg;
+  }
+  // %sar, which the extract, deposit and shift-pair instructions name as the
+  // variable position.
+  bool isSAR() const {
+    auto *CE = Kind == Immediate && Imm.RegKind == ImmOp::CtlReg
+                   ? dyn_cast<MCConstantExpr>(Imm.Val)
+                   : nullptr;
+    return CE && CE->getValue() == 11;
   }
   MCRegister getMemBase() const {
     assert(Kind == Memory);
@@ -170,6 +184,15 @@ public:
                                                   SMLoc E) {
     auto Op = std::make_unique<PARISCOperand>(Immediate, S, E);
     Op->Imm.Val = V;
+    Op->Imm.RegKind = ImmOp::NotReg;
+    return Op;
+  }
+  static std::unique_ptr<PARISCOperand> createCtlOrSpaceReg(unsigned Num,
+                                                            bool IsCR,
+                                                            MCContext &Ctx,
+                                                            SMLoc S, SMLoc E) {
+    auto Op = createImm(MCConstantExpr::create(Num, Ctx), S, E);
+    Op->Imm.RegKind = IsCR ? ImmOp::CtlReg : ImmOp::SpaceReg;
     return Op;
   }
   static std::unique_ptr<PARISCOperand>
@@ -377,9 +400,22 @@ class PARISCAsmParser : public MCTargetAsmParser {
     return false;
   }
 
-  // If the lexer sits on a comma followed by an ALU compare-condition, consume
-  // both and set AluCond to (field<<13)|(f<<12).  Returns true if consumed.
-  bool consumeAluCond() {
+  // The names of the conditions an ALU mnemonic takes, from its base.
+  static PARISC::CondClass aluCondClass(StringRef Mnemonic) {
+    return StringSwitch<PARISC::CondClass>(Mnemonic.split(',').first)
+        .Cases({"add", "addc", "addl", "addi", "shladd", "sh1add", "sh2add",
+                "sh3add"},
+               PARISC::CondClass::Add)
+        .Cases({"and", "or", "xor", "andcm"}, PARISC::CondClass::Logical)
+        .Cases({"uaddcm", "dcor"}, PARISC::CondClass::Unit)
+        .Case("uxor", PARISC::CondClass::UnitNoCarry)
+        .Default(PARISC::CondClass::Compare);
+  }
+
+  // If the lexer sits on a comma followed by an ALU condition, consume both
+  // and set AluCond to (field<<13)|(f<<12).  The names are Class's.  Returns
+  // true on a name the class does not have.
+  bool consumeAluCond(PARISC::CondClass Class) {
     if (getLexer().isNot(AsmToken::Comma))
       return false;
     // PA2.0 writes ",*" to say the condition is evaluated over a doubleword,
@@ -395,78 +431,51 @@ class PARISCAsmParser : public MCTargetAsmParser {
       if (getLexer().is(AsmToken::Comma))
         ; // a further ",cond" still follows
       else if (getLexer().is(AsmToken::EndOfStatement))
-        return true;
+        return false;
       else
         AtCond = true;
     }
-    // Operator conditions (=, <, <=, <>, >=, >) are single tokens; the rest
-    // are identifiers.
-    AsmToken::TokenKind K =
-        AtCond ? getLexer().getKind() : getLexer().peekTok().getKind();
-    int Bits = -1;
+    // Operator conditions (=, <, <=, <>, >=, >) are single tokens, << and >>
+    // take a following = to make <<= and >>=, and the rest are identifiers.
+    // After ",*" the condition is the token in hand, not the one behind the
+    // comma.
+    const AsmToken &Tok = AtCond ? getLexer().getTok() : getLexer().peekTok();
+    AsmToken::TokenKind K = Tok.getKind();
+    std::string Name;
     switch (K) {
     case AsmToken::Equal:
-      Bits = (1 << 13);
-      break; // =
     case AsmToken::Less:
-      Bits = (2 << 13);
-      break; // <
     case AsmToken::LessEqual:
-      Bits = (3 << 13);
-      break; // <=
     case AsmToken::LessGreater:
-      Bits = (1 << 13) | (1 << 12);
-      break; // <>
     case AsmToken::GreaterEqual:
-      Bits = (2 << 13) | (1 << 12);
-      break; // >=
     case AsmToken::Greater:
-      Bits = (3 << 13) | (1 << 12);
-      break; // >
-    case AsmToken::Identifier: {
-      // After ",*" the condition is the token in hand, not the one behind the
-      // comma.
-      Bits = StringSwitch<int>(
-                 (AtCond ? getLexer().getTok() : getLexer().peekTok())
-                     .getString()
-                     .lower())
-                 .Case("never", 0)
-                 .Case("nuv", 4 << 13)
-                 .Case("znv", 5 << 13)
-                 .Case("sv", 6 << 13)
-                 .Case("od", 7 << 13)
-                 .Case("tr", 1 << 12)
-                 .Case("uv", (4 << 13) | (1 << 12))
-                 .Case("vnz", (5 << 13) | (1 << 12))
-                 .Case("nsv", (6 << 13) | (1 << 12))
-                 .Case("ev", (7 << 13) | (1 << 12))
-                 .Default(-1);
-      break;
-    }
     case AsmToken::LessLess:
-      Bits = (4 << 13);
-      break; // <<
     case AsmToken::GreaterGreater:
-      Bits = (5 << 13) | (1 << 12);
-      break; // >>
-    default:
+    case AsmToken::Identifier:
+      Name = Tok.getString().lower();
       break;
-    }
-    if (Bits < 0)
+    default:
       return false;
-    // `<<` / `>>` may be followed by `=` (`<<=` / `>>=`), which selects the
-    // adjacent condition field.
+    }
+    SMLoc Loc = Tok.getLoc();
     bool Shift = (K == AsmToken::LessLess || K == AsmToken::GreaterGreater);
     if (!AtCond)
       getParser().Lex(); // eat ','
     getParser().Lex();   // eat condition token
     if (Shift && getLexer().is(AsmToken::Equal)) {
-      getParser().Lex();                                        // eat '='
-      Bits = (K == AsmToken::LessLess) ? (5 << 13)              // <<=
-                                       : (4 << 13) | (1 << 12); // >>=
+      getParser().Lex(); // eat '='
+      Name += "=";
     }
+    int Bits = Name == "never" ? 0 : -1;
+    for (unsigned FS = 0; FS != 16; ++FS) {
+      const char *N = PARISC::getAluCondName(Class, FS);
+      if (N && *N && Name == N)
+        Bits = FS << 12;
+    }
+    if (Bits < 0)
+      return Error(Loc, "invalid condition '" + Name + "'");
     AluCond = Bits;
-    return true;
+    return false;
   }
 
 public:
@@ -523,6 +532,10 @@ private:
   // Helpers to read specific operand types from the parsed Operands vector.
   bool getRegOp(const OperandVector &Ops, unsigned Idx, MCRegister &Reg);
   bool getImmOrMemOff(const OperandVector &Ops, unsigned Idx, const MCExpr *&E);
+  // An immediate alone: GNU as refuses 8(%r3) where it wants a number.
+  bool getImmOp(const OperandVector &Ops, unsigned Idx, const MCExpr *&E);
+  bool getCtlOrSpaceRegOp(const OperandVector &Ops, unsigned Idx,
+                          const MCExpr *&E);
   bool getMemBase(const OperandVector &Ops, unsigned Idx, MCRegister &Reg);
 
   void addImmOp(MCInst &Inst, const MCExpr *E);
@@ -856,8 +869,8 @@ ParseStatus PARISCAsmParser::parseOperand(OperandVector &Operands) {
           getParser().Lex(); // eat '%'
           SMLoc E = getLexer().getTok().getEndLoc();
           getParser().Lex(); // eat 'srN'
-          const MCExpr *SRExpr = MCConstantExpr::create(SR, getContext());
-          Operands.push_back(PARISCOperand::createImm(SRExpr, S, E));
+          Operands.push_back(PARISCOperand::createCtlOrSpaceReg(
+              SR, /*IsCR=*/false, getContext(), S, E));
           return ParseStatus::Success;
         }
       }
@@ -868,8 +881,8 @@ ParseStatus PARISCAsmParser::parseOperand(OperandVector &Operands) {
           getParser().Lex(); // eat '%'
           SMLoc E = getLexer().getTok().getEndLoc();
           getParser().Lex(); // eat 'crN'
-          const MCExpr *CRExpr = MCConstantExpr::create(CR, getContext());
-          Operands.push_back(PARISCOperand::createImm(CRExpr, S, E));
+          Operands.push_back(PARISCOperand::createCtlOrSpaceReg(
+              CR, /*IsCR=*/true, getContext(), S, E));
           return ParseStatus::Success;
         }
       }
@@ -880,8 +893,8 @@ ParseStatus PARISCAsmParser::parseOperand(OperandVector &Operands) {
         getParser().Lex(); // eat '%'
         SMLoc E = getLexer().getTok().getEndLoc();
         getParser().Lex(); // eat name
-        Operands.push_back(PARISCOperand::createImm(
-            MCConstantExpr::create(Num, getContext()), S, E));
+        Operands.push_back(
+            PARISCOperand::createCtlOrSpaceReg(Num, IsCR, getContext(), S, E));
         return ParseStatus::Success;
       }
     }
@@ -979,8 +992,8 @@ ParseStatus PARISCAsmParser::parseOperand(OperandVector &Operands) {
     if (matchBareCtrlOrSpace(Name, Num, IsCR)) {
       SMLoc E = getLexer().getTok().getEndLoc();
       getParser().Lex();
-      Operands.push_back(PARISCOperand::createImm(
-          MCConstantExpr::create(Num, getContext()), S, E));
+      Operands.push_back(
+          PARISCOperand::createCtlOrSpaceReg(Num, IsCR, getContext(), S, E));
       return ParseStatus::Success;
     }
   }
@@ -1081,11 +1094,21 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
   // Extract completers: an optional signedness (extrw,u / extrw,s) followed by
   // an optional condition (extru,<).  The 3-bit condition code goes in
   // bits[15:13]: (none)=0, ==1, <=2, od=3, tr=4, <>=5, >==6, ev=7.
+  // zdepi is PA1.1's name for depwi,z.
+  if (MnemonicBuf == "zdepi") {
+    MnemonicBuf = "depi";
+    DepZero = true;
+  }
   if (MnemonicBuf == "extru" || MnemonicBuf == "extrs" ||
       MnemonicBuf == "extrw" || MnemonicBuf == "zdep" || MnemonicBuf == "dep" ||
       MnemonicBuf == "depi" || MnemonicBuf == "depw" ||
       MnemonicBuf == "depwi" || MnemonicBuf == "depd" ||
-      MnemonicBuf == "depdi" || MnemonicBuf == "extrd") {
+      MnemonicBuf == "depdi" || MnemonicBuf == "extrd" ||
+      MnemonicBuf == "vextru" || MnemonicBuf == "vextrs" ||
+      MnemonicBuf == "zvdep" || MnemonicBuf == "vdep" ||
+      MnemonicBuf == "zvdepi" || MnemonicBuf == "vdepi" ||
+      MnemonicBuf == "shrpw" || MnemonicBuf == "shrpd" ||
+      MnemonicBuf == "shd" || MnemonicBuf == "vshd") {
     // "extrd,u"/"extrd,s" -> unsigned/signed 64-bit extract.
     if (MnemonicBuf == "extrd" && getLexer().is(AsmToken::Comma) &&
         getLexer().peekTok().is(AsmToken::Identifier) &&
@@ -1171,19 +1194,115 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
     }
   }
 
+  // Trap completers: ,tsv traps on signed overflow and ,tc on the condition.
+  // They combine with add's ,c ,dc and ,l and sub's ,b and ,db, in either
+  // order, as GNU as takes them.  The PA 1.1 mnemonics for the same operations
+  // (addo, subto, sh1addl, ...) are rewritten to them.  The completers are
+  // put back in one order, and a condition may follow them.
+  {
+    StringRef Legacy = StringSwitch<StringRef>(MnemonicBuf)
+                           .Case("addo", "add,tsv")
+                           .Case("addco", "add,c,tsv")
+                           .Case("subo", "sub,tsv")
+                           .Case("subbo", "sub,b,tsv")
+                           .Case("subt", "sub,tc")
+                           .Case("subto", "sub,tc,tsv")
+                           .Case("uaddcmt", "uaddcm,tc")
+                           .Case("sh1addl", "sh1add,l")
+                           .Case("sh2addl", "sh2add,l")
+                           .Case("sh3addl", "sh3add,l")
+                           .Case("sh1addo", "sh1add,tsv")
+                           .Case("sh2addo", "sh2add,tsv")
+                           .Case("sh3addo", "sh3add,tsv")
+                           .Case("addio", "addi,tsv")
+                           .Case("addit", "addi,tc")
+                           .Case("addito", "addi,tc,tsv")
+                           .Case("subio", "subi,tsv")
+                           .Default("");
+    SmallVector<StringRef, 4> Comps;
+    if (!Legacy.empty()) {
+      Legacy.split(Comps, ',');
+      MnemonicBuf = Comps.front();
+      Comps.erase(Comps.begin());
+    }
+    StringRef Base = MnemonicBuf;
+    // The completers each operation takes besides tsv.
+    StringRef Allowed = StringSwitch<StringRef>(Base)
+                            .Case("add", "c dc l")
+                            .Case("sub", "b db tc")
+                            .Case("uaddcm", "tc")
+                            .Cases({"shladd", "sh1add", "sh2add", "sh3add"}, "l")
+                            .Case("addi", "tc")
+                            .Case("subi", "")
+                            .Default("-");
+    if (Allowed != "-") {
+      auto IsComp = [&](StringRef C) {
+        if (C == "tsv")
+          return Base != "uaddcm";
+        SmallVector<StringRef, 3> A;
+        Allowed.split(A, ' ', -1, false);
+        return is_contained(A, C);
+      };
+      while (getLexer().is(AsmToken::Comma) &&
+             getLexer().peekTok().is(AsmToken::Identifier) &&
+             IsComp(getLexer().peekTok().getString().lower())) {
+        getParser().Lex(); // eat ','
+        Comps.push_back(getContext().allocateString(
+            getLexer().getTok().getString().lower()));
+        getParser().Lex(); // eat the completer
+      }
+      if (!Comps.empty()) {
+        bool Tsv = is_contained(Comps, "tsv"), Tc = is_contained(Comps, "tc");
+        StringRef Carry;
+        for (StringRef C : Comps)
+          if (C == "c" || C == "dc" || C == "b" || C == "db" || C == "l") {
+            if (!Carry.empty() && Carry != C)
+              return Error(NameLoc, "conflicting completers");
+            Carry = C;
+          }
+        // ,l has no carry out and no trap; ,tc goes with neither a borrow nor
+        // an add's carry.
+        if ((Carry == "l" && Tsv) || (Tc && !Carry.empty()))
+          return Error(NameLoc, "conflicting completers");
+        // Put the add-class carry and ,l first, then ,tc, then ,tsv.
+        if (!Carry.empty())
+          MnemonicBuf += ("," + Carry).str();
+        if (Tc)
+          MnemonicBuf += ",tc";
+        if (Tsv)
+          MnemonicBuf += ",tsv";
+        // A condition follows the completers.
+        if (consumeAluCond(aluCondClass(MnemonicBuf)))
+          return true;
+      }
+    }
+  }
+
+  // dcor,i is the intermediate decimal correct.
+  if (MnemonicBuf == "dcor" && getLexer().is(AsmToken::Comma) &&
+      getLexer().peekTok().is(AsmToken::Identifier) &&
+      getLexer().peekTok().getString() == "i") {
+    getParser().Lex(); // eat ','
+    getParser().Lex(); // eat 'i'
+    MnemonicBuf += ",i";
+  }
+
   // ALU compare-condition completer: add,= / sub,<> / and,= / or,<> / xor,= ...
   // Capture the condition bits here so the dispatcher can emit an ALU_CC.
   if ((MnemonicBuf == "add" || MnemonicBuf == "addc" || MnemonicBuf == "sub" ||
        MnemonicBuf == "subb" || MnemonicBuf == "and" || MnemonicBuf == "or" ||
        MnemonicBuf == "xor" || MnemonicBuf == "andcm" ||
        MnemonicBuf == "addl" || MnemonicBuf == "uaddcm" ||
-       MnemonicBuf == "cmpclr" || MnemonicBuf == "comclr" ||
-       MnemonicBuf == "cmpiclr" || MnemonicBuf == "comiclr" ||
-       MnemonicBuf == "subi" || MnemonicBuf == "addi" ||
-       MnemonicBuf == "shladd" || MnemonicBuf == "sh1add" ||
-       MnemonicBuf == "sh2add" || MnemonicBuf == "sh3add") &&
-      getLexer().is(AsmToken::Comma))
-    consumeAluCond();
+       MnemonicBuf == "uxor" || MnemonicBuf == "ds" || MnemonicBuf == "dcor" ||
+       MnemonicBuf == "dcor,i" || MnemonicBuf == "cmpclr" ||
+       MnemonicBuf == "comclr" || MnemonicBuf == "cmpiclr" ||
+       MnemonicBuf == "comiclr" || MnemonicBuf == "subi" ||
+       MnemonicBuf == "addi" || MnemonicBuf == "shladd" ||
+       MnemonicBuf == "sh1add" || MnemonicBuf == "sh2add" ||
+       MnemonicBuf == "sh3add") &&
+      getLexer().is(AsmToken::Comma) &&
+      consumeAluCond(aluCondClass(MnemonicBuf)))
+    return true;
 
   // move-and-branch: movb,cond / movib,cond [,n].  The 3-bit condition field
   // is never=0, ==1, <2, <=3, tr=4, <>5, >=6, >7.
@@ -1405,24 +1524,7 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       getParser().Lex(); // eat 'r'
       MnemonicBuf = "rfi,r";
     }
-    // "add,l": logical add (no trap-on-overflow).
-    else if (MnemonicBuf == "add" && NextKind == AsmToken::Identifier &&
-             NextStr == "l") {
-      getParser().Lex(); // eat ','
-      getParser().Lex(); // eat 'l'
-      MnemonicBuf = "add,l";
-    }
-    // "mfctl,w": word-mode read of a control register (PA2.0).
-    else if ((MnemonicBuf == "add" || MnemonicBuf == "sub") &&
-             NextKind == AsmToken::Identifier &&
-             (NextStr == "c" || NextStr == "dc" || NextStr == "b" ||
-              NextStr == "db")) {
-      getParser().Lex(); // eat ','
-      StringRef Mod = getLexer().getTok().getString();
-      getParser().Lex(); // eat the completer
-      MnemonicBuf += ",";
-      MnemonicBuf += Mod;
-    } else if (MnemonicBuf == "bve" && NextKind == AsmToken::Identifier &&
+    else if (MnemonicBuf == "bve" && NextKind == AsmToken::Identifier &&
                (NextStr == "n" || NextStr == "l")) {
       getParser().Lex(); // eat ','
       StringRef Mod = getLexer().getTok().getString();
@@ -1559,8 +1661,9 @@ bool PARISCAsmParser::getRegOp(const OperandVector &Ops, unsigned Idx,
     Reg = Op.getReg();
     return true;
   }
-  // GNU as accepts a bare `0` as %r0 in a register position (e.g. addc 0,x,y).
-  if (Op.isImm())
+  // GNU as accepts a plain number as a general register (e.g. addc 0,x,y,
+  // ldo 8(30),30).
+  if (Op.isImm() && !Op.isCtlOrSpaceReg())
     if (auto *CE = dyn_cast<MCConstantExpr>(Op.getImm());
         CE && CE->getValue() >= 0 && CE->getValue() <= 31) {
       Reg = gprByNum(CE->getValue());
@@ -1574,7 +1677,8 @@ bool PARISCAsmParser::getImmOrMemOff(const OperandVector &Ops, unsigned Idx,
   if (Idx >= Ops.size())
     return false;
   auto &Op = static_cast<PARISCOperand &>(*Ops[Idx]);
-  if (Op.isImm()) {
+  // A control or space register is not a number, whatever its encoding.
+  if (Op.isImm() && !Op.isCtlOrSpaceReg()) {
     E = Op.getImm();
     return true;
   }
@@ -1587,6 +1691,30 @@ bool PARISCAsmParser::getImmOrMemOff(const OperandVector &Ops, unsigned Idx,
     return true;
   }
   return false;
+}
+
+bool PARISCAsmParser::getImmOp(const OperandVector &Ops, unsigned Idx,
+                               const MCExpr *&E) {
+  if (Idx >= Ops.size())
+    return false;
+  auto &Op = static_cast<PARISCOperand &>(*Ops[Idx]);
+  if (!Op.isImm() || Op.isCtlOrSpaceReg())
+    return false;
+  E = Op.getImm();
+  return true;
+}
+
+// The register operand of mtctl, mfctl, mtsp and mfsp: a named or numbered
+// control or space register, or GNU as's plain number.
+bool PARISCAsmParser::getCtlOrSpaceRegOp(const OperandVector &Ops, unsigned Idx,
+                                         const MCExpr *&E) {
+  if (Idx >= Ops.size())
+    return false;
+  auto &Op = static_cast<PARISCOperand &>(*Ops[Idx]);
+  if (!Op.isImm())
+    return false;
+  E = Op.getImm();
+  return true;
 }
 
 bool PARISCAsmParser::getMemBase(const OperandVector &Ops, unsigned Idx,
@@ -1652,23 +1780,40 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
 
   MCInst Inst;
 
-  // The carry and borrow completers name the addc and subb sub-opcodes; the
-  // spellings beginning with d are those over a doubleword.
-  if (Mnemonic == "add,c" || Mnemonic == "add,dc" || Mnemonic == "sub,b" ||
-      Mnemonic == "sub,db") {
+  // The carry, borrow and trap completers each name a sub-opcode of their own;
+  // the carry and borrow spellings beginning with d are those over a
+  // doubleword.  parseInstruction has put the completers in one order.
+  if ((Mnemonic.starts_with("add,") && Mnemonic != "add,l") ||
+      Mnemonic.starts_with("sub,") || Mnemonic.starts_with("uaddcm,") ||
+      (Mnemonic == "add,l" && (AluCond >= 0 || AluWide))) {
     NEED(3);
     MCRegister R1, R2, RD;
     if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 2, R2) ||
         !getRegOp(Operands, 3, RD))
       return err("expected register operands");
-    bool IsAdd = Mnemonic.starts_with("add");
-    bool IsWide = Mnemonic == "add,dc" || Mnemonic == "sub,db";
+    unsigned Subop = StringSwitch<unsigned>(Mnemonic)
+                         .Case("add,l", 0x28)
+                         .Cases({"add,c", "add,dc"}, 0x1c)
+                         .Cases({"add,c,tsv", "add,dc,tsv"}, 0x3c)
+                         .Case("add,tsv", 0x38)
+                         .Cases({"sub,b", "sub,db"}, 0x14)
+                         .Cases({"sub,b,tsv", "sub,db,tsv"}, 0x34)
+                         .Case("sub,tc", 0x13)
+                         .Case("sub,tc,tsv", 0x33)
+                         .Case("sub,tsv", 0x30)
+                         .Case("uaddcm,tc", 0x27)
+                         .Default(0);
+    if (!Subop)
+      return err("unknown completer");
+    bool IsWide = AluWide || Mnemonic.starts_with("add,dc") ||
+                  Mnemonic.starts_with("sub,db");
     Inst.setOpcode(PARISC::ALU_CC);
     Inst.addOperand(MCOperand::createReg(RD));
     Inst.addOperand(MCOperand::createReg(R2));
     Inst.addOperand(MCOperand::createReg(R1));
-    Inst.addOperand(MCOperand::createImm(IsAdd ? 0x1c : 0x14));
-    Inst.addOperand(MCOperand::createImm(IsWide ? (1u << 4) : 0u));
+    Inst.addOperand(MCOperand::createImm(Subop));
+    Inst.addOperand(MCOperand::createImm((AluCond >= 0 ? AluCond : 0) |
+                                         (IsWide ? (1u << 4) : 0u)));
     return emit(Inst);
   }
 
@@ -1677,16 +1822,21 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       Mnemonic == "subb" || Mnemonic == "and" || Mnemonic == "or" ||
       Mnemonic == "xor" || Mnemonic == "andcm" || Mnemonic == "addl" ||
       Mnemonic == "add,l" || Mnemonic == "uaddcm" || Mnemonic == "cmpclr" ||
-      Mnemonic == "comclr") {
+      Mnemonic == "comclr" || Mnemonic == "uxor" || Mnemonic == "ds") {
     NEED(3);
     MCRegister R1, R2, RD;
     if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 2, R2) ||
         !getRegOp(Operands, 3, RD))
       return err("expected register operands");
-    // cmpclr/comclr always use the conditional form; other ops only when a
-    // compare-condition completer is present.
+    // cmpclr/comclr, uxor and ds always use the conditional form, uxor and ds
+    // having no record of their own; other ops only when a compare-condition
+    // completer is present.
     bool IsClr = Mnemonic == "cmpclr" || Mnemonic == "comclr";
-    if (AluCond >= 0 || AluWide || IsClr) {
+    bool NoRecord = Mnemonic == "uxor" || Mnemonic == "ds";
+    // ds steps a word, and GNU as refuses ds,*.
+    if (Mnemonic == "ds" && AluWide)
+      return err("ds has no doubleword condition");
+    if (AluCond >= 0 || AluWide || IsClr || NoRecord) {
       // Sub-opcode in bits[11:6].  GNU as places the first source in the
       // r-field [20:16] and the second in the b-field [25:21] for all of these.
       unsigned Subop = StringSwitch<unsigned>(Mnemonic)
@@ -1695,7 +1845,9 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                            .Case("and", 0x08)
                            .Case("or", 0x09)
                            .Case("xor", 0x0a)
+                           .Case("uxor", 0x0e)
                            .Case("sub", 0x10)
+                           .Case("ds", 0x11)
                            .Case("subb", 0x14)
                            .Case("andcm", 0x00)
                            .Case("addl", 0x28)
@@ -1831,7 +1983,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(3);
     const MCExpr *IMM;
     MCRegister R, T;
-    if (!getImmOrMemOff(Operands, 1, IMM) || !getRegOp(Operands, 2, R) ||
+    if (!getImmOp(Operands, 1, IMM) || !getRegOp(Operands, 2, R) ||
         !getRegOp(Operands, 3, T))
       return err("expected: cmpiclr im, r, t");
     Inst.setOpcode(PARISC::CMPICLR);
@@ -1849,7 +2001,52 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
-    Inst.addOperand(MCOperand::createImm(AluCond >= 0 ? AluCond : 0));
+  // ---- dcor[,i] r, t ------------------------------------------------------
+  if (Mnemonic == "dcor" || Mnemonic == "dcor,i") {
+    NEED(2);
+    MCRegister R, T;
+    if (!getRegOp(Operands, 1, R) || !getRegOp(Operands, 2, T))
+      return err("expected: dcor r, t");
+    Inst.setOpcode(Mnemonic == "dcor" ? PARISC::DCOR : PARISC::DCOR_I);
+    Inst.addOperand(MCOperand::createReg(T));
+    Inst.addOperand(MCOperand::createReg(R));
+    Inst.addOperand(MCOperand::createImm((AluCond >= 0 ? AluCond : 0) |
+                                         (AluWide ? (1u << 4) : 0u)));
+    return emit(Inst);
+  }
+
+  // ---- shladd/sh1add/sh2add/sh3add r1, [sa,] r2, t ------------------------
+  if (Mnemonic.starts_with("shladd") || Mnemonic.starts_with("sh1add") ||
+      Mnemonic.starts_with("sh2add") || Mnemonic.starts_with("sh3add")) {
+    auto [Base, Comp] = Mnemonic.split(',');
+    bool Explicit = Base == "shladd";
+    NEED(Explicit ? 4 : 3);
+    unsigned Sa = Explicit ? 0 : (Base[2] - '0');
+    MCRegister R1, R2, T;
+    unsigned R2Idx = Explicit ? 3 : 2, TIdx = Explicit ? 4 : 3;
+    if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, R2Idx, R2) ||
+        !getRegOp(Operands, TIdx, T))
+      return err("expected: shladd r1, sa, r2, t");
+    if (Explicit) {
+      const MCExpr *SA;
+      if (!getImmOp(Operands, 2, SA))
+        return err("expected: shladd r1, sa, r2, t");
+      auto *CE = dyn_cast<MCConstantExpr>(SA);
+      if (!CE || CE->getValue() < 1 || CE->getValue() > 3)
+        return err("shladd shift amount must be 1..3");
+      Sa = (unsigned)CE->getValue();
+    }
+    Inst.setOpcode(Comp == "l"     ? PARISC::SHLADD_L
+                   : Comp == "tsv" ? PARISC::SHLADD_TSV
+                                   : PARISC::SHLADD);
+    Inst.addOperand(MCOperand::createReg(T));
+    Inst.addOperand(MCOperand::createReg(R1));
+    Inst.addOperand(MCOperand::createImm(Sa));
+    Inst.addOperand(MCOperand::createReg(R2));
+    Inst.addOperand(MCOperand::createImm((AluCond >= 0 ? AluCond : 0) |
+                                         (AluWide ? (1u << 4) : 0u)));
+    return emit(Inst);
+  }
 
   // ---- lci x(b), t (load coherence index) ---------------------------------
   if (Mnemonic == "lci" || Mnemonic == "lpa") {
@@ -1882,6 +2079,44 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   }
 
 
+  // ---- shrpw r1, r2, %sar, t (variable shift) -----------------------------
+  if (Mnemonic == "vshd") {
+    NEED(3);
+    MCRegister R1, R2, T;
+    if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 2, R2) ||
+        !getRegOp(Operands, 3, T))
+      return err("expected: vshd r1, r2, t");
+    Inst.setOpcode(PARISC::SHRPW_SAR);
+    Inst.addOperand(MCOperand::createReg(T));
+    Inst.addOperand(MCOperand::createReg(R1));
+    Inst.addOperand(MCOperand::createReg(R2));
+    Inst.addOperand(MCOperand::createImm(ExtractCond));
+    return emit(Inst);
+  }
+  // shd r1, r2, sa, t is the PA 1.1 name of shrpw with a constant shift.
+  if (Mnemonic == "shrpw" || Mnemonic == "shrpd" || Mnemonic == "shd") {
+    NEED(4);
+    bool DW = Mnemonic == "shrpd";
+    auto &SOp = static_cast<PARISCOperand &>(*Operands[3]);
+    MCRegister R1, R2, T;
+    const MCExpr *SA = nullptr;
+    bool SAR = Mnemonic != "shd" && SOp.isSAR();
+    if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 2, R2) ||
+        !(SAR || getImmOp(Operands, 3, SA)) || !getRegOp(Operands, 4, T))
+      return err(Mnemonic == "shd" ? "expected: shd r1, r2, sa, t"
+                                   : "expected: shrpw r1, r2, sa, t");
+    if (SAR)
+      Inst.setOpcode(DW ? PARISC::SHRPD_SAR : PARISC::SHRPW_SAR);
+    else
+      Inst.setOpcode(DW ? PARISC::SHRPD_I : PARISC::SHRPW_I);
+    Inst.addOperand(MCOperand::createReg(T));
+    Inst.addOperand(MCOperand::createReg(R1));
+    Inst.addOperand(MCOperand::createReg(R2));
+    if (!SAR)
+      addImmOp(Inst, SA);
+    Inst.addOperand(MCOperand::createImm(ExtractCond));
+    return emit(Inst);
+  }
 
   // ---- probe access: prober/proberi/probew/probewi (sr,b),priv,t ----------
   if (Mnemonic == "prober" || Mnemonic == "proberi" || Mnemonic == "probew" ||
@@ -1913,7 +2148,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     Inst.addOperand(MCOperand::createReg(BASE));
     if (Imm) {
       const MCExpr *P;
-      if (!getImmOrMemOff(Operands, 2, P))
+      if (!getImmOp(Operands, 2, P))
         return err("expected: probe priv immediate");
       addImmOp(Inst, P);
       Inst.addOperand(MCOperand::createImm((1u << 13) | Write));
@@ -2037,7 +2272,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   if (Mnemonic == "break") {
     NEED(2);
     const MCExpr *I5, *I13;
-    if (!getImmOrMemOff(Operands, 1, I5) || !getImmOrMemOff(Operands, 2, I13))
+    if (!getImmOp(Operands, 1, I5) || !getImmOp(Operands, 2, I13))
       return err("expected: break im5, im13");
     auto *C5 = dyn_cast<MCConstantExpr>(I5);
     auto *C13 = dyn_cast<MCConstantExpr>(I13);
@@ -2052,7 +2287,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(2);
     const MCExpr *I;
     MCRegister RD;
-    if (!getImmOrMemOff(Operands, 1, I) || !getRegOp(Operands, 2, RD))
+    if (!getImmOp(Operands, 1, I) || !getRegOp(Operands, 2, RD))
       return err("expected: rsm/ssm imm, rd");
     auto *CE = dyn_cast<MCConstantExpr>(I);
     if (!CE)
@@ -2140,7 +2375,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(2);
     const MCExpr *IMM;
     MCRegister RD;
-    if (!getImmOrMemOff(Operands, 1, IMM) || !getRegOp(Operands, 2, RD))
+    if (!getImmOp(Operands, 1, IMM) || !getRegOp(Operands, 2, RD))
       return err("expected: ldil imm, rd");
     Inst.setOpcode(PARISC::LDIL);
     Inst.addOperand(MCOperand::createReg(RD));
@@ -2149,22 +2384,29 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   }
 
   // ---- addi imm, rs, rd ----------------------------------------------------
-  if (Mnemonic == "addi") {
+  if (Mnemonic == "addi" || Mnemonic.starts_with("addi,")) {
     NEED(3);
     const MCExpr *IMM;
     MCRegister RS, RD;
-    if (!getImmOrMemOff(Operands, 1, IMM) || !getRegOp(Operands, 2, RS) ||
+    if (!getImmOp(Operands, 1, IMM) || !getRegOp(Operands, 2, RS) ||
         !getRegOp(Operands, 3, RD))
       return err("expected: addi imm, rs, rd");
+    // addi and subi have no doubleword conditions: bit 11 is ,tsv.
+    if (AluWide)
+      return err("addi has no doubleword conditions");
     auto *CE = dyn_cast<MCConstantExpr>(IMM);
     if (!CE)
       return err("addi immediate must be a constant");
-    if (AluCond >= 0) {
-      Inst.setOpcode(PARISC::ADDI_CC);
+    if (AluCond >= 0 || Mnemonic != "addi") {
+      Inst.setOpcode(StringSwitch<unsigned>(Mnemonic)
+                         .Case("addi,tsv", PARISC::ADDI_TSV_CC)
+                         .Case("addi,tc", PARISC::ADDI_TC_CC)
+                         .Case("addi,tc,tsv", PARISC::ADDI_TC_TSV_CC)
+                         .Default(PARISC::ADDI_CC));
       Inst.addOperand(MCOperand::createReg(RD));
       Inst.addOperand(MCOperand::createImm(CE->getValue()));
       Inst.addOperand(MCOperand::createReg(RS));
-      Inst.addOperand(MCOperand::createImm(AluCond));
+      Inst.addOperand(MCOperand::createImm(AluCond >= 0 ? AluCond : 0));
       return emit(Inst);
     }
     Inst.setOpcode(PARISC::ADDI);
@@ -2179,7 +2421,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(2);
     MCRegister RS;
     const MCExpr *SR;
-    if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, SR))
+    if (!getRegOp(Operands, 1, RS) || !getCtlOrSpaceRegOp(Operands, 2, SR))
       return err("expected: mtsp rs, %srN");
     auto *CE = dyn_cast<MCConstantExpr>(SR);
     if (!CE)
@@ -2195,7 +2437,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(2);
     const MCExpr *SR;
     MCRegister RD;
-    if (!getImmOrMemOff(Operands, 1, SR) || !getRegOp(Operands, 2, RD))
+    if (!getCtlOrSpaceRegOp(Operands, 1, SR) || !getRegOp(Operands, 2, RD))
       return err("expected: mfsp %srN, rd");
     auto *CE = dyn_cast<MCConstantExpr>(SR);
     if (!CE)
@@ -2213,7 +2455,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(2);
     MCRegister RS;
     const MCExpr *CT;
-    if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, CT))
+    if (!getRegOp(Operands, 1, RS) || !getCtlOrSpaceRegOp(Operands, 2, CT))
       return err("expected: mtctl rs, %crN");
     auto *CE = dyn_cast<MCConstantExpr>(CT);
     if (!CE)
@@ -2229,7 +2471,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(2);
     const MCExpr *CT;
     MCRegister RD;
-    if (!getImmOrMemOff(Operands, 1, CT) || !getRegOp(Operands, 2, RD))
+    if (!getCtlOrSpaceRegOp(Operands, 1, CT) || !getRegOp(Operands, 2, RD))
       return err("expected: mfctl %crN, rd");
     auto *CE = dyn_cast<MCConstantExpr>(CT);
     if (!CE)
@@ -2245,7 +2487,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(2);
     const MCExpr *IMM;
     MCRegister RB;
-    if (!getImmOrMemOff(Operands, 1, IMM) || !getRegOp(Operands, 2, RB))
+    if (!getImmOp(Operands, 1, IMM) || !getRegOp(Operands, 2, RB))
       return err("expected: addil imm, base");
     Inst.setOpcode(PARISC::ADDIL);
     addImmOp(Inst, IMM);
@@ -2411,21 +2653,24 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   }
 
   // ---- subi imm, rs, rd  --------------------------------------------------
-  if (Mnemonic == "subi") {
+  if (Mnemonic == "subi" || Mnemonic == "subi,tsv") {
     NEED(3);
     const MCExpr *IMM;
     MCRegister RS, RD;
-    if (!getImmOrMemOff(Operands, 1, IMM) || !getRegOp(Operands, 2, RS) ||
+    if (!getImmOp(Operands, 1, IMM) || !getRegOp(Operands, 2, RS) ||
         !getRegOp(Operands, 3, RD))
       return err("expected: subi imm, rs, rd");
+    if (AluWide)
+      return err("subi has no doubleword conditions");
     // With a compare-condition completer use the conditional form (11-bit
     // immediate); the plain form keeps the existing SUBI encoding.
-    if (AluCond >= 0) {
-      Inst.setOpcode(PARISC::SUBI_CC);
+    if (AluCond >= 0 || Mnemonic == "subi,tsv") {
+      Inst.setOpcode(Mnemonic == "subi,tsv" ? PARISC::SUBI_TSV_CC
+                                            : PARISC::SUBI_CC);
       Inst.addOperand(MCOperand::createReg(RD));
       addImmOp(Inst, IMM);
       Inst.addOperand(MCOperand::createReg(RS));
-      Inst.addOperand(MCOperand::createImm(AluCond));
+      Inst.addOperand(MCOperand::createImm(AluCond >= 0 ? AluCond : 0));
       return emit(Inst);
     }
     Inst.setOpcode(PARISC::SUBI);
@@ -2446,13 +2691,68 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
+  // ---- the variable forms of extract and deposit, whose position is %sar ---
+  // extrw,u r,%sar,len,t   depw,z r,%sar,len,t   depdi 5,%sar,len,t, and the
+  // PA 1.1 names that leave %sar out: vextru r,len,t, zvdep r,len,t, ...
+  {
+    unsigned Opc = 0;
+    bool Short = false;
+    if (Mnemonic == "vextru" || Mnemonic == "vextrs" || Mnemonic == "zvdep" ||
+        Mnemonic == "vdep" || Mnemonic == "zvdepi" || Mnemonic == "vdepi") {
+      Short = true;
+      Opc = Mnemonic.starts_with("vextr") ? PARISC::EXTRW_SAR
+            : Mnemonic.ends_with("i")     ? PARISC::DEPWI_SAR
+                                          : PARISC::DEPW_SAR;
+    } else if (Operands.size() == 5 &&
+               static_cast<PARISCOperand &>(*Operands[2]).isSAR()) {
+      Opc = StringSwitch<unsigned>(Mnemonic)
+                .Cases({"extru", "extrs"}, PARISC::EXTRW_SAR)
+                .Cases({"extrd", "extrds"}, PARISC::EXTRD_SAR)
+                .Cases({"depw", "dep"}, PARISC::DEPW_SAR)
+                .Cases({"depwi", "depi"}, PARISC::DEPWI_SAR)
+                .Case("depd", PARISC::DEPD_SAR)
+                .Case("depdi", PARISC::DEPDI_SAR)
+                .Default(0);
+    }
+    if (Opc) {
+      bool Extract = Opc == PARISC::EXTRW_SAR || Opc == PARISC::EXTRD_SAR;
+      bool Imm = Opc == PARISC::DEPWI_SAR || Opc == PARISC::DEPDI_SAR;
+      unsigned LenIdx = Short ? 2 : 3;
+      MCRegister R, T;
+      const MCExpr *SRC = nullptr, *LEN;
+      if (Operands.size() != LenIdx + 2 ||
+          !(Imm ? getImmOp(Operands, 1, SRC) : getRegOp(Operands, 1, R)) ||
+          !getImmOp(Operands, LenIdx, LEN) ||
+          !getRegOp(Operands, LenIdx + 1, T))
+        return err(("expected: " + Mnemonic +
+                    (Short ? " r, len, t" : " r, %sar, len, t"))
+                       .str());
+      Inst.setOpcode(Opc);
+      Inst.addOperand(MCOperand::createReg(T));
+      if (Imm)
+        addImmOp(Inst, SRC);
+      else
+        Inst.addOperand(MCOperand::createReg(R));
+      addImmOp(Inst, LEN);
+      Inst.addOperand(MCOperand::createImm(ExtractCond));
+      if (Extract)
+        Inst.addOperand(MCOperand::createImm(Mnemonic == "extrs" ||
+                                             Mnemonic == "extrds" ||
+                                             Mnemonic == "vextrs"));
+      else
+        Inst.addOperand(MCOperand::createImm(
+            DepZero || Mnemonic.starts_with("zv") ? 1 : 0));
+      return emit(Inst);
+    }
+  }
+
   // ---- zdep rs, p, len, rd  -----------------------------------------------
   if (Mnemonic == "zdep") {
     NEED(4);
     MCRegister RS, RD;
     const MCExpr *P, *LEN;
-    if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, P) ||
-        !getImmOrMemOff(Operands, 3, LEN) || !getRegOp(Operands, 4, RD))
+    if (!getRegOp(Operands, 1, RS) || !getImmOp(Operands, 2, P) ||
+        !getImmOp(Operands, 3, LEN) || !getRegOp(Operands, 4, RD))
       return err("expected: zdep rs, p, len, rd");
     Inst.setOpcode(ExtractCond ? PARISC::ZDEP_CC : PARISC::ZDEP);
     Inst.addOperand(MCOperand::createReg(RD));
@@ -2464,7 +2764,52 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
+  // ---- extrd,u/,s r, pos, len, t (64-bit extract) -------------------------
+  if (Mnemonic == "extrd" || Mnemonic == "extrds") {
+    NEED(4);
+    MCRegister R, T;
+    const MCExpr *P, *LEN;
+    if (!getRegOp(Operands, 1, R) || !getImmOp(Operands, 2, P) ||
+        !getImmOp(Operands, 3, LEN) || !getRegOp(Operands, 4, T))
+      return err("expected: extrd r, pos, len, t");
+    Inst.setOpcode(PARISC::EXTRD);
+    Inst.addOperand(MCOperand::createReg(R));
+    Inst.addOperand(MCOperand::createReg(T));
+    addImmOp(Inst, P);
+    addImmOp(Inst, LEN);
+    Inst.addOperand(MCOperand::createImm(ExtractCond));
+    Inst.addOperand(MCOperand::createImm(Mnemonic == "extrds" ? 1 : 0));
+    return emit(Inst);
+  }
 
+  // ---- depd r,p,len,t   depdi im,p,len,t (64-bit deposit) -----------------
+  if (Mnemonic == "depd" || Mnemonic == "depdi") {
+    bool Imm = Mnemonic == "depdi";
+    NEED(4);
+    MCRegister R, T;
+    const MCExpr *SRC, *P, *LEN;
+    if (!getImmOp(Operands, 2, P) || !getImmOp(Operands, 3, LEN) ||
+        !getRegOp(Operands, 4, T))
+      return err("expected: depd r,p,len,t");
+    if (Imm) {
+      if (!getImmOp(Operands, 1, SRC))
+        return err("expected: depdi im,p,len,t");
+      Inst.setOpcode(PARISC::DEPDI);
+      Inst.addOperand(MCOperand::createReg(T));
+      addImmOp(Inst, SRC);
+    } else {
+      if (!getRegOp(Operands, 1, R))
+        return err("expected: depd r,p,len,t");
+      Inst.setOpcode(PARISC::DEPD);
+      Inst.addOperand(MCOperand::createReg(T));
+      Inst.addOperand(MCOperand::createReg(R));
+    }
+    addImmOp(Inst, P);
+    addImmOp(Inst, LEN);
+    Inst.addOperand(MCOperand::createImm(ExtractCond));
+    Inst.addOperand(MCOperand::createImm(DepZero ? 1 : 0));
+    return emit(Inst);
+  }
 
   // ---- dep/depw r,p,len,t   depi/depwi im,p,len,t  ------------------------
   if (Mnemonic == "dep" || Mnemonic == "depw" || Mnemonic == "depi" ||
@@ -2473,11 +2818,11 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     NEED(4);
     MCRegister R, T;
     const MCExpr *SRC, *P, *LEN;
-    if (!getImmOrMemOff(Operands, 2, P) || !getImmOrMemOff(Operands, 3, LEN) ||
+    if (!getImmOp(Operands, 2, P) || !getImmOp(Operands, 3, LEN) ||
         !getRegOp(Operands, 4, T))
       return err("expected: dep r,p,len,t");
     if (Imm) {
-      if (!getImmOrMemOff(Operands, 1, SRC))
+      if (!getImmOp(Operands, 1, SRC))
         return err("expected: depi im,p,len,t");
       Inst.setOpcode(PARISC::DEPWI);
       Inst.addOperand(MCOperand::createReg(T));
@@ -2496,38 +2841,13 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
-  // ---- zvdep rs, 32, rd  --------------------------------------------------
-  if (Mnemonic == "zvdep") {
-    // AsmString: "zvdep $rs, 32, $rd" -- the '32' is a literal but still parsed
-    NEED(3);
-    MCRegister RS, RD;
-    if (!getRegOp(Operands, 1, RS) || !getRegOp(Operands, 3, RD))
-      return err("expected: zvdep rs, 32, rd");
-    Inst.setOpcode(PARISC::ZVDEP);
-    Inst.addOperand(MCOperand::createReg(RD));
-    Inst.addOperand(MCOperand::createReg(RS));
-    return emit(Inst);
-  }
-  if (Mnemonic == "zvdepi") {
-    // "zvdepi im, 32, rd" -- the '32' is a literal length.
-    NEED(3);
-    const MCExpr *IMM;
-    MCRegister RD;
-    if (!getImmOrMemOff(Operands, 1, IMM) || !getRegOp(Operands, 3, RD))
-      return err("expected: zvdepi im, 32, rd");
-    Inst.setOpcode(PARISC::ZVDEPI);
-    Inst.addOperand(MCOperand::createReg(RD));
-    addImmOp(Inst, IMM);
-    return emit(Inst);
-  }
-
   // ---- extru/extrs rs, p, len, rd  ----------------------------------------
   if (Mnemonic == "extru" || Mnemonic == "extrs") {
     NEED(4);
     MCRegister RS, RD;
     const MCExpr *P, *LEN;
-    if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, P) ||
-        !getImmOrMemOff(Operands, 3, LEN) || !getRegOp(Operands, 4, RD))
+    if (!getRegOp(Operands, 1, RS) || !getImmOp(Operands, 2, P) ||
+        !getImmOp(Operands, 3, LEN) || !getRegOp(Operands, 4, RD))
       return err("expected: extru/extrs rs, p, len, rd");
     bool Signed = (Mnemonic == "extrs");
     if (ExtractCond) {
@@ -2544,32 +2864,6 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       addImmOp(Inst, P);
       addImmOp(Inst, LEN);
     }
-    return emit(Inst);
-  }
-
-  // ---- vshd %r0, rs, rd  --------------------------------------------------
-  if (Mnemonic == "vshd") {
-    // AsmString: "vshd %r0, $rs, $rd" -- %r0 is a literal, parsed as a register
-    NEED(3);
-    MCRegister RS, RD;
-    // Operands[1] = %r0 (literal), Operands[2] = rs, Operands[3] = rd
-    if (!getRegOp(Operands, 2, RS) || !getRegOp(Operands, 3, RD))
-      return err("expected: vshd %r0, rs, rd");
-    Inst.setOpcode(PARISC::VSHD);
-    Inst.addOperand(MCOperand::createReg(RD));
-    Inst.addOperand(MCOperand::createReg(RS));
-    return emit(Inst);
-  }
-
-  // ---- vextrs rs, 32, rd  -------------------------------------------------
-  if (Mnemonic == "vextrs") {
-    NEED(3);
-    MCRegister RS, RD;
-    if (!getRegOp(Operands, 1, RS) || !getRegOp(Operands, 3, RD))
-      return err("expected: vextrs rs, 32, rd");
-    Inst.setOpcode(PARISC::VEXTRS);
-    Inst.addOperand(MCOperand::createReg(RD));
-    Inst.addOperand(MCOperand::createReg(RS));
     return emit(Inst);
   }
 
