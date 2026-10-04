@@ -122,11 +122,14 @@ static void getRegistersForValue(MachineFunction &MF,
   if (OpInfo.isMatchingInputConstraint())
     return;
 
-  // Initialize NumRegs.
+  // Initialize NumRegs.  Pass the register class's type, as SelectionDAG does,
+  // so that a target holding a wide value in one register pair (an Untyped
+  // class) can count it as one register.
   unsigned NumRegs = 1;
   if (OpInfo.ConstraintVT != MVT::Other)
     NumRegs =
-        TLI.getNumRegisters(MF.getFunction().getContext(), OpInfo.ConstraintVT);
+        TLI.getNumRegisters(MF.getFunction().getContext(), OpInfo.ConstraintVT,
+                            *TRI.legalclasstypes_begin(*RC));
 
   // If this is a constraint for a specific physical register, but the type of
   // the operand requires more than one register to be passed, we allocate the
