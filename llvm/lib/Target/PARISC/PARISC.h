@@ -34,6 +34,9 @@ class PARISCMachineFunctionInfo : public MachineFunctionInfo {
   // Frame index of the first variable argument (for va_start).
   int VarArgsFrameIndex = 0;
   SmallVector<int, 4> TransferFIs;
+  // Whether llvm.get.dynamic.area.offset was lowered, leaving a DYNALLOC_ADDR
+  // to expand even if the function has no variable-sized objects.
+  bool HasDynAllocAddr = false;
 
 public:
   PARISCMachineFunctionInfo(const Function &F, const TargetSubtargetInfo *STI)
@@ -51,6 +54,8 @@ public:
   void addTransferFI(int FI) { TransferFIs.push_back(FI); }
   bool isTransferFI(int FI) const { return is_contained(TransferFIs, FI); }
   ArrayRef<int> getTransferFIs() const { return TransferFIs; }
+  bool hasDynAllocAddr() const { return HasDynAllocAddr; }
+  void setHasDynAllocAddr() { HasDynAllocAddr = true; }
 };
 
 class PARISCTargetMachine;

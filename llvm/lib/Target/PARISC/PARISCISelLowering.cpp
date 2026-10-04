@@ -165,12 +165,20 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // BR_CC is handled in PARISCISelDAGToDAG::Select.
   setOperationAction(ISD::BR_CC, MVT::i32, Legal);
   setOperationAction(ISD::BRCOND, MVT::Other, Legal);
+  // Expand stack save/restore to CopyFromReg/CopyToReg of SP.
+  setOperationAction(ISD::STACKSAVE, MVT::Other, Expand);
+  setOperationAction(ISD::STACKRESTORE, MVT::Other, Expand);
 
   setOperationAction(ISD::VASTART, MVT::Other, Custom);
   setOperationAction(ISD::VAARG, MVT::Other, Custom);
   // An i64 va_arg is result-legalized via ReplaceNodeResults as one aligned
   // doubleword load (never two independent i32 va_args).
   setOperationAction(ISD::VAARG, MVT::i64, Custom);
+  setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Custom);
+  if (Subtarget.isWide())
+    setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i64, Custom);
+  setOperationAction(ISD::GET_DYNAMIC_AREA_OFFSET, MVT::i32, Custom);
+  setOperationAction(ISD::GET_DYNAMIC_AREA_OFFSET, MVT::i64, Custom);
   setOperationAction(ISD::VACOPY, MVT::Other, Expand);
   setOperationAction(ISD::VAEND, MVT::Other, Expand);
 
@@ -341,6 +349,8 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::FP_TO_SINT32";
   case PARISCISD::FP_TO_SINT64:
     return "PARISCISD::FP_TO_SINT64";
+  case PARISCISD::DYNALLOC_ADDR:
+    return "PARISCISD::DYNALLOC_ADDR";
   }
   return nullptr;
 }
@@ -378,6 +388,10 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerVASTART(Op, DAG);
   case ISD::VAARG:
     return LowerVAARG(Op, DAG);
+  case ISD::DYNAMIC_STACKALLOC:
+    return LowerDYNAMIC_STACKALLOC(Op, DAG);
+  case ISD::GET_DYNAMIC_AREA_OFFSET:
+    return LowerGET_DYNAMIC_AREA_OFFSET(Op, DAG);
   default:
     llvm_unreachable("unimplemented PARISC LowerOperation");
   }
@@ -997,6 +1011,63 @@ void PARISCTargetLowering::ReplaceNodeResults(SDNode *N,
     return;
   }
   }
+}
+
+SDValue PARISCTargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
+                                                      SelectionDAG &DAG) const {
+  SDValue Chain = Op.getOperand(0);
+  SDValue Size = Op.getOperand(1);
+  SDLoc DL(Op);
+
+  // PA-RISC stack grows upward, so SP moves up by the requested size.  The
+  // block does not start at the old SP, though: the frame marker and argument
+  // words of every call made from here sit just below SP, and a callee writes
+  // them (a GCC-compiled one saves its return pointer at -20(%sp)).  The block
+  // starts below that area, as GCC's STACK_DYNAMIC_OFFSET places it, and the
+  // area reappears just below the new SP, past the end of the block.
+  EVT VT = Op.getValueType();
+  Register SPReg = getStackPointerRegisterToSaveRestore();
+  SDValue SP = DAG.getCopyFromReg(Chain, DL, SPReg, VT);
+
+  // The size is already a multiple of the stack alignment, and so is the
+  // block's start.  A block that needs more is placed at the start rounded up,
+  // which can be up to the difference further on, so SP moves that much more.
+  Align StackAlign = Subtarget.getFrameLowering()->getStackAlign();
+  MaybeAlign A(Op.getConstantOperandVal(2));
+  bool Realign = A && *A > StackAlign;
+  if (Realign)
+    Size =
+        DAG.getNode(ISD::ADD, DL, VT, Size,
+                    DAG.getConstant(A->value() - StackAlign.value(), DL, VT));
+
+  SDValue NewSP = DAG.getNode(ISD::ADD, DL, VT, SP, Size);
+  SDValue StoreChain = DAG.getCopyToReg(SP.getValue(1), DL, SPReg, NewSP);
+  SDValue Addr = DAG.getNode(PARISCISD::DYNALLOC_ADDR, DL, VT, SP);
+  if (Realign)
+    Addr = DAG.getNode(ISD::AND, DL, VT,
+                       DAG.getNode(ISD::ADD, DL, VT, Addr,
+                                   DAG.getConstant(A->value() - 1, DL, VT)),
+                       DAG.getSignedConstant(-(int64_t)A->value(), DL, VT));
+
+  DAG.getMachineFunction().getFrameInfo().CreateVariableSizedObject(Align(8),
+                                                                    nullptr);
+
+  SDValue Ops[2] = {Addr, StoreChain};
+  return DAG.getMergeValues(Ops, DL);
+}
+
+// The offset from SP to where the next dynamic allocation starts: minus the
+// outgoing-call area, the DYNALLOC_ADDR of a zero SP.
+SDValue
+PARISCTargetLowering::LowerGET_DYNAMIC_AREA_OFFSET(SDValue Op,
+                                                   SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  EVT VT = Op.getValueType();
+  DAG.getMachineFunction()
+      .getInfo<PARISCMachineFunctionInfo>()
+      ->setHasDynAllocAddr();
+  return DAG.getNode(PARISCISD::DYNALLOC_ADDR, DL, VT,
+                     DAG.getConstant(0, DL, VT));
 }
 
 SDValue

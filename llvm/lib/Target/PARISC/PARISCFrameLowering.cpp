@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "PARISCFrameLowering.h"
+#include "PARISC.h"
 #include "PARISCInstrInfo.h"
 #include "PARISCSubtarget.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -122,6 +123,48 @@ PARISCFrameLowering::getCallScratchSize(const MachineFrameInfo &MFI) const {
   // A variadic narrow callee spills no further than -48.
   return STI.isWide() ? 112 + alignTo(MaxCFSize, (uint64_t)16) : 48 + MaxCFSize;
 }
+void PARISCFrameLowering::processFunctionBeforeFrameFinalized(
+    MachineFunction &MF, RegScavenger *RS) const {
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+
+  // A dynamic allocation's block starts below the outgoing-call area, which is
+  // known from here on (PEI has computed the call frames).  Rounding the area
+  // up to the stack alignment keeps the block aligned, and the frame still
+  // has room for it: a function with variable-sized objects has its locals
+  // rounded up to the stack alignment, so the frame's top alignTo(Scratch)
+  // bytes hold nothing else.
+  if (!MFI.hasVarSizedObjects() &&
+      !MF.getInfo<PARISCMachineFunctionInfo>()->hasDynAllocAddr())
+    return;
+  const PARISCInstrInfo &TII =
+      *MF.getSubtarget<PARISCSubtarget>().getInstrInfo();
+  int64_t Scratch = alignTo(getCallScratchSize(MFI), getStackAlign());
+  for (MachineBasicBlock &MBB : MF) {
+    for (MachineInstr &MI : llvm::make_early_inc_range(MBB)) {
+      unsigned Opc = MI.getOpcode();
+      if (Opc != PARISC::DYNALLOC_ADDR && Opc != PARISC::DYNALLOC_ADDR64)
+        continue;
+      unsigned LdoOpc =
+          Opc == PARISC::DYNALLOC_ADDR ? PARISC::LDO : PARISC::LDO64;
+      Register Dst = MI.getOperand(0).getReg();
+      Register Src = MI.getOperand(1).getReg();
+      DebugLoc DL = MI.getDebugLoc();
+      if (Scratch == 0) {
+        BuildMI(MBB, MI, DL, TII.get(PARISC::COPY), Dst).addReg(Src);
+      } else if (isInt<14>(-Scratch)) {
+        BuildMI(MBB, MI, DL, TII.get(LdoOpc), Dst).addReg(Src).addImm(-Scratch);
+      } else {
+        auto [Hi, Lo] = splitPARISC(-Scratch);
+        BuildMI(MBB, MI, DL, TII.get(PARISC::ADDIL)).addImm(Hi).addReg(Src);
+        BuildMI(MBB, MI, DL, TII.get(LdoOpc), Dst)
+            .addReg(PARISC::R1)
+            .addImm(Lo);
+      }
+      MI.eraseFromParent();
+    }
+  }
+}
+
 // %r2 goes in its slot in the caller's frame marker before the frame is
 // allocated, with gcc's `stw %r2,-20(%sp)` (`std %r2,-16(%sp)` wide): the
 // Linux kernel's unwinder finds the return pointer by looking for exactly that

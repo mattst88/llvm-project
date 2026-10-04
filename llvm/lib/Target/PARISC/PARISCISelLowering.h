@@ -60,6 +60,13 @@ enum NodeType : unsigned {
   FP_TO_SINT32, // f32 -> f32(int-bits)
   FP_TO_SINT64, // f64 -> f32(int-bits)
 
+  // The address a dynamic stack allocation returns, from the stack pointer
+  // before the allocation.  The outgoing-call area sits just below the stack
+  // pointer, so the block starts that far below it; the size of that area is
+  // only known once the call frames are, and the DYNALLOC_ADDR pseudo is
+  // expanded in PARISCFrameLowering::processFunctionBeforeFrameFinalized.
+  DYNALLOC_ADDR,
+
 };
 } // namespace PARISCISD
 
@@ -109,6 +116,8 @@ private:
 
   void ReplaceNodeResults(SDNode *N, SmallVectorImpl<SDValue> &Results,
                           SelectionDAG &DAG) const override;
+  SDValue LowerDYNAMIC_STACKALLOC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerGET_DYNAMIC_AREA_OFFSET(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantPool(SDValue Op, SelectionDAG &DAG) const;
 
   // FP lowering helpers

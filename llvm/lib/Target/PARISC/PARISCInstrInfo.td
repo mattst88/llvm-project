@@ -389,6 +389,9 @@ def SDT_PARISCxmpyu : SDTypeProfile<1, 2,
     [SDTCisVT<0, f64>, SDTCisVT<1, f32>, SDTCisVT<2, f32>]>;
 def PARISCxmpyu : SDNode<"PARISCISD::XMPYU", SDT_PARISCxmpyu>;
 
+// PARISCISD::DYNALLOC_ADDR -- a dynamic allocation's address from the old SP.
+def PARISCdynallocaddr : SDNode<"PARISCISD::DYNALLOC_ADDR", SDTIntUnaryOp>;
+
 //===----------------------------------------------------------------------===//
 // Call-sequence markers.
 //===----------------------------------------------------------------------===//
@@ -508,6 +511,14 @@ let isCodeGenOnly = 1, hasSideEffects = 1, hasNoSchedulingInfo = 1 in
 def EH_SJLJ_CLOBBER : PARISCInst<(outs), (ins), "", []> {
   let Inst = 0;
 }
+// The address of a dynamic stack allocation: $sp less the outgoing-call area.
+// Expanded to an ldo (addil+ldo for a large area) once the call frames are
+// known, by PARISCFrameLowering::processFunctionBeforeFrameFinalized.
+def DYNALLOC_ADDR : Pseudo<(outs GPRC:$rd), (ins GPRC:$sp), "",
+    [(set GPRC:$rd, (PARISCdynallocaddr GPRC:$sp))]>;
+def DYNALLOC_ADDR64 : Pseudo<(outs GPRC64:$rd), (ins GPRC64:$sp), "",
+    [(set GPRC64:$rd, (PARISCdynallocaddr GPRC64:$sp))]>;
+
 //===----------------------------------------------------------------------===//
 // NOP
 //===----------------------------------------------------------------------===//
