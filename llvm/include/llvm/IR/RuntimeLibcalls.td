@@ -79,6 +79,7 @@ def IsPPC32 : LibcallPredicate<[{TT.isPPC32()}]>;
 def IsPPC64 : LibcallPredicate<[{TT.isPPC64()}]>;
 def IsOSAIX : LibcallPredicate<[{TT.isOSAIX()}]>;
 
+def IsPARISC : LibcallPredicate<[{TT.getArch() == Triple::hppa}]>;
 def IsRISCV : LibcallPredicate<[{TT.isRISCV()}]>;
 def IsRISCV64 : LibcallPredicate<[{TT.isRISCV64()}]>;
 def IsSPARC : LibcallPredicate<[{TT.isSPARC()}]>;
@@ -3317,6 +3318,23 @@ def RISCVSystemLibrary
            LibcallImpls<(add Int128RTLibcalls), isRISCV64>,
            DefaultStackProtector,
            DefaultSafeStackGlobals)>;
+
+//===----------------------------------------------------------------------===//
+// PA-RISC Runtime Libcalls
+//===----------------------------------------------------------------------===//
+
+def isPARISC : RuntimeLibcallAvailability<(all_of IsPARISC)>;
+
+// PA-RISC uses the generic compiler-rt integer arithmetic helpers
+// (__mulsi3/__divsi3/__udivsi3/__modsi3/__umodsi3), which follow the standard
+// C calling convention, rather than GCC libgcc's $$-prefixed millicode (a
+// nonstandard convention returning in r29).  This lets programs link against
+// compiler-rt's builtins instead of libgcc.  (i32 multiply is lowered inline
+// via xmpyu, so MUL_I32 normally emits no call at all.)
+def PARISCSystemLibrary
+    : SystemRuntimeLibrary<isPARISC,
+      (add DefaultLibcallImpls32,
+           DefaultStackProtector, DefaultSafeStackGlobals)>;
 
 //===----------------------------------------------------------------------===//
 // SPARC Runtime Libcalls
