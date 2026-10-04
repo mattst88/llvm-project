@@ -1029,16 +1029,33 @@ bool CombinerHelper::matchCombineLoadWithAndMask(MachineInstr &MI,
     return false;
 
   // TODO: Could check if it's legal with the reduced or original memory size.
+  LLT PtrTy = MRI.getType(PtrReg);
   if (!isLegalOrBeforeLegalizer(
-          {TargetOpcode::G_ZEXTLOAD, {RegTy, MRI.getType(PtrReg)}, {MemDesc}}))
+          {TargetOpcode::G_ZEXTLOAD, {RegTy, PtrTy}, {MemDesc}}))
+    return false;
+
+  // On a big-endian target the low-order bits the mask keeps are at the end of
+  // the original access, not the start.
+  const DataLayout &DL = MI.getMF()->getDataLayout();
+  uint64_t ByteOffset = 0;
+  if (DL.isBigEndian() && MemDesc.MemoryTy.getSizeInBits() < LoadSizeBits)
+    ByteOffset = (LoadSizeBits - MemDesc.MemoryTy.getSizeInBits()) / 8;
+  LLT IdxTy = LLT::scalar(DL.getIndexSizeInBits(PtrTy.getAddressSpace()));
+  if (ByteOffset &&
+      (!isLegalOrBeforeLegalizer({TargetOpcode::G_PTR_ADD, {PtrTy, IdxTy}}) ||
+       !isLegalOrBeforeLegalizer({TargetOpcode::G_CONSTANT, {IdxTy}})))
     return false;
 
   MatchInfo = [=](MachineIRBuilder &B) {
     B.setInstrAndDebugLoc(*LoadMI);
     auto &MF = B.getMF();
-    auto PtrInfo = MMO->getPointerInfo();
-    auto *NewMMO = MF.getMachineMemOperand(MMO, PtrInfo, MemDesc.MemoryTy);
-    B.buildLoadInstr(TargetOpcode::G_ZEXTLOAD, Dst, PtrReg, *NewMMO);
+    Register Ptr = PtrReg;
+    if (ByteOffset)
+      Ptr = B.buildObjectPtrOffset(PtrTy, PtrReg,
+                                   B.buildConstant(IdxTy, ByteOffset))
+                .getReg(0);
+    auto *NewMMO = MF.getMachineMemOperand(MMO, ByteOffset, MemDesc.MemoryTy);
+    B.buildLoadInstr(TargetOpcode::G_ZEXTLOAD, Dst, Ptr, *NewMMO);
     replaceRegWith(MRI, LoadReg, Dst);
     LoadMI->eraseFromParent();
   };
