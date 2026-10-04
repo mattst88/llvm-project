@@ -5363,6 +5363,17 @@ Value *ScalarExprEmitter::EmitCompare(const BinaryOperator *E,
       Result = Builder.CreateICmp(SICmpOpc, LHS, RHS, "cmp");
     } else {
       // Unsigned integers and pointers.
+      // A comparison involving a function pointer compares the functions,
+      // which is not always what the pointers' bits compare.  Either side may
+      // have been converted to void * to meet the other.
+      if ((E->getLHS()->IgnoreImpCasts()->getType()->isFunctionPointerType() ||
+           E->getRHS()->IgnoreImpCasts()->getType()->isFunctionPointerType()) &&
+          !isa<llvm::ConstantPointerNull>(LHS) &&
+          !isa<llvm::ConstantPointerNull>(RHS)) {
+        const TargetCodeGenInfo &TI = CGF.CGM.getTargetCodeGenInfo();
+        LHS = TI.canonicalizeFunctionPointerForCompare(CGF, LHS);
+        RHS = TI.canonicalizeFunctionPointerForCompare(CGF, RHS);
+      }
       Result = Builder.CreateICmp(UICmpOpc, LHS, RHS, "cmp");
     }
 

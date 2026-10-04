@@ -1313,8 +1313,19 @@ ItaniumCXXABI::EmitMemberPointerComparison(CodeGenFunction &CGF,
   llvm::Value *RPtr = Builder.CreateExtractValue(R, 0, "rhs.memptr.ptr");
 
   // This condition tests whether L.ptr == R.ptr.  This must always be
-  // true for equality to hold.
-  llvm::Value *PtrEq = Builder.CreateICmp(Eq, LPtr, RPtr, "cmp.ptr");
+  // true for equality to hold.  Two pointers to one function need not be
+  // equal until the target has canonicalized them; null needs no help.
+  auto IsNull = [](llvm::Value *V) {
+    auto *C = dyn_cast<llvm::Constant>(V);
+    return C && C->isNullValue();
+  };
+  llvm::Value *LCmp = LPtr, *RCmp = RPtr;
+  if (!IsNull(LPtr) && !IsNull(RPtr)) {
+    const TargetCodeGenInfo &TI = CGM.getTargetCodeGenInfo();
+    LCmp = TI.canonicalizeFunctionPointerForCompare(CGF, LPtr);
+    RCmp = TI.canonicalizeFunctionPointerForCompare(CGF, RPtr);
+  }
+  llvm::Value *PtrEq = Builder.CreateICmp(Eq, LCmp, RCmp, "cmp.ptr");
 
   // This condition, together with the assumption that L.ptr == R.ptr,
   // tests whether the pointers are both null.  ARM imposes an extra

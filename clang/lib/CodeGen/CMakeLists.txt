@@ -149,6 +149,7 @@ add_clang_library(clangCodeGen
   Targets/M68k.cpp
   Targets/MSP430.cpp
   Targets/Mips.cpp
+  Targets/PARISC.cpp
   Targets/NVPTX.cpp
   Targets/PPC.cpp
   Targets/RISCV.cpp

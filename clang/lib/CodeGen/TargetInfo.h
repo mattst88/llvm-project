@@ -209,6 +209,18 @@ public:
     return Address;
   }
 
+  /// Performs the code-generation required to turn a function pointer into a
+  /// value that compares equal to every other pointer to the same function
+  /// and orders as it does.  Most targets' function pointers already are.
+  ///
+  /// Used by equality and relational comparisons of function pointers, and
+  /// of the function (an integer) of member function pointers.
+  virtual llvm::Value *
+  canonicalizeFunctionPointerForCompare(CodeGen::CodeGenFunction &CGF,
+                                        llvm::Value *FnPtr) const {
+    return FnPtr;
+  }
+
   /// Performs a target specific test of a floating point value for things
   /// like IsNaN, Infinity, ... Nullptr is returned if no implementation
   /// exists.
@@ -555,6 +567,9 @@ createLoongArchTargetCodeGenInfo(CodeGenModule &CGM, unsigned GRLen,
 
 std::unique_ptr<TargetCodeGenInfo>
 createM68kTargetCodeGenInfo(CodeGenModule &CGM);
+
+std::unique_ptr<TargetCodeGenInfo>
+createPARISCTargetCodeGenInfo(CodeGenModule &CGM);
 
 std::unique_ptr<TargetCodeGenInfo>
 createMIPSTargetCodeGenInfo(CodeGenModule &CGM, bool IsOS32);
