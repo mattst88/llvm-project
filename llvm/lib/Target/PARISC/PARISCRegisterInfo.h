@@ -27,6 +27,7 @@ public:
   const MCPhysReg *getCalleeSavedRegs(const MachineFunction *MF) const override;
   const uint32_t *getCallPreservedMask(const MachineFunction &MF,
                                        CallingConv::ID) const override;
+  const uint32_t *getNoPreservedMask() const override;
   // A tail branch leaves %r2 holding our caller's return address for the
   // callee to use, so unlike a call it does not clobber it.
   const uint32_t *getTailCallPreservedMask() const;

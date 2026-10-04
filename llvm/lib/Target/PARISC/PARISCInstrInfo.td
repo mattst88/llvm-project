@@ -396,6 +396,16 @@ def SDT_PARISCxmpyu : SDTypeProfile<1, 2,
     [SDTCisVT<0, f64>, SDTCisVT<1, f32>, SDTCisVT<2, f32>]>;
 def PARISCxmpyu : SDNode<"PARISCISD::XMPYU", SDT_PARISCxmpyu>;
 
+// __builtin_setjmp / __builtin_longjmp.  Expanded post-ISel by a custom
+// inserter; the buffer operand is a pointer (i32, or i64 in wide mode) into
+// the jmpbuf.
+def SDT_PARISCSetjmp  : SDTypeProfile<1, 1, [SDTCisVT<0, i32>, SDTCisPtrTy<1>]>;
+def SDT_PARISCLongjmp : SDTypeProfile<0, 1, [SDTCisPtrTy<0>]>;
+def parisc_setjmp  : SDNode<"PARISCISD::EH_SJLJ_SETJMP",  SDT_PARISCSetjmp,
+                            [SDNPHasChain, SDNPSideEffect]>;
+def parisc_longjmp : SDNode<"PARISCISD::EH_SJLJ_LONGJMP", SDT_PARISCLongjmp,
+                            [SDNPHasChain, SDNPSideEffect]>;
+
 // PARISCISD::PLABEL_ADDR -- load function plabel from GOT-indexed .data.rel.ro.local slot.
 def PARISCplabel : SDNode<"PARISCISD::PLABEL_ADDR", SDTIntUnaryOp>;
 
@@ -512,6 +522,23 @@ let isCodeGenOnly = 1 in def PARISC_SELECT_F64 : PARISCInst<
 }
 
 //===----------------------------------------------------------------------===//
+// Pseudos: __builtin_setjmp / __builtin_longjmp (llvm.eh.sjlj.*).
+// Expanded to a multi-block structure by EmitInstrWithCustomInserter.
+//===----------------------------------------------------------------------===//
+
+let isCodeGenOnly = 1, usesCustomInserter = 1 in
+def EH_SJLJ_SETJMP : PARISCInst<(outs GPRC:$dst), (ins GPRC:$buf), "",
+    [(set GPRC:$dst, (parisc_setjmp GPRC:$buf))]> {
+  let Inst = 0;
+}
+
+let isCodeGenOnly = 1, usesCustomInserter = 1,
+    isTerminator = 1, isBarrier = 1, isBranch = 1, isIndirectBranch = 1 in
+def EH_SJLJ_LONGJMP : PARISCInst<(outs), (ins GPRC:$buf), "",
+    [(parisc_longjmp GPRC:$buf)]> {
+  let Inst = 0;
+}
+
 // Emitted by the setjmp inserter at the end of the block holding the setjmp.
 // It encodes nothing, but it is a branch to the block a returning longjmp
 // resumes at: that edge is real and leaves the block with two successors, and
@@ -526,6 +553,7 @@ let isCodeGenOnly = 1, hasSideEffects = 1, hasNoSchedulingInfo = 1,
 def EH_SJLJ_SETUP : PARISCInst<(outs), (ins brtarget:$dst), "", []> {
   let Inst = 0;
 }
+
 // The same clobber marker, at the point a returning longjmp re-enters.  That
 // one is not a branch and must not be a terminator: it is the *first*
 // instruction of the landing block, which goes on to compute the return value
@@ -534,6 +562,7 @@ let isCodeGenOnly = 1, hasSideEffects = 1, hasNoSchedulingInfo = 1 in
 def EH_SJLJ_CLOBBER : PARISCInst<(outs), (ins), "", []> {
   let Inst = 0;
 }
+
 //===----------------------------------------------------------------------===//
 // Pseudo: build a 64-bit GR64 register pair from two GPRs (inline asm only).
 // Expanded to REG_SEQUENCE by EmitInstrWithCustomInserter after scheduling so

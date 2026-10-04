@@ -52,6 +52,10 @@ const uint32_t *PARISCRegisterInfo::getTailCallPreservedMask() const {
   return CSR_PARISC_RegMask;
 }
 
+const uint32_t *PARISCRegisterInfo::getNoPreservedMask() const {
+  return CSR_PARISC_NoRegs_RegMask;
+}
+
 bool PARISCRegisterInfo::hasReservedSpillSlot(const MachineFunction &MF,
                                               Register Reg,
                                               int &FrameIdx) const {

@@ -1,0 +1,87 @@
+# RUN: llc -mtriple=hppa-unknown-linux-gnu -run-pass=machine-cse -verify-machineinstrs -o - %s | FileCheck %s
+# RUN: llc -mtriple=hppa64-unknown-linux-gnu -run-pass=machine-cse -verify-machineinstrs -o - %s | FileCheck %s
+
+# The block a setjmp sits in has two successors: the one it falls through to
+# and the one a returning longjmp resumes at.  EH_SJLJ_SETUP terminates it, so
+# the block is not the two-successors-and-no-terminator shape that the rest of
+# CodeGen does not expect -- MachineCSE's partial redundancy elimination, for
+# one, hoists to getFirstTerminator(), which would be end() and would put the
+# hoisted computation after the setup.
+#
+# After the setup nothing is in a register: it carries an all-clobber regmask,
+# which is what stops a value from living across the setjmp.  So a computation
+# reading a physical register must not be hoisted past it, and here it is not:
+# the two `LDO $r0, 0` stay where they are.
+
+--- |
+  declare void @baz()
+
+  define void @foo() {
+  entry:
+    br i1 poison, label %setjmp, label %land
+  setjmp:
+    br label %join
+  land:
+    br label %join
+  join:
+    br i1 poison, label %loop, label %cleanup
+  loop:
+    call void @baz()
+    unreachable
+  cleanup:
+    ret void
+  }
+...
+---
+name:            foo
+alignment:       1
+tracksRegLiveness: true
+isSSA:           true
+body:             |
+  bb.0.entry:
+    successors: %bb.1(0x40000000), %bb.3(0x40000000)
+
+    EH_SJLJ_SETUP %bb.3, csr_parisc_noregs
+
+  bb.1.setjmp:
+    successors: %bb.2(0x80000000)
+
+    %0:gprc = LDO $r0, 0
+
+  bb.2.join:
+    successors: %bb.4(0x00000800), %bb.5(0x7ffff800)
+
+    %1:gprc = PHI %0, %bb.1, %2, %bb.3
+    %3:gprc = LDO $r0, 0
+    COMB_NE killed %1, killed %3, %bb.5
+    BRANCH %bb.4
+
+  bb.3.land (machine-block-address-taken):
+    successors: %bb.2(0x80000000)
+
+    %2:gprc = LDO $r0, 1
+    BRANCH %bb.2
+
+  bb.4.loop:
+    successors:
+
+    ADJCALLSTACKDOWN 0, 0, implicit-def dead $r30, implicit $r30
+    BL @baz, csr_parisc_call, implicit-def dead $r2, implicit-def dead $r31, implicit-def $r30
+    ADJCALLSTACKUP 0, 0, implicit-def dead $r30, implicit $r30
+
+  bb.5.cleanup:
+    %4:gprc = LDO $r0, 0
+    $r28 = COPY %4
+    RET implicit $r2, implicit $r28
+...
+
+# The setup is the block's terminator, and nothing is hoisted in front of it.
+# CHECK-LABEL: name: foo
+# CHECK:      bb.0.entry:
+# CHECK-NOT:    LDO
+# CHECK:        EH_SJLJ_SETUP %bb.3, csr_parisc_noregs
+# CHECK-NOT:    LDO
+# CHECK:      bb.1.setjmp:
+# CHECK:        %0:gprc = LDO $r0, 0
+# CHECK:      bb.2.join:
+# CHECK:        %3:gprc = LDO $r0, 0

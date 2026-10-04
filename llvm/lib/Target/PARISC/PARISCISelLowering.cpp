@@ -177,6 +177,11 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
   setOperationAction(ISD::FRAMEADDR, MVT::i32, Custom);
 
+  // __builtin_setjmp / __builtin_longjmp.  Lowered to PARISCISD nodes that a
+  // custom inserter expands to the resume-label + reload sequence.
+  setOperationAction(ISD::EH_SJLJ_SETJMP, MVT::i32, Custom);
+  setOperationAction(ISD::EH_SJLJ_LONGJMP, MVT::Other, Custom);
+
   // i64 arithmetic is split into i32 pairs; the carry/borrow link uses ADDC
   // and ADDE.  Mark them Legal so that the legalizer does not try to expand
   // them again (which would cause an infinite loop).
@@ -403,6 +408,10 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::FP_TO_SINT32";
   case PARISCISD::FP_TO_SINT64:
     return "PARISCISD::FP_TO_SINT64";
+  case PARISCISD::EH_SJLJ_SETJMP:
+    return "PARISCISD::EH_SJLJ_SETJMP";
+  case PARISCISD::EH_SJLJ_LONGJMP:
+    return "PARISCISD::EH_SJLJ_LONGJMP";
   case PARISCISD::DYNALLOC_ADDR:
     return "PARISCISD::DYNALLOC_ADDR";
   }
@@ -428,6 +437,10 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerRETURNADDR(Op, DAG);
   case ISD::FRAMEADDR:
     return LowerFRAMEADDR(Op, DAG);
+  case ISD::EH_SJLJ_SETJMP:
+    return LowerEH_SJLJ_SETJMP(Op, DAG);
+  case ISD::EH_SJLJ_LONGJMP:
+    return LowerEH_SJLJ_LONGJMP(Op, DAG);
   case ISD::SETCC:
     if (Op.getOperand(0).getValueType().isFloatingPoint())
       return LowerFPSETCC(Op, DAG);
@@ -730,6 +743,140 @@ SDValue PARISCTargetLowering::LowerConstantFP(SDValue Op,
                      MachinePointerInfo::getFixedStack(MF, FI));
 }
 
+// The setjmp buffer holds three words, matching what the clang frontend fills
+// in for a non-SystemZ target: buf[0] = frame pointer (frameaddress), buf[2] =
+// stack pointer (stacksave).  The backend owns buf[1], the address to resume
+// at when longjmp returns.
+static constexpr int64_t SjLjFPOffset = 0;
+static constexpr int64_t SjLjIPOffset = 4;
+static constexpr int64_t SjLjSPOffset = 8;
+
+// __builtin_setjmp: store the resume label in buf[1], then return 0 on the
+// direct call and 1 when longjmp branches back to the restore block.
+//
+//   ThisMBB:    buf[1] = &RestoreMBB; # clobber-all setup
+//               -> MainMBB (fall through), -> RestoreMBB (via longjmp)
+//   MainMBB:    v_main = 0 ; -> SinkMBB
+//   SinkMBB:    dst = phi(v_main:MainMBB, v_restore:RestoreMBB)
+//   RestoreMBB: v_restore = 1 ; -> SinkMBB   (longjmp lands here)
+MachineBasicBlock *
+PARISCTargetLowering::emitEHSjLjSetJmp(MachineInstr &MI,
+                                       MachineBasicBlock *MBB) const {
+  DebugLoc DL = MI.getDebugLoc();
+  MachineFunction *MF = MBB->getParent();
+  const TargetInstrInfo *TII = Subtarget.getInstrInfo();
+  const PARISCRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  MachineRegisterInfo &MRI = MF->getRegInfo();
+  const BasicBlock *LLVM_BB = MBB->getBasicBlock();
+  MachineFunction::iterator I = std::next(MBB->getIterator());
+
+  Register BufReg = MI.getOperand(1).getReg();
+  Register DstReg = MI.getOperand(0).getReg();
+  const TargetRegisterClass *RC = MRI.getRegClass(DstReg);
+  Register MainDestReg = MRI.createVirtualRegister(RC);
+  Register RestoreDestReg = MRI.createVirtualRegister(RC);
+
+  MachineBasicBlock *ThisMBB = MBB;
+  MachineBasicBlock *MainMBB = MF->CreateMachineBasicBlock(LLVM_BB);
+  MachineBasicBlock *SinkMBB = MF->CreateMachineBasicBlock(LLVM_BB);
+  MachineBasicBlock *RestoreMBB = MF->CreateMachineBasicBlock(LLVM_BB);
+  MF->insert(I, MainMBB);
+  MF->insert(I, SinkMBB);
+  MF->push_back(RestoreMBB);
+  // longjmp branches here through an address the setjmp took, so keep the
+  // block (and its label) even though no CFG edge falls into it.
+  RestoreMBB->setMachineBlockAddressTaken();
+
+  // Move the remainder of ThisMBB (everything after the setjmp) to SinkMBB.
+  SinkMBB->splice(SinkMBB->begin(), ThisMBB,
+                  std::next(MachineBasicBlock::iterator(MI)), ThisMBB->end());
+  SinkMBB->transferSuccessorsAndUpdatePHIs(ThisMBB);
+
+  // ThisMBB: materialize the absolute address of RestoreMBB (ldil L%/ldo R%,
+  // as for a block address) and store it in buf[1].
+  Register HiReg = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+  Register LabelReg = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+  BuildMI(*ThisMBB, MI, DL, TII->get(PARISC::LDIL), HiReg)
+      .addMBB(RestoreMBB, PARISCMO::MO_HI);
+  BuildMI(*ThisMBB, MI, DL, TII->get(PARISC::LDO), LabelReg)
+      .addReg(HiReg)
+      .addMBB(RestoreMBB, PARISCMO::MO_LO);
+  BuildMI(*ThisMBB, MI, DL, TII->get(PARISC::STW))
+      .addReg(LabelReg)
+      .addReg(BufReg)
+      .addImm(SjLjIPOffset);
+
+  // The setup names RestoreMBB as its branch target: control really can leave
+  // this block for RestoreMBB, through the address stored just above, and
+  // saying so keeps the block from being one with two successors and no
+  // terminator.
+  BuildMI(*ThisMBB, MI, DL, TII->get(PARISC::EH_SJLJ_SETUP))
+      .addMBB(RestoreMBB)
+      .addRegMask(TRI->getNoPreservedMask());
+  ThisMBB->addSuccessor(MainMBB);
+  ThisMBB->addSuccessor(RestoreMBB);
+
+  // MainMBB: direct-call return value 0.
+  BuildMI(MainMBB, DL, TII->get(PARISC::LDO), MainDestReg)
+      .addReg(PARISC::R0)
+      .addImm(0);
+  MainMBB->addSuccessor(SinkMBB);
+
+  // SinkMBB: pick 0 (direct) or 1 (from longjmp).
+  BuildMI(*SinkMBB, SinkMBB->begin(), DL, TII->get(PARISC::PHI), DstReg)
+      .addReg(MainDestReg)
+      .addMBB(MainMBB)
+      .addReg(RestoreDestReg)
+      .addMBB(RestoreMBB);
+
+  // RestoreMBB: a returning longjmp resumes here with only SP and FP restored,
+  // so nothing a register held on the way in survives.  Say so at the point of
+  // re-entry, which forces any value whose live range covers this block onto
+  // the stack -- wherever that value was defined, including a definition an
+  // optimization later moves past the setjmp.
+  BuildMI(RestoreMBB, DL, TII->get(PARISC::EH_SJLJ_CLOBBER))
+      .addRegMask(TRI->getNoPreservedMask());
+
+  // longjmp return value 1, then rejoin.
+  BuildMI(RestoreMBB, DL, TII->get(PARISC::LDO), RestoreDestReg)
+      .addReg(PARISC::R0)
+      .addImm(1);
+  BuildMI(RestoreMBB, DL, TII->get(PARISC::BRANCH)).addMBB(SinkMBB);
+  RestoreMBB->addSuccessor(SinkMBB);
+
+  MI.eraseFromParent();
+  return SinkMBB;
+}
+
+// __builtin_longjmp: reload FP from buf[0] and SP from buf[2], then branch to
+// the resume address in buf[1].
+MachineBasicBlock *
+PARISCTargetLowering::emitEHSjLjLongJmp(MachineInstr &MI,
+                                        MachineBasicBlock *MBB) const {
+  DebugLoc DL = MI.getDebugLoc();
+  MachineFunction *MF = MBB->getParent();
+  const TargetInstrInfo *TII = Subtarget.getInstrInfo();
+  MachineRegisterInfo &MRI = MF->getRegInfo();
+  Register BufReg = MI.getOperand(0).getReg();
+
+  Register IPReg = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+  // Load IP before SP/FP are clobbered; the buffer address stays live because
+  // the allocator will not place BufReg in R3/R30 across their reloads.
+  BuildMI(*MBB, MI, DL, TII->get(PARISC::LDW), PARISC::R3)
+      .addReg(BufReg)
+      .addImm(SjLjFPOffset);
+  BuildMI(*MBB, MI, DL, TII->get(PARISC::LDW), IPReg)
+      .addReg(BufReg)
+      .addImm(SjLjIPOffset);
+  BuildMI(*MBB, MI, DL, TII->get(PARISC::LDW), PARISC::R30)
+      .addReg(BufReg)
+      .addImm(SjLjSPOffset);
+  BuildMI(*MBB, MI, DL, TII->get(PARISC::BV)).addReg(IPReg);
+
+  MI.eraseFromParent();
+  return MBB;
+}
+
 MachineBasicBlock *
 PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                   MachineBasicBlock *BB) const {
@@ -738,6 +885,11 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   const BasicBlock *LLVM_BB = BB->getBasicBlock();
   MachineFunction *F = BB->getParent();
   unsigned Opc = MI.getOpcode();
+
+  if (Opc == PARISC::EH_SJLJ_SETJMP)
+    return emitEHSjLjSetJmp(MI, BB);
+  if (Opc == PARISC::EH_SJLJ_LONGJMP)
+    return emitEHSjLjLongJmp(MI, BB);
 
   // -----------------------------------------------------------------------
   // PAIR64: assemble a GR64 register pair (sub_hi = MS word, sub_lo = LS word)
@@ -940,6 +1092,21 @@ SDValue PARISCTargetLowering::LowerFRAMEADDR(SDValue Op,
   // LiveIntervals tracks only the definitions of a reserved register, never
   // its uses.
   return DAG.getCopyFromReg(DAG.getEntryNode(), DL, FrameReg, VT);
+}
+
+SDValue PARISCTargetLowering::LowerEH_SJLJ_SETJMP(SDValue Op,
+                                                  SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  return DAG.getNode(PARISCISD::EH_SJLJ_SETJMP, DL,
+                     DAG.getVTList(MVT::i32, MVT::Other), Op.getOperand(0),
+                     Op.getOperand(1));
+}
+
+SDValue PARISCTargetLowering::LowerEH_SJLJ_LONGJMP(SDValue Op,
+                                                   SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  return DAG.getNode(PARISCISD::EH_SJLJ_LONGJMP, DL, MVT::Other,
+                     Op.getOperand(0), Op.getOperand(1));
 }
 
 SDValue PARISCTargetLowering::LowerBlockAddress(SDValue Op,

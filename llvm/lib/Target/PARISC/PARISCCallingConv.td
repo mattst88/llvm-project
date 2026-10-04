@@ -72,3 +72,6 @@ def CSR_PARISC : CalleeSavedRegs<(add R2, R3, R4, R5, R6, R7, R8, R9, R10,
 // the return address there; the callee must not clobber it but it is not in
 // the preserved set seen by the caller).
 def CSR_PARISC_Call : CalleeSavedRegs<(sub CSR_PARISC, R2)>;
+
+// Preserves nothing; used for the setjmp clobber-all setup marker.
+def CSR_PARISC_NoRegs : CalleeSavedRegs<(add)>;

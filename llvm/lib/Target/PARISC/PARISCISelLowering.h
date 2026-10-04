@@ -95,6 +95,13 @@ enum NodeType : unsigned {
   FP_TO_SINT32, // f32 -> f32(int-bits)
   FP_TO_SINT64, // f64 -> f32(int-bits)
 
+  // __builtin_setjmp / __builtin_longjmp (llvm.eh.sjlj.*).  Expanded to a
+  // multi-block structure by EmitInstrWithCustomInserter.  SETJMP stores the
+  // resume label into buf[1] and returns 0 (1 on the longjmp path); LONGJMP
+  // reloads FP/SP from buf and branches to buf[1].
+  EH_SJLJ_SETJMP,  // (chain, buf) -> (i32, chain)
+  EH_SJLJ_LONGJMP, // (chain, buf) -> chain
+
   // The address a dynamic stack allocation returns, from the stack pointer
   // before the allocation.  The outgoing-call area sits just below the stack
   // pointer, so the block starts that far below it; the size of that area is
@@ -152,6 +159,12 @@ private:
   SDValue LowerExternalSymbol(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerSETCC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerSELECT_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerEH_SJLJ_SETJMP(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerEH_SJLJ_LONGJMP(SDValue Op, SelectionDAG &DAG) const;
+  MachineBasicBlock *emitEHSjLjSetJmp(MachineInstr &MI,
+                                      MachineBasicBlock *BB) const;
+  MachineBasicBlock *emitEHSjLjLongJmp(MachineInstr &MI,
+                                       MachineBasicBlock *BB) const;
   SDValue LowerVASTART(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerVAARG(SDValue Op, SelectionDAG &DAG) const;
 

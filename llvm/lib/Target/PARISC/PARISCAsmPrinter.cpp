@@ -374,6 +374,14 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
 
+  // Both setjmp markers carry the clobber mask and encode to nothing.  The
+  // setup is also a terminator naming the block a returning longjmp resumes
+  // at, but that edge is taken through a stored address, not through anything
+  // this emits, so it too is zero-sized.
+  if (MI->getOpcode() == PARISC::EH_SJLJ_SETUP ||
+      MI->getOpcode() == PARISC::EH_SJLJ_CLOBBER)
+    return;
+
   // PARISC_FSETCC32/64: FP compare -> i32 0/1.
   // Expands to the branchless sequence:
   //   ldo  0(%r0), DST      ; assume false
