@@ -849,6 +849,9 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
     return r.sym->getVA(ctx, a) - ctx.in.gotPlt->getVA();
   case R_GOTPLT:
     return r.sym->getGotVA(ctx) + a - ctx.in.gotPlt->getVA();
+  case RE_PARISC_DPREL:
+    // Straight from the data pointer, with no DLT slot in between.
+    return r.sym->getVA(ctx, a) - ctx.sym.pariscGlobal->getVA(ctx);
   case RE_PARISC_PLABEL:
     // A procedure label points two bytes past the descriptor.  The low bit
     // set is what tells $$dyncall that a data pointer follows the address.

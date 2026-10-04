@@ -501,7 +501,12 @@ public:
   void addReloc(const DynamicReloc &reloc, unsigned shard = 0) {
     if constexpr (concurrent)
       relocsVec[shard].push_back(reloc);
-    else if (reloc.type == relativeRel)
+    // A relocation of type relativeRel that names a symbol is not relative.
+    // PA-RISC uses DIR32/DIR64 as both its relative and symbolic type, and
+    // counting such a relocation in DT_RELACOUNT makes ld.so abort.
+    else if (reloc.type == relativeRel &&
+             !(ctx.arg.emachine == llvm::ELF::EM_PARISC &&
+               reloc.needsDynSymIndex()))
       relativeRelocs.push_back(reloc);
     else
       relocs.push_back(reloc);

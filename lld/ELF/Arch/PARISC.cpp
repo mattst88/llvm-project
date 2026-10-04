@@ -31,8 +31,10 @@ namespace {
 class Parisc final : public TargetInfo {
 public:
   Parisc(Ctx &);
+  uint32_t calcEFlags() const override;
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
+  RelType getDynRel(RelType type) const override;
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
   template <class ELFT, class RelTy>
   void scanSectionImpl(InputSectionBase &, Relocs<RelTy>, unsigned shard);
@@ -80,6 +82,24 @@ Parisc::Parisc(Ctx &ctx) : TargetInfo(ctx) {
   defaultImageBase = 0x10000;
 }
 
+// The architecture level lives in the ELF header's flags, and a tool that
+// reads the output -- objdump, for one -- refuses to decode instructions
+// without it.  Take the highest level any input asks for, the way GNU ld
+// records the machine it settled on, and keep the wide bit with it.
+uint32_t Parisc::calcEFlags() const {
+  uint32_t arch = 0, rest = 0;
+  for (InputFile *f : ctx.objectFiles) {
+    uint32_t flags = cast<ObjFile<ELF32BE>>(f)->getObj().getHeader().e_flags;
+    arch = std::max(arch, flags & EF_PARISC_ARCH);
+    rest |= flags & (EF_PARISC_WIDE | EF_PARISC_TRAPNIL);
+  }
+  if (!arch)
+    arch = ctx.arg.is64 ? EFA_PARISC_2_0 : EFA_PARISC_1_0;
+  if (ctx.arg.is64)
+    rest |= EF_PARISC_WIDE | EF_PARISC_TRAPNIL;
+  return arch | rest;
+}
+
 RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
                            const uint8_t *loc) const {
   switch (type) {
@@ -93,12 +113,27 @@ RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
   case R_PARISC_DIR17F:
   case R_PARISC_DIR64:
     return R_ABS;
-  case R_PARISC_PCREL32:
-  case R_PARISC_PCREL64:
+  // A call to a function in another module goes through its PLT descriptor,
+  // never through a canonical PLT entry: a function's address is its plabel,
+  // so an undefined dynamic symbol must keep st_value 0 or the dynamic linker
+  // binds other modules' references to the executable's descriptor.
   case R_PARISC_PCREL12F:
   case R_PARISC_PCREL17F:
   case R_PARISC_PCREL22F:
+    return R_PLT_PC;
+  case R_PARISC_PCREL32:
+  case R_PARISC_PCREL64:
+  case R_PARISC_PCREL21L:
+  case R_PARISC_PCREL17R:
+  case R_PARISC_PCREL14R:
+  case R_PARISC_PCREL14F:
     return R_PC;
+  // Straight from the data pointer, the way an incomplete executable reaches
+  // its own data without a DLT slot.
+  case R_PARISC_DPREL21L:
+  case R_PARISC_DPREL14R:
+  case R_PARISC_DPREL14F:
+    return RE_PARISC_DPREL;
   // The DLT (data linkage table) is PA-RISC's GOT, addressed from the data
   // pointer.  DLTIND21L/14R are also spelled LTOFF21L/LTOFF14R.
   case R_PARISC_DLTIND21L:
@@ -137,6 +172,18 @@ RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
   }
 }
 
+// A word of data the linker cannot settle keeps its own relocation for the
+// dynamic linker: the address of a symbol in another module, or the label of
+// a function that may not exist -- an undefined weak one, which glibc resolves
+// to zero.  GNU ld does the same; a relocation within an instruction has no
+// dynamic form.
+RelType Parisc::getDynRel(RelType type) const {
+  if (type == symbolicRel || type == R_PARISC_PLABEL32 ||
+      type == R_PARISC_FPTR64)
+    return type;
+  return R_PARISC_NONE;
+}
+
 // Only the relocations that name a whole word of data can carry an addend the
 // linker has to read back; the rest live inside an instruction.
 int64_t Parisc::getImplicitAddend(const uint8_t *buf, RelType type) const {
@@ -160,6 +207,13 @@ int64_t Parisc::getImplicitAddend(const uint8_t *buf, RelType type) const {
     InternalErr(ctx, buf) << "cannot read addend for relocation " << type;
     return 0;
   }
+}
+
+// Whether a relocation names a DLT slot, and so is measured from whichever
+// register holds the table's address.
+static bool isDltRel(RelType type) {
+  return type == R_PARISC_DLTIND21L || type == R_PARISC_LTOFF_TP21L ||
+         type == R_PARISC_TLS_GD21L || type == R_PARISC_TLS_LDM21L;
 }
 
 template <class ELFT, class RelTy>
@@ -225,7 +279,9 @@ void Parisc::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     case R_PARISC_PLABEL21L:
     case R_PARISC_PLABEL14R:
     case R_PARISC_PLABEL32:
-      if (ctx.arg.isPic || sym.isPreemptible) {
+      // An undefined symbol has no descriptor to point at: its label is zero,
+      // which is what the code testing a weak function pointer expects to see.
+      if ((ctx.arg.isPic || sym.isPreemptible) && !sym.isUndefined()) {
         sym.setFlags(NEEDS_PLT);
         if (type == R_PARISC_PLABEL32 && ctx.arg.isPic) {
           // The descriptor's own address moves with the load bias, so the word
@@ -260,6 +316,48 @@ void Parisc::scanSection(InputSectionBase &sec, unsigned shard) {
 // ldd.  A whole value (an F selector) must fit; an R part always does.  The
 // wide ABI's 16-bit fields have relocations of their own, and on fourteen
 // bits their encoding is this one.
+// The selectors that name a symbol directly -- absolute, relative to the data
+// pointer, or relative to the thread pointer -- are GNU's LR and RR rather
+// than plain L and R: the addend is rounded to the nearest multiple of 8192
+// before the high part is taken, and the low part carries the rest of it,
+// which may be negative.  That lets a compiler load the high part of a
+// structure's address once and reach every field within 4096 bytes of it
+// from the one addil, each with an R half of its own addend.  Splitting
+// S + A as a whole instead sends such a field 2048 bytes astray whenever it
+// and the base of the pair straddle a multiple of 2048.
+//
+// The selectors that go through a linkage table slot take no addend to speak
+// of and split their value as it is.
+static bool usesRoundedAddend(RelType type) {
+  switch (type) {
+  case R_PARISC_DIR21L:
+  case R_PARISC_DIR14R:
+  case R_PARISC_DIR17R:
+  case R_PARISC_DPREL21L:
+  case R_PARISC_DPREL14R:
+  case R_PARISC_TPREL21L:
+  case R_PARISC_TPREL14R:
+  case R_PARISC_TLS_LDO21L:
+  case R_PARISC_TLS_LDO14R:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// What to add to S + A so that it becomes S plus the rounded addend.
+static int64_t roundAddend(const Relocation &rel) {
+  if (!usesRoundedAddend(rel.type))
+    return 0;
+  return ((rel.addend + 0x1000) & -0x2000) - rel.addend;
+}
+
+// The R half of a pair whose whole value is val.
+static int64_t lowPart(const Relocation &rel, uint64_t val) {
+  int64_t round = roundAddend(rel);
+  return static_cast<int64_t>((val + round) & 0x7ff) - round;
+}
+
 void Parisc::write14(uint8_t *loc, const Relocation &rel, int64_t v,
                      bool whole) const {
   uint32_t insn = read32be(loc);
@@ -317,7 +415,25 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     }
     break;
   }
+  case R_PARISC_PCREL21L: {
+    // A PC-relative pair carries the same eight byte bias as the branches.
+    int64_t v = static_cast<int64_t>(val) - 8;
+    uint32_t high = static_cast<uint32_t>(v >> 11) & 0x1fffff;
+    write32be(loc, (read32be(loc) & ~0x001fffff) | PARISC::assemble21(high));
+    break;
+  }
+  case R_PARISC_PCREL14R:
+    write14(loc, rel, (val - 8) & 0x7ff);
+    break;
+  case R_PARISC_PCREL14F:
+    write14(loc, rel, static_cast<int64_t>(val) - 8, /*whole=*/true);
+    break;
+  case R_PARISC_PCREL17R:
+    write32be(loc, (read32be(loc) & ~0x001f1ffd) |
+                       PARISC::assemble17(static_cast<int32_t>(val - 8) >> 2));
+    break;
   case R_PARISC_DIR21L:
+  case R_PARISC_DPREL21L:
   case R_PARISC_DLTIND21L:
   case R_PARISC_PLABEL21L:
   case R_PARISC_TPREL21L:
@@ -325,10 +441,6 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_PARISC_TLS_GD21L:
   case R_PARISC_TLS_LDM21L:
   case R_PARISC_TLS_LDO21L: {
-    // The high 21 bits, rounded so that the following 14-bit low part is a
-    // signed offset from it.
-    uint32_t high = static_cast<uint32_t>((val + 0x400) >> 11) & 0x1fffff;
-    write32be(loc, (read32be(loc) & ~0x001fffff) | PARISC::assemble21(high));
     // Twenty-one bits above the split plus eleven below reach thirty-two, and
     // no further: a wide-ABI address above 4GB has nowhere to go and used to
     // be truncated in silence, leaving a program that quietly read the wrong
@@ -338,9 +450,24 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
       checkUInt(ctx, loc, val, 32, rel);
     else
       checkInt(ctx, loc, static_cast<int64_t>(val), 32, rel);
+    // The pair splits at bit 11: the L selector takes what is above it and
+    // the R selector the eleven bits below, so that 2048 * L + R is the value
+    // again.
+    uint32_t high = static_cast<uint32_t>(
+                        (static_cast<int64_t>(val) + roundAddend(rel)) >> 11) &
+                    0x1fffff;
+    uint32_t insn = (read32be(loc) & ~0x001fffff) | PARISC::assemble21(high);
+    // The DLT is named relative to %r19, the linkage table pointer a call
+    // through an import stub leaves behind.  An executable has no such
+    // pointer -- it reaches the same table through %dp -- so point the addil
+    // of the pair there instead, as GNU ld does.
+    if (!ctx.arg.isPic && isDltRel(rel.type) && (insn >> 26) == 0x0a)
+      insn = (insn & ~(0x1fu << 21)) | (27u << 21);
+    write32be(loc, insn);
     break;
   }
   case R_PARISC_DIR14R:
+  case R_PARISC_DPREL14R:
   case R_PARISC_DLTIND14R:
   case R_PARISC_PLABEL14R:
   case R_PARISC_TPREL14R:
@@ -348,12 +475,12 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_PARISC_TLS_GD14R:
   case R_PARISC_TLS_LDM14R:
   case R_PARISC_TLS_LDO14R:
-    write32be(loc,
-              (read32be(loc) & ~0x00003fff) |
-                  PARISC::lowSignUnext(static_cast<int32_t>(val) & 0x3fff, 14));
+    // The eleven bits below the split.
+    write14(loc, rel, lowPart(rel, val));
     break;
   case R_PARISC_DIR14F:
   case R_PARISC_DLTIND14F:
+  case R_PARISC_DPREL14F:
   case R_PARISC_LTOFF_TP14F:
     write14(loc, rel, static_cast<int64_t>(val), /*whole=*/true);
     break;
@@ -375,7 +502,7 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     // be R%sym(%srN,%rB): the eleven bits below the split, the rest being in
     // the base register from the ldil L%sym of the pair.
     write32be(loc, (read32be(loc) & ~0x001f1ffd) |
-                       PARISC::assemble17((val & 0x7ff) >> 2));
+                       PARISC::assemble17(lowPart(rel, val) >> 2));
     break;
   case R_PARISC_DIR17F:
     // be sym(%srN,%r0): the whole address, a signed count of words.  GNU ld
@@ -402,6 +529,11 @@ bool Parisc::needsThunk(RelExpr expr, RelType type, const InputFile *file,
   if (type != R_PARISC_PCREL12F && type != R_PARISC_PCREL17F &&
       type != R_PARISC_PCREL22F)
     return false;
+  // A call that goes through the PLT lands on a descriptor rather than on
+  // code, so it always needs the stub that reads the pair and switches the
+  // data pointer -- range has nothing to do with it.
+  if (s.isInPlt(ctx))
+    return true;
   return !inBranchRange(type, branchAddr, s.getVA(ctx, a));
 }
 

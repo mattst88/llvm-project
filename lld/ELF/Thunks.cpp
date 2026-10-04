@@ -487,6 +487,26 @@ public:
   }
 };
 
+// A call into another module cannot be a plain branch: the callee runs with
+// its own data pointer, which only its descriptor knows.  GNU ld puts a stub
+// at the call site to load the pair and switch %dp; lld reaches the same shape
+// through the thunk machinery, since a stub is per call site in the same way a
+// long branch is.
+class PARISCImportThunk final : public Thunk {
+public:
+  PARISCImportThunk(Ctx &ctx, Symbol &dest, int64_t addend)
+      : Thunk(ctx, dest, addend) {}
+  uint32_t size() override { return 20; }
+  void writeTo(uint8_t *buf) override;
+  void addSymbols(ThunkSection &isec) override;
+
+  bool isCompatibleWith(const InputSection &isec,
+                        const Relocation &rel) const override {
+    return rel.type == R_PARISC_PCREL17F || rel.type == R_PARISC_PCREL22F ||
+           rel.type == R_PARISC_PCREL12F;
+  }
+};
+
 class PPC32PltCallStub final : public Thunk {
 public:
   // For R_PPC_PLTREL24, Thunk::addend records the addend which will be used to
@@ -1890,6 +1910,33 @@ void PARISCLongThunk::addSymbols(ThunkSection &isec) {
             STT_FUNC, 0, isec);
 }
 
+void PARISCImportThunk::writeTo(uint8_t *buf) {
+  using namespace llvm::support::endian;
+  // The descriptor is the callee's PLT entry, and the stub reaches it the way
+  // any other datum is reached: from the data pointer.
+  int64_t v = destination.getPltVA(ctx) - ctx.sym.pariscGlobal->getVA(ctx);
+  uint32_t high = static_cast<uint32_t>(v >> 11) & 0x1fffff;
+  uint32_t low = llvm::PARISC::lowSignUnext(v & 0x7ff, 14);
+
+  // An executable has its own data pointer in %dp and a shared object keeps
+  // the linkage table pointer in %r19; addil against whichever applies.
+  uint32_t addil = ctx.arg.isPic ? 0x2a600000 : 0x2b600000;
+  write32be(buf + 0, addil | llvm::PARISC::assemble21(high));
+  // ldo R'fdesc(%r1), %r22 -- %r22 holds the descriptor, which lazy binding
+  // wants to see.
+  write32be(buf + 4, 0x34360000 | low);
+  // ldw 0(%r22), %r21 ; bv %r0(%r21) ; ldw 4(%r22), %r19, the last in the
+  // branch's delay slot so the callee starts with its own data pointer.
+  write32be(buf + 8, 0x0ec01095);
+  write32be(buf + 12, 0xeaa0c000);
+  write32be(buf + 16, 0x0ec81093);
+}
+
+void PARISCImportThunk::addSymbols(ThunkSection &isec) {
+  addSymbol(saver().save("__parisc_import_stub_" + destination.getName()),
+            STT_FUNC, 0, isec);
+}
+
 std::unique_ptr<Thunk> elf::addThunk(Ctx &ctx, const InputSection &isec,
                                      Relocation &rel) {
   Symbol &s = *rel.sym;
@@ -1911,6 +1958,10 @@ std::unique_ptr<Thunk> elf::addThunk(Ctx &ctx, const InputSection &isec,
   case EM_HEXAGON:
     return addThunkHexagon(ctx, isec, rel, s);
   case EM_PARISC:
+    // A call that resolves through a descriptor needs the stub that reads it;
+    // anything else only needs the reach.
+    if (s.isInPlt(ctx))
+      return std::make_unique<PARISCImportThunk>(ctx, s, a);
     return std::make_unique<PARISCLongThunk>(ctx, s, a);
   default:
     llvm_unreachable(

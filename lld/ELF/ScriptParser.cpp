@@ -524,6 +524,11 @@ void ScriptParser::readOutputFormat() {
 
   if (s.consume_back("-freebsd"))
     ctx.arg.osabi = ELFOSABI_FREEBSD;
+  else if (s.consume_back("-linux"))
+    // How GNU spells the PA-RISC formats glibc's scripts name.  The suffix is
+    // exactly the OS ABI the header is marked with, and a reader that does not
+    // see it -- objdump, for one -- will not recognise the file as PA-RISC.
+    ctx.arg.osabi = ELFOSABI_GNU;
 
   std::tie(ctx.arg.ekind, ctx.arg.emachine) = parseBfdName(s);
   if (ctx.arg.emachine == EM_NONE)

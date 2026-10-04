@@ -1,0 +1,98 @@
+# REQUIRES: parisc
+# RUN: yaml2obj %s -o %t.o
+# RUN: ld.lld %t.o -o %t
+# RUN: llvm-objdump -d --no-show-raw-insn %t | FileCheck %s
+# RUN: llvm-readelf -h -s %t | FileCheck --check-prefix=HDR %s
+
+## Two relocation families that a real link runs into immediately -- glibc's
+## crt1.o and gcc's crtbegin.o are full of them -- and that a link failed on
+## before: the data-pointer-relative pair, which reaches a datum from %dp with
+## no DLT slot in between, and the PC-relative pair, which is how
+## position-independent code names an address it cannot reach with a branch.
+##
+## The object is written by hand because the assembler cannot yet parse the
+## selectors GNU as spells these with.
+##
+## $global$ ends up at 0x10000 here and var at 0x300f4, so the dp-relative
+## value is 0x200f4: the addil takes the high 21 bits, 0x20000 >> 11 = 64, and
+## the ldo the remaining 0xf4.
+# CHECK-LABEL: <_start>:
+# CHECK-NEXT:    addil 64, %r27
+# CHECK-NEXT:    ldo 244(%r1), %r28
+##
+## The PC-relative pair resolves as S + A - P - 8, the same eight byte bias the
+## branches carry: far is at 0x300f8, the addil sits at 0x200e0 and the ldo at
+## 0x200e4, so with the +5 and +9 addends the value is 0x10015.
+# CHECK:         addil 32, %r1
+# CHECK-NEXT:    ldo 21(%r1), %r29
+##
+## A pair need not carry the same addend in both halves: the high part is taken
+## of the symbol and the addend rounded to a multiple of 8192, and the low part
+## makes up the difference.  Here the addil names var and the ldw var+0x7f0,
+## whose sum 0x208e4 has a different high part than var alone; the ldw must
+## keep the whole 0xf4 + 0x7f0 rather than wrap to 0xe4.
+# CHECK:         addil 64, %r27
+# CHECK-NEXT:    ldw 2276(%r1), %r28
+
+## The architecture level has to reach the output header, or a reader will not
+## recognise the file as PA-RISC at all.
+# HDR: Flags: 0x210
+# HDR: {{0*}}10000 {{.*}} $global$
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2MSB
+  Type:    ET_REL
+  Machine: EM_PARISC
+  Flags:   [ EFA_PARISC_1_1 ]
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    ## addil 0, %r27 ; ldo 0(%r1), %r28 ; b,l .+8, %r1 ; addil 0, %r1
+    ## ldo 0(%r1), %r29 ; bv,n %r0(%r2)
+    ## addil 0, %r27 ; ldw 0(%r1), %r28
+    Content: '2B600000343C0000E820000028200000343D0000E840C0022B600000483C0000'
+  - Name:    .rela.text
+    Type:    SHT_RELA
+    Info:    .text
+    Relocations:
+      - Offset: 0x0
+        Symbol: var
+        Type:   R_PARISC_DPREL21L
+      - Offset: 0x4
+        Symbol: var
+        Type:   R_PARISC_DPREL14R
+      - Offset: 0xc
+        Symbol: far
+        Addend: 5
+        Type:   R_PARISC_PCREL21L
+      - Offset: 0x10
+        Symbol: far
+        Addend: 9
+        Type:   R_PARISC_PCREL14R
+      - Offset: 0x18
+        Symbol: var
+        Type:   R_PARISC_DPREL21L
+      - Offset: 0x1c
+        Symbol: var
+        Addend: 0x7f0
+        Type:   R_PARISC_DPREL14R
+  - Name:    .data
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Content: '0000002A0000002B'
+Symbols:
+  - Name:    _start
+    Section: .text
+    Value:   0x0
+    Binding: STB_GLOBAL
+  - Name:    var
+    Section: .data
+    Value:   0x0
+    Binding: STB_GLOBAL
+  - Name:    far
+    Section: .data
+    Value:   0x4
+    Binding: STB_GLOBAL
