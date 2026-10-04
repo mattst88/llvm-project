@@ -1,0 +1,73 @@
+//===-- PARISCSubtarget.h - Define Subtarget for PARISC --------*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_LIB_TARGET_PARISC_PARISCSUBTARGET_H
+#define LLVM_LIB_TARGET_PARISC_PARISCSUBTARGET_H
+
+#include "MCTargetDesc/PARISCMCTargetDesc.h"
+#include "PARISCFrameLowering.h"
+#include "PARISCISelLowering.h"
+#include "PARISCInstrInfo.h"
+#include "llvm/CodeGen/SelectionDAGTargetInfo.h"
+#include "llvm/CodeGen/TargetSubtargetInfo.h"
+#include <memory>
+
+#define GET_SUBTARGETINFO_HEADER
+#include "PARISCGenSubtargetInfo.inc"
+
+namespace llvm {
+
+class StringRef;
+class TargetMachine;
+
+class PARISCSubtarget : public PARISCGenSubtargetInfo {
+#define GET_SUBTARGETINFO_MACRO(ATTRIBUTE, DEFAULT, GETTER)                    \
+  bool ATTRIBUTE = DEFAULT;
+#include "PARISCGenSubtargetInfo.inc"
+
+  // True for the 64-bit wide architecture (Triple::hppa64).  Declared before
+  // the members below so it is set before TLInfo is constructed (the target
+  // lowering adds the i64 register class based on it).
+  bool IsWide;
+
+  PARISCInstrInfo InstrInfo;
+  PARISCTargetLowering TLInfo;
+  PARISCFrameLowering FrameLowering;
+  SelectionDAGTargetInfo TSInfo;
+
+  PARISCSubtarget &initializeSubtargetDependencies(StringRef CPU, StringRef FS);
+
+public:
+  PARISCSubtarget(const Triple &TT, StringRef CPU, StringRef FS,
+                  const TargetMachine &TM);
+
+  const PARISCInstrInfo *getInstrInfo() const override { return &InstrInfo; }
+  const PARISCRegisterInfo *getRegisterInfo() const override {
+    return &InstrInfo.getRegisterInfo();
+  }
+  const PARISCTargetLowering *getTargetLowering() const override {
+    return &TLInfo;
+  }
+  const PARISCFrameLowering *getFrameLowering() const override {
+    return &FrameLowering;
+  }
+  const SelectionDAGTargetInfo *getSelectionDAGInfo() const override {
+    return &TSInfo;
+  }
+
+  bool hasPA20() const { return HasPA20; }
+
+  /// True for the 64-bit wide PA-RISC target (hppa64 / PA2.0 wide).
+  bool isWide() const { return IsWide; }
+
+  void ParseSubtargetFeatures(StringRef CPU, StringRef TuneCPU, StringRef FS);
+};
+
+} // end namespace llvm
+
+#endif // LLVM_LIB_TARGET_PARISC_PARISCSUBTARGET_H

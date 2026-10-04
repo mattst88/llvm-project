@@ -1,0 +1,42 @@
+add_llvm_component_group(PARISC)
+
+set(LLVM_TARGET_DEFINITIONS PARISC.td)
+
+tablegen(LLVM PARISCGenAsmWriter.inc      -gen-asm-writer)
+tablegen(LLVM PARISCGenCallingConv.inc    -gen-callingconv)
+tablegen(LLVM PARISCGenDAGISel.inc        -gen-dag-isel)
+tablegen(LLVM PARISCGenInstrInfo.inc      -gen-instr-info)
+tablegen(LLVM PARISCGenRegisterInfo.inc   -gen-register-info)
+tablegen(LLVM PARISCGenSubtargetInfo.inc  -gen-subtarget)
+
+add_public_tablegen_target(PARISCCommonTableGen)
+
+add_llvm_target(PARISCCodeGen
+  PARISCAsmPrinter.cpp
+  PARISCFrameLowering.cpp
+  PARISCInstrInfo.cpp
+  PARISCISelDAGToDAG.cpp
+  PARISCISelLowering.cpp
+  PARISCRegisterInfo.cpp
+  PARISCSubtarget.cpp
+  PARISCTargetMachine.cpp
+
+  LINK_COMPONENTS
+  AsmPrinter
+  CodeGen
+  CodeGenTypes
+  Core
+  MC
+  SelectionDAG
+  Support
+  Target
+  TargetParser
+  PARISCDesc
+  PARISCInfo
+
+  ADD_TO_COMPONENT
+  PARISC
+  )
+
+add_subdirectory(MCTargetDesc)
+add_subdirectory(TargetInfo)

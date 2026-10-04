@@ -1,0 +1,47 @@
+//===-- PARISCRegisterInfo.h - PARISC Register Information Impl -*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_LIB_TARGET_PARISC_PARISCREGISTERINFO_H
+#define LLVM_LIB_TARGET_PARISC_PARISCREGISTERINFO_H
+
+#include "llvm/CodeGen/TargetRegisterInfo.h"
+
+#define GET_REGINFO_HEADER
+#include "PARISCGenRegisterInfo.inc"
+
+namespace llvm {
+
+class PARISCRegisterInfo : public PARISCGenRegisterInfo {
+  // True for the 64-bit wide target; the GPRs are then 64-bit and belong to
+  // GPRC64.  In narrow mode they must stay in the 32-bit GPRC class.
+  bool IsWide;
+
+public:
+  explicit PARISCRegisterInfo(bool IsWide = false);
+
+  const MCPhysReg *getCalleeSavedRegs(const MachineFunction *MF) const override;
+  const uint32_t *getCallPreservedMask(const MachineFunction &MF,
+                                       CallingConv::ID) const override;
+  BitVector getReservedRegs(const MachineFunction &MF) const override;
+
+  // GPRC64 (i64, 8-byte spill) is a stricter subclass of GPRC, so TableGen's
+  // getMinimalPhysRegClass returns it for every GPR.  In narrow mode that would
+  // size callee-saved slots and reg-reg copies at 8 bytes; force GPRC there.
+  const TargetRegisterClass *
+  getMinimalPhysRegClass(MCRegister Reg) const override;
+
+  bool eliminateFrameIndex(MachineBasicBlock::iterator MI, int SPAdj,
+                           unsigned FIOperandNum,
+                           RegScavenger *RS = nullptr) const override;
+
+  Register getFrameRegister(const MachineFunction &MF) const override;
+};
+
+} // end namespace llvm
+
+#endif // LLVM_LIB_TARGET_PARISC_PARISCREGISTERINFO_H

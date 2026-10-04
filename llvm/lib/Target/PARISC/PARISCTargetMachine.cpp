@@ -1,0 +1,80 @@
+//===-- PARISCTargetMachine.cpp - PARISC Target Machine Implementation ----===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#include "PARISCTargetMachine.h"
+#include "PARISC.h"
+#include "TargetInfo/PARISCTargetInfo.h"
+#include "llvm/CodeGen/Passes.h"
+#include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
+#include "llvm/CodeGen/TargetPassConfig.h"
+#include "llvm/MC/TargetRegistry.h"
+
+using namespace llvm;
+
+extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
+  RegisterTargetMachine<PARISCTargetMachine> X(getThePARISCTarget());
+}
+
+static Reloc::Model getEffectiveRelocModel(bool JIT,
+                                           std::optional<Reloc::Model> RM) {
+  if (!RM || JIT)
+    return Reloc::Static;
+  return *RM;
+}
+
+PARISCTargetMachine::PARISCTargetMachine(const Target &T, const Triple &TT,
+                                         StringRef CPU, StringRef FS,
+                                         const TargetOptions &Options,
+                                         std::optional<Reloc::Model> RM,
+                                         std::optional<CodeModel::Model> CM,
+                                         CodeGenOptLevel OL, bool JIT)
+    : CodeGenTargetMachineImpl(T, TT, CPU, FS, Options,
+                               getEffectiveRelocModel(JIT, RM),
+                               getEffectiveCodeModel(CM, CodeModel::Small), OL),
+      TLOF(std::make_unique<TargetLoweringObjectFileELF>()) {
+  initAsmInfo();
+}
+
+const PARISCSubtarget *
+PARISCTargetMachine::getSubtargetImpl(const Function &F) const {
+  Attribute CPUAttr = F.getFnAttribute("target-cpu");
+  Attribute FSAttr = F.getFnAttribute("target-features");
+
+  std::string CPU =
+      CPUAttr.isValid() ? CPUAttr.getValueAsString().str() : TargetCPU;
+  std::string FS =
+      FSAttr.isValid() ? FSAttr.getValueAsString().str() : TargetFS;
+
+  auto &I = SubtargetMap[CPU + FS];
+  if (!I)
+    I = std::make_unique<PARISCSubtarget>(TargetTriple, CPU, FS, *this);
+  return I.get();
+}
+
+namespace {
+class PARISCPassConfig : public TargetPassConfig {
+public:
+  PARISCPassConfig(PARISCTargetMachine &TM, PassManagerBase &PM)
+      : TargetPassConfig(TM, PM) {}
+
+  PARISCTargetMachine &getPARISCTargetMachine() const {
+    return getTM<PARISCTargetMachine>();
+  }
+
+  bool addInstSelector() override;
+};
+} // end anonymous namespace
+
+bool PARISCPassConfig::addInstSelector() {
+  addPass(createPARISCISelDag(getPARISCTargetMachine(), getOptLevel()));
+  return false;
+}
+
+TargetPassConfig *PARISCTargetMachine::createPassConfig(PassManagerBase &PM) {
+  return new PARISCPassConfig(*this, PM);
+}
