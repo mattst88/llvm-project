@@ -16,6 +16,7 @@
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/MC/MCAsmInfo.h"
+#include "llvm/MC/MCInstBuilder.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
 
@@ -615,6 +616,8 @@ bool PARISCInstrInfo::reverseBranchCondition(
   return false;
 }
 
+MCInst PARISCInstrInfo::getNop() const { return MCInstBuilder(PARISC::NOP); }
+
 unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   // A branch bundled with the instruction that fills its delay slot: each
   // instruction's own size, without the NOP the branch would otherwise carry.
@@ -648,6 +651,9 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     return 12; // addil; ldw/ldd; ldw/ldd
   case PARISC::PARISC_FENCE:
     return 12; // ldo; dep/depd; ldcw/ldcw,co
+  case TargetOpcode::PATCHABLE_FUNCTION_ENTER:
+    return 4 * MI.getMF()->getFunction().getFnAttributeAsParsedInteger(
+                   "patchable-function-entry");
   case PARISC::LOAD_DATA_GOT:
   case PARISC::LOAD_DATA_GOT64:
     return 8; // addil; ldw/ldd

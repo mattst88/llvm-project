@@ -641,6 +641,12 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   // A branchless setcc, or x op (c ? y : 0): a compare-and-clear
   // nullifying the ldi of the true value, or the op, when the condition fails.
   switch (MI->getOpcode()) {
+  case TargetOpcode::PATCHABLE_FUNCTION_ENTER:
+    // The NOPs -fpatchable-function-entry puts after the entry; those before
+    // it, and the record of where they are, are the generic AsmPrinter's.
+    emitNops(MF->getFunction().getFnAttributeAsParsedInteger(
+        "patchable-function-entry"));
+    return;
   case PARISC::PARISC_FENCE: {
     // ldo 15(%sp),%r1; dep[d] %r0,31|63,3,%r1; ldcw[,co] 0(%r1),%r1
     bool Wide = MF->getSubtarget<PARISCSubtarget>().isWide();

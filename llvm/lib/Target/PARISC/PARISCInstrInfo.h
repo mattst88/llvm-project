@@ -59,6 +59,8 @@ public:
   bool
   reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
 
+  MCInst getNop() const override;
+
   // Branch relaxation support.
   unsigned getInstSizeInBytes(const MachineInstr &MI) const override;
 
