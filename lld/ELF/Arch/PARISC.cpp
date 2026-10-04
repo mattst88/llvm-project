@@ -67,6 +67,9 @@ Parisc::Parisc(Ctx &ctx) : TargetInfo(ctx) {
   // synthesises, so there is no PLT header at all.
   pltEntrySize = 8;
   pltHeaderSize = 0;
+  // A PLT entry is itself the descriptor its relocation fills in, so there is
+  // no .got.plt.
+  usesGotPlt = false;
 
   // Calls reach only +/-256KB with PCREL17F, so a large link needs
   // long-branch thunks.
@@ -121,7 +124,10 @@ RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
   case R_PARISC_PLABEL32:
   case R_PARISC_PLABEL21L:
   case R_PARISC_PLABEL14R:
-    return R_PLT;
+    // scanSectionImpl decides between a descriptor and a plain address; this
+    // is the answer for the cases that reach here, where no descriptor is
+    // wanted.
+    return R_ABS;
   case R_PARISC_SEGREL32:
     return R_ABS;
   default:
@@ -207,6 +213,32 @@ void Parisc::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     case R_PARISC_TLS_LDO21L:
     case R_PARISC_TLS_LDO14R:
       expr = R_DTPREL;
+      break;
+
+    // A procedure label needs a descriptor -- a linker-built pair holding the
+    // function's address and the data pointer to run it with -- whenever the
+    // callee may belong to another module: always in position-independent
+    // code, and for any preemptible symbol.  Within one module the data
+    // pointer is the caller's own, so the plain address suffices; that is the
+    // other of the two plabel styles the ABI allows, and what GNU ld writes
+    // for a static link.
+    case R_PARISC_PLABEL21L:
+    case R_PARISC_PLABEL14R:
+    case R_PARISC_PLABEL32:
+      if (ctx.arg.isPic || sym.isPreemptible) {
+        sym.setFlags(NEEDS_PLT);
+        if (type == R_PARISC_PLABEL32 && ctx.arg.isPic) {
+          // The descriptor's own address moves with the load bias, so the word
+          // holding the label needs a relative relocation on top of the IPLT
+          // that fills the descriptor in.
+          ctx.in.relaDyn->addRelativeReloc(ctx.target->relativeRel, sec, offset,
+                                           sym, addend, type, RE_PARISC_PLABEL);
+          continue;
+        }
+        sec.addReloc({RE_PARISC_PLABEL, type, offset, addend, &sym});
+        continue;
+      }
+      expr = R_ABS;
       break;
 
     default:
@@ -400,8 +432,10 @@ bool Parisc::inBranchRange(RelType type, uint64_t src, uint64_t dst) const {
 void Parisc::writePlt(uint8_t *buf, const Symbol &sym,
                       uint64_t pltEntryAddr) const {
   // A PLT entry is a function descriptor, not code: the first word is the
-  // target address and the second the data pointer to run it with.  Both are
-  // filled in by the dynamic linker through the IPLT relocation, so nothing is
+  // target address and the second the data pointer to run it with.  Every
+  // entry carries an IPLT relocation -- against the symbol when it is
+  // preemptible, otherwise a relative one whose addend is the function's
+  // address -- so the dynamic linker fills both words in and nothing is
   // written here.
 }
 

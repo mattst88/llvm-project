@@ -131,8 +131,8 @@ static bool isAbsoluteOrTls(const Symbol &sym) {
 // Returns true if Expr refers a PLT entry.
 static bool needsPlt(RelExpr expr) {
   return oneof<R_PLT, R_PLT_PC, R_PLT_GOTREL, R_PLT_GOTPLT, R_GOTPLT_GOTREL,
-               R_GOTPLT_PC, RE_LOONGARCH_PLT_PAGE_PC, RE_PPC32_PLTREL,
-               RE_PPC64_CALL_PLT>(expr);
+               R_GOTPLT_PC, RE_LOONGARCH_PLT_PAGE_PC, RE_PARISC_PLABEL,
+               RE_PPC32_PLTREL, RE_PPC64_CALL_PLT>(expr);
 }
 
 bool lld::elf::needsGot(RelExpr expr) {
@@ -862,7 +862,7 @@ bool RelocScan::isStaticLinkTimeConstant(RelExpr e, RelType type,
 
   // These never do, except if the entire file is position dependent or if
   // only the low bits are used.
-  if (e == R_GOT || e == R_PLT)
+  if (e == R_GOT || e == R_PLT || e == RE_PARISC_PLABEL)
     return ctx.target->usesOnlyLowPageBits(type) || !ctx.arg.isPic;
   // R_AARCH64_AUTH_ABS64 requires a dynamic relocation unless the symbol is
   // non-preemptible and undefined.

@@ -1309,6 +1309,11 @@ DynamicSection<ELFT>::computeContents() {
     case EM_SPARCV9:
       addInSec(DT_PLTGOT, *ctx.in.plt);
       break;
+    case EM_PARISC:
+      // What the dynamic linker must load into %dp before entering the module,
+      // which is the same $global$ the DLT relocations measure from.
+      addInt(DT_PLTGOT, ctx.sym.pariscGlobal->getVA(ctx));
+      break;
     case EM_AARCH64:
       if (llvm::find_if(ctx.in.relaPlt->relocs, [&ctx = ctx](
                                                     const DynamicReloc &r) {
@@ -2436,6 +2441,14 @@ PltSection::PltSection(Ctx &ctx)
   // .plt section can be marked with the SHF_AARCH64_PURECODE section flag.
   if (ctx.arg.emachine == EM_AARCH64)
     this->flags |= SHF_AARCH64_PURECODE;
+
+  // On PA-RISC a PLT entry is not code but a function descriptor -- the pair
+  // of words a call needs, the address and the data pointer -- so it must be
+  // writable and belongs with the data rather than the text.
+  if (ctx.arg.emachine == EM_PARISC) {
+    this->flags = SHF_ALLOC | SHF_WRITE;
+    addralign = 8;
+  }
 
   // On PowerPC, this section contains lazy symbol resolvers.
   if (ctx.arg.emachine == EM_PPC64) {

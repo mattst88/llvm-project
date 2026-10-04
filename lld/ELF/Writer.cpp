@@ -177,9 +177,12 @@ void elf::addReservedSymbols(Ctx &ctx) {
     // code loads with $global$.  Both this linker and the DLT relocations
     // measure from that symbol, so it must exist in every link even when no
     // object references it; Writer sets its value once the DLT is laid out.
-    Symbol *sym = ctx.symtab->addSymbol(
-        Defined{ctx, ctx.internalFile, "$global$", STB_GLOBAL, STV_DEFAULT,
-                STT_NOTYPE, /*value=*/0, /*size=*/0, /*section=*/nullptr});
+    // Until then it is relative to the ELF header, not absolute: a PIE's
+    // Scrt1.o reaches it with PC-relative PCREL21L/PCREL14R, which the scan
+    // rejects against an absolute symbol.
+    Symbol *sym = ctx.symtab->addSymbol(Defined{
+        ctx, ctx.internalFile, "$global$", STB_GLOBAL, STV_HIDDEN, STT_NOTYPE,
+        /*value=*/0, /*size=*/0, ctx.out.elfHeader.get()});
     sym->isUsedInRegularObj = true;
     ctx.sym.pariscGlobal = cast<Defined>(sym);
   }
