@@ -135,12 +135,19 @@ public:
   }
 
   bool addInstSelector() override;
+  void addPreEmitPass() override;
 };
 } // end anonymous namespace
 
 bool PARISCPassConfig::addInstSelector() {
   addPass(createPARISCISelDag(getPARISCTargetMachine(), getOptLevel()));
   return false;
+}
+
+void PARISCPassConfig::addPreEmitPass() {
+  // Relax conditional/unconditional branches whose displacement exceeds the
+  // PA-RISC comb/b field range.
+  addPass(&BranchRelaxationPassID);
 }
 
 TargetPassConfig *PARISCTargetMachine::createPassConfig(PassManagerBase &PM) {

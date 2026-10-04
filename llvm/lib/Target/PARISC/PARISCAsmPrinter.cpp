@@ -155,10 +155,16 @@ bool PARISCAsmPrinter::lowerOperand(const MachineOperand &MO,
     MCOp = MCOperand::createExpr(Expr);
     return true;
   }
-  case MachineOperand::MO_MachineBasicBlock:
-    MCOp = MCOperand::createExpr(
-        MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), Ctx));
+  case MachineOperand::MO_MachineBasicBlock: {
+    const MCExpr *Expr = MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), Ctx);
+    if (unsigned TF = MO.getTargetFlags()) {
+      uint16_t Spec =
+          (TF == PARISCMO::MO_HI) ? ELF::R_PARISC_DIR21L : ELF::R_PARISC_DIR14R;
+      Expr = MCSpecifierExpr::create(Expr, Spec, Ctx);
+    }
+    MCOp = MCOperand::createExpr(Expr);
     return true;
+  }
   case MachineOperand::MO_JumpTableIndex: {
     MCSymbol *Sym = GetJTISymbol(MO.getIndex());
     const MCExpr *Expr = MCSymbolRefExpr::create(Sym, Ctx);

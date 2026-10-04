@@ -1,0 +1,30 @@
+# RUN: llc -mtriple=hppa-unknown-linux-gnu -run-pass=branch-relaxation %s -o - \
+# RUN:   | FileCheck %s
+
+# The b of an FTESTBR reaches as far as any other b, not as far as a comb.  It
+# is not analyzable, so relaxing it because of a comb's range was a crash; a
+# select's join can land that far from it under any block placement.
+
+# CHECK-LABEL: name: ftest_past_comb_reach
+# CHECK:      bb.0:
+# CHECK:      FTESTBR %bb.2, implicit $fpsr
+# CHECK:      bb.1:
+# CHECK-NEXT:   successors: %bb.2
+---
+name: ftest_past_comb_reach
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $fpsr
+
+    FTESTBR %bb.2, implicit $fpsr
+
+  bb.1:
+    successors: %bb.2
+
+    INLINEASM &".space 10000", 1
+
+  bb.2:
+    RET implicit $r2
+...

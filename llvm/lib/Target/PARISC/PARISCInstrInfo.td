@@ -1168,6 +1168,14 @@ def BVE_L : PARISCInst<(outs), (ins GPRC:$base), "bve,l\t($base),%r2", []> {
   let isCall = 1;
   let Defs = [R2, R31];
 }
+// A branch past even a b,n's reach, from branch relaxation.  Its target's
+// address relative to the branch goes into the reserved %r1, so it needs no
+// scavenged register and no text relocation:
+//   bl .+8,%r1 ; addil L'dest,%r1 ; ldo R'dest(%r1),%r1 ; bv,n %r0(%r1)
+let isBranch = 1, isTerminator = 1, isBarrier = 1, isIndirectBranch = 1,
+    Defs = [R1] in
+def LONG_BRANCH : Pseudo<(outs), (ins brtarget:$dst), "", []>;
+
 // blr $target, %r0 -- computed branch discarding the link (assembler only,
 // e.g. the fault-vector dispatch `blr %r8,%r0`).
 // blr $target, %r0 -- link discarded; index $target[20:16], 0x4000.

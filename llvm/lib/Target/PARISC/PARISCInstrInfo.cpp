@@ -8,9 +8,14 @@
 
 #include "PARISCInstrInfo.h"
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
+#include "PARISC.h"
 #include "PARISCSubtarget.h"
+#include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/RegisterScavenging.h"
+#include "llvm/MC/MCAsmInfo.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Target/TargetMachine.h"
 
 #define GET_INSTRINFO_CTOR_DTOR
 #include "PARISCGenInstrInfo.inc"
@@ -117,6 +122,10 @@ static bool isCOMB(unsigned Opc) {
   case PARISC::COMB_LE:
   case PARISC::COMB_ULT:
   case PARISC::COMB_ULE:
+  case PARISC::COMB_GE:
+  case PARISC::COMB_GT:
+  case PARISC::COMB_UGE:
+  case PARISC::COMB_UGT:
     return true;
   default:
     return false;
@@ -173,7 +182,8 @@ bool PARISCInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
 
 unsigned PARISCInstrInfo::removeBranch(MachineBasicBlock &MBB,
                                        int *BytesRemoved) const {
-  assert(!BytesRemoved && "not counting bytes");
+  if (BytesRemoved)
+    *BytesRemoved = 0;
   MachineBasicBlock::iterator I = MBB.end();
   unsigned Count = 0;
   while (I != MBB.begin()) {
@@ -183,6 +193,8 @@ unsigned PARISCInstrInfo::removeBranch(MachineBasicBlock &MBB,
     unsigned Opc = I->getOpcode();
     if (Opc != PARISC::BRANCH && !isCOMB(Opc))
       break;
+    if (BytesRemoved)
+      *BytesRemoved += getInstSizeInBytes(*I);
     I->eraseFromParent();
     I = MBB.end();
     ++Count;
@@ -193,20 +205,130 @@ unsigned PARISCInstrInfo::removeBranch(MachineBasicBlock &MBB,
 unsigned PARISCInstrInfo::insertBranch(
     MachineBasicBlock &MBB, MachineBasicBlock *TBB, MachineBasicBlock *FBB,
     ArrayRef<MachineOperand> Cond, const DebugLoc &DL, int *BytesAdded) const {
-  assert(!BytesAdded && "not counting bytes");
+  if (BytesAdded)
+    *BytesAdded = 0;
 
   if (Cond.empty()) {
     assert(TBB && !FBB && "unconditional branch needs one target");
-    BuildMI(&MBB, DL, get(PARISC::BRANCH)).addMBB(TBB);
+    MachineInstr &MI = *BuildMI(&MBB, DL, get(PARISC::BRANCH)).addMBB(TBB);
+    if (BytesAdded)
+      *BytesAdded += getInstSizeInBytes(MI);
     return 1;
   }
 
   unsigned Opc = Cond[0].getImm();
-  BuildMI(&MBB, DL, get(Opc)).add(Cond[1]).add(Cond[2]).addMBB(TBB);
+  MachineInstr &CondMI =
+      *BuildMI(&MBB, DL, get(Opc)).add(Cond[1]).add(Cond[2]).addMBB(TBB);
+  if (BytesAdded)
+    *BytesAdded += getInstSizeInBytes(CondMI);
   if (!FBB)
     return 1;
-  BuildMI(&MBB, DL, get(PARISC::BRANCH)).addMBB(FBB);
+  MachineInstr &MI = *BuildMI(&MBB, DL, get(PARISC::BRANCH)).addMBB(FBB);
+  if (BytesAdded)
+    *BytesAdded += getInstSizeInBytes(MI);
   return 2;
+}
+
+bool PARISCInstrInfo::reverseBranchCondition(
+    SmallVectorImpl<MachineOperand> &Cond) const {
+  assert(Cond.size() == 3 && "Invalid PA-RISC branch condition!");
+  unsigned Opc = Cond[0].getImm();
+  unsigned Rev;
+  switch (Opc) {
+  case PARISC::COMB_EQ:
+    Rev = PARISC::COMB_NE;
+    break;
+  case PARISC::COMB_NE:
+    Rev = PARISC::COMB_EQ;
+    break;
+  case PARISC::COMB_LT:
+    Rev = PARISC::COMB_GE;
+    break;
+  case PARISC::COMB_GE:
+    Rev = PARISC::COMB_LT;
+    break;
+  case PARISC::COMB_LE:
+    Rev = PARISC::COMB_GT;
+    break;
+  case PARISC::COMB_GT:
+    Rev = PARISC::COMB_LE;
+    break;
+  case PARISC::COMB_ULT:
+    Rev = PARISC::COMB_UGE;
+    break;
+  case PARISC::COMB_UGE:
+    Rev = PARISC::COMB_ULT;
+    break;
+  case PARISC::COMB_ULE:
+    Rev = PARISC::COMB_UGT;
+    break;
+  case PARISC::COMB_UGT:
+    Rev = PARISC::COMB_ULE;
+    break;
+  default:
+    return true;
+  }
+  Cond[0].setImm(Rev);
+  return false;
+}
+
+unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
+  switch (MI.getOpcode()) {
+  // Pseudos expanded to multiple machine instructions in the AsmPrinter.
+  case PARISC::PARISC_FSETCC32:
+  case PARISC::PARISC_FSETCC64:
+    return 16; // ldo; fcmp; ftest; ldo
+  case PARISC::LOAD_FUNC_PLABEL:
+    return 12; // addil; ldw; ldw
+  case PARISC::LOAD_DATA_GOT:
+    return 8; // addil; ldw
+  case PARISC::LONG_BRANCH:
+    return 16; // bl; addil; ldo; bv,n
+  case TargetOpcode::INLINEASM:
+  case TargetOpcode::INLINEASM_BR: {
+    const MachineFunction &MF = *MI.getParent()->getParent();
+    return getInlineAsmLength(MI.getOperand(0).getSymbolName(),
+                              MF.getTarget().getMCAsmInfo());
+  }
+  default:
+    break;
+  }
+  // Calls and conditional (non-barrier) branches carry a NOP delay slot.
+  if (MI.isCall() || (MI.isBranch() && !MI.isBarrier()))
+    return 8;
+  if (MI.isPseudo())
+    return 0;
+  return 4;
+}
+
+bool PARISCInstrInfo::isBranchOffsetInRange(unsigned BranchOpc,
+                                            int64_t BrOffset) const {
+  switch (BranchOpc) {
+  case PARISC::BRANCH:
+    // b,n has a 17-bit word displacement (+/-256 KiB).  Keep a small margin.
+    return BrOffset >= -(1 << 18) + 8 && BrOffset <= (1 << 18) - 8;
+  case PARISC::FTESTBR:
+    // The b,n is one instruction into the pseudo.
+    return BrOffset >= -(1 << 18) + 16 && BrOffset <= (1 << 18) - 16;
+  default:
+    // comb has a 12-bit word displacement (+/-8 KiB).  Keep a small margin.
+    return BrOffset >= -(1 << 13) + 8 && BrOffset <= (1 << 13) - 8;
+  }
+}
+
+MachineBasicBlock *
+PARISCInstrInfo::getBranchDestBlock(const MachineInstr &MI) const {
+  // For comb the target is operand 2; for an unconditional branch, operand 0.
+  return MI.getOperand(MI.getNumExplicitOperands() - 1).getMBB();
+}
+
+void PARISCInstrInfo::insertIndirectBranch(MachineBasicBlock &MBB,
+                                           MachineBasicBlock &NewDestBB,
+                                           MachineBasicBlock &RestoreBB,
+                                           const DebugLoc &DL, int64_t BrOffset,
+                                           RegScavenger *RS) const {
+  // Used only when even a long b,n cannot reach (function > 256 KiB).
+  BuildMI(&MBB, DL, get(PARISC::LONG_BRANCH)).addMBB(&NewDestBB);
 }
 
 void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
@@ -236,4 +358,25 @@ void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       .addFrameIndex(FrameIndex)
       .addImm(0)
       .setMIFlags(Flags);
+}
+
+std::pair<unsigned, unsigned>
+PARISCInstrInfo::decomposeMachineOperandsTargetFlags(unsigned TF) const {
+  // Every PA-RISC operand flag is a direct flag; there are no bitmask flags.
+  return {TF, 0u};
+}
+
+ArrayRef<std::pair<unsigned, const char *>>
+PARISCInstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
+  using namespace PARISCMO;
+  static const std::pair<unsigned, const char *> Flags[] = {
+      {MO_HI, "hi"},
+      {MO_LO, "lo"},
+      {MO_TLS_LE_HI, "tls-le-hi"},
+      {MO_TLS_LE_LO, "tls-le-lo"},
+      {MO_PLABEL_HI, "plabel-hi"},
+      {MO_PLABEL_LO, "plabel-lo"},
+      {MO_TLS_LDO_HI, "tls-ldo-hi"},
+      {MO_TLS_LDO_LO, "tls-ldo-lo"}};
+  return Flags;
 }
