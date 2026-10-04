@@ -1,5 +1,10 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -filetype=obj < %s \
 ; RUN:   | llvm-dwarfdump --debug-info --debug-frame - 2>&1 | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -filetype=obj < %s \
+; RUN:   | llvm-dwarfdump --debug-info --debug-frame - 2>&1 \
+; RUN:   | FileCheck %s --check-prefixes=CHECK,WIDE
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -filetype=obj < %s \
+; RUN:   | llvm-dwarfdump --verify - | FileCheck %s --check-prefix=VERIFY
 
 ; A relocatable object's debug information reaches its strings and addresses
 ; through relocations: R_PARISC_DIR32 and R_PARISC_SECREL32 in both ABIs,
@@ -9,6 +14,7 @@
 ; string offsets.
 
 ; CHECK-NOT:   failed to compute relocation
+; WIDE:        file format elf64-hppa
 ; CHECK:       DW_TAG_compile_unit
 ; CHECK:         DW_AT_producer ("PA-RISC relocation test")
 ; CHECK:         DW_AT_name ("dr.c")
@@ -17,6 +23,7 @@
 ; CHECK:         DW_AT_name ("f")
 ; CHECK-NOT:   failed to compute relocation
 
+; VERIFY:      No errors.
 
 declare void @ext(double)
 

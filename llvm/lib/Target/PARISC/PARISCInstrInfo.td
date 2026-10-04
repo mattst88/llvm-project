@@ -3819,6 +3819,19 @@ def PARISCsint_to_fp64 : SDNode<"PARISCISD::SINT_TO_FP64", SDT_PARISC_SintToFP64
 def PARISCfp_to_sint32 : SDNode<"PARISCISD::FP_TO_SINT32", SDT_PARISC_FPToSint32>;
 def PARISCfp_to_sint64 : SDNode<"PARISCISD::FP_TO_SINT64", SDT_PARISC_FPToSint64>;
 
+// Wide-mode i64 variants: the 64-bit integer bit pattern lives in an f64 FP
+// register (fldds/fstds).
+def SDT_PARISC_SintToFP32_D : SDTypeProfile<1, 1,
+    [SDTCisVT<0, f32>, SDTCisVT<1, f64>]>;  // i64 bits -> f32
+def SDT_PARISC_SintToFP64_D : SDTypeProfile<1, 1,
+    [SDTCisVT<0, f64>, SDTCisVT<1, f64>]>;  // i64 bits -> f64
+def SDT_PARISC_FPToSint64_F : SDTypeProfile<1, 1,
+    [SDTCisVT<0, f64>, SDTCisFP<1>]>;       // f32/f64 -> i64 bits
+def PARISCsint_to_fp32_d : SDNode<"PARISCISD::SINT_TO_FP32_D", SDT_PARISC_SintToFP32_D>;
+def PARISCsint_to_fp64_d : SDNode<"PARISCISD::SINT_TO_FP64_D", SDT_PARISC_SintToFP64_D>;
+def PARISCfp_to_sint64_f32 : SDNode<"PARISCISD::FP_TO_SINT64_F32", SDT_PARISC_FPToSint64_F>;
+def PARISCfp_to_sint64_f64 : SDNode<"PARISCISD::FP_TO_SINT64_F64", SDT_PARISC_FPToSint64_F>;
+
 // FP loads -- PA-RISC FP short memory uses a 5-bit signed displacement.
 // FP short-displacement load/store: opcode 9 (word) / 11 (double), base[25:21],
 // 5-bit displacement [20:16], short-form bit12, store bit9, freg[4:0].
@@ -4443,11 +4456,16 @@ def FCNVXF_DBL_SGL  : FPConv<FPR32, FPR64, "fcnvxf,dbl,sgl",  [], 0x45>;
 def FCNVXF_DBL_DBL  : FPConv<FPR64, FPR64, "fcnvxf,dbl,dbl",  [], 0x55>;
 def FCNVFXT_SGL_DBL : FPConv<FPR64, FPR32, "fcnvfxt,sgl,dbl", [], 0xD1>;
 def FCNVFXT_DBL_DBL : FPConv<FPR64, FPR64, "fcnvfxt,dbl,dbl", [], 0xD5>;
+
 // Patterns for PARISCISD conversion nodes -> machine instructions.
 def : Pat<(PARISCsint_to_fp32 FPR32:$r1), (FCNVXF_SGL_SGL FPR32:$r1)>;
 def : Pat<(PARISCsint_to_fp64 FPR32:$r1), (FCNVXF_SGL_DBL FPR32:$r1)>;
 def : Pat<(PARISCfp_to_sint32 FPR32:$r1), (FCNVFXT_SGL_SGL FPR32:$r1)>;
 def : Pat<(PARISCfp_to_sint64 FPR64:$r1), (FCNVFXT_DBL_SGL FPR64:$r1)>;
+def : Pat<(PARISCsint_to_fp32_d FPR64:$r1), (FCNVXF_DBL_SGL FPR64:$r1)>;
+def : Pat<(PARISCsint_to_fp64_d FPR64:$r1), (FCNVXF_DBL_DBL FPR64:$r1)>;
+def : Pat<(PARISCfp_to_sint64_f32 FPR32:$r1), (FCNVFXT_SGL_DBL FPR32:$r1)>;
+def : Pat<(PARISCfp_to_sint64_f64 FPR64:$r1), (FCNVFXT_DBL_DBL FPR64:$r1)>;
 
 // The rest of the conversions, as GNU as takes them: fcnvfx (which rounds as
 // the FPSR says), a format converted to itself, and the quad format, which the

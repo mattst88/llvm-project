@@ -95,6 +95,13 @@ enum NodeType : unsigned {
   FP_TO_SINT32, // f32 -> f32(int-bits)
   FP_TO_SINT64, // f64 -> f32(int-bits)
 
+  // Wide-mode i64 variants: the integer bit pattern lives in a 64-bit FP reg
+  // (fldds/fstds), converted with the fcnvxf,dbl,* / fcnvfxt,*,dbl forms.
+  SINT_TO_FP32_D,   // f64(i64-bits) -> f32   (fcnvxf,dbl,sgl)
+  SINT_TO_FP64_D,   // f64(i64-bits) -> f64   (fcnvxf,dbl,dbl)
+  FP_TO_SINT64_F32, // f32 -> f64(i64-bits)   (fcnvfxt,sgl,dbl)
+  FP_TO_SINT64_F64, // f64 -> f64(i64-bits)   (fcnvfxt,dbl,dbl)
+
   // __builtin_setjmp / __builtin_longjmp (llvm.eh.sjlj.*).  Expanded to a
   // multi-block structure by EmitInstrWithCustomInserter.  SETJMP stores the
   // resume label into buf[1] and returns 0 (1 on the longjmp path); LONGJMP
@@ -237,6 +244,7 @@ private:
   SDValue LowerFPBR_CC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerSINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerFP_TO_SINT(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerUINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerBITCAST(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerMUL(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantFP(SDValue Op, SelectionDAG &DAG) const;

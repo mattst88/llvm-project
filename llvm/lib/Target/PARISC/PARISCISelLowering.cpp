@@ -242,6 +242,26 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setOperationAction(ISD::SELECT_CC, MVT::i64, Custom);
     setOperationAction(ISD::SELECT, MVT::i64, Expand);
 
+    // i64<->FP: the doubleword int bits go through an fldds/fstds FP register
+    // (fcnvxf,dbl,* / fcnvfxt,*,dbl).  Unsigned forms are expanded generically
+    // (u32 zero-extends into the signed i64 path; u64 uses the library/round
+    // correction sequence).
+    setOperationAction(ISD::SINT_TO_FP, MVT::i64, Custom);
+    setOperationAction(ISD::FP_TO_SINT, MVT::i64, Custom);
+    // PA-RISC fcnv is signed-only.  u64->fp is custom-lowered to one signed
+    // fcnvxf plus an odd/even correction (see LowerUINT_TO_FP) -- much smaller
+    // than the generic magic-double-constant expansion, which is costly here
+    // because every constant must round-trip through memory (no GR<->FR move).
+    // fp->u64 keeps the generic expansion (fcnvfxt + a 2^63 bias compare).
+    setOperationAction(ISD::UINT_TO_FP, MVT::i64, Custom);
+    setOperationAction(ISD::FP_TO_UINT, MVT::i64, Expand);
+
+    // Like i32<->f32, an i64<->f64 BITCAST goes through memory (no GR<->FR
+    // move); Custom so LowerBITCAST emits fstds/fldds and the combiner does
+    // not fold our conversion store+load pairs back into a BITCAST.
+    setOperationAction(ISD::BITCAST, MVT::i64, Custom);
+    setOperationAction(ISD::BITCAST, MVT::f64, Custom);
+
     // No bit-count hardware for i64; expand like the i32 forms.
     setOperationAction(ISD::CTLZ, MVT::i64, Expand);
     setOperationAction(ISD::CTTZ, MVT::i64, Expand);
@@ -479,6 +499,14 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::FP_SETCC";
   case PARISCISD::FP_SELECT:
     return "PARISCISD::FP_SELECT";
+  case PARISCISD::SINT_TO_FP32_D:
+    return "PARISCISD::SINT_TO_FP32_D";
+  case PARISCISD::SINT_TO_FP64_D:
+    return "PARISCISD::SINT_TO_FP64_D";
+  case PARISCISD::FP_TO_SINT64_F32:
+    return "PARISCISD::FP_TO_SINT64_F32";
+  case PARISCISD::FP_TO_SINT64_F64:
+    return "PARISCISD::FP_TO_SINT64_F64";
   case PARISCISD::SINT_TO_FP32:
     return "PARISCISD::SINT_TO_FP32";
   case PARISCISD::SINT_TO_FP64:
@@ -536,6 +564,8 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerSINT_TO_FP(Op, DAG);
   case ISD::FP_TO_SINT:
     return LowerFP_TO_SINT(Op, DAG);
+  case ISD::UINT_TO_FP:
+    return LowerUINT_TO_FP(Op, DAG);
   case ISD::BITCAST:
     return LowerBITCAST(Op, DAG);
   case ISD::MUL:
@@ -621,6 +651,21 @@ SDValue PARISCTargetLowering::LowerSELECT_CC(SDValue Op,
     return DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, Sel);
   }
 
+  // An FP-valued select gated on an i64 comparison.  The FP select pseudos
+  // (PARISC_SELECT_F32/F64) carry their compare in 32-bit GPRC operands, so a
+  // direct i64 condition would emit a comb over just the low halves.  Compute
+  // the condition as a full-width i64 SETCC (0/1 in an i32 -- a correct cmpb,*
+  // via the i32-result path above) and select on that narrow boolean.
+  if (Op.getValueType().isFloatingPoint() && LHS.getValueType() == MVT::i64) {
+    EVT BoolVT =
+        getSetCCResultType(DAG.getDataLayout(), *DAG.getContext(), MVT::i64);
+    SDValue Cond =
+        DAG.getNode(ISD::SETCC, DL, BoolVT, LHS, RHS, DAG.getCondCode(CC));
+    return DAG.getNode(PARISCISD::SELECT_CC, DL, Op.getValueType(), Cond,
+                       DAG.getConstant(0, DL, BoolVT), Op.getOperand(2),
+                       Op.getOperand(3), DAG.getCondCode(ISD::SETNE));
+  }
+
   return DAG.getNode(PARISCISD::SELECT_CC, DL, Op.getValueType(), LHS, RHS,
                      Op.getOperand(2), Op.getOperand(3), Op.getOperand(4));
 }
@@ -649,7 +694,8 @@ SDValue PARISCTargetLowering::LowerFPSETCC(SDValue Op,
   if (Invert)
     Result = DAG.getNode(ISD::XOR, DL, MVT::i32, Result,
                          DAG.getConstant(1, DL, MVT::i32));
-  return Result;
+  // The pseudo writes a word; wide, a setcc's result is a doubleword.
+  return DAG.getZExtOrTrunc(Result, DL, Op.getValueType());
 }
 
 // Emit PARISCISD::FP_SELECT or fall back through FP_SETCC + integer select.
@@ -727,24 +773,34 @@ SDValue PARISCTargetLowering::LowerFPBR_CC(SDValue Op,
 SDValue PARISCTargetLowering::LowerSINT_TO_FP(SDValue Op,
                                               SelectionDAG &DAG) const {
   SDLoc DL(Op);
-  SDValue IntVal = Op.getOperand(0); // i32
-  EVT VT = Op.getValueType();        // f32 or f64
+  SDValue IntVal = Op.getOperand(0); // i32 or i64
+  EVT IntVT = IntVal.getValueType();
+  EVT VT = Op.getValueType(); // f32 or f64
+  bool Wide = IntVT == MVT::i64;
 
   MachineFunction &MF = DAG.getMachineFunction();
-  int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
+  unsigned Size = Wide ? 8 : 4;
+  int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size), false);
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
   // Store the integer to the stack slot.
   SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, IntVal, FIPtr,
                                MachinePointerInfo::getFixedStack(MF, FI));
 
-  // Load the same bytes as an f32 (raw bit transfer, not value conversion).
-  SDValue FPBits = DAG.getLoad(MVT::f32, DL, Store, FIPtr,
+  // Reload the same bytes into an FP register (raw bit transfer): a 32-bit int
+  // as f32 (fldws), a 64-bit int as f64 (fldds).
+  MVT BitsTy = Wide ? MVT::f64 : MVT::f32;
+  SDValue FPBits = DAG.getLoad(BitsTy, DL, Store, FIPtr,
                                MachinePointerInfo::getFixedStack(MF, FI));
 
-  // Emit the conversion node (matched to fcnvxf,sgl,sgl or fcnvxf,sgl,dbl).
-  unsigned ConvOpc =
-      (VT == MVT::f32) ? PARISCISD::SINT_TO_FP32 : PARISCISD::SINT_TO_FP64;
+  // Emit the conversion node (matched to the appropriate fcnvxf form).
+  unsigned ConvOpc;
+  if (Wide)
+    ConvOpc = (VT == MVT::f32) ? PARISCISD::SINT_TO_FP32_D
+                               : PARISCISD::SINT_TO_FP64_D;
+  else
+    ConvOpc =
+        (VT == MVT::f32) ? PARISCISD::SINT_TO_FP32 : PARISCISD::SINT_TO_FP64;
   return DAG.getNode(ConvOpc, DL, VT, FPBits);
 }
 
@@ -752,27 +808,65 @@ SDValue PARISCTargetLowering::LowerSINT_TO_FP(SDValue Op,
 //   fcnvfxt,...      ; convert float -> integer bits in FP reg (via PARISCISD)
 //   fstws FPReg, FI  ; store integer bits as f32 to stack slot
 //   ldw   FI, i32    ; load integer result from stack slot
+SDValue PARISCTargetLowering::LowerUINT_TO_FP(SDValue Op,
+                                              SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue X = Op.getOperand(0); // i64 (only the i64 form is Custom)
+  EVT VT = Op.getValueType();   // f32 or f64
+  assert(X.getValueType() == MVT::i64 && "unexpected UINT_TO_FP operand");
+
+  // When the top bit is clear the value is a non-negative signed i64, so the
+  // signed conversion is exact.
+  SDValue Signed = DAG.getNode(ISD::SINT_TO_FP, DL, VT, X);
+
+  // When the top bit is set, halve the value (carrying the shifted-out bit into
+  // the LSB as a sticky bit so the later doubling rounds to nearest-even),
+  // convert as signed, then double:  fp = sitofp((x >> 1) | (x & 1)) * 2.
+  SDValue One = DAG.getConstant(1, DL, MVT::i64);
+  SDValue Shr = DAG.getNode(ISD::SRL, DL, MVT::i64, X, One);
+  SDValue Lsb = DAG.getNode(ISD::AND, DL, MVT::i64, X, One);
+  SDValue HalfInt = DAG.getNode(ISD::OR, DL, MVT::i64, Shr, Lsb);
+  SDValue HalfF = DAG.getNode(ISD::SINT_TO_FP, DL, VT, HalfInt);
+  SDValue Corrected = DAG.getNode(ISD::FADD, DL, VT, HalfF, HalfF);
+
+  // Pick the corrected value exactly when the doubleword is "negative" as a
+  // signed i64 (i.e. bit 63 set).
+  SDValue Zero = DAG.getConstant(0, DL, MVT::i64);
+  return DAG.getSelectCC(DL, X, Zero, Corrected, Signed, ISD::SETLT);
+}
+
 SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
                                               SelectionDAG &DAG) const {
   SDLoc DL(Op);
   SDValue FPVal = Op.getOperand(0); // f32 or f64
   EVT SourceVT = FPVal.getValueType();
+  EVT ResVT = Op.getValueType(); // i32 or i64
+  bool Wide = ResVT == MVT::i64;
 
   MachineFunction &MF = DAG.getMachineFunction();
-  int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
+  unsigned Size = Wide ? 8 : 4;
+  int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size), false);
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
-  // Convert the FP value to integer bits stored in an f32 FP register.
-  unsigned ConvOpc = (SourceVT == MVT::f32) ? PARISCISD::FP_TO_SINT32
-                                            : PARISCISD::FP_TO_SINT64;
-  SDValue IntBits = DAG.getNode(ConvOpc, DL, MVT::f32, FPVal);
+  // Convert (truncating) the FP value to integer bits held in an FP register:
+  // a 32-bit result in an f32 reg (fstws), a 64-bit result in an f64 reg
+  // (fstds).
+  MVT BitsTy = Wide ? MVT::f64 : MVT::f32;
+  unsigned ConvOpc;
+  if (Wide)
+    ConvOpc = (SourceVT == MVT::f32) ? PARISCISD::FP_TO_SINT64_F32
+                                     : PARISCISD::FP_TO_SINT64_F64;
+  else
+    ConvOpc = (SourceVT == MVT::f32) ? PARISCISD::FP_TO_SINT32
+                                     : PARISCISD::FP_TO_SINT64;
+  SDValue IntBits = DAG.getNode(ConvOpc, DL, BitsTy, FPVal);
 
   // Store those bits to the stack slot.
   SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, IntBits, FIPtr,
                                MachinePointerInfo::getFixedStack(MF, FI));
 
-  // Load the result as an i32.
-  return DAG.getLoad(MVT::i32, DL, Store, FIPtr,
+  // Load the result as an integer of the target width.
+  return DAG.getLoad(ResVT, DL, Store, FIPtr,
                      MachinePointerInfo::getFixedStack(MF, FI));
 }
 
@@ -819,11 +913,14 @@ SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
     return Src;
 
   assert(((SrcVT == MVT::i32 && DstVT == MVT::f32) ||
-          (SrcVT == MVT::f32 && DstVT == MVT::i32)) &&
+          (SrcVT == MVT::f32 && DstVT == MVT::i32) ||
+          (SrcVT == MVT::i64 && DstVT == MVT::f64) ||
+          (SrcVT == MVT::f64 && DstVT == MVT::i64)) &&
          "unexpected BITCAST types on PA-RISC");
 
   MachineFunction &MF = DAG.getMachineFunction();
-  int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
+  unsigned Size = SrcVT.getStoreSize();
+  int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size), false);
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
   SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, Src, FIPtr,

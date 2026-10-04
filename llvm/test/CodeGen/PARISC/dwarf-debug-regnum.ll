@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu < %s \
+; RUN:   | FileCheck %s --check-prefix=WIDE
 
 ; gcc numbers the floating-point registers one way in unwind information and
 ; another in debug information (DWARF_FRAME_REGNUM and DEBUGGER_REGNO in
@@ -13,6 +15,8 @@ declare void @ext(double)
 define double @f(double %a) nounwind uwtable !dbg !5 {
 ; CHECK-LABEL: f:
 ; CHECK:         .cfi_offset 48,
+; WIDE-LABEL:  f:
+; WIDE:          .cfi_offset 40,
 entry:
     #dbg_value(double %a, !10, !DIExpression(), !11)
   tail call void @ext(double %a), !dbg !11
@@ -23,6 +27,10 @@ entry:
 ; CHECK-NEXT:    .byte 74
 ; CHECK:         .byte 144 {{.*}} DW_OP_regx
 ; CHECK-NEXT:    .byte 88
+; WIDE:          .byte 144 {{.*}} DW_OP_regx
+; WIDE-NEXT:     .byte 72
+; WIDE:          .byte 144 {{.*}} DW_OP_regx
+; WIDE-NEXT:     .byte 88
 
 !llvm.dbg.cu = !{!0}
 !llvm.module.flags = !{!2, !3}

@@ -74,9 +74,21 @@ def RetCC_PARISC64 : CallingConv<[
 def CC_PARISC64 : CallingConv<[
   CCIfSRet<CCIfType<[i64], CCAssignToReg<[R28]>>>,
   CCIfType<[i32], CCPromoteToType<i64>>,
-  CCIfType<[i64],
-           CCAssignToReg<[R26, R25, R24, R23, R22, R21, R20, R19]>>,
-  CCIfType<[i64], CCAssignToStack<8, 8>>
+  // Named floating-point arguments travel in %fr4-%fr11 (f32 in the left half),
+  // one per argument slot.  Each FP register shadows its parallel general
+  // argument register and vice versa, so a mixed int/float signature keeps the
+  // two register files aligned to the same eight argument slots (an int after a
+  // float lands in the next general reg, not the one the float's slot used).
+  CCIfType<[f32],
+    CCAssignToRegWithShadow<[FR4L, FR5L, FR6L, FR7L, FR8L, FR9L, FR10L, FR11L],
+                            [R26, R25, R24, R23, R22, R21, R20, R19]>>,
+  CCIfType<[f64],
+    CCAssignToRegWithShadow<[FR4, FR5, FR6, FR7, FR8, FR9, FR10, FR11],
+                            [R26, R25, R24, R23, R22, R21, R20, R19]>>,
+  // A doubleword may be the head of a wider argument that has to start on an
+  // even slot.
+  CCIfType<[i64], CCCustom<"CC_PARISC64_Assign_i64">>,
+  CCIfType<[f32, f64], CCAssignToStack<8, 8>>
 ]>;
 
 // Callee-saved registers: integer (r3-r18) plus callee-saved FP (FR12-FR21).
