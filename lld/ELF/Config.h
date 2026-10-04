@@ -705,6 +705,10 @@ struct Ctx : CommonLinkerContext {
     // __global_pointer$ for RISC-V.
     Defined *riscvGlobalPointer;
 
+    // $global$ for PA-RISC: what %dp holds, and the base every DLT offset is
+    // measured from.
+    Defined *pariscGlobal;
+
     // __rel{,a}_iplt_{start,end} symbols.
     Defined *relaIpltStart;
     Defined *relaIpltEnd;

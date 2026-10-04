@@ -116,6 +116,7 @@ enum RelExpr {
   RE_LOONGARCH_PC_INDIRECT,
   RE_LOONGARCH_TLSGD_PAGE_PC,
   RE_LOONGARCH_TLSDESC_PAGE_PC,
+  RE_PARISC_DLT,
 };
 
 // Architecture-neutral representation of relocation.

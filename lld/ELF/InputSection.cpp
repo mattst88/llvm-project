@@ -844,6 +844,11 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
     return r.sym->getVA(ctx, a) - ctx.in.gotPlt->getVA();
   case R_GOTPLT:
     return r.sym->getGotVA(ctx) + a - ctx.in.gotPlt->getVA();
+  case RE_PARISC_DLT:
+    // The DLT is PA-RISC's GOT, and every reference into it is measured from
+    // %dp rather than from the section's own base.  $global$ is what %dp
+    // holds; ctx.sym.pariscGlobal is always defined for EM_PARISC.
+    return r.sym->getGotVA(ctx) + a - ctx.sym.pariscGlobal->getVA(ctx);
   case R_TLSLD_GOT_OFF:
   case R_GOT_OFF:
     return r.sym->getGotOffset(ctx) + a;

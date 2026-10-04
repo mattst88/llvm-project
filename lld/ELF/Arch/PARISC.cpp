@@ -92,13 +92,13 @@ RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
   case R_PARISC_DLTIND21L:
   case R_PARISC_DLTIND14R:
   case R_PARISC_DLTIND14F:
-    return R_GOT_OFF;
+    return RE_PARISC_DLT;
   case R_PARISC_TPREL21L:
   case R_PARISC_TPREL14R:
     return R_TPREL;
   case R_PARISC_LTOFF_TP21L:
   case R_PARISC_LTOFF_TP14R:
-    return R_GOT_OFF;
+    return RE_PARISC_DLT;
   case R_PARISC_PLABEL32:
   case R_PARISC_PLABEL21L:
   case R_PARISC_PLABEL14R:

@@ -172,6 +172,16 @@ void elf::addReservedSymbols(Ctx &ctx) {
     addOptionalRegular(ctx, "_SDA_BASE_", nullptr, 0, STV_HIDDEN);
   } else if (ctx.arg.emachine == EM_PPC64) {
     addPPC64SaveRestore(ctx);
+  } else if (ctx.arg.emachine == EM_PARISC) {
+    // PA-RISC keeps its GOT -- the DLT -- addressed from %dp, which startup
+    // code loads with $global$.  Both this linker and the DLT relocations
+    // measure from that symbol, so it must exist in every link even when no
+    // object references it; Writer sets its value once the DLT is laid out.
+    Symbol *sym = ctx.symtab->addSymbol(
+        Defined{ctx, ctx.internalFile, "$global$", STB_GLOBAL, STV_DEFAULT,
+                STT_NOTYPE, /*value=*/0, /*size=*/0, /*section=*/nullptr});
+    sym->isUsedInRegularObj = true;
+    ctx.sym.pariscGlobal = cast<Defined>(sym);
   }
 
   // The Power Architecture 64-bit v2 ABI defines a TableOfContents (TOC) which
@@ -909,6 +919,22 @@ template <class ELFT> void Writer<ELFT>::setReservedSymbolSections() {
     OutputSection *sbss =
         ctx.arg.emachine == EM_RISCV ? findSection(ctx, ".sbss") : nullptr;
     ctx.sym.bss->section = sbss ? sbss : findSection(ctx, ".bss");
+  }
+
+  // Point PA-RISC's %dp at the DLT.  A bare DLT reference reaches only a
+  // signed 14 bits, so bias the pointer into the middle of the table once it
+  // outgrows that window, the way GNU ld's elf32_hppa_set_gp does.  Placing it
+  // relative to .got rather than .plt is what makes the two agree here: lld
+  // keeps the PLT in the code segment, far from the DLT.
+  if (ctx.sym.pariscGlobal) {
+    if (OutputSection *got = findSection(ctx, ".got")) {
+      ctx.sym.pariscGlobal->section = got;
+      ctx.sym.pariscGlobal->value = got->size > 0x2000 ? 0x2000 : 0;
+    } else {
+      // Nothing addresses the DLT, so any value will do; keep it relative so
+      // that it does not appear as an absolute symbol.
+      ctx.sym.pariscGlobal->section = ctx.out.elfHeader.get();
+    }
   }
 
   // Setup MIPS _gp_disp/__gnu_local_gp symbols which should
