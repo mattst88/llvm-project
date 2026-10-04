@@ -49,16 +49,111 @@ static void emitSPAdjust(MachineBasicBlock &MBB,
 
 // PA-RISC stack grows upward (toward higher addresses).
 // LocalAreaOffset=0 means the first local variable is right at the incoming SP.
+// The PA-RISC stack pointer is 64-byte aligned, and it has to stay that way
+// rather than merely start that way: frame sizes are rounded to the stack
+// alignment, so declaring 8 here let every call shave the stack pointer down
+// to an 8-byte boundary.  Nothing complained, because nothing checks -- but a
+// local whose type asks for more alignment than that then did not get it, and
+// the generic code believes such a local's address.  The kernel's
+// call_single_data_t is __aligned(32), and given a 32-byte-aligned alloca
+// LLVM folds the address arithmetic for its fields from add into or; at an
+// address that was really only 16-byte aligned two of the fields then landed
+// on top of two others.
 PARISCFrameLowering::PARISCFrameLowering(const PARISCSubtarget &STI)
-    : TargetFrameLowering(StackGrowsUp, Align(8), /*LocalAreaOffset=*/0,
-                          Align(64)) {}
+    : TargetFrameLowering(StackGrowsUp, Align(64), /*LocalAreaOffset=*/0,
+                          Align(64)),
+      STI(STI) {}
 
-// PA-RISC 1.1 32-bit ABI minimum frame for non-leaf functions.
 // Varargs callees (e.g. printf) save incoming arg registers at
 // callee_incoming_SP - 36..48, which is inside the caller's frame.
 // A frame smaller than 64 bytes lets those saves land outside the
 // caller's frame, corrupting the stack.
 static constexpr uint64_t MinFrameSize = 64;
+// Returns the final frame size: the PEI-computed size plus the ABI
+// callee-scratch reservation, which PEI knows nothing about.
+//
+// This is NOT idempotent -- it adds the reservation to whatever size it is
+// given -- so it must be called exactly once, from emitPrologue, which stores
+// the result with MFI.setStackSize().  Everything afterwards (notably
+// eliminateFrameIndex, since PEI inserts the prologue before it replaces frame
+// indices) must read MFI.getStackSize() instead of calling this again.
+uint64_t
+PARISCFrameLowering::computeFinalStackSize(const MachineFrameInfo &MFI) const {
+  uint64_t StackSize = MFI.getStackSize();
+  if (!MFI.hasCalls())
+    return alignTo(StackSize, getStackAlign());
+  // Arg5 through argN are passed at new_sp-52, new_sp-56, ...,
+  // new_sp-(48+MaxCallFrameSize).  Ensure the arg build area does not
+  // overlap PEI-allocated objects: scratch must be >= 48 + MaxCallFrameSize.
+  // CalleeScratchSize (64) already covers up to 4 stack args (arg5-arg8).
+  // PEI has already rounded the locals up to the stack alignment, and added
+  // the largest call frame, which the reservation below covers again.  Start
+  // from the objects' extent instead, so that a function with a few words of
+  // locals gets gcc's 64-byte frame rather than two alignments' worth.  A
+  // dynamic allocation relies on the rounded layout (see
+  // processFunctionBeforeFrameFinalized), and an over-aligned local on PEI's
+  // padding, so those keep it.
+  if (!MFI.hasVarSizedObjects() && MFI.getMaxAlign() <= getStackAlign()) {
+    StackSize = 0;
+    for (int FI = 0, E = MFI.getObjectIndexEnd(); FI != E; ++FI)
+      if (!MFI.isDeadObjectIndex(FI))
+        StackSize = std::max<uint64_t>(StackSize, MFI.getObjectOffset(FI) +
+                                                      MFI.getObjectSize(FI));
+  }
+  return std::max(alignTo(StackSize + getCallScratchSize(MFI), getStackAlign()),
+                  MinFrameSize);
+}
+
+uint64_t
+PARISCFrameLowering::getCallScratchSize(const MachineFrameInfo &MFI) const {
+  if (!MFI.hasCalls())
+    return 0;
+  // Reserve the area at the top of the frame that a callee reads and writes
+  // through its incoming stack pointer: the frame marker, the argument
+  // registers' home slots, and the stack arguments.
+  uint64_t MaxCFSize = MFI.getMaxCallFrameSize();
+  // Wide ABI: the outgoing argument block runs from the frame marker just below
+  // the stack pointer (48 bytes) through the stack arguments to the eight
+  // register home slots 64 bytes below the argument pointer, so a call needs
+  // 112 bytes plus room for the stack arguments it passes.  Narrow, the
+  // 32-byte frame marker and the four home slots at -36 .. -48 come to 48
+  // bytes, and the stack arguments start at -52, so a call needs 48 bytes
+  // plus its stack arguments; gcc's minimal 64-byte frame is that rounded up.
+  // A variadic narrow callee spills no further than -48.
+  return STI.isWide() ? 112 + alignTo(MaxCFSize, (uint64_t)16) : 48 + MaxCFSize;
+}
+// %r2 goes in its slot in the caller's frame marker before the frame is
+// allocated, with gcc's `stw %r2,-20(%sp)` (`std %r2,-16(%sp)` wide): the
+// Linux kernel's unwinder finds the return pointer by looking for exactly that
+// instruction in a prologue.  emitPrologue allocates the frame after it.  The
+// other registers are spilled into the frame as usual.
+bool PARISCFrameLowering::spillCalleeSavedRegisters(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
+    ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
+  MachineFunction &MF = *MBB.getParent();
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  bool Wide = STI.isWide();
+  for (const CalleeSavedInfo &CS : CSI) {
+    if (CS.getReg() != PARISC::R2 || CS.isSpilledToReg()) {
+      spillCalleeSavedRegister(MBB, MI, CS, &TII, TRI);
+      continue;
+    }
+    int FI = CS.getFrameIdx();
+    MachineFrameInfo &MFI = MF.getFrameInfo();
+    MachineMemOperand *MMO = MF.getMachineMemOperand(
+        MachinePointerInfo::getFixedStack(MF, FI), MachineMemOperand::MOStore,
+        MFI.getObjectSize(FI), MFI.getObjectAlign(FI));
+    BuildMI(MBB, MBB.begin(), DebugLoc(),
+            TII.get(Wide ? PARISC::STD : PARISC::STW))
+        .addReg(PARISC::R2)
+        .addReg(PARISC::R30)
+        .addImm(MFI.getObjectOffset(FI))
+        .addMemOperand(MMO)
+        .setMIFlag(MachineInstr::FrameSetup);
+  }
+  return true;
+}
+
 void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
                                        MachineBasicBlock &MBB) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -67,16 +162,15 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
   MachineBasicBlock::iterator MBBI = MBB.begin();
   DebugLoc DL;
 
-  uint64_t StackSize = MFI.getStackSize();
-  // Non-leaf functions must have at least 64 bytes to give callees room
-  // to save argument registers into the frame marker area.
-  if (!MFI.hasCalls())
-    StackSize = alignTo(StackSize, getStackAlign());
-  else
-    StackSize = std::max(alignTo(StackSize, getStackAlign()), MinFrameSize);
+  uint64_t StackSize = computeFinalStackSize(MFI);
   MFI.setStackSize(StackSize);
 
   if (StackSize == 0)
+  // %r2's save addresses the incoming stack pointer; allocate after it.
+  if (MBBI != MBB.end() && MBBI->getFlag(MachineInstr::FrameSetup) &&
+      MBBI->mayStore() && MBBI->getOperand(0).getReg() == PARISC::R2)
+    ++MBBI;
+
     return;
 
   // Grow the stack upward; use ADDIL+LDO for frames too large for LDO alone.

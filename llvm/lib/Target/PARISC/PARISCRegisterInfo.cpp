@@ -46,6 +46,20 @@ PARISCRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   return CSR_PARISC_Call_RegMask;
 }
 
+bool PARISCRegisterInfo::hasReservedSpillSlot(const MachineFunction &MF,
+                                              Register Reg,
+                                              int &FrameIdx) const {
+  // %r2 has a slot in the caller's frame marker, which the ABI keeps for it
+  // whether or not this function makes calls.  Millicode branches (a divide)
+  // clobber %r2 without being calls.
+  MachineFrameInfo &MFI = const_cast<MachineFunction &>(MF).getFrameInfo();
+  if (Reg != PARISC::R2)
+    return false;
+  FrameIdx = IsWide ? MFI.CreateFixedSpillStackObject(8, -16)
+                    : MFI.CreateFixedSpillStackObject(4, -20);
+  return true;
+}
+
 BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
   // r0 is always zero.

@@ -35,6 +35,11 @@ public:
   const TargetRegisterClass *
   getMinimalPhysRegClass(MCRegister Reg) const override;
 
+  // A function that calls nothing saves %r2 where gcc does, in the slot its
+  // caller's frame marker keeps for it, and so needs no frame of its own.
+  bool hasReservedSpillSlot(const MachineFunction &MF, Register Reg,
+                            int &FrameIdx) const override;
+
   bool eliminateFrameIndex(MachineBasicBlock::iterator MI, int SPAdj,
                            unsigned FIOperandNum,
                            RegScavenger *RS = nullptr) const override;

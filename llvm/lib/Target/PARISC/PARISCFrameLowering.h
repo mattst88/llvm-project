@@ -15,12 +15,38 @@ namespace llvm {
 
 class PARISCSubtarget;
 
+class MachineFrameInfo;
+
 class PARISCFrameLowering : public TargetFrameLowering {
 public:
+  // Space the ABI requires at the top of the caller's frame for callees
+  // to save their return pointer and spill argument registers.
+  static constexpr uint64_t CalleeScratchSize = 64;
+  // ABI minimum frame size for non-leaf functions.
+  static constexpr uint64_t MinFrameSize = 64;
+
   explicit PARISCFrameLowering(const PARISCSubtarget &STI);
+
+private:
+  const PARISCSubtarget &STI;
+
+public:
+  // Returns the final stack size after accounting for CalleeScratchSize.
+  // Both emitPrologue and eliminateFrameIndex must use this to stay in sync.
+  uint64_t computeFinalStackSize(const MachineFrameInfo &MFI) const;
+
+  // The outgoing-call area computeFinalStackSize reserves at the top of the
+  // frame: the frame marker, the argument words and the stack arguments of
+  // the largest call.  Zero for a function that makes no calls.
+  uint64_t getCallScratchSize(const MachineFrameInfo &MFI) const;
 
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   void emitEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
+
+  bool spillCalleeSavedRegisters(MachineBasicBlock &MBB,
+                                 MachineBasicBlock::iterator MI,
+                                 ArrayRef<CalleeSavedInfo> CSI,
+                                 const TargetRegisterInfo *TRI) const override;
 
   MachineBasicBlock::iterator
   eliminateCallFramePseudoInstr(MachineFunction &MF, MachineBasicBlock &MBB,
