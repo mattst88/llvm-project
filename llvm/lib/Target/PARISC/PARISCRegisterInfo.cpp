@@ -60,6 +60,16 @@ BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   Reserved.set(PARISC::R30);
   // r31 is the millicode return pointer.
   Reserved.set(PARISC::R31);
+  // fr0 is the floating-point status register and fr1-fr3 are the floating-
+  // point exception registers; none of them hold data.  Reserve all four (and
+  // their 32-bit halves) so the allocator never uses them.  This also
+  // keeps them out of debug info, which matters because -- following GCC --
+  // they are the only registers with no DWARF number.
+  for (MCRegister Reg : {PARISC::FR0, PARISC::FR1, PARISC::FR2, PARISC::FR3})
+    Reserved.set(Reg);
+  for (MCRegister Reg :
+       {PARISC::FR0L, PARISC::FR1L, PARISC::FR2L, PARISC::FR3L})
+    Reserved.set(Reg);
   for (MCRegister Reg :
        {PARISC::FR0R, PARISC::FR1R, PARISC::FR2R, PARISC::FR3R})
     markSuperRegs(Reserved, Reg);

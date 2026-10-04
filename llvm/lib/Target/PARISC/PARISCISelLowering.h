@@ -36,11 +36,29 @@ enum NodeType : unsigned {
   // Operands: LHS, RHS, TrueVal, FalseVal, CondCode
   SELECT_CC,
 
+  // FP compare: (lhs, rhs, CondCodeSDNode) -> i32 (0 or 1).
+  // Lowered to PARISC_FSETCC32/64 pseudo via ISelDAGToDAG.
+  FP_SETCC,
+
+  // FP conditional select: (lhs, rhs, trueV, falseV, CondCodeSDNode) -> VT.
+  // Lowered to PARISC_FSEL32/64 pseudo via ISelDAGToDAG.
+  FP_SELECT,
+
   // Unsigned fixed-point multiply on the FP unit (xmpyu): two f32 operands
   // each holding a 32-bit integer in an FP register's low half, producing the
   // full 64-bit unsigned product in an f64 FP register.  Used to implement
   // i32 multiply without the $$mulI millicode call.
   XMPYU,
+
+  // SINT_TO_FP via memory: i32 bits already in FP reg -> float/double.
+  // The operand is an f32 holding the integer bit pattern.
+  SINT_TO_FP32, // f32(int-bits) -> f32
+  SINT_TO_FP64, // f32(int-bits) -> f64
+
+  // FP_TO_SINT via memory: float/double -> i32 bits in FP reg (truncating).
+  // Returns an f32 holding the integer bit pattern for subsequent fstws.
+  FP_TO_SINT32, // f32 -> f32(int-bits)
+  FP_TO_SINT64, // f64 -> f32(int-bits)
 
 };
 } // namespace PARISCISD
@@ -83,6 +101,16 @@ private:
   SDValue LowerExternalSymbol(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerSETCC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerSELECT_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerConstantPool(SDValue Op, SelectionDAG &DAG) const;
+
+  // FP lowering helpers
+  SDValue LowerFPSETCC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerFPSELECT_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerFPBR_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerSINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerFP_TO_SINT(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerBITCAST(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerConstantFP(SDValue Op, SelectionDAG &DAG) const;
 
   const PARISCSubtarget &Subtarget;
 };

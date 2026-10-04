@@ -20,6 +20,7 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/IR/GlobalValue.h"
+#include "llvm/Support/Alignment.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
@@ -42,6 +43,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // Custom-lower global and external symbol references.
   setOperationAction(ISD::GlobalAddress, MVT::i32, Custom);
   setOperationAction(ISD::ExternalSymbol, MVT::i32, Custom);
+  setOperationAction(ISD::ConstantPool, MVT::i32, Custom);
 
   // i64 arithmetic is split into i32 pairs; the carry/borrow link uses ADDC
   // and ADDE.  Mark them Legal so that the legalizer does not try to expand
@@ -80,7 +82,9 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::UDIVREM, MVT::i32, Expand);
 
   // No hardware multiply in PA-RISC 1.1; expand to __mulsi3 libcall.
-  setOperationAction(ISD::MUL, MVT::i32, Expand);
+  // i32 multiply uses the FP unit's xmpyu (see LowerMUL) rather than the
+  // $$mulI millicode call.
+  setOperationAction(ISD::MUL, MVT::i32, Custom);
   setOperationAction(ISD::MULHS, MVT::i32, Expand);
   setOperationAction(ISD::MULHU, MVT::i32, Expand);
   setOperationAction(ISD::SMUL_LOHI, MVT::i32, Expand);
@@ -118,6 +122,84 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setLoadExtAction(ISD::EXTLOAD, VT, MVT::i1, Promote);
   }
 
+  // Register FP types: f32 in FPR32, f64 in FPR64.
+  addRegisterClass(MVT::f32, &PARISC::FPR32RegClass);
+  addRegisterClass(MVT::f64, &PARISC::FPR64RegClass);
+
+  // FP arithmetic: hardware support for all basic ops.
+  for (MVT VT : {MVT::f32, MVT::f64}) {
+    setOperationAction(ISD::FADD, VT, Legal);
+    setOperationAction(ISD::FSUB, VT, Legal);
+    setOperationAction(ISD::FMUL, VT, Legal);
+    setOperationAction(ISD::FDIV, VT, Legal);
+    setOperationAction(ISD::FABS, VT, Legal);
+    setOperationAction(ISD::FSQRT, VT, Legal);
+    // No PA-RISC fneg instruction; expand to fsub 0, x.
+    setOperationAction(ISD::FNEG, VT, Expand); // no PA-RISC fneg instruction
+    // fabs can clear the sign bit, but nothing copies a sign from another
+    // register, so build copysign out of bit operations.
+    setOperationAction(ISD::FCOPYSIGN, VT, Expand);
+    // No fused multiply-add instruction.
+    setOperationAction(ISD::FMA, VT, Expand);
+    // Transcendental functions go through libcalls.
+    setOperationAction(ISD::FSIN, VT, Expand);
+    setOperationAction(ISD::FCOS, VT, Expand);
+    setOperationAction(ISD::FPOW, VT, Expand);
+    // ISD::FREM is C's fmod; the frem instruction is the IEEE remainder.
+    setOperationAction(ISD::FREM, VT, LibCall);
+    // Half precision is a storage format only, converted by libcalls.
+    setOperationAction(ISD::FP16_TO_FP, VT, Expand);
+    setOperationAction(ISD::FP_TO_FP16, VT, Expand);
+    // FP compares and selects are custom-lowered via fcmp+ftest sequences.
+    setOperationAction(ISD::SETCC, VT, Custom);
+    setOperationAction(ISD::SELECT_CC, VT, Custom);
+    setOperationAction(ISD::BR_CC, VT, Custom);
+    setOperationAction(ISD::SELECT, VT, Expand);
+  }
+
+  // FP format conversions have direct hardware instructions.
+  setOperationAction(ISD::FP_EXTEND, MVT::f64,
+                     Legal); // f32->f64: fcnvff,sgl,dbl
+  setOperationAction(ISD::FP_ROUND, MVT::f32,
+                     Legal); // f64->f32: fcnvff,dbl,sgl
+
+  // Integer<->FP conversions go through memory (no direct move between GR and
+  // FR). SINT_TO_FP action is keyed on the operand (integer) type.
+  setOperationAction(ISD::SINT_TO_FP, MVT::i32, Custom);
+  // FP_TO_SINT action is keyed on the result (integer) type.
+  setOperationAction(ISD::FP_TO_SINT, MVT::i32, Custom);
+  // Unsigned int<->FP: expand to signed+adjustment libcall sequence.
+  // UINT_TO_FP action is keyed on the operand (integer) type.
+  setOperationAction(ISD::UINT_TO_FP, MVT::i32, Expand);
+  // FP_TO_UINT action is keyed on the result (integer) type.
+  setOperationAction(ISD::FP_TO_UINT, MVT::i32, Expand);
+
+  // PA-RISC has no GR<->FR register move instructions.  Any BITCAST between
+  // an integer and an FP register goes through memory (STW+FLDWS or
+  // FSTWS+LDW).  Mark both f32 and i32 bitcast Custom so that:
+  //   (a) LowerBITCAST emits the correct store+load sequence, and
+  //   (b) the DAGCombiner is prevented from folding our SINT_TO_FP /
+  //       FP_TO_SINT store+load pairs back into a BITCAST node
+  //       (ForwardStoreValueToDirectLoad checks isOperationLegal for BITCAST
+  //       on both LDMemType and STMemType before creating one).
+  setOperationAction(ISD::BITCAST, MVT::f32, Custom);
+  setOperationAction(ISD::BITCAST, MVT::i32, Custom);
+
+  // FP constants: materialize via integer store + FP load (no GP->FP move).
+  setOperationAction(ISD::ConstantFP, MVT::f32, Custom);
+  setOperationAction(ISD::ConstantFP, MVT::f64, Custom);
+
+  // No extending FP loads; load and then convert explicitly.
+  setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f32, Expand);
+  setLoadExtAction(ISD::EXTLOAD, MVT::f32, MVT::f16, Expand);
+  setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f16, Expand);
+
+  // Likewise there is no truncating FP store; round explicitly (fcnvff) and
+  // then store the narrower value.
+  setTruncStoreAction(MVT::f64, MVT::f32, Expand);
+  setTruncStoreAction(MVT::f32, MVT::f16, Expand);
+  setTruncStoreAction(MVT::f64, MVT::f16, Expand);
+
   computeRegisterProperties(STI.getRegisterInfo());
 }
 
@@ -145,6 +227,18 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::LO";
   case PARISCISD::SELECT_CC:
     return "PARISCISD::SELECT_CC";
+  case PARISCISD::FP_SETCC:
+    return "PARISCISD::FP_SETCC";
+  case PARISCISD::FP_SELECT:
+    return "PARISCISD::FP_SELECT";
+  case PARISCISD::SINT_TO_FP32:
+    return "PARISCISD::SINT_TO_FP32";
+  case PARISCISD::SINT_TO_FP64:
+    return "PARISCISD::SINT_TO_FP64";
+  case PARISCISD::FP_TO_SINT32:
+    return "PARISCISD::FP_TO_SINT32";
+  case PARISCISD::FP_TO_SINT64:
+    return "PARISCISD::FP_TO_SINT64";
   }
   return nullptr;
 }
@@ -156,10 +250,28 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerGlobalAddress(Op, DAG);
   case ISD::ExternalSymbol:
     return LowerExternalSymbol(Op, DAG);
+  case ISD::ConstantPool:
+    return LowerConstantPool(Op, DAG);
   case ISD::SETCC:
+    if (Op.getOperand(0).getValueType().isFloatingPoint())
+      return LowerFPSETCC(Op, DAG);
     return LowerSETCC(Op, DAG);
   case ISD::SELECT_CC:
+    if (Op.getOperand(0).getValueType().isFloatingPoint())
+      return LowerFPSELECT_CC(Op, DAG);
     return LowerSELECT_CC(Op, DAG);
+  case ISD::BR_CC:
+    if (Op.getOperand(2).getValueType().isFloatingPoint())
+      return LowerFPBR_CC(Op, DAG);
+    return Op; // integer BR_CC is handled in ISelDAGToDAG
+  case ISD::SINT_TO_FP:
+    return LowerSINT_TO_FP(Op, DAG);
+  case ISD::FP_TO_SINT:
+    return LowerFP_TO_SINT(Op, DAG);
+  case ISD::BITCAST:
+    return LowerBITCAST(Op, DAG);
+  case ISD::ConstantFP:
+    return LowerConstantFP(Op, DAG);
   default:
     llvm_unreachable("unimplemented PARISC LowerOperation");
   }
@@ -183,16 +295,315 @@ SDValue PARISCTargetLowering::LowerSELECT_CC(SDValue Op,
                      Op.getOperand(3), Op.getOperand(4));
 }
 
+// Emit PARISCISD::FP_SETCC: (lhs, rhs, CondCode) -> i32 (0 or 1).
+// Lowered to PARISC_FSETCC32/64 via ISelDAGToDAG.
+SDValue PARISCTargetLowering::LowerFPSETCC(SDValue Op,
+                                           SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue LHS = Op.getOperand(0);
+  SDValue RHS = Op.getOperand(1);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(2))->get();
+
+  // SETUNE = NOT(SETOEQ); SETUEQ = NOT(SETONE) -- emit with inverted CC.
+  bool Invert = false;
+  if (CC == ISD::SETUNE) {
+    CC = ISD::SETOEQ;
+    Invert = true;
+  } else if (CC == ISD::SETUEQ) {
+    CC = ISD::SETONE;
+    Invert = true;
+  }
+
+  SDValue Result = DAG.getNode(PARISCISD::FP_SETCC, DL, MVT::i32, LHS, RHS,
+                               DAG.getCondCode(CC));
+  if (Invert)
+    Result = DAG.getNode(ISD::XOR, DL, MVT::i32, Result,
+                         DAG.getConstant(1, DL, MVT::i32));
+  return Result;
+}
+
+// Emit PARISCISD::FP_SELECT or fall back through FP_SETCC + integer select.
+SDValue PARISCTargetLowering::LowerFPSELECT_CC(SDValue Op,
+                                               SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue LHS = Op.getOperand(0);
+  SDValue RHS = Op.getOperand(1);
+  SDValue TrueV = Op.getOperand(2);
+  SDValue FalseV = Op.getOperand(3);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(4))->get();
+  EVT VT = Op.getValueType();
+
+  // Handle inverted conditions by swapping true/false operands.
+  bool Invert = false;
+  if (CC == ISD::SETUNE) {
+    CC = ISD::SETOEQ;
+    Invert = true;
+  } else if (CC == ISD::SETUEQ) {
+    CC = ISD::SETONE;
+    Invert = true;
+  }
+  if (Invert)
+    std::swap(TrueV, FalseV);
+
+  // FP_SELECT compares and selects in one width.  A float picked by a double
+  // compare, or the reverse, goes through FP_SETCC instead: in one width the
+  // compare would be fed copies between the halves of a double, which a
+  // general register `copy` cannot make.
+  if (VT.isFloatingPoint() && LHS.getValueType() == VT) {
+    // FP result: use FP_SELECT -> PARISC_FSEL32/64
+    return DAG.getNode(PARISCISD::FP_SELECT, DL, VT, LHS, RHS, TrueV, FalseV,
+                       DAG.getCondCode(CC));
+  }
+
+  // Integer result from FP compare: compute 0/1 then select integer value.
+  SDValue FPCmp = DAG.getNode(PARISCISD::FP_SETCC, DL, MVT::i32, LHS, RHS,
+                              DAG.getCondCode(CC));
+  return DAG.getNode(PARISCISD::SELECT_CC, DL, VT, FPCmp,
+                     DAG.getConstant(0, DL, MVT::i32), TrueV, FalseV,
+                     DAG.getCondCode(ISD::SETNE));
+}
+
+// Lower FP BR_CC to FP_SETCC + BRCOND.
+SDValue PARISCTargetLowering::LowerFPBR_CC(SDValue Op,
+                                           SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Chain = Op.getOperand(0);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(1))->get();
+  SDValue LHS = Op.getOperand(2);
+  SDValue RHS = Op.getOperand(3);
+  SDValue Dest = Op.getOperand(4);
+
+  bool Invert = false;
+  if (CC == ISD::SETUNE) {
+    CC = ISD::SETOEQ;
+    Invert = true;
+  } else if (CC == ISD::SETUEQ) {
+    CC = ISD::SETONE;
+    Invert = true;
+  }
+
+  SDValue FPCmp = DAG.getNode(PARISCISD::FP_SETCC, DL, MVT::i32, LHS, RHS,
+                              DAG.getCondCode(CC));
+  if (Invert)
+    FPCmp = DAG.getNode(ISD::XOR, DL, MVT::i32, FPCmp,
+                        DAG.getConstant(1, DL, MVT::i32));
+  return DAG.getNode(ISD::BRCOND, DL, MVT::Other, Chain, FPCmp, Dest);
+}
+
+// Lower SINT_TO_FP via a memory round-trip (no GR->FR move instruction):
+//   stw  i32, FI     ; store integer bits to stack
+//   fldws FI, FPReg  ; load bits as f32 in FP register
+//   fcnvxf,...       ; convert integer bits -> float (via PARISCISD node)
+SDValue PARISCTargetLowering::LowerSINT_TO_FP(SDValue Op,
+                                              SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue IntVal = Op.getOperand(0); // i32
+  EVT VT = Op.getValueType();        // f32 or f64
+
+  MachineFunction &MF = DAG.getMachineFunction();
+  int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
+  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+
+  // Store the integer to the stack slot.
+  SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, IntVal, FIPtr,
+                               MachinePointerInfo::getFixedStack(MF, FI));
+
+  // Load the same bytes as an f32 (raw bit transfer, not value conversion).
+  SDValue FPBits = DAG.getLoad(MVT::f32, DL, Store, FIPtr,
+                               MachinePointerInfo::getFixedStack(MF, FI));
+
+  // Emit the conversion node (matched to fcnvxf,sgl,sgl or fcnvxf,sgl,dbl).
+  unsigned ConvOpc =
+      (VT == MVT::f32) ? PARISCISD::SINT_TO_FP32 : PARISCISD::SINT_TO_FP64;
+  return DAG.getNode(ConvOpc, DL, VT, FPBits);
+}
+
+// Lower FP_TO_SINT via a memory round-trip:
+//   fcnvfxt,...      ; convert float -> integer bits in FP reg (via PARISCISD)
+//   fstws FPReg, FI  ; store integer bits as f32 to stack slot
+//   ldw   FI, i32    ; load integer result from stack slot
+SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
+                                              SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue FPVal = Op.getOperand(0); // f32 or f64
+  EVT SourceVT = FPVal.getValueType();
+
+  MachineFunction &MF = DAG.getMachineFunction();
+  int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
+  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+
+  // Convert the FP value to integer bits stored in an f32 FP register.
+  unsigned ConvOpc = (SourceVT == MVT::f32) ? PARISCISD::FP_TO_SINT32
+                                            : PARISCISD::FP_TO_SINT64;
+  SDValue IntBits = DAG.getNode(ConvOpc, DL, MVT::f32, FPVal);
+
+  // Store those bits to the stack slot.
+  SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, IntBits, FIPtr,
+                               MachinePointerInfo::getFixedStack(MF, FI));
+
+  // Load the result as an i32.
+  return DAG.getLoad(MVT::i32, DL, Store, FIPtr,
+                     MachinePointerInfo::getFixedStack(MF, FI));
+}
+
+// Lower BITCAST between i32 and f32 via a memory round-trip.
+// PA-RISC has no instruction that moves bits directly between a GR and an FR.
+//   i32 -> f32: STW to a 4-byte stack slot, then FLDWS
+//   f32 -> i32: FSTWS to a 4-byte stack slot, then LDW
+// Marking ISD::BITCAST Custom for both MVT::f32 and MVT::i32 also prevents
+// the DAGCombiner from folding our SINT_TO_FP / FP_TO_SINT store+load pairs
+// back into BITCAST nodes (ForwardStoreValueToDirectLoad requires both
+// isOperationLegal(BITCAST, LDMemType) and isOperationLegal(BITCAST, STMemType)
+// before emitting a BITCAST; Custom fails that check).
+SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
+                                           SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Src = Op.getOperand(0);
+  EVT SrcVT = Src.getValueType();
+  EVT DstVT = Op.getValueType();
+
+  // Same-type bitcast is a no-op.
+  if (SrcVT == DstVT)
+    return Src;
+
+  assert(((SrcVT == MVT::i32 && DstVT == MVT::f32) ||
+          (SrcVT == MVT::f32 && DstVT == MVT::i32)) &&
+         "unexpected BITCAST types on PA-RISC");
+
+  MachineFunction &MF = DAG.getMachineFunction();
+  int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
+  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+
+  SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, Src, FIPtr,
+                               MachinePointerInfo::getFixedStack(MF, FI));
+  return DAG.getLoad(DstVT, DL, Store, FIPtr,
+                     MachinePointerInfo::getFixedStack(MF, FI));
+}
+
+// Materialize an FP constant via integer store + FP load.
+// PA-RISC has no direct way to load an immediate into an FP register.
+SDValue PARISCTargetLowering::LowerConstantFP(SDValue Op,
+                                              SelectionDAG &DAG) const {
+  ConstantFPSDNode *CFP = cast<ConstantFPSDNode>(Op);
+  MVT VT = Op.getSimpleValueType();
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+
+  // +0.0 is a copy of %fr0 (FZERO_*).
+  if (CFP->isPosZero())
+    return Op;
+
+  if (VT == MVT::f32) {
+    int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
+    SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+    uint32_t Bits = CFP->getValueAPF().bitcastToAPInt().getLimitedValue();
+    SDValue Store = DAG.getStore(DAG.getEntryNode(), DL,
+                                 DAG.getConstant(Bits, DL, MVT::i32), FIPtr,
+                                 MachinePointerInfo::getFixedStack(MF, FI));
+    return DAG.getLoad(MVT::f32, DL, Store, FIPtr,
+                       MachinePointerInfo::getFixedStack(MF, FI));
+  }
+
+  // f64: big-endian, high 32 bits at lower address.
+  int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
+  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+  APInt Bits = CFP->getValueAPF().bitcastToAPInt();
+  uint32_t Hi = Bits.extractBits(32, 32).getLimitedValue();
+  uint32_t Lo = Bits.extractBits(32, 0).getLimitedValue();
+  SDValue StoreHi =
+      DAG.getStore(DAG.getEntryNode(), DL, DAG.getConstant(Hi, DL, MVT::i32),
+                   FIPtr, MachinePointerInfo::getFixedStack(MF, FI));
+  SDValue FIPtr4 = DAG.getNode(ISD::ADD, DL, MVT::i32, FIPtr,
+                               DAG.getConstant(4, DL, MVT::i32));
+  SDValue StoreLo =
+      DAG.getStore(StoreHi, DL, DAG.getConstant(Lo, DL, MVT::i32), FIPtr4,
+                   MachinePointerInfo::getFixedStack(MF, FI, 4));
+  return DAG.getLoad(MVT::f64, DL, StoreLo, FIPtr,
+                     MachinePointerInfo::getFixedStack(MF, FI));
+}
+
 MachineBasicBlock *
 PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                   MachineBasicBlock *BB) const {
-  assert(MI.getOpcode() == PARISC::PARISC_SELECT &&
-         "Unexpected opcode in EmitInstrWithCustomInserter");
-
   const TargetInstrInfo &TII = *BB->getParent()->getSubtarget().getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();
   const BasicBlock *LLVM_BB = BB->getBasicBlock();
   MachineFunction *F = BB->getParent();
+  unsigned Opc = MI.getOpcode();
+
+  // -----------------------------------------------------------------------
+  // PARISC_FSEL32/64: FP select -- compare two FP values, pick one of two
+  // FP results.
+  //
+  // Diamond structure:
+  //   HeadMBB:    fcmp,cond lhs, rhs; ftest; b,n TailMBB
+  //   IfTrueMBB:  b,n TailMBB          (fall-through when T-bit=1, condition
+  //   TRUE) TailMBB:    dst = PHI [FalseV:HeadMBB, TrueV:IfTrueMBB]
+  // -----------------------------------------------------------------------
+  if (Opc == PARISC::PARISC_FSEL32 || Opc == PARISC::PARISC_FSEL64) {
+    Register Dest = MI.getOperand(0).getReg();
+    Register LHS = MI.getOperand(1).getReg();
+    Register RHS = MI.getOperand(2).getReg();
+    Register TrueV = MI.getOperand(3).getReg();
+    Register FalseV = MI.getOperand(4).getReg();
+    unsigned CmpOpc = MI.getOperand(5).getImm();
+
+    MachineFunction::iterator Iter = std::next(BB->getIterator());
+    MachineBasicBlock *HeadMBB = BB;
+    MachineBasicBlock *IfFalseMBB = F->CreateMachineBasicBlock(LLVM_BB);
+    MachineBasicBlock *TailMBB = F->CreateMachineBasicBlock(LLVM_BB);
+    // A select computing a call's argument sits inside its call frame setup.
+    unsigned CallFrameSize = TII.getCallFrameSizeAt(MI);
+    IfFalseMBB->setCallFrameSize(CallFrameSize);
+    TailMBB->setCallFrameSize(CallFrameSize);
+
+    F->insert(Iter, IfFalseMBB);
+    F->insert(Iter, TailMBB);
+
+    TailMBB->splice(TailMBB->begin(), HeadMBB,
+                    std::next(MachineBasicBlock::iterator(MI)), HeadMBB->end());
+    TailMBB->transferSuccessorsAndUpdatePHIs(HeadMBB);
+
+    // PA-RISC ftest nullifies the next instruction when T-bit=1 (condition
+    // TRUE). So:
+    //   HeadMBB:  fcmp LHS, RHS; ftest; b,n TailMBB
+    //   If condition TRUE  (T-bit=1): ftest nullifies branch -> fall through to
+    //   IfTrueMBB If condition FALSE (T-bit=0): branch taken -> jump to TailMBB
+    //
+    // PHI: TrueV from IfTrueMBB (condition TRUE path), FalseV from TailMBB
+    // predecessor HeadMBB. Rename for clarity: "IfTrueMBB" is the fall-through
+    // block (condition TRUE).
+    MachineBasicBlock *IfTrueMBB = IfFalseMBB; // reuse allocated block
+
+    // FTESTBR is the ftest and the b,n it nullifies as one non-barrier
+    // terminator, so the CFG below (branch target plus fall-through) matches
+    // what the block actually does.
+    BuildMI(HeadMBB, DL, TII.get(CmpOpc)).addReg(LHS).addReg(RHS);
+    BuildMI(HeadMBB, DL, TII.get(PARISC::FTESTBR)).addMBB(TailMBB);
+    HeadMBB->addSuccessor(IfTrueMBB); // fall-through when condition TRUE
+    HeadMBB->addSuccessor(TailMBB);   // branch when condition FALSE
+
+    BuildMI(IfTrueMBB, DL, TII.get(PARISC::BRANCH)).addMBB(TailMBB);
+    IfTrueMBB->addSuccessor(TailMBB);
+
+    // PHI: FalseV from HeadMBB (condition FALSE, branch taken), TrueV from
+    // IfTrueMBB.
+    BuildMI(*TailMBB, TailMBB->begin(), DL, TII.get(TargetOpcode::PHI), Dest)
+        .addReg(FalseV)
+        .addMBB(HeadMBB)
+        .addReg(TrueV)
+        .addMBB(IfTrueMBB);
+
+    MI.eraseFromParent();
+    return TailMBB;
+  }
+
+  // The F32/F64 forms differ only in the register class of the selected
+  // values; the triangle below is built from the operands as given, so the
+  // same code covers all three.
+  assert((Opc == PARISC::PARISC_SELECT || Opc == PARISC::PARISC_SELECT_F32 ||
+          Opc == PARISC::PARISC_SELECT_F64) &&
+         "Unexpected opcode in EmitInstrWithCustomInserter");
 
   // Operands: $dst, $lhs, $rhs, $trueV, $falseV, $comb_opc
   Register Dest = MI.getOperand(0).getReg();
@@ -211,6 +622,10 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   MachineBasicBlock *HeadMBB = BB;
   MachineBasicBlock *IfFalseMBB = F->CreateMachineBasicBlock(LLVM_BB);
   MachineBasicBlock *TailMBB = F->CreateMachineBasicBlock(LLVM_BB);
+  // A select computing a call's argument sits inside its call frame setup.
+  unsigned CallFrameSize = TII.getCallFrameSizeAt(MI);
+  IfFalseMBB->setCallFrameSize(CallFrameSize);
+  TailMBB->setCallFrameSize(CallFrameSize);
 
   F->insert(I, IfFalseMBB);
   F->insert(I, TailMBB);
@@ -259,6 +674,24 @@ SDValue PARISCTargetLowering::LowerGlobalAddress(SDValue Op,
   return DAG.getNode(PARISCISD::LO, DL, MVT::i32, Hi, GALo);
 }
 
+SDValue PARISCTargetLowering::LowerConstantPool(SDValue Op,
+                                                SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  auto *CP = cast<ConstantPoolSDNode>(Op);
+  // Constant-pool entries live in this module's read-only data; materialize
+  // their absolute address with ldil L%/ldo R%, same as jump tables.
+  auto GetAddr = [&](unsigned Flag) {
+    if (CP->isMachineConstantPoolEntry())
+      return DAG.getTargetConstantPool(CP->getMachineCPVal(), MVT::i32,
+                                       CP->getAlign(), CP->getOffset(), Flag);
+    return DAG.getTargetConstantPool(CP->getConstVal(), MVT::i32,
+                                     CP->getAlign(), CP->getOffset(), Flag);
+  };
+  SDValue Hi =
+      DAG.getNode(PARISCISD::HI, DL, MVT::i32, GetAddr(PARISCMO::MO_HI));
+  return DAG.getNode(PARISCISD::LO, DL, MVT::i32, Hi, GetAddr(PARISCMO::MO_LO));
+}
+
 SDValue PARISCTargetLowering::LowerExternalSymbol(SDValue Op,
                                                   SelectionDAG &DAG) const {
   SDLoc DL(Op);
@@ -295,13 +728,22 @@ SDValue PARISCTargetLowering::LowerFormalArguments(
 
   for (auto &VA : ArgLocs) {
     if (VA.isRegLoc()) {
-      Register VReg = RegInfo.createVirtualRegister(&PARISC::GPRCRegClass);
+      // Select the register class based on the argument type.
+      const TargetRegisterClass *RC;
+      if (VA.getLocVT() == MVT::f32)
+        RC = &PARISC::FPR32RegClass;
+      else if (VA.getLocVT() == MVT::f64)
+        RC = &PARISC::FPR64RegClass;
+      else
+        RC = &PARISC::GPRCRegClass;
+      Register VReg = RegInfo.createVirtualRegister(RC);
       RegInfo.addLiveIn(VA.getLocReg(), VReg);
       SDValue Val = DAG.getCopyFromReg(Chain, DL, VReg, VA.getLocVT());
       InVals.push_back(Val);
     } else {
       assert(VA.isMemLoc() && "Unknown CCValAssign");
-      int FI = MFI.CreateFixedObject(4, VA.getLocMemOffset(), true);
+      unsigned Size = VA.getLocVT().getStoreSize();
+      int FI = MFI.CreateFixedObject(Size, VA.getLocMemOffset(), true);
       SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
       SDValue Load = DAG.getLoad(VA.getValVT(), DL, Chain, FIPtr,
                                  MachinePointerInfo::getFixedStack(MF, FI));
@@ -405,6 +847,7 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   if (!MemOpChains.empty())
     Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOpChains);
 
+
   // Copy args into registers, chaining glue.
   SDValue InFlag;
   for (auto &Reg : RegsToPass) {
@@ -430,7 +873,7 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   Ops.push_back(Chain);
   Ops.push_back(Callee);
   for (auto &Reg : RegsToPass)
-    Ops.push_back(DAG.getRegister(Reg.first, MVT::i32));
+    Ops.push_back(DAG.getRegister(Reg.first, Reg.second.getValueType()));
 
   Ops.push_back(DAG.getRegisterMask(
       MF.getSubtarget().getRegisterInfo()->getCallPreservedMask(MF, CallConv)));
@@ -459,6 +902,7 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     InFlag = RetVal.getValue(2);
     InVals.push_back(RetVal);
   }
+
 
   return Chain;
 }

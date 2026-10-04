@@ -27,7 +27,14 @@ void PARISCInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                   const DebugLoc &DL, Register DestReg,
                                   Register SrcReg, bool KillSrc,
                                   bool RenamableDest, bool RenamableSrc) const {
-  BuildMI(MBB, MI, DL, get(PARISC::COPY_I32), DestReg)
+  unsigned CopyOpc;
+  if (PARISC::FPR32RegClass.contains(DestReg, SrcReg))
+    CopyOpc = PARISC::FCPY_SGL;
+  else if (PARISC::FPR64RegClass.contains(DestReg, SrcReg))
+    CopyOpc = PARISC::FCPY_DBL;
+  else
+    CopyOpc = PARISC::COPY_I32;
+  BuildMI(MBB, MI, DL, get(CopyOpc), DestReg)
       .addReg(SrcReg, getKillRegState(KillSrc));
 }
 
@@ -38,7 +45,14 @@ void PARISCInstrInfo::storeRegToStackSlot(
   DebugLoc DL;
   if (MBBI != MBB.end())
     DL = MBBI->getDebugLoc();
-  BuildMI(MBB, MBBI, DL, get(PARISC::STW))
+  unsigned StOpc;
+  if (PARISC::FPR64RegClass.hasSubClassEq(RC))
+    StOpc = PARISC::FSTDS;
+  else if (PARISC::FPR32RegClass.hasSubClassEq(RC))
+    StOpc = PARISC::FSTWS;
+  else
+    StOpc = PARISC::STW;
+  BuildMI(MBB, MBBI, DL, get(StOpc))
       .addReg(SrcReg, getKillRegState(isKill))
       .addFrameIndex(FrameIndex)
       .addImm(0)
@@ -154,7 +168,14 @@ void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   DebugLoc DL;
   if (MBBI != MBB.end())
     DL = MBBI->getDebugLoc();
-  BuildMI(MBB, MBBI, DL, get(PARISC::LDW), DestReg)
+  unsigned LdOpc;
+  if (PARISC::FPR64RegClass.hasSubClassEq(RC))
+    LdOpc = PARISC::FLDDS;
+  else if (PARISC::FPR32RegClass.hasSubClassEq(RC))
+    LdOpc = PARISC::FLDWS;
+  else
+    LdOpc = PARISC::LDW;
+  BuildMI(MBB, MBBI, DL, get(LdOpc), DestReg)
       .addFrameIndex(FrameIndex)
       .addImm(0)
       .setMIFlags(Flags);

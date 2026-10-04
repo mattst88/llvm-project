@@ -117,6 +117,78 @@ void PARISCAsmPrinter::lowerMachineInstrToMCInst(const MachineInstr *MI,
 }
 
 void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
+  // PARISC_FSETCC32/64: FP compare -> i32 0/1.
+  // Expands to the branchless sequence:
+  //   ldo  0(%r0), DST      ; assume false
+  //   fcmp,cond  LHS, RHS   ; set T-bit according to condition
+  //   ftest                 ; nullify next if T-bit clear (condition false)
+  //   ldo  1(%r0), DST      ; overwrite result to 1 if condition true
+  //
+  // Expanding here (after all scheduling and block placement) guarantees the
+  // ftest and its nullification target are always adjacent in the output.
+  if (MI->getOpcode() == PARISC::PARISC_FSETCC32 ||
+      MI->getOpcode() == PARISC::PARISC_FSETCC64) {
+    Register DstReg = MI->getOperand(0).getReg();
+    Register LhsReg = MI->getOperand(1).getReg();
+    Register RhsReg = MI->getOperand(2).getReg();
+    unsigned CmpOpc = MI->getOperand(3).getImm();
+
+    // PA-RISC ftest semantics: nullifies the NEXT instruction when T-bit=1
+    // (condition TRUE).  So we default to 1 and overwrite with 0 on false.
+    //
+    //   ldo  1(%r0), DST      ; assume true
+    //   fcmp,cond  LHS, RHS   ; set T-bit = (condition holds)
+    //   ftest                 ; nullify next if T-bit=1 (condition true)
+    //   ldo  0(%r0), DST      ; overwrite to 0 when condition false
+
+    // ldo 1(%r0), DST
+    MCInst LDO1;
+    LDO1.setOpcode(PARISC::LDO);
+    LDO1.addOperand(MCOperand::createReg(DstReg));
+    LDO1.addOperand(MCOperand::createReg(PARISC::R0));
+    LDO1.addOperand(MCOperand::createImm(1));
+    OutStreamer->emitInstruction(LDO1, getSubtargetInfo());
+
+    // fcmp,cond LHS, RHS
+    MCInst FCmp;
+    FCmp.setOpcode(CmpOpc);
+    FCmp.addOperand(MCOperand::createReg(LhsReg));
+    FCmp.addOperand(MCOperand::createReg(RhsReg));
+    OutStreamer->emitInstruction(FCmp, getSubtargetInfo());
+
+    // ftest
+    MCInst FTest;
+    FTest.setOpcode(PARISC::FTEST);
+    OutStreamer->emitInstruction(FTest, getSubtargetInfo());
+
+    // ldo 0(%r0), DST  (nullified by ftest when condition true)
+    MCInst LDO0;
+    LDO0.setOpcode(PARISC::LDO);
+    LDO0.addOperand(MCOperand::createReg(DstReg));
+    LDO0.addOperand(MCOperand::createReg(PARISC::R0));
+    LDO0.addOperand(MCOperand::createImm(0));
+    OutStreamer->emitInstruction(LDO0, getSubtargetInfo());
+    return;
+  }
+
+  // FTESTBR carries the ftest and the b,n it nullifies as one instruction so
+  // that nothing can be scheduled between them; expand it here.  The b,n
+  // nullifies its own delay slot, so no delay-slot nop follows.
+  if (MI->getOpcode() == PARISC::FTESTBR) {
+    MCInst Test;
+    Test.setOpcode(PARISC::FTEST);
+    OutStreamer->emitInstruction(Test, getSubtargetInfo());
+
+    MCOperand Target;
+    if (lowerOperand(MI->getOperand(0), Target)) {
+      MCInst Br;
+      Br.setOpcode(PARISC::BRANCH);
+      Br.addOperand(Target);
+      OutStreamer->emitInstruction(Br, getSubtargetInfo());
+    }
+    return;
+  }
+
   if (MI->isPseudo()) {
     // COPY_I32 is not flagged isPseudo; ADJ* pseudos are killed by PEI.
     // Any remaining pseudo that slips through just becomes a NOP.

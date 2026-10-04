@@ -136,6 +136,45 @@ public:
 
 char PARISCDAGToDAGISelLegacy::ID = 0;
 
+// Map an ISD FP condition code to the PARISC FCMP instruction opcodes for
+// single (f32) and double (f64) precision.
+static std::pair<unsigned, unsigned> getFCMPOpcodes(ISD::CondCode CC) {
+  switch (CC) {
+  case ISD::SETOEQ:
+  case ISD::SETEQ:
+    return {PARISC::FCMP_EQ_SGL, PARISC::FCMP_EQ_DBL};
+  case ISD::SETONE:
+  case ISD::SETNE:
+    return {PARISC::FCMP_NE_SGL, PARISC::FCMP_NE_DBL};
+  case ISD::SETOLT:
+  case ISD::SETLT:
+    return {PARISC::FCMP_LT_SGL, PARISC::FCMP_LT_DBL};
+  case ISD::SETOLE:
+  case ISD::SETLE:
+    return {PARISC::FCMP_LE_SGL, PARISC::FCMP_LE_DBL};
+  case ISD::SETOGT:
+  case ISD::SETGT:
+    return {PARISC::FCMP_GT_SGL, PARISC::FCMP_GT_DBL};
+  case ISD::SETOGE:
+  case ISD::SETGE:
+    return {PARISC::FCMP_GE_SGL, PARISC::FCMP_GE_DBL};
+  case ISD::SETO:
+    return {PARISC::FCMP_ORD_SGL, PARISC::FCMP_ORD_DBL};
+  case ISD::SETUO:
+    return {PARISC::FCMP_UNO_SGL, PARISC::FCMP_UNO_DBL};
+  case ISD::SETULE:
+    return {PARISC::FCMP_NOT_GT_SGL, PARISC::FCMP_NOT_GT_DBL};
+  case ISD::SETUGE:
+    return {PARISC::FCMP_NOT_LT_SGL, PARISC::FCMP_NOT_LT_DBL};
+  case ISD::SETULT:
+    return {PARISC::FCMP_NOT_GE_SGL, PARISC::FCMP_NOT_GE_DBL};
+  case ISD::SETUGT:
+    return {PARISC::FCMP_NOT_LE_SGL, PARISC::FCMP_NOT_LE_DBL};
+  default:
+    llvm_unreachable("Unhandled FP condition code in getFCMPOpcodes");
+  }
+}
+
 void PARISCDAGToDAGISel::Select(SDNode *Node) {
   if (Node->isMachineOpcode()) {
     Node->setNodeId(-1);
@@ -273,6 +312,49 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   }
 
   // -----------------------------------------------------------------------
+  // FP compare: PARISCISD::FP_SETCC -> PARISC::PARISC_FSETCC32/64 pseudo
+  // Operands: lhs (f32/f64), rhs (f32/f64), CondCode
+  // -----------------------------------------------------------------------
+  case PARISCISD::FP_SETCC: {
+    SDValue LHS = Node->getOperand(0);
+    SDValue RHS = Node->getOperand(1);
+    ISD::CondCode CC = cast<CondCodeSDNode>(Node->getOperand(2))->get();
+    bool IsF32 = LHS.getValueType() == MVT::f32;
+
+    auto [SglOpc, DblOpc] = getFCMPOpcodes(CC);
+    unsigned CmpOpc = IsF32 ? SglOpc : DblOpc;
+    unsigned SetccOpc =
+        IsF32 ? PARISC::PARISC_FSETCC32 : PARISC::PARISC_FSETCC64;
+
+    SDValue Ops[] = {LHS, RHS, CurDAG->getTargetConstant(CmpOpc, DL, MVT::i32)};
+    CurDAG->SelectNodeTo(Node, SetccOpc, MVT::i32, Ops);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // FP select: PARISCISD::FP_SELECT -> PARISC::PARISC_FSEL32/64 pseudo
+  // Operands: lhs, rhs, trueV, falseV, CondCode
+  // -----------------------------------------------------------------------
+  case PARISCISD::FP_SELECT: {
+    SDValue LHS = Node->getOperand(0);
+    SDValue RHS = Node->getOperand(1);
+    SDValue TrueV = Node->getOperand(2);
+    SDValue FalseV = Node->getOperand(3);
+    ISD::CondCode CC = cast<CondCodeSDNode>(Node->getOperand(4))->get();
+    MVT VT = Node->getSimpleValueType(0);
+    bool IsF32 = VT == MVT::f32;
+
+    auto [SglOpc, DblOpc] = getFCMPOpcodes(CC);
+    unsigned CmpOpc = IsF32 ? SglOpc : DblOpc;
+    unsigned FSelOpc = IsF32 ? PARISC::PARISC_FSEL32 : PARISC::PARISC_FSEL64;
+
+    SDValue Ops[] = {LHS, RHS, TrueV, FalseV,
+                     CurDAG->getTargetConstant(CmpOpc, DL, MVT::i32)};
+    CurDAG->SelectNodeTo(Node, FSelOpc, VT, Ops);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
   // Conditional select: PARISCISD::SELECT_CC -> PARISC::PARISC_SELECT pseudo
   // Operands in: LHS, RHS, TrueVal, FalseVal, CondCode
   // Operands out: Dest (implicit), LHS, RHS, TrueVal, FalseVal, CombOpc
@@ -329,9 +411,30 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     if (SwapOps)
       std::swap(LHS, RHS);
 
+    // The compare is on GPRs, but the selected values follow the node's type:
+    // picking the i32 pseudo for an FP result would put the selected values in
+    // GPRs and emit a `copy` between the FP and general register files, which
+    // does not exist.
+    MVT VT = Node->getSimpleValueType(0);
+    unsigned SelOpc;
+    switch (VT.SimpleTy) {
+    case MVT::i32:
+      SelOpc = PARISC::PARISC_SELECT;
+      break;
+    case MVT::f32:
+      SelOpc = PARISC::PARISC_SELECT_F32;
+      break;
+    case MVT::f64:
+      SelOpc = PARISC::PARISC_SELECT_F64;
+      break;
+    default:
+      SelectCode(Node);
+      return;
+    }
+
     SDValue Ops[] = {LHS, RHS, TrueV, FalseV,
                      CurDAG->getTargetConstant(CombOpc, DL, MVT::i32)};
-    CurDAG->SelectNodeTo(Node, PARISC::PARISC_SELECT, MVT::i32, Ops);
+    CurDAG->SelectNodeTo(Node, SelOpc, VT, Ops);
     return;
   }
 

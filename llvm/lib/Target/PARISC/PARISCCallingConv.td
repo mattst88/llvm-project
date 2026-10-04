@@ -11,6 +11,10 @@
 // Integer arguments pass right-to-left into r26, r25, r24, r23 (the
 // "argument" registers), then onto the stack.  The return value lands in r28.
 //
+// FP arguments: float args in FR4L-FR7L; doubles in FR5 and FR7 (PA-RISC
+// 32-bit uses odd-slot pairing: first double goes to FR5, second to FR7,
+// as FR4L/FR4 are paired).
+//
 //===----------------------------------------------------------------------===//
 
 //===----------------------------------------------------------------------===//
@@ -18,6 +22,8 @@
 //===----------------------------------------------------------------------===//
 
 def RetCC_PARISC_C : CallingConv<[
+  CCIfType<[f32], CCAssignToReg<[FR4L]>>,
+  CCIfType<[f64], CCAssignToReg<[FR4]>>,
   CCIfType<[i32], CCAssignToReg<[R28, R29]>>
 ]>;
 
@@ -33,19 +39,28 @@ def CC_PARISC_C : CallingConv<[
   // take r26, which would shift every argument by one register.
   CCIfSRet<CCIfType<[i32], CCAssignToReg<[R28]>>>,
 
+  // FP arguments in FP argument registers.
+  CCIfType<[f32], CCAssignToReg<[FR4L, FR5L, FR6L, FR7L]>>,
+  // Doubles: first->FR5, second->FR7 (PA-RISC 32-bit odd-slot convention).
+  CCIfType<[f64], CCAssignToReg<[FR5, FR7]>>,
+
   // Integer arguments in the four argument registers.
   CCIfType<[i32], CCAssignToReg<[R26, R25, R24, R23]>>,
 
-  // Remaining arguments on the stack, 4-byte aligned.
-  CCIfType<[i32], CCAssignToStack<4, 4>>
+  // Remaining arguments on the stack.
+  CCIfType<[f32, i32], CCAssignToStack<4, 4>>,
+  CCIfType<[f64], CCAssignToStack<8, 8>>
 ]>;
 
-// Callee-saved registers: r3-r18 (r27=dp is also callee-saved but handled
-// separately as the data pointer, not as a spill target).  R2 (rp) is added
-// for the SaveList (spill point for return address), removed from the call
-// mask because the caller writes it.
+// Callee-saved registers: integer (r3-r18) plus callee-saved FP (FR12-FR21).
+// R2 (rp) is included in the save list for the prologue/epilogue but removed
+// from the call-preserved mask (the caller writes it).
+// FP callee-saved: FR12-FR21 (and their left halves FR12L-FR21L are implicitly
+// covered via the 64-bit registers' sub-register relationships).
 def CSR_PARISC : CalleeSavedRegs<(add R2, R3, R4, R5, R6, R7, R8, R9, R10,
-                                      R11, R12, R13, R14, R15, R16, R17, R18)>;
+                                      R11, R12, R13, R14, R15, R16, R17, R18,
+                                      FR12, FR13, FR14, FR15, FR16, FR17, FR18,
+                                      FR19, FR20, FR21)>;
 
 // Call-preserved mask: same as CSR_PARISC but without R2 (the caller places
 // the return address there; the callee must not clobber it but it is not in

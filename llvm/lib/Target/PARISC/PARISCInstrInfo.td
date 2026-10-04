@@ -16,6 +16,7 @@ def simm5 : Operand<i32>, ImmLeaf<i32, [{return isInt<5>(Imm);}]> {
   let OperandType = "OPERAND_SIMM5";
   let OperandNamespace = "PARISCOp";
 }
+
 def simm14 : Operand<i32>, ImmLeaf<i32, [{return isInt<14>(Imm);}]> {
   let OperandType = "OPERAND_SIMM14";
   let OperandNamespace = "PARISCOp";
@@ -338,6 +339,11 @@ def calltarget22 : PARISCBranchTarget<i32, 22>;
 // The 12-bit compare-and-branch target.
 def brtarget12 : PARISCBranchTarget<OtherVT, 12>;
 
+// Pattern leaf: value fits in a 5-bit signed immediate.
+def immSExt5 : PatLeaf<(imm), [{
+  return isInt<5>(N->getSExtValue());
+}]>;
+
 // Pattern leaf: value fits in a 14-bit signed immediate.
 def immSExt14 : PatLeaf<(imm), [{
   return isInt<14>(N->getSExtValue());
@@ -354,6 +360,8 @@ def immSExt14 : PatLeaf<(imm), [{
 // -16(%sp).  GlobalISel has no equivalent; it folds the displacement after
 // selection instead.
 def addr14     : ComplexPattern<i32, 2, "selectAddrImm<14, 1>",
+                                [add, or, frameindex]>;
+def addr5      : ComplexPattern<i32, 2, "selectAddrImm<5, 1, false>",
                                 [add, or, frameindex]>;
 //===----------------------------------------------------------------------===//
 // SDNode definitions
@@ -380,6 +388,7 @@ def SDT_PARISC_TLSTP : SDTypeProfile<1, 0, [SDTCisVT<0, i32>]>;
 def SDT_PARISCxmpyu : SDTypeProfile<1, 2,
     [SDTCisVT<0, f64>, SDTCisVT<1, f32>, SDTCisVT<2, f32>]>;
 def PARISCxmpyu : SDNode<"PARISCISD::XMPYU", SDT_PARISCxmpyu>;
+
 //===----------------------------------------------------------------------===//
 // Call-sequence markers.
 //===----------------------------------------------------------------------===//
@@ -451,6 +460,27 @@ defm PARISC_ : CompareClearPseudos<GPRC64, "_D">;
 let isCodeGenOnly = 1 in def PARISC_SELECT : PARISCInst<
     (outs GPRC:$dst),
     (ins GPRC:$lhs, GPRC:$rhs, GPRC:$trueV, GPRC:$falseV, i32imm:$comb_opc),
+    "", []> {
+  let usesCustomInserter = 1;
+  let Inst = 0;
+}
+
+// The same integer-compare select, but choosing between two FP values, as in
+// `c ? x : y` where c is an int and x/y are float/double.  The compared values
+// stay in GPRs and the selected ones in FP registers: there is no instruction
+// that moves between the two files, so the selected values must never be given
+// a GPRC class.
+let isCodeGenOnly = 1 in def PARISC_SELECT_F32 : PARISCInst<
+    (outs FPR32:$dst),
+    (ins GPRC:$lhs, GPRC:$rhs, FPR32:$trueV, FPR32:$falseV, i32imm:$comb_opc),
+    "", []> {
+  let usesCustomInserter = 1;
+  let Inst = 0;
+}
+
+let isCodeGenOnly = 1 in def PARISC_SELECT_F64 : PARISCInst<
+    (outs FPR64:$dst),
+    (ins GPRC:$lhs, GPRC:$rhs, FPR64:$trueV, FPR64:$falseV, i32imm:$comb_opc),
     "", []> {
   let usesCustomInserter = 1;
   let Inst = 0;
@@ -3002,6 +3032,8 @@ def : Pat<(PARISCHi tglobaladdr:$addr),   (LDIL tglobaladdr:$addr)>;
 def : Pat<(PARISCLo GPRC:$hi, tglobaladdr:$addr), (LDO GPRC:$hi, tglobaladdr:$addr)>;
 def : Pat<(PARISCHi texternalsym:$addr),  (LDIL texternalsym:$addr)>;
 def : Pat<(PARISCLo GPRC:$hi, texternalsym:$addr), (LDO GPRC:$hi, texternalsym:$addr)>;
+def : Pat<(PARISCHi tconstpool:$addr),   (LDIL tconstpool:$addr)>;
+def : Pat<(PARISCLo GPRC:$hi, tconstpool:$addr), (LDO GPRC:$hi, tconstpool:$addr)>;
 
 // Large integer constant materialisation (also via PARISCISD::HI/LO).
 def : Pat<(PARISCHi timm:$imm),            (LDIL timm:$imm)>;
@@ -3418,6 +3450,7 @@ def : Pat<(i32 (sextloadi16 (addr14 GPRC:$base, simm14:$off))),
           (EXTR (LDH GPRC:$base, simm14:$off), 31, 16)>;
 def : Pat<(i32 (sextloadi16 i32:$addr)),
           (EXTR (LDH GPRC:$addr, 0), 31, 16)>;
+
 // Register-indexed loads for codegen: fixed forms of LOAD_INDEXED, which the
 // assembler builds from the completers.  ,s scales the index by the access
 // size.
@@ -3444,6 +3477,29 @@ def LDWX64_S : LoadIdx<2, 1, "ldwx,s", GPRC64>;
 // No lddx: the doubleword form only has the PA 2.0 name.
 def LDDX     : LoadIdx<3, 0, "ldd", GPRC64>;
 def LDDX_S   : LoadIdx<3, 1, "ldd,s", GPRC64>;
+//===----------------------------------------------------------------------===//
+// Floating-Point Instructions
+//===----------------------------------------------------------------------===//
+
+// SDNode type profiles for PARISC-specific FP conversion nodes.
+// These nodes model the fcnvxf/fcnvfxt instructions that operate on
+// integer bits stored in FP registers.
+def SDT_PARISC_SintToFP32 : SDTypeProfile<1, 1,
+    [SDTCisVT<0, f32>, SDTCisVT<1, f32>]>;
+def SDT_PARISC_SintToFP64 : SDTypeProfile<1, 1,
+    [SDTCisVT<0, f64>, SDTCisVT<1, f32>]>;
+def SDT_PARISC_FPToSint32 : SDTypeProfile<1, 1,
+    [SDTCisVT<0, f32>, SDTCisVT<1, f32>]>;
+def SDT_PARISC_FPToSint64 : SDTypeProfile<1, 1,
+    [SDTCisVT<0, f32>, SDTCisVT<1, f64>]>;
+
+// PARISCISD::SINT_TO_FP32/64: convert i32 bits in FP reg -> float/double
+def PARISCsint_to_fp32 : SDNode<"PARISCISD::SINT_TO_FP32", SDT_PARISC_SintToFP32>;
+def PARISCsint_to_fp64 : SDNode<"PARISCISD::SINT_TO_FP64", SDT_PARISC_SintToFP64>;
+// PARISCISD::FP_TO_SINT32/64: convert float/double -> i32 bits in FP reg (truncate)
+def PARISCfp_to_sint32 : SDNode<"PARISCISD::FP_TO_SINT32", SDT_PARISC_FPToSint32>;
+def PARISCfp_to_sint64 : SDNode<"PARISCISD::FP_TO_SINT64", SDT_PARISC_FPToSint64>;
+
 // FP loads -- PA-RISC FP short memory uses a 5-bit signed displacement.
 // FP short-displacement load/store: opcode 9 (word) / 11 (double), base[25:21],
 // 5-bit displacement [20:16], short-form bit12, store bit9, freg[4:0].
@@ -3483,12 +3539,14 @@ class FPStoreShort<bits<6> opc, RegisterClass RC, string mnem>
   let Inst{4-0}   = rs{4-0};
   let mayStore = 1;
 }
+
 def FLDWS : FPLoadShort<9,  FPR32, "fldws">;
 def FLDDS : FPLoadShort<11, FPR64, "fldds">;
 
 // FP stores
 def FSTWS : FPStoreShort<9,  FPR32, "fstws">;
 def FSTDS : FPStoreShort<11, FPR64, "fstds">;
+
 // PA 2.0's FP loads and stores with a long displacement, 14 bits in narrow mode
 // and 16 in wide like ldw's and ldd's, which GNU as picks
 // for fldd/fstd/fldw/fstw when the displacement does not fit the short form.
@@ -3731,6 +3789,25 @@ defm FST_MA_SR : FPLongModifySR<0x1e, 0x1c, 1, "ma">;
 defm FST_MB_SR : FPLongModifySR<0x1e, 0x1c, 1, "mb">;
 }
 
+// FP load patterns: small offsets use the 5-bit form; larger offsets require
+// the caller to compute the address in a GR first (addr form, offset=0).
+def : Pat<(f32 (load (addr5 GPRC:$base, simm5:$off))),
+          (FLDWS GPRC:$base, simm5:$off)>;
+def : Pat<(f32 (load i32:$addr)), (FLDWS GPRC:$addr, 0)>;
+def : Pat<(f64 (load (addr5 GPRC:$base, simm5:$off))),
+          (FLDDS GPRC:$base, simm5:$off)>;
+def : Pat<(f64 (load i32:$addr)), (FLDDS GPRC:$addr, 0)>;
+
+// FP store patterns
+def : Pat<(store FPR32:$rs, (addr5 GPRC:$base, simm5:$off)),
+          (FSTWS FPR32:$rs, GPRC:$base, simm5:$off)>;
+def : Pat<(store FPR32:$rs, i32:$addr),
+          (FSTWS FPR32:$rs, GPRC:$addr, 0)>;
+def : Pat<(store FPR64:$rs, (addr5 GPRC:$base, simm5:$off)),
+          (FSTDS FPR64:$rs, GPRC:$base, simm5:$off)>;
+def : Pat<(store FPR64:$rs, i32:$addr),
+          (FSTDS FPR64:$rs, GPRC:$addr, 0)>;
+
 // FP arithmetic (3-operand: src1, src2, dst)
 // FP two-source arithmetic: opcode 0x0C, r1[25:21], r2[20:16], sub-op [15:13]
 // (fadd=0 fsub=1 fmpy=2 fdiv=3), format [12:11] (sgl=0 dbl=1), class bits
@@ -3771,6 +3848,7 @@ class FPARITH64<string op, SDNode node, bits<2> subop>
   let Inst{8-5}   = 0;
   let Inst{4-0}   = rd;
 }
+
 // FP one-source op: opcode 0x0C, r1[25:21], [20:16]=0, op3 [15:13] (fcpy=2
 // fabs=3 fsqrt=4), format [12:11], class [10:9]=0, [8:5]=0, rd[4:0].
 class FPUnary<RegisterClass RC, string op, list<dag> pat, bits<3> op3, bits<2> fmt>
@@ -3785,6 +3863,7 @@ class FPUnary<RegisterClass RC, string op, list<dag> pat, bits<3> op3, bits<2> f
   let Inst{10-5}  = 0;
   let Inst{4-0}   = rd;
 }
+
 // FP format conversion: opcode 0x0C, r1[25:21], [20:17]=0, an 8-bit sub-op in
 // Inst[16:9] that selects the conversion (source/target format + class bits),
 // [8:5]=0, rd[4:0].
@@ -3800,6 +3879,7 @@ class FPConv<RegisterClass RCd, RegisterClass RCs, string op, list<dag> pat,
   let Inst{8-5}   = 0;
   let Inst{4-0}   = rd;
 }
+
 // FP compare: opcode 0x0C, r1[25:21], r2[20:16], [15:13]=0 (where PA 2.0 names
 // one of several compare bits; only the first is used), format [12:11], class
 // [10:9]=2, [8:5]=0, 5-bit condition [4:0].  Sets FPSR (tested by ftest).
@@ -3820,6 +3900,7 @@ class FPCmp<RegisterClass RC, string fmt, string cond, bits<5> cv, bits<1> f>
   let Inst{4-0}   = cv;
   let Defs = [FPSR];
 }
+
 // FP short-displacement load/store: opcode 9 (word) / 11 (double), base[25:21],
 // 5-bit displacement [20:16], short-form bit12, store bit9, freg[4:0].
 let SchedRW = [WriteFPALU] in {
@@ -3836,6 +3917,7 @@ let SchedRW = [WriteFPDivSgl] in
 def FDIV_SGL : FPARITH32<"fdiv,sgl", fdiv, 3>;
 let SchedRW = [WriteFPDivDbl] in
 def FDIV_DBL : FPARITH64<"fdiv,dbl", fdiv, 3>;
+
 // xmpyu fra, frb, frt -- fixed-point unsigned multiply on the FP unit.  The two
 // source operands hold 32-bit integers in FP-register halves (FPR32); the
 // 64-bit product lands in an FPR64.  Implements i32 multiply without $$mulI.
@@ -3982,11 +4064,13 @@ def FABS_DBL : FPUnary<FPR64, "fabs,dbl", [(set f64:$rd, (fabs f64:$r1))], 3, 0b
 // Note: PA-RISC has no fneg instruction; FNEG is Expanded to FSUB(0.0, x).
 def FSQRT_SGL : FPUnary<FPR32, "fsqrt,sgl", [(set f32:$rd, (fsqrt f32:$r1))], 4, 0b00>;
 def FSQRT_DBL : FPUnary<FPR64, "fsqrt,dbl", [(set f64:$rd, (fsqrt f64:$r1))], 4, 0b01>;
+
 // FP copy (register-to-register move)
 let isAsCheapAsAMove = 1, hasSideEffects = 0 in {
 def FCPY_SGL : FPUnary<FPR32, "fcpy,sgl", [], 2, 0b00>;
 def FCPY_DBL : FPUnary<FPR64, "fcpy,dbl", [], 2, 0b01>;
 }
+
 // +0.0 is a copy of %fr0, which an operation reads as zero, as gcc makes it.
 // With no operand it rematerializes; it is fcpy's encoding, so only codegen
 // uses it.
@@ -4009,22 +4093,32 @@ let isCodeGenOnly = 1, isAsCheapAsAMove = 1, isReMaterializable = 1,
 def FZERO_SGL : FPZero<FPR32, "fcpy,sgl", f32, 0b00>;
 def FZERO_DBL : FPZero<FPR64, "fcpy,dbl", f64, 0b01>;
 }
+
 // FP format conversions: float32 <-> float64 (sub-op in Inst[16:9]).
 def FCNVFF_SGL_DBL : FPConv<FPR64, FPR32, "fcnvff,sgl,dbl",
     [(set f64:$rd, (fpextend f32:$r1))], 0x11>;
 def FCNVFF_DBL_SGL : FPConv<FPR32, FPR64, "fcnvff,dbl,sgl",
     [(set f32:$rd, (fpround f64:$r1))], 0x05>;
+
 // FP conversion: integer (in FP reg left half) -> float/double.
 def FCNVXF_SGL_SGL : FPConv<FPR32, FPR32, "fcnvxf,sgl,sgl", [], 0x41>;
 def FCNVXF_SGL_DBL : FPConv<FPR64, FPR32, "fcnvxf,sgl,dbl", [], 0x51>;
+
 // FP conversion: float/double -> integer (in FP reg left half), truncate.
 def FCNVFXT_SGL_SGL : FPConv<FPR32, FPR32, "fcnvfxt,sgl,sgl", [], 0xC1>;
 def FCNVFXT_DBL_SGL : FPConv<FPR32, FPR64, "fcnvfxt,dbl,sgl", [], 0xC5>;
+
 // Wide-mode: doubleword integer (in a 64-bit FP reg) <-> float/double.
 def FCNVXF_DBL_SGL  : FPConv<FPR32, FPR64, "fcnvxf,dbl,sgl",  [], 0x45>;
 def FCNVXF_DBL_DBL  : FPConv<FPR64, FPR64, "fcnvxf,dbl,dbl",  [], 0x55>;
 def FCNVFXT_SGL_DBL : FPConv<FPR64, FPR32, "fcnvfxt,sgl,dbl", [], 0xD1>;
 def FCNVFXT_DBL_DBL : FPConv<FPR64, FPR64, "fcnvfxt,dbl,dbl", [], 0xD5>;
+// Patterns for PARISCISD conversion nodes -> machine instructions.
+def : Pat<(PARISCsint_to_fp32 FPR32:$r1), (FCNVXF_SGL_SGL FPR32:$r1)>;
+def : Pat<(PARISCsint_to_fp64 FPR32:$r1), (FCNVXF_SGL_DBL FPR32:$r1)>;
+def : Pat<(PARISCfp_to_sint32 FPR32:$r1), (FCNVFXT_SGL_SGL FPR32:$r1)>;
+def : Pat<(PARISCfp_to_sint64 FPR64:$r1), (FCNVFXT_DBL_SGL FPR64:$r1)>;
+
 // The rest of the conversions, as GNU as takes them: fcnvfx (which rounds as
 // the FPSR says), a format converted to itself, and the quad format, which the
 // kernel emulates.  None is selected.  A single-precision operand in a right
@@ -4076,6 +4170,7 @@ foreach df = [0, 1, 3] in {
 // Format: fcmp,{sgl|dbl},{cond} src1, src2
 class FCMP32<string cond, bits<5> cv> : FPCmp<FPR32, "sgl", cond, cv, 0>;
 class FCMP64<string cond, bits<5> cv> : FPCmp<FPR64, "dbl", cond, cv, 1>;
+
 def FCMP_EQ_SGL  : FCMP32<"=",   4>;  def FCMP_EQ_DBL  : FCMP64<"=",   4>;
 def FCMP_NE_SGL  : FCMP32<"<>", 25>;  def FCMP_NE_DBL  : FCMP64<"<>", 25>;
 def FCMP_LT_SGL  : FCMP32<"<",   9>;  def FCMP_LT_DBL  : FCMP64<"<",   9>;
@@ -4144,6 +4239,7 @@ foreach cv = [0, 1, 3, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 27, 29, 3
   def FCMP_C # cv # _DBL : FCMP64<FCmpCondNames[cv], cv>;
   def FCMP_C # cv # _SGL_E : FCMP32E<FCmpCondNames[cv], cv>;
 }
+
 // The quad format, which the kernel emulates and nothing selects.  The 0x0e
 // form has no quad: its format field is one bit.
 let Inst{12} = 1 in
@@ -4322,6 +4418,7 @@ def FTEST : PARISCInst<(outs), (ins), "ftest", []> {
   let Uses = [FPSR];
   let hasSideEffects = 1;
 }
+
 // FTESTBR: `ftest` followed by `b,n $dst`, emitted as a single unit.
 //
 // FTEST nullifies the branch when the FP condition is true, so control falls
@@ -4345,6 +4442,26 @@ def FTESTBR : PARISCInst<(outs), (ins brtarget:$dst), "", []> {
   let Size = 8;                 // ftest + b,n
   let Inst = 0;                 // expanded by the AsmPrinter
 }
+
+// PARISC_FSEL32/64: FP select pseudo -- compare two FP values using an FP
+// compare opcode (stored as an i32imm), then select one of two FP results.
+// Expanded to a diamond BB structure via EmitInstrWithCustomInserter.
+let isCodeGenOnly = 1 in def PARISC_FSEL32 : PARISCInst<
+    (outs FPR32:$dst),
+    (ins FPR32:$lhs, FPR32:$rhs, FPR32:$trueV, FPR32:$falseV, i32imm:$cmp_opc),
+    "", []> {
+  let usesCustomInserter = 1;
+  let Inst = 0;
+}
+
+let isCodeGenOnly = 1 in def PARISC_FSEL64 : PARISCInst<
+    (outs FPR64:$dst),
+    (ins FPR64:$lhs, FPR64:$rhs, FPR64:$trueV, FPR64:$falseV, i32imm:$cmp_opc),
+    "", []> {
+  let usesCustomInserter = 1;
+  let Inst = 0;
+}
+
 // PARISC_FSETCC32/64: FP compare producing an i32 0/1 result.
 // Expanded in PARISCAsmPrinter::emitInstruction to the branchless sequence:
 //   ldo  0(%r0), DST
@@ -4359,6 +4476,7 @@ let isCodeGenOnly = 1 in def PARISC_FSETCC32 : PARISCInst<
     "", []> {
   let Inst = 0;
 }
+
 let isCodeGenOnly = 1 in def PARISC_FSETCC64 : PARISCInst<
     (outs GPRC:$dst),
     (ins FPR64:$lhs, FPR64:$rhs, i32imm:$cmp_opc),
