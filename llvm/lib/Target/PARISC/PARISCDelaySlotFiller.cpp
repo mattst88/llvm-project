@@ -554,8 +554,26 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
               CandMI->modifiesRegister(MO.getReg(), TRI))
             MI->removeOperand(OpI);
         }
+      // DwarfDebug reads the slot only of a call that says it has one; what
+      // it would say of any other call's arguments could be wrong.
+      if (MI->isCandidateForAdditionalCallInfo() && !MI->hasDelaySlot())
+        MF.eraseAdditionalCallInfo(&*MI);
       moveIntoSlot(MBB, *CandMI, MI);
       ++FilledSlots;
+      Changed = true;
+    }
+
+    // DwarfDebug reads the slot of a call that says it has one from the
+    // bundle, and gives up on the function's call sites at one that is not
+    // bundled, so give each slot left empty the NOP the AsmPrinter would have.
+    for (MachineBasicBlock::instr_iterator MI = MBB.instr_begin(),
+                                           E = MBB.instr_end();
+         MI != E; ++MI) {
+      if (!MI->getDesc().hasDelaySlot() || MI->isBundledWithSucc())
+        continue;
+      MachineInstr *Nop = BuildMI(MF, MI->getDebugLoc(), TII->get(PARISC::NOP));
+      MBB.insertAfter(MI, Nop);
+      finalizeBundle(MBB, MI, std::next(Nop->getIterator()));
       Changed = true;
     }
   }

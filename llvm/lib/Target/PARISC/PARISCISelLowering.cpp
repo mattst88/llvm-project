@@ -2871,6 +2871,9 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   // Copy arguments to registers / stack slots.
   SmallVector<std::pair<Register, SDValue>, 4> RegsToPass;
   SmallVector<SDValue, 8> MemOpChains;
+  // Which register carries which argument, for the call site's
+  // DW_TAG_call_site_parameter entries.
+  MachineFunction::CallSiteInfo CSInfo;
 
   for (unsigned i = 0, e = ArgLocs.size(); i != e; ++i) {
     CCValAssign &VA = ArgLocs[i];
@@ -2912,6 +2915,8 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
 
     if (VA.isRegLoc()) {
       RegsToPass.push_back({VA.getLocReg(), Arg});
+      if (MF.getTarget().Options.EmitCallSiteInfo)
+        CSInfo.ArgRegPairs.emplace_back(VA.getLocReg(), i);
       if (i < FPShadow.size() && FPShadow[i])
         RegsToPass.push_back(
             {PARISC::getVarArgFPShadowReg(VA.getLocReg(), Subtarget.isWide()),
@@ -3022,11 +3027,15 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   if (InFlag.getNode())
     Ops.push_back(InFlag);
 
-  if (IsTailCall)
-    return DAG.getNode(PARISCISD::TAIL_CALL, DL, MVT::Other, Ops);
+  if (IsTailCall) {
+    SDValue Ret = DAG.getNode(PARISCISD::TAIL_CALL, DL, MVT::Other, Ops);
+    DAG.addCallSiteInfo(Ret.getNode(), std::move(CSInfo));
+    return Ret;
+  }
 
   SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
   Chain = DAG.getNode(PARISCISD::CALL, DL, NodeTys, Ops);
+  DAG.addCallSiteInfo(Chain.getNode(), std::move(CSInfo));
   InFlag = Chain.getValue(1);
 
   // Put the linkage-register restores inside the call sequence, before its

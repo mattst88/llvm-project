@@ -1300,6 +1300,8 @@ public:
     case Triple::mips64el:
     case Triple::riscv32:
     case Triple::riscv64:
+    case Triple::hppa:
+    case Triple::hppa64:
       return true;
     default:
       return false;

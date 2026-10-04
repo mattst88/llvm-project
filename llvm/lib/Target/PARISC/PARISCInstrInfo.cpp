@@ -10,9 +10,11 @@
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "PARISC.h"
 #include "PARISCSubtarget.h"
+#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
+#include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
@@ -762,6 +764,63 @@ bool PARISCInstrInfo::getConstValDefinedInReg(const MachineInstr &MI,
     return false;
   ImmVal = int32_t(uint32_t(MI.getOperand(1).getImm()) << 11);
   return true;
+}
+
+// The moves a call-site value can be traced through: copy, which is or with
+// %r0, and fcpy.
+std::optional<DestSourcePair>
+PARISCInstrInfo::isCopyInstrImpl(const MachineInstr &MI) const {
+  switch (MI.getOpcode()) {
+  case PARISC::COPY_I32:
+  case PARISC::FCPY_SGL:
+  case PARISC::FCPY_DBL:
+    return DestSourcePair{MI.getOperand(0), MI.getOperand(1)};
+  default:
+    return std::nullopt;
+  }
+}
+
+// ldo adds its displacement to a register, or makes a constant of it from %r0.
+std::optional<RegImmPair>
+PARISCInstrInfo::isAddImmediate(const MachineInstr &MI, Register Reg) const {
+  unsigned Opc = MI.getOpcode();
+  if ((Opc != PARISC::LDO && Opc != PARISC::LDO64) ||
+      MI.getOperand(0).getReg() != Reg || !MI.getOperand(1).isReg() ||
+      !MI.getOperand(2).isImm())
+    return std::nullopt;
+  return RegImmPair{MI.getOperand(1).getReg(), MI.getOperand(2).getImm()};
+}
+
+// A value built from %r0 is described as the constant it is: a debugger reads
+// DWARF register 0 as the processor status word, not as the zero register.
+// ldil is a constant too, which lets ldil and ldo describe a word.
+std::optional<ParamLoadedValue>
+PARISCInstrInfo::describeLoadedValue(const MachineInstr &MI,
+                                     Register Reg) const {
+  DIExpression *Expr =
+      DIExpression::get(MI.getMF()->getFunction().getContext(), {});
+  int64_t Imm;
+  if (getConstValDefinedInReg(MI, Reg, Imm))
+    return ParamLoadedValue(MachineOperand::CreateImm(Imm), Expr);
+  if (auto RegImm = isAddImmediate(MI, Reg))
+    if (RegImm->Reg == PARISC::R0)
+      return ParamLoadedValue(MachineOperand::CreateImm(RegImm->Imm), Expr);
+  if (auto DestSrc = isCopyInstr(MI))
+    if (DestSrc->Destination->getReg() == Reg &&
+        DestSrc->Source->getReg() == PARISC::R0)
+      return ParamLoadedValue(MachineOperand::CreateImm(0), Expr);
+  // extrd rN,63,32 widens a word to pass it in a doubleword register.
+  unsigned Opc = MI.getOpcode();
+  if ((Opc == PARISC::SEXTD32 || Opc == PARISC::ZEXTD32) &&
+      MI.getOperand(0).getReg() == Reg && MI.getOperand(1).isReg()) {
+    unsigned Enc =
+        Opc == PARISC::SEXTD32 ? dwarf::DW_ATE_signed : dwarf::DW_ATE_unsigned;
+    Expr = DIExpression::get(Expr->getContext(),
+                             {dwarf::DW_OP_LLVM_convert, 32, Enc,
+                              dwarf::DW_OP_LLVM_convert, 64, Enc});
+    return ParamLoadedValue(MI.getOperand(1), Expr);
+  }
+  return TargetInstrInfo::describeLoadedValue(MI, Reg);
 }
 
 // A constant built by ldil and ldo is one zdepi (depdi,z for a doubleword, of

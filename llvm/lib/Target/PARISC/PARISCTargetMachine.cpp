@@ -107,6 +107,9 @@ PARISCTargetMachine::PARISCTargetMachine(const Target &T, const Triple &TT,
                                getEffectiveCodeModel(CM, CodeModel::Small), OL),
       TLOF(std::make_unique<PARISCELFTargetObjectFile>()) {
   initAsmInfo();
+  // Describe a parameter by its value on entry (DW_OP_entry_value) once its
+  // register is reused, and each call's register arguments, as gcc does.
+  setSupportsDebugEntryValues(true);
 }
 
 const PARISCSubtarget *
