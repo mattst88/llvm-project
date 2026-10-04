@@ -1,1 +1,208 @@
+//===-- PARISCTargetTransformInfo.h - PARISC specific TTI -------*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// This file provides a TargetTransformInfoImplBase conforming object specific
+// to the PA-RISC target machine.  The target-independent defaults, which read
+// legality and addressing modes from PARISCTargetLowering, answer everything
+// that is not overridden here.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_LIB_TARGET_PARISC_PARISCTARGETTRANSFORMINFO_H
+#define LLVM_LIB_TARGET_PARISC_PARISCTARGETTRANSFORMINFO_H
+
 #include "PARISCMulSynthesis.h"
+#include "PARISCSubtarget.h"
+#include "PARISCTargetMachine.h"
+#include "llvm/Analysis/TargetTransformInfo.h"
+#include "llvm/CodeGen/BasicTTIImpl.h"
+
+namespace llvm {
+
+class PARISCTTIImpl final : public BasicTTIImplBase<PARISCTTIImpl> {
+  typedef BasicTTIImplBase<PARISCTTIImpl> BaseT;
+  typedef TargetTransformInfo TTI;
+  friend BaseT;
+
+  const PARISCSubtarget *ST;
+  const PARISCTargetLowering *TLI;
+
+  const PARISCSubtarget *getST() const { return ST; }
+  const PARISCTargetLowering *getTLI() const { return TLI; }
+
+  static unsigned wordCost(int32_t V) {
+    int Im;
+    unsigned Pos, Len;
+    if (V == 0)
+      return 0;
+    if (isInt<14>(V) || (V & 0x7FF) == 0 ||
+        PARISC::getZdepiField(uint32_t(V), 32, Im, Pos, Len))
+      return 1;
+    return 2;
+  }
+
+  static unsigned doublewordCost(int64_t V) {
+    int Im;
+    unsigned Pos, Len;
+    if (isInt<32>(V))
+      return wordCost(V);
+    if (PARISC::getZdepiField(V, 64, Im, Pos, Len))
+      return 1;
+    int32_t Lo = static_cast<int32_t>(V);
+    if (isUInt<32>(V))
+      return wordCost(Lo) + 1;
+    int32_t Hi = static_cast<int32_t>((uint64_t(V) >> 32) + (Lo < 0));
+    unsigned Low = Lo == 0 ? 0 : isInt<14>(Lo) ? 1 : wordCost(Lo) + 1;
+    return wordCost(Hi) + 1 + Low;
+  }
+
+public:
+  explicit PARISCTTIImpl(const PARISCTargetMachine *TM, const Function &F)
+      : BaseT(TM, F.getDataLayout()), ST(TM->getSubtargetImpl(F)),
+        TLI(ST->getTargetLowering()) {}
+
+  // CoroSplit asks before it marks a symmetric transfer musttail, which is a
+  // guarantee selection has to be able to keep.  Selection only tail-calls a
+  // direct callee in the 32-bit ABI, so answering for the call site lets
+  // CoroSplit return to the ramp function when the resume function is
+  // indirect, instead of emitting a musttail that silently becomes a call.
+  bool supportsTailCallFor(const CallBase *CB) const override {
+    return TLI->supportsTailCallFor(CB);
+  }
+
+  // What selection spends building a constant in registers: nothing for zero,
+  // which is %r0; one ldo, ldil or zdepi (depdi,z) where one reaches; an ldil
+  // and ldo pair for any other word.  A doubleword beyond a word's range
+  // builds its high word, moves it up with depd,z and adds the low; one wider
+  // than a register is built a register at a time.  ConstantHoisting reads
+  // this, and reuses one register for a constant that costs more than an
+  // instruction instead of building it again at each use.
+  InstructionCost getIntImmCost(const APInt &Imm, Type *Ty,
+                                TTI::TargetCostKind CostKind) const override {
+    assert(Ty->isIntegerTy());
+    unsigned RegBits = ST->isWide() ? 64 : 32;
+    unsigned Bits = alignTo(Imm.getBitWidth(), RegBits);
+    APInt V = Imm.sext(Bits);
+    unsigned Cost = 0;
+    for (unsigned I = 0; I != Bits; I += RegBits) {
+      APInt R = V.extractBits(RegBits, I);
+      Cost += RegBits == 64 ? doublewordCost(R.getSExtValue())
+                            : wordCost(R.getSExtValue());
+    }
+    return Cost;
+  }
+
+  // An immediate that selection folds into the instruction costs nothing
+  // there: an add's ldo reaches fourteen bits, subi eleven, and an and or or
+  // with a contiguous field is an extru or a depi.  A multiply by a constant
+  // is selected from the constant itself, as shifts and adds, which a hoisted
+  // register would hide, leaving an xmpyu through memory.  Anything not listed
+  // stays where it is.
+  InstructionCost
+  getIntImmCostInst(unsigned Opcode, unsigned Idx, const APInt &Imm, Type *Ty,
+                    TTI::TargetCostKind CostKind,
+                    Instruction *Inst = nullptr) const override {
+    assert(Ty->isIntegerTy());
+    if (Imm.isZero())
+      return TTI::TCC_Free;
+    unsigned RegBits = ST->isWide() ? 64 : 32;
+    bool InReg = Imm.getBitWidth() <= RegBits;
+    switch (Opcode) {
+    default:
+      return TTI::TCC_Free;
+    case Instruction::Mul:
+      return TTI::TCC_Free;
+    case Instruction::Add:
+      if (InReg && Imm.isSignedIntN(14))
+        return TTI::TCC_Free;
+      break;
+    case Instruction::Sub:
+      if (InReg && (Idx == 1 ? (-Imm).isSignedIntN(14) : Imm.isSignedIntN(11)))
+        return TTI::TCC_Free;
+      break;
+    case Instruction::And:
+      if (InReg && (Imm.isMask() || (~Imm).isShiftedMask()))
+        return TTI::TCC_Free;
+      break;
+    case Instruction::Or:
+      if (InReg && Imm.isShiftedMask())
+        return TTI::TCC_Free;
+      break;
+    case Instruction::Xor:
+    case Instruction::ICmp:
+    case Instruction::Store:
+    case Instruction::Select:
+    case Instruction::Ret:
+      break;
+    }
+    return getIntImmCost(Imm, Ty, CostKind);
+  }
+
+  InstructionCost
+  getIntImmCostIntrin(Intrinsic::ID IID, unsigned Idx, const APInt &Imm,
+                      Type *Ty, TTI::TargetCostKind CostKind) const override {
+    return TTI::TCC_Free;
+  }
+
+  // The defaults cost an operation the target expands at 1, which is wrong for
+  // the two PA-RISC has no instruction for.  A word multiply is xmpyu in the
+  // FPU, reached through memory: two stores, two FP loads, the xmpyu, an FP
+  // store and a load.  A doubleword multiply is a __muldi3 call.  A divide or
+  // remainder is a millicode or libgcc call whatever the divisor, unless the
+  // divisor is a power of two, which shifts; $$divI alone runs 32 divide steps.
+  InstructionCost getArithmeticInstrCost(
+      unsigned Opcode, Type *Ty, TTI::TargetCostKind CostKind,
+      TTI::OperandValueInfo Op1Info = {TTI::OK_AnyValue, TTI::OP_None},
+      TTI::OperandValueInfo Op2Info = {TTI::OK_AnyValue, TTI::OP_None},
+      ArrayRef<const Value *> Args = {},
+      const Instruction *CxtI = nullptr) const override {
+    InstructionCost Cost = BaseT::getArithmeticInstrCost(
+        Opcode, Ty, CostKind, Op1Info, Op2Info, Args, CxtI);
+    if (CostKind != TTI::TCK_RecipThroughput || !Ty->isIntegerTy())
+      return Cost;
+    InstructionCost Parts = getTypeLegalizationCost(Ty).first;
+    bool Word = Ty->getIntegerBitWidth() <= 32;
+    switch (TLI->InstructionOpcodeToISD(Opcode)) {
+    default:
+      return Cost;
+    case ISD::MUL: {
+      // Selection turns a multiply by a constant into shifts and adds, when
+      // few enough.  One wider than a register is split first, and only one
+      // by (2^N +/- 1) * 2^M is, as the DAG combiner does it.
+      InstructionCost Mul = Word ? 7 : 32 * Parts;
+      if (Args.size() == 2)
+        if (auto *C = dyn_cast<ConstantInt>(Args[1])) {
+          if (Parts == 1 && C->getBitWidth() <= 64) {
+            unsigned Bits = Word ? 32 : 64;
+            PARISCMulSynthesis Synth(Bits);
+            unsigned Steps = Synth.cost(C->getSExtValue());
+            if (Steps <= PARISCMulSynthesis::maxCost(Bits))
+              return std::min<InstructionCost>(Steps, Mul);
+            return Mul;
+          }
+          APInt M = C->getValue().abs();
+          M.lshrInPlace(M == 2 ? 0 : M.countr_zero());
+          if ((M - 1).isPowerOf2() || (M + 1).isPowerOf2())
+            return 2 * Parts;
+        }
+      return Mul;
+    }
+    case ISD::SDIV:
+    case ISD::UDIV:
+    case ISD::SREM:
+    case ISD::UREM:
+      if (Op2Info.isPowerOf2() || Op2Info.isNegatedPowerOf2())
+        return Cost;
+      return Word ? 64 : 128 * Parts;
+    }
+  }
+};
+
+} // end namespace llvm
+
+#endif // LLVM_LIB_TARGET_PARISC_PARISCTARGETTRANSFORMINFO_H

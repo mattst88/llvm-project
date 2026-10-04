@@ -8,6 +8,7 @@
 
 #include "PARISCTargetMachine.h"
 #include "PARISC.h"
+#include "PARISCTargetTransformInfo.h"
 #include "TargetInfo/PARISCTargetInfo.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/BinaryFormat/ELF.h"
@@ -179,6 +180,11 @@ void PARISCPassConfig::addPreEmitPass() {
   // Fill branch/call delay slots (after relaxation, so it does not perturb
   // branch-distance decisions).
   addPass(createPARISCDelaySlotFillerPass());
+}
+
+TargetTransformInfo
+PARISCTargetMachine::getTargetTransformInfo(const Function &F) const {
+  return TargetTransformInfo(std::make_unique<PARISCTTIImpl>(this, F));
 }
 
 TargetPassConfig *PARISCTargetMachine::createPassConfig(PassManagerBase &PM) {

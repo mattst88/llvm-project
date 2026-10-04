@@ -153,6 +153,10 @@ public:
   bool decomposeMulByConstant(LLVMContext &Context, EVT VT,
                               SDValue C) const override;
 
+  bool isLegalAddressingMode(const DataLayout &DL, const AddrMode &AM, Type *Ty,
+                             unsigned AS,
+                             Instruction *I = nullptr) const override;
+
   bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AddrSpace,
                                       Align Alignment,
                                       MachineMemOperand::Flags Flags,
@@ -270,6 +274,10 @@ public:
   bool mayBeEmittedAsTailCall(const CallInst *CI) const override {
     return true;
   }
+
+  /// Whether LowerCall can keep a tail call at \p CB.  Answers CoroSplit
+  /// through TTI before it marks a call musttail.
+  bool supportsTailCallFor(const CallBase *CB) const;
 
   Register getRegisterByName(const char *RegName, LLT VT,
                              const MachineFunction &MF) const override;

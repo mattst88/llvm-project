@@ -2588,6 +2588,42 @@ bool PARISCTargetLowering::CanLowerReturn(
                                                      : RetCC_PARISC_C);
 }
 
+// What selection folds into a load or store: a base register plus a 14-bit
+// displacement, or, for an FP register, the 5-bit short displacement.  A load
+// can instead add an index register, unscaled or scaled by the access size
+// (ldwx,s, flddx,s); a store has no indexed form.  A doubleword in the wide
+// ABI takes the 14-bit displacement only when it is a multiple of 8, and one
+// split into two words must reach its second word too.
+bool PARISCTargetLowering::isLegalAddressingMode(const DataLayout &DL,
+                                                 const AddrMode &AM, Type *Ty,
+                                                 unsigned AS,
+                                                 Instruction *I) const {
+  if (AM.BaseGV || AM.ScalableOffset)
+    return false;
+  unsigned RegBytes = Subtarget.isWide() ? 8 : 4;
+  uint64_t Bytes =
+      Ty && Ty->isSized() ? DL.getTypeStoreSize(Ty).getFixedValue() : 0;
+  bool FP = Ty && Ty->isFloatingPointTy() && Bytes <= 8;
+  bool Split = !FP && Bytes > RegBytes;
+
+  if (AM.Scale == 0) {
+    if (FP)
+      return isInt<5>(AM.BaseOffs);
+    if (Split)
+      return isInt<14>(AM.BaseOffs) && isInt<14>(AM.BaseOffs + Bytes - 4);
+    return isInt<14>(AM.BaseOffs) && (Bytes != 8 || AM.BaseOffs % 8 == 0);
+  }
+
+  if (AM.BaseOffs || Split || (I && !isa<LoadInst>(I)))
+    return false;
+  if (AM.Scale == 1)
+    return true;
+  // 2*r with no base is r+r.
+  if (AM.Scale == 2 && !AM.HasBaseReg)
+    return true;
+  return AM.HasBaseReg && Bytes > 1 && uint64_t(AM.Scale) == Bytes;
+}
+
 EVT PARISCTargetLowering::getTypeForExtReturn(LLVMContext &Context, EVT VT,
                                               ISD::NodeType ExtendKind) const {
   if (Subtarget.isWide() && VT.isInteger() && VT.bitsLT(MVT::i64))
@@ -2645,6 +2681,39 @@ PARISCTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     RetOps.push_back(Flag);
 
   return DAG.getNode(PARISCISD::RET_GLUE, DL, MVT::Other, RetOps);
+}
+
+bool PARISCTargetLowering::supportsTailCallFor(const CallBase *CB) const {
+  // LowerCall tail-calls only a direct, non-variadic call in the 32-bit ABI.
+  if (Subtarget.isWide() || CB->getFunctionType()->isVarArg())
+    return false;
+  if (!isa<GlobalValue>(CB->getCalledOperand()->stripPointerCasts()))
+    return false;
+
+  // It also refuses a byval argument, whose copy lives in the frame the tail
+  // branch tears down, and one assigned a stack slot, which is known only
+  // after argument assignment.  Rather than reproduce that assignment, count
+  // argument words conservatively: each scalar takes one word or an aligned
+  // pair, and the four argument words r26-r23 (shadowed by fr4-fr7) must hold
+  // them all.  A symmetric transfer passes one pointer.
+  unsigned Words = 0;
+  for (unsigned I = 0, E = CB->arg_size(); I != E; ++I) {
+    if (CB->paramHasAttr(I, Attribute::ByVal))
+      return false;
+    Type *Ty = CB->getArgOperand(I)->getType();
+    if (!Ty->isIntegerTy() && !Ty->isPointerTy() && !Ty->isFloatingPointTy())
+      return false;
+    unsigned Bits = Ty->getPrimitiveSizeInBits();
+    if (Ty->isPointerTy())
+      Bits = 32;
+    if (Bits > 64)
+      return false;
+    if (Bits > 32)
+      Words = alignTo(Words, 2) + 2;
+    else
+      ++Words;
+  }
+  return Words <= 4;
 }
 
 SDValue
