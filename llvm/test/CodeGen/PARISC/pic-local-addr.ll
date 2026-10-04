@@ -1,7 +1,11 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefixes=PIC,DAG
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s | FileCheck %s --check-prefix=PIC
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefixes=WPIC,WDAG
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s | FileCheck %s --check-prefix=WPIC
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=static < %s \
 ; RUN:   | FileCheck %s --check-prefix=STATIC
 

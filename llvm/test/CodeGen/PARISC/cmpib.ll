@@ -3,6 +3,8 @@
 ; RUN:   | FileCheck %s --check-prefixes=NARROW,DAG-NARROW
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefixes=WIDE,DAG-WIDE
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=WIDE,GISEL-WIDE
 
 ; A compare-and-branch against a nonzero five-bit constant uses cmpib
 ; (cmpib,* for a doubleword), with the constant as its first operand.  A
@@ -69,6 +71,16 @@ define void @slt_const(i32 %a) {
 ; DAG-WIDE-NEXT:    bve,n (%r2)
 ;
 ;
+; GISEL-WIDE-LABEL: slt_const:
+; GISEL-WIDE:       ; %bb.0:
+; GISEL-WIDE-NEXT:    cmpib,<=,n 7, %r26, .LBB1_2
+; GISEL-WIDE-NEXT:    ldo 1(%r0), %r19
+; GISEL-WIDE-NEXT:  ; %bb.1: ; %t
+; GISEL-WIDE-NEXT:    addil LT'g, %r27
+; GISEL-WIDE-NEXT:    ldd RT'g(%r1), %r20
+; GISEL-WIDE-NEXT:    stw %r19, 0(%r20)
+; GISEL-WIDE-NEXT:  .LBB1_2: ; %e
+; GISEL-WIDE-NEXT:    bve,n (%r2)
   %c = icmp slt i32 %a, 7
   br i1 %c, label %t, label %e
 t:

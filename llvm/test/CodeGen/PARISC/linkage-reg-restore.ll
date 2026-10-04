@@ -1,5 +1,8 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,DAG
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefixes=CHECK,GISEL
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefix=WIDE
 
@@ -36,6 +39,8 @@ define void @last_call() {
 ; DAG-NEXT:      copy %r19, %r[[S:[0-9]+]]
 ; DAG-NEXT:      copy %r[[S]], %r19
 ; DAG-NEXT:      addil LT'x, %r19
+; GISEL:         addil LT'x, %r19
+; GISEL:         bl g, %r2
 ; CHECK-NOT:     %r19
 ; CHECK:         bv %r0(%r2)
 ; WIDE-LABEL:  load_after_call:
@@ -57,6 +62,8 @@ define i32 @load_after_call() {
 ; DAG-NEXT:      copy %r[[S]], %r19
 ; DAG-NEXT:    ; %bb.1:
 ; DAG-NEXT:      addil LT'x, %r19
+; GISEL:         addil LT'x, %r19
+; GISEL:         bl h, %r2
 ; CHECK-NOT:     %r19
 ; CHECK:         .Lfunc_end2:
 ; WIDE-LABEL:  load_on_one_path:

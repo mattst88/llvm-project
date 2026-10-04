@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic < %s \
 ; RUN:   | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -global-isel \
+; RUN:   -global-isel-abort=1 < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic < %s \
 ; RUN:   | FileCheck %s --check-prefix=WIDE
 

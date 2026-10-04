@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -O2 < %s | FileCheck %s --check-prefixes=CHECK,NARROW
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -O2 < %s | FileCheck %s --check-prefixes=CHECK,WIDE
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s --check-prefixes=CHECK,NARROW
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s --check-prefixes=CHECK,WIDE
 
 ; An arm of one instruction that jumps on is not branched around: when its
 ; result is dead where the branch goes, it runs on both paths, in the delay

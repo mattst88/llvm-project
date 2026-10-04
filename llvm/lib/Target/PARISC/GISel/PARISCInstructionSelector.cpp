@@ -62,6 +62,7 @@ private:
   bool selectCopyAcrossFiles(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectWords(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectPtrAdd(MachineInstr &MI, MachineRegisterInfo &MRI) const;
+  bool selectDynStackAlloc(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectICmp(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectSelect(MachineInstr &MI, MachineRegisterInfo &MRI) const;
   bool selectBrCond(MachineInstr &MI, MachineRegisterInfo &MRI) const;
@@ -76,6 +77,15 @@ private:
   /// Materialize \p Val into a fresh register, using the shortest form that
   /// holds it.  Returns the register.
   Register materializeConstant(MachineIRBuilder &MIB, int64_t Val) const;
+
+  /// %r0 when \p Reg is the constant zero, which a comparison can read
+  /// without a register of its own; otherwise \p Reg.
+  Register zeroAsR0(Register Reg, const MachineRegisterInfo &MRI) const;
+
+  /// If \p Cond is a comparison, the branch completer and operands that test
+  /// it directly; otherwise ones that test \p Cond against zero.
+  unsigned foldCondition(Register Cond, const MachineRegisterInfo &MRI,
+                         Register &LHS, Register &RHS) const;
 
   /// The low word of doubleword register \p Reg, for a word comparison; a word
   /// register is its own.
@@ -520,6 +530,58 @@ bool PARISCInstructionSelector::selectPtrAdd(MachineInstr &MI,
   return constrainGenericOperands(MI);
 }
 
+bool PARISCInstructionSelector::selectDynStackAlloc(
+    MachineInstr &MI, MachineRegisterInfo &MRI) const {
+  // The stack grows upward, so %sp moves up by the size.  The block starts
+  // below the frame marker and argument words of the calls made from here,
+  // which sit just below %sp; DYNALLOC_ADDR is resolved to that offset once
+  // the call frames are known, as on the SelectionDAG path.
+  //
+  // The IRTranslator has already rounded the size up to the stack alignment,
+  // and the block's start is aligned as well as %sp is.  A block that needs
+  // more is placed at the start rounded up, which can be up to the difference
+  // further on, so %sp moves that much more.
+  const bool IsWide = STI.isWide();
+  const TargetRegisterClass &RC =
+      IsWide ? PARISC::GPRC64RegClass : PARISC::GPRCRegClass;
+  const unsigned AddL = IsWide ? PARISC::ADDL64 : PARISC::ADDL;
+  Register SP = STI.getTargetLowering()->getStackPointerRegisterToSaveRestore();
+  Align StackAlign = STI.getFrameLowering()->getStackAlign();
+  MaybeAlign A(MI.getOperand(2).getImm());
+  bool Realign = A && *A > StackAlign;
+  MachineIRBuilder MIB(MI);
+
+  auto Build = [&](unsigned Opc, Register Dst, ArrayRef<Register> Srcs) {
+    auto I = MIB.buildInstr(Opc, {Dst}, {});
+    for (Register R : Srcs)
+      I.addReg(R);
+    constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+    return Dst;
+  };
+  auto NewReg = [&] { return MRI.createVirtualRegister(&RC); };
+
+  Register Size = MI.getOperand(1).getReg();
+  if (Realign)
+    Size = Build(
+        AddL, NewReg(),
+        {Size, materializeConstant(MIB, A->value() - StackAlign.value())});
+  Register OldSP = Build(TargetOpcode::COPY, NewReg(), {SP});
+  Build(TargetOpcode::COPY, SP, {Build(AddL, NewReg(), {OldSP, Size})});
+
+  Register Dst = MI.getOperand(0).getReg();
+  Register Addr =
+      Build(IsWide ? PARISC::DYNALLOC_ADDR64 : PARISC::DYNALLOC_ADDR,
+            Realign ? NewReg() : Dst, {OldSP});
+  if (Realign) {
+    Addr =
+        Build(AddL, NewReg(), {Addr, materializeConstant(MIB, A->value() - 1)});
+    Build(IsWide ? PARISC::AND64 : PARISC::AND, Dst,
+          {Addr, materializeConstant(MIB, -(int64_t)A->value())});
+  }
+  MI.eraseFromParent();
+  return true;
+}
+
 bool PARISCInstructionSelector::selectExt(MachineInstr &MI,
                                           MachineRegisterInfo &MRI) const {
   Register Dst = MI.getOperand(0).getReg();
@@ -686,33 +748,96 @@ bool PARISCInstructionSelector::selectFunnelShift(
 
 bool PARISCInstructionSelector::selectGlobalValue(
     MachineInstr &MI, MachineRegisterInfo &MRI) const {
-  // Only the absolute form, which is what a non-PIC link wants.  Reaching a
-  // symbol through the linkage table is what the DAG path does for PIC, and
-  // repeating it here without the same testing would be guesswork.
-  if (TM.isPositionIndependent())
-    return false;
-
   const MachineOperand &GV = MI.getOperand(1);
+  const bool Wide = STI.isWide();
+  MachineIRBuilder MIB(MI);
+
+  // A global's address comes from the linkage table, PIC or not, as on the
+  // SelectionDAG path: a function's is its plabel (the descriptor a function
+  // pointer is in this ABI, not its code address), anything else's the
+  // address in its DLT slot.  The legalizer builds a narrow thread-local
+  // variable's address; a wide one, and an offset folded into the operand,
+  // are left to the SelectionDAG path.
+  if (GV.isGlobal()) {
+    const GlobalValue *G = GV.getGlobal();
+    if (G->isThreadLocal() || GV.getOffset() != 0)
+      return false;
+    unsigned Opc =
+        isFunctionAddress(G)
+            ? (Wide ? PARISC::LOAD_FUNC_PLABEL64 : PARISC::LOAD_FUNC_PLABEL)
+            : (Wide ? PARISC::LOAD_DATA_GOT64 : PARISC::LOAD_DATA_GOT);
+    auto I = MIB.buildInstr(Opc, {MI.getOperand(0).getReg()}, {})
+                 .addGlobalAddress(G);
+    constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+    MI.eraseFromParent();
+    return true;
+  }
+
+  // A jump table's or a block's address is local, so it takes the absolute
+  // form, with the table's index or the block address in place of a symbol.
   // Position-independent code takes it from the linkage table instead, as the
   // SelectionDAG path does.
-  const bool Wide = STI.isWide();
+  auto AddAddr = [&](MachineInstrBuilder &I, unsigned Flag) {
+    if (GV.isJTI())
+      I.addJumpTableIndex(GV.getIndex(), Flag);
+    else
+      I.addBlockAddress(GV.getBlockAddress(), GV.getOffset(), Flag);
+  };
+  if (TM.isPositionIndependent()) {
+    if (!GV.isJTI() && GV.getOffset() != 0)
+      return false;
+    auto I =
+        MIB.buildInstr(Wide ? PARISC::LOAD_DATA_GOT64 : PARISC::LOAD_DATA_GOT,
+                       {MI.getOperand(0).getReg()}, {});
+    AddAddr(I, 0);
+    constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+    MI.eraseFromParent();
+    return true;
+  }
   MachineRegisterInfo &RegInfo = MRI;
   const TargetRegisterClass &RC =
       Wide ? PARISC::GPRC64RegClass : PARISC::GPRCRegClass;
   Register Hi = RegInfo.createVirtualRegister(&RC);
 
-  MachineIRBuilder MIB(MI);
-  auto IHi =
-      MIB.buildInstr(Wide ? PARISC::LDIL64 : PARISC::LDIL, {Hi}, {})
-          .addGlobalAddress(GV.getGlobal(), GV.getOffset(), PARISCMO::MO_HI);
+  auto IHi = MIB.buildInstr(Wide ? PARISC::LDIL64 : PARISC::LDIL, {Hi}, {});
+  AddAddr(IHi, PARISCMO::MO_HI);
   constrainSelectedInstRegOperands(*IHi, TII, TRI, RBI);
-  auto ILo =
-      MIB.buildInstr(Wide ? PARISC::LDO64 : PARISC::LDO,
-                     {MI.getOperand(0).getReg()}, {Hi})
-          .addGlobalAddress(GV.getGlobal(), GV.getOffset(), PARISCMO::MO_LO);
+  auto ILo = MIB.buildInstr(Wide ? PARISC::LDO64 : PARISC::LDO,
+                            {MI.getOperand(0).getReg()}, {Hi});
+  AddAddr(ILo, PARISCMO::MO_LO);
   constrainSelectedInstRegOperands(*ILo, TII, TRI, RBI);
   MI.eraseFromParent();
   return true;
+}
+
+Register
+PARISCInstructionSelector::zeroAsR0(Register Reg,
+                                    const MachineRegisterInfo &MRI) const {
+  std::optional<int64_t> C = getIConstantVRegSExtVal(Reg, MRI);
+  return C && *C == 0 ? Register(PARISC::R0) : Reg;
+}
+
+unsigned
+PARISCInstructionSelector::foldCondition(Register Cond,
+                                         const MachineRegisterInfo &MRI,
+                                         Register &LHS, Register &RHS) const {
+  const bool Wide = STI.isWide();
+  const MachineInstr *Def = MRI.getVRegDef(Cond);
+  if (Def && Def->getOpcode() == TargetOpcode::G_ICMP) {
+    auto Pred =
+        static_cast<CmpInst::Predicate>(Def->getOperand(1).getPredicate());
+    bool Swap = false;
+    if (unsigned Comb = combForPredicate(Pred, Wide, Swap)) {
+      LHS = zeroAsR0(Def->getOperand(2).getReg(), MRI);
+      RHS = zeroAsR0(Def->getOperand(3).getReg(), MRI);
+      if (Swap)
+        std::swap(LHS, RHS);
+      return Comb;
+    }
+  }
+  LHS = Cond;
+  RHS = PARISC::R0;
+  return Wide ? PARISC::CMPB_D_NE : PARISC::COMB_NE;
 }
 
 Register PARISCInstructionSelector::wordOf(MachineIRBuilder &MIB,
@@ -740,8 +865,8 @@ bool PARISCInstructionSelector::selectICmp(MachineInstr &MI,
     return false;
 
   MachineIRBuilder MIB(MI);
-  Register LHS = MI.getOperand(2).getReg();
-  Register RHS = MI.getOperand(3).getReg();
+  Register LHS = zeroAsR0(MI.getOperand(2).getReg(), MRI);
+  Register RHS = zeroAsR0(MI.getOperand(3).getReg(), MRI);
   if (Swap)
     std::swap(LHS, RHS);
   unsigned Opc = Wide ? PARISC::PARISC_SELECT_D : PARISC::PARISC_SELECT;
@@ -766,26 +891,39 @@ bool PARISCInstructionSelector::selectICmp(MachineInstr &MI,
 
 bool PARISCInstructionSelector::selectSelect(MachineInstr &MI,
                                              MachineRegisterInfo &MRI) const {
-  // The condition is a value, not a flag: compare it against zero and pick.
-  // Values in floating-point registers are chosen by the pseudos that keep
-  // them there; those compare 32-bit general registers only, which is enough
-  // wide too, since the condition is a zero-extended boolean.
+  // The condition is a value, not a flag: pick by the comparison that made it,
+  // or else by comparing it against zero.  Values in floating-point registers
+  // are chosen by the pseudos that keep them there; those compare 32-bit
+  // general registers only, which is enough wide too for a zero-extended
+  // boolean or a comparison of low words, but not for a doubleword one.
   Register Dst = MI.getOperand(0).getReg();
+  Register Cond = MI.getOperand(1).getReg();
   const bool Wide = STI.isWide();
   unsigned Opc = Wide ? PARISC::PARISC_SELECT_D : PARISC::PARISC_SELECT;
-  unsigned Comb = Wide ? PARISC::CMPB_D_NE : PARISC::COMB_NE;
+  Register LHS, RHS;
+  unsigned Comb = foldCondition(Cond, MRI, LHS, RHS);
+  unsigned Narrow = Wide ? narrowCompareBranch(Comb, LHS, RHS, MRI) : 0;
   if (RBI.getRegBank(Dst, MRI, TRI)->getID() == PARISC::FPRRegBankID) {
     Opc = MRI.getType(Dst).getSizeInBits() == 64 ? PARISC::PARISC_SELECT_F64
                                                  : PARISC::PARISC_SELECT_F32;
-    Comb = PARISC::COMB_NE;
+    if (Wide && !Narrow) {
+      LHS = Cond;
+      RHS = PARISC::R0;
+      Comb = PARISC::COMB_NE;
+    }
+  } else if (Narrow) {
+    Opc = PARISC::PARISC_SELECT_DW;
   }
   MachineIRBuilder MIB(MI);
-  Register Zero = materializeConstant(MIB, 0);
-  auto I =
-      MIB.buildInstr(Opc, {Dst},
-                     {MI.getOperand(1).getReg(), Zero,
-                      MI.getOperand(2).getReg(), MI.getOperand(3).getReg()})
-          .addImm(Comb);
+  if (Narrow) {
+    Comb = Narrow;
+    LHS = wordOf(MIB, LHS);
+    RHS = wordOf(MIB, RHS);
+  }
+  auto I = MIB.buildInstr(Opc, {Dst},
+                          {LHS, RHS, MI.getOperand(2).getReg(),
+                           MI.getOperand(3).getReg()})
+               .addImm(Comb);
   constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
   MI.eraseFromParent();
   return true;
@@ -793,14 +931,54 @@ bool PARISCInstructionSelector::selectSelect(MachineInstr &MI,
 
 bool PARISCInstructionSelector::selectBrCond(MachineInstr &MI,
                                              MachineRegisterInfo &MRI) const {
-  // Branch when the condition is not zero.  Folding a comparison feeding this
-  // into the branch itself is a later improvement; correctness first.
+  // Branch on the comparison that made the condition, or else when the
+  // condition is not zero.
+  Register LHS, RHS;
+  unsigned Comb = foldCondition(MI.getOperand(0).getReg(), MRI, LHS, RHS);
   MachineIRBuilder MIB(MI);
-  Register Zero = materializeConstant(MIB, 0);
-  auto I = MIB.buildInstr(STI.isWide() ? PARISC::CMPB_D_NE : PARISC::COMB_NE)
-               .addReg(MI.getOperand(0).getReg())
-               .addReg(Zero)
-               .addMBB(MI.getOperand(1).getMBB());
+  MachineBasicBlock *Dest = MI.getOperand(1).getMBB();
+  unsigned Narrow = 0;
+  if (STI.isWide() && (Narrow = narrowCompareBranch(Comb, LHS, RHS, MRI)))
+    Comb = Narrow;
+
+  // A five-bit constant other than zero is cmpib's immediate, which comes
+  // first; 16 and -17 may reach it by a change of condition.  Narrowed, only
+  // the low word of a constant is compared.
+  auto ImmOperand = [&](Register R) -> std::optional<int64_t> {
+    if (!R.isVirtual())
+      return std::nullopt;
+    std::optional<int64_t> C = getIConstantVRegSExtVal(R, MRI);
+    if (C && Narrow)
+      C = SignExtend64<32>(*C);
+    if (C && *C != 0 && *C >= -17 && *C <= 16)
+      return C;
+    return std::nullopt;
+  };
+  // Narrowed, a doubleword register is read as its low word.
+  auto Word = [&](Register R) { return Narrow ? wordOf(MIB, R) : R; };
+  unsigned ImmOpc = 0;
+  std::optional<int64_t> Imm;
+  Register Reg;
+  if ((Imm = ImmOperand(LHS)) &&
+      (ImmOpc = PARISC::getCompareImmBranch(Comb, *Imm))) {
+    Reg = RHS;
+  } else if ((Imm = ImmOperand(RHS)) &&
+             (ImmOpc = PARISC::getCompareImmBranch(
+                  PARISC::getSwappedCompareBranch(Comb), *Imm))) {
+    Reg = LHS;
+  }
+  if (ImmOpc) {
+    Reg = Word(Reg);
+    auto I =
+        MIB.buildInstr(ImmOpc).addImm(*Imm).addReg(Reg).addMBB(Dest).addImm(0);
+    constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
+    MI.eraseFromParent();
+    return true;
+  }
+
+  LHS = Word(LHS);
+  RHS = Word(RHS);
+  auto I = MIB.buildInstr(Comb).addReg(LHS).addReg(RHS).addMBB(Dest);
   constrainSelectedInstRegOperands(*I, TII, TRI, RBI);
   MI.eraseFromParent();
   return true;
@@ -1260,6 +1438,9 @@ bool PARISCInstructionSelector::select(MachineInstr &MI) {
   case TargetOpcode::G_PTR_ADD:
     Selected = selectPtrAdd(MI, MRI);
     break;
+  case TargetOpcode::G_DYN_STACKALLOC:
+    Selected = selectDynStackAlloc(MI, MRI);
+    break;
   case TargetOpcode::G_ICMP:
     Selected = selectICmp(MI, MRI);
     break;
@@ -1283,6 +1464,8 @@ bool PARISCInstructionSelector::select(MachineInstr &MI) {
     Selected = selectFunnelShift(MI, MRI);
     break;
   case TargetOpcode::G_GLOBAL_VALUE:
+  case TargetOpcode::G_JUMP_TABLE:
+  case TargetOpcode::G_BLOCK_ADDR:
     Selected = selectGlobalValue(MI, MRI);
     break;
   case TargetOpcode::G_FCMP:
@@ -1329,10 +1512,50 @@ bool PARISCInstructionSelector::select(MachineInstr &MI) {
                         : PARISC::PARISC_FENCE));
     MI.eraseFromParent();
     return true;
-  case TargetOpcode::G_PHI:
+  case TargetOpcode::G_BRINDIRECT: {
+    // bv,n %r0(target), as the SelectionDAG path selects BRIND.  bv names a
+    // word register; a wide target is a doubleword one, the same register in
+    // the other class, so it is copied across rather than constrained, which
+    // would clash with the class its definition is selected to.
+    if (STI.isWide()) {
+      Register Target = MI.getOperand(0).getReg();
+      Register Word = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+      BuildMI(*MI.getParent(), MI, MI.getDebugLoc(),
+              TII.get(TargetOpcode::COPY), Word)
+          .addReg(Target);
+      if (!RBI.constrainGenericRegister(Target, PARISC::GPRC64RegClass, MRI))
+        return false;
+      MI.getOperand(0).setReg(Word);
+    }
+    MI.setDesc(TII.get(PARISC::BV));
+    constrainSelectedInstRegOperands(MI, TII, TRI, RBI);
+    Selected = true;
+    break;
+  }
+  case TargetOpcode::G_PHI: {
+    // RegBankSelect maps a phi as a copy, by its result alone, and never
+    // repairs an incoming value in the other file.  Eliminating the phi would
+    // then need a move between the files, which does not exist, so the value
+    // crosses through memory at the end of its block.
+    Register Dst = MI.getOperand(0).getReg();
+    for (unsigned I = 1, E = MI.getNumOperands(); I < E; I += 2) {
+      MachineOperand &In = MI.getOperand(I);
+      if (isFPR(In.getReg()) == isFPR(Dst))
+        continue;
+      MachineBasicBlock &Pred = *MI.getOperand(I + 1).getMBB();
+      Register Crossed = MRI.cloneVirtualRegister(Dst);
+      MachineInstr *Copy =
+          BuildMI(Pred, Pred.getFirstTerminator(), MI.getDebugLoc(),
+                  TII.get(TargetOpcode::COPY), Crossed)
+              .addReg(In.getReg());
+      if (!selectCopyAcrossFiles(*Copy, MRI))
+        return false;
+      In.setReg(Crossed);
+    }
     MI.setDesc(TII.get(TargetOpcode::PHI));
     Selected = constrainGenericOperands(MI);
     break;
+  }
   case TargetOpcode::G_IMPLICIT_DEF:
     MI.setDesc(TII.get(TargetOpcode::IMPLICIT_DEF));
     Selected = constrainGenericOperands(MI);

@@ -2,12 +2,17 @@
 ; RUN:   | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -filetype=obj < %s | llvm-readobj -r - | FileCheck %s --check-prefix=OBJ
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefix=WIDE
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefix=WIDE
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic -global-isel \
+; RUN:   -global-isel-abort=1 -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefix=WIDE
 
 ; The unwinder enters a landing pad with its own %r19, not the module's, and
 ; the restore after the call that threw never runs; the landing pad copies

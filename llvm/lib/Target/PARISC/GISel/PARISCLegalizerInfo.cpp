@@ -16,9 +16,15 @@
 #include "PARISCMulSynthesis.h"
 #include "PARISCRegisterBankInfo.h"
 #include "PARISCSubtarget.h"
+#include "llvm/CodeGen/GlobalISel/GenericMachineInstrs.h"
 #include "llvm/CodeGen/GlobalISel/LegalizerHelper.h"
+#include "llvm/CodeGen/GlobalISel/Utils.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/RuntimeLibcallUtil.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
+#include "llvm/IR/Intrinsics.h"
+#include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
 using namespace LegalizeActions;
@@ -145,7 +151,13 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
       .legalFor({s32, s64, p0})
       .clampScalar(0, s32, s64);
 
-  getActionDefinitionsBuilder({G_FRAME_INDEX, G_GLOBAL_VALUE}).legalFor({p0});
+  getActionDefinitionsBuilder({G_FRAME_INDEX, G_BLOCK_ADDR}).legalFor({p0});
+  // A thread-local variable's address needs the thread pointer, and under the
+  // dynamic models a call to __tls_get_addr, so legalizeCustom builds it; any
+  // other global it leaves alone.  Wide TLS is not supported on either path.
+  getActionDefinitionsBuilder(G_GLOBAL_VALUE)
+      .customIf([=](const LegalityQuery &) { return !IsWide; })
+      .legalFor({p0});
 
   getActionDefinitionsBuilder(G_PTR_ADD).legalFor({{p0, sNat}});
   // A pointer is an address in a general register of the natural width, so
@@ -158,6 +170,10 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
       .clampScalar(1, sNat, sNat);
   // Masking a pointer is masking its integer.
   getActionDefinitionsBuilder(G_PTRMASK).customFor({{p0, sNat}});
+  // Selected directly: the generic lowering assumes a downward-growing stack.
+  getActionDefinitionsBuilder(G_DYN_STACKALLOC).legalFor({{p0, sNat}});
+  // Saving and restoring the stack pointer are copies from and to %r30.
+  getActionDefinitionsBuilder({G_STACKSAVE, G_STACKRESTORE}).lower();
   // The marker an invoke's call starts with; the selector drops it.
   getActionDefinitionsBuilder(G_INVOKE_REGION_START).alwaysLegal();
 
@@ -314,6 +330,13 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   getActionDefinitionsBuilder(G_BR).alwaysLegal();
 
   getActionDefinitionsBuilder(G_BRINDIRECT).legalFor({p0});
+
+  // A jump table holds absolute block addresses, or in position-independent
+  // code their distances from the table (getJumpTableEncoding): a branch
+  // through one loads the entry, adds the table's address to a distance, and
+  // branches to it, as the SelectionDAG path expands BR_JT.
+  getActionDefinitionsBuilder(G_JUMP_TABLE).legalFor({p0});
+  getActionDefinitionsBuilder(G_BRJT).customFor({{p0, sNat}});
 
   // A float is an s32 in either ABI, and widening its phi to s64 would move it
   // into the general registers; wide, a phi keeps s32 and the bank decides.
@@ -549,6 +572,45 @@ static void markTransferSlot(MachineInstrBuilder &Slot) {
       Slot->getOperand(1).getIndex());
 }
 
+// Narrow, a word \p V already in a floating-point register, or put there
+// without a trip through a general register, as gcc takes it: a float's bits,
+// the integer bits of a conversion from floating point, or the word a plain
+// load reads, loaded into a floating-point register instead.  A volatile load
+// is read once, so only when nothing else wants its word.  None otherwise.
+// The legalizer visits users first, so a conversion is seen before it is
+// lowered.
+static Register wordInFPR(Register V, MachineIRBuilder &MIRBuilder) {
+  MachineRegisterInfo &MRI = *MIRBuilder.getMRI();
+  const LLT S32 = LLT::scalar(32);
+  if (MIRBuilder.getMF().getSubtarget<PARISCSubtarget>().isWide() ||
+      MRI.getType(V) != S32)
+    return Register();
+  if (PARISCGISel::isFPDef(V, MRI))
+    return V;
+  MachineInstr *Def = MRI.getVRegDef(V);
+  if (!Def)
+    return Register();
+  if (Def->getOpcode() == TargetOpcode::G_FPTOSI) {
+    Register X = Def->getOperand(1).getReg();
+    unsigned XSize = MRI.getType(X).getSizeInBits();
+    if (XSize != 32 && XSize != 64)
+      return Register();
+    return MIRBuilder.buildInstr(PARISC::G_PARISC_FCNVFXT, {S32}, {X})
+        .getReg(0);
+  }
+  auto *LD = dyn_cast<GLoad>(Def);
+  // An unaligned one is split in general registers when it is legalized.
+  if (!LD || LD->getMemSizeInBits() != 32)
+    return Register();
+  if (MRI.hasOneNonDBGUse(V))
+    return V;
+  if (LD->isVolatile())
+    return Register();
+  MachineIRBuilder B(*LD);
+  B.setInsertPt(*LD->getParent(), std::next(LD->getIterator()));
+  return B.buildLoad(S32, LD->getPointerReg(), LD->getMMO()).getReg(0);
+}
+
 // Dst = X * C for a doubleword in a register pair, as the DAG's combiner makes
 // it: +/-(2^N +/- 1) * 2^M is a shift, an add or subtract of X and a shift.
 // False, building nothing, for any other C.
@@ -632,6 +694,45 @@ static bool legalizeFConstant(LegalizerHelper &Helper, MachineInstr &MI) {
   return true;
 }
 
+// A G_BRJT's second operand is a jump-table index, not a register, so like
+// G_FCONSTANT it is handled before legalizeCustom looks at register types.
+static bool legalizeBrJT(LegalizerHelper &Helper, MachineInstr &MI) {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  MachineFunction &MF = MIRBuilder.getMF();
+  Register Table = MI.getOperand(0).getReg();
+  Register Index = MI.getOperand(2).getReg();
+  LLT PtrTy = MIRBuilder.getMRI()->getType(Table);
+  LLT IdxTy = MIRBuilder.getMRI()->getType(Index);
+
+  unsigned EntrySize = MF.getJumpTableInfo()->getEntrySize(MF.getDataLayout());
+  auto Offset = MIRBuilder.buildShl(
+      IdxTy, Index, MIRBuilder.buildConstant(IdxTy, Log2_32(EntrySize)));
+  auto Addr = MIRBuilder.buildPtrAdd(PtrTy, Table, Offset);
+  if (MF.getJumpTableInfo()->getEntryKind() ==
+      MachineJumpTableInfo::EK_LabelDifference32) {
+    // The entry is a signed word, extended to the pointer's width.
+    LLT SNat = LLT::scalar(PtrTy.getSizeInBits());
+    MachineMemOperand *MMO = MF.getMachineMemOperand(
+        MachinePointerInfo::getJumpTable(MF), MachineMemOperand::MOLoad,
+        LLT::scalar(32), Align(EntrySize));
+    auto Dist = SNat.getSizeInBits() == 32
+                    ? MIRBuilder.buildLoad(SNat, Addr, *MMO)
+                    : MIRBuilder.buildLoadInstr(TargetOpcode::G_SEXTLOAD, SNat,
+                                                Addr, *MMO);
+    auto Target = MIRBuilder.buildPtrAdd(PtrTy, Table, Dist);
+    MIRBuilder.buildBrIndirect(Target.getReg(0));
+    MI.eraseFromParent();
+    return true;
+  }
+  MachineMemOperand *MMO = MF.getMachineMemOperand(
+      MachinePointerInfo::getJumpTable(MF), MachineMemOperand::MOLoad, PtrTy,
+      Align(EntrySize));
+  auto Target = MIRBuilder.buildLoad(PtrTy, Addr, *MMO);
+  MIRBuilder.buildBrIndirect(Target.getReg(0));
+  MI.eraseFromParent();
+  return true;
+}
+
 // va_start stores where the first unnamed argument is: narrow, the address of
 // the slot above it, and wide, its own address.
 static bool legalizeVAStart(LegalizerHelper &Helper, MachineInstr &MI) {
@@ -696,6 +797,77 @@ static bool legalizeVAArg(LegalizerHelper &Helper, MachineInstr &MI) {
   }
   MIRBuilder.buildStore(Next, ListPtr, MachinePointerInfo(), PtrAlign);
   MIRBuilder.buildLoad(Dst, Addr, MachinePointerInfo(), Align(Size));
+  MI.eraseFromParent();
+  return true;
+}
+
+// The address of a thread-local variable, as the SelectionDAG path computes
+// it: an offset from the thread pointer for the exec models, and for the
+// dynamic ones the address __tls_get_addr returns for a descriptor in the
+// linkage table (plus the variable's offset in the module's block, for local
+// dynamic).
+static bool legalizeTLSGlobalValue(LegalizerHelper &Helper, MachineInstr &MI,
+                                   LostDebugLocObserver &LocObserver) {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  MachineRegisterInfo &MRI = *MIRBuilder.getMRI();
+  const GlobalValue *GV = MI.getOperand(1).getGlobal();
+  if (!GV->isThreadLocal())
+    return true;
+  int64_t Offset = MI.getOperand(1).getOffset();
+  Register Dst = MI.getOperand(0).getReg();
+  LLT PtrTy = MRI.getType(Dst);
+  LLT s32 = LLT::scalar(32);
+  TLSModel::Model Model = MIRBuilder.getMF().getTarget().getTLSModel(GV);
+
+  auto Word = [&](unsigned Opc) {
+    auto I = MIRBuilder.buildInstr(Opc, {s32}, {});
+    MRI.setRegClass(I.getReg(0), &PARISC::GPRCRegClass);
+    return I;
+  };
+  // addil L'sym(Base) and ldo R'sym(%r1): the second half reads the %r1 the
+  // first writes.
+  auto AddSym = [&](Register Base, unsigned HiFlag, unsigned LoFlag) {
+    MRI.setRegClass(Base, &PARISC::GPRCRegClass);
+    MIRBuilder.buildInstr(PARISC::ADDIL)
+        .addGlobalAddress(GV, 0, HiFlag)
+        .addUse(Base);
+    auto Ldo = Word(PARISC::LDO);
+    Ldo.addUse(PARISC::R1).addGlobalAddress(GV, 0, LoFlag);
+    return Ldo.getReg(0);
+  };
+
+  Register Addr;
+  if (Model == TLSModel::LocalExec) {
+    Addr = AddSym(Word(PARISC::MFCTL_CR27).getReg(0), PARISCMO::MO_TLS_LE_HI,
+                  PARISCMO::MO_TLS_LE_LO);
+  } else if (Model == TLSModel::InitialExec) {
+    auto Off = Word(PARISC::LOAD_TLS_IE).addGlobalAddress(GV);
+    auto TP = Word(PARISC::MFCTL_CR27);
+    // A pointer add, so that a load from the variable becomes ldwx.
+    Addr =
+        MIRBuilder.buildPtrAdd(PtrTy, MIRBuilder.buildIntToPtr(PtrTy, Off), TP)
+            .getReg(0);
+  } else {
+    bool IsLD = Model == TLSModel::LocalDynamic;
+    auto Desc = Word(IsLD ? PARISC::LOAD_TLS_LDM : PARISC::LOAD_TLS_GD)
+                    .addGlobalAddress(GV);
+    Type *PtrIRTy = PointerType::getUnqual(MIRBuilder.getContext());
+    Register Ret = MRI.createGenericVirtualRegister(IsLD ? s32 : PtrTy);
+    if (Helper.createLibcall("__tls_get_addr", {Ret, PtrIRTy, 0},
+                             {{Desc.getReg(0), PtrIRTy, 0}}, CallingConv::C,
+                             LocObserver) != LegalizerHelper::Legalized)
+      return false;
+    Addr = IsLD ? AddSym(Ret, PARISCMO::MO_TLS_LDO_HI, PARISCMO::MO_TLS_LDO_LO)
+                : Ret;
+  }
+
+  if (MRI.getType(Addr) != PtrTy)
+    Addr = MIRBuilder.buildIntToPtr(PtrTy, Addr).getReg(0);
+  if (Offset)
+    Addr = MIRBuilder
+               .buildPtrAdd(PtrTy, Addr, MIRBuilder.buildConstant(s32, Offset))
+               .getReg(0);
+  MIRBuilder.buildCopy(Dst, Addr);
   MI.eraseFromParent();
   return true;
 }
@@ -869,10 +1041,14 @@ bool PARISCLegalizerInfo::legalizeCustom(
   }
   if (MI.getOpcode() == TargetOpcode::G_FCONSTANT)
     return legalizeFConstant(Helper, MI);
+  if (MI.getOpcode() == TargetOpcode::G_BRJT)
+    return legalizeBrJT(Helper, MI);
   if (MI.getOpcode() == TargetOpcode::G_VASTART)
     return legalizeVAStart(Helper, MI);
   if (MI.getOpcode() == TargetOpcode::G_VAARG)
     return legalizeVAArg(Helper, MI);
+  if (MI.getOpcode() == TargetOpcode::G_GLOBAL_VALUE)
+    return legalizeTLSGlobalValue(Helper, MI, LocObserver);
 
   MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
   auto [Dst, DstTy, Src, SrcTy] = MI.getFirst2RegLLTs();
@@ -898,7 +1074,7 @@ bool PARISCLegalizerInfo::legalizeCustom(
       else
         IsFP = PARISCGISel::isFPDef(Dst, MRI);
     }
-    if (IsFP)
+    if (IsFP || cast<GLoadStore>(MI).isAtomic())
       return true;
     return Helper.narrowScalar(MI, 0, LLT::scalar(32)) ==
            LegalizerHelper::Legalized;
@@ -996,11 +1172,19 @@ bool PARISCLegalizerInfo::legalizeCustom(
       auto Hi = MIRBuilder.buildPtrAdd(
           PtrTy, Slot,
           MIRBuilder.buildConstant(LLT::scalar(PtrTy.getSizeInBits()), 4));
-      MIRBuilder.buildStore(X, Slot, PtrInfo, A);
-      MIRBuilder.buildStore(Y, Hi, PtrInfo.getWithOffset(4), Align(4));
-      auto FA = MIRBuilder.buildLoad(S32, Slot, PtrInfo, A);
-      auto FB =
-          MIRBuilder.buildLoad(S32, Hi, PtrInfo.getWithOffset(4), Align(4));
+      // A word already bound for a floating-point register goes straight
+      // there.
+      Register FA = Whole ? Register() : wordInFPR(X, MIRBuilder);
+      Register FB = Whole ? Register() : wordInFPR(Y, MIRBuilder);
+      if (!FA)
+        MIRBuilder.buildStore(X, Slot, PtrInfo, A);
+      if (!FB)
+        MIRBuilder.buildStore(Y, Hi, PtrInfo.getWithOffset(4), Align(4));
+      if (!FA)
+        FA = MIRBuilder.buildLoad(S32, Slot, PtrInfo, A).getReg(0);
+      if (!FB)
+        FB = MIRBuilder.buildLoad(S32, Hi, PtrInfo.getWithOffset(4), Align(4))
+                 .getReg(0);
       auto Prod =
           MIRBuilder.buildInstr(PARISC::G_PARISC_XMPYU, {S64}, {FA, FB});
       MIRBuilder.buildStore(Prod, Slot, PtrInfo, A);
@@ -1083,6 +1267,11 @@ bool PARISCLegalizerInfo::legalizeCustom(
     // its own width: stored from a general register and reloaded into a
     // floating-point one, or the other way round.
     bool ToFP = MI.getOpcode() == TargetOpcode::G_SITOFP;
+    if (Register F = ToFP ? wordInFPR(Src, MIRBuilder) : Register()) {
+      MIRBuilder.buildInstr(PARISC::G_PARISC_FCNVXF, {Dst}, {F});
+      MI.eraseFromParent();
+      return true;
+    }
     LLT IntTy = ToFP ? SrcTy : DstTy;
     Align A(IntTy.getSizeInBytes());
     MachinePointerInfo PtrInfo;
@@ -1150,5 +1339,84 @@ bool PARISCLegalizerInfo::legalizeCustom(
   }
   default:
     return false;
+  }
+}
+
+bool PARISCLegalizerInfo::legalizeIntrinsic(LegalizerHelper &Helper,
+                                            MachineInstr &MI) const {
+  MachineIRBuilder &MIRBuilder = Helper.MIRBuilder;
+  MachineFunction &MF = MIRBuilder.getMF();
+  const PARISCSubtarget &ST = MF.getSubtarget<PARISCSubtarget>();
+  switch (cast<GIntrinsic>(MI).getIntrinsicID()) {
+  case Intrinsic::returnaddress: {
+    // Only the current frame's is known; an outer one is 0, as on the other
+    // path.  The return pointer arrives in %r2 and is copied at entry, before
+    // a call reuses it.
+    Register Dst = MI.getOperand(0).getReg();
+    if (MI.getOperand(2).getImm() != 0) {
+      MIRBuilder.buildConstant(Dst, 0);
+    } else {
+      MF.getFrameInfo().setReturnAddressIsTaken(true);
+      const TargetRegisterClass &RC =
+          ST.isWide() ? PARISC::GPRC64RegClass : PARISC::GPRCRegClass;
+      MIRBuilder.buildCopy(
+          Dst, getFunctionLiveInPhysReg(MF, *ST.getInstrInfo(), PARISC::R2, RC,
+                                        MI.getDebugLoc(),
+                                        MIRBuilder.getMRI()->getType(Dst)));
+    }
+    MI.eraseFromParent();
+    return true;
+  }
+  case Intrinsic::frameaddress: {
+    // The frame register itself: taking its address forces a frame pointer,
+    // which is reserved, so it needs no live-in.  An outer frame is left to
+    // the other path.
+    if (MI.getOperand(2).getImm() != 0)
+      return false;
+    MF.getFrameInfo().setFrameAddressIsTaken(true);
+    MIRBuilder.buildCopy(MI.getOperand(0).getReg(),
+                         ST.getRegisterInfo()->getFrameRegister(MF));
+    MI.eraseFromParent();
+    return true;
+  }
+  case Intrinsic::eh_sjlj_setjmp:
+  case Intrinsic::eh_sjlj_longjmp: {
+    // The pseudos the SelectionDAG path selects; their custom inserters build
+    // the save and the jump, and run for either selector.
+    MachineRegisterInfo &MRI = *MIRBuilder.getMRI();
+    const bool Wide = ST.isWide();
+    bool IsSet =
+        cast<GIntrinsic>(MI).getIntrinsicID() == Intrinsic::eh_sjlj_setjmp;
+    Register Buf = MRI.createVirtualRegister(Wide ? &PARISC::GPRC64RegClass
+                                                  : &PARISC::GPRCRegClass);
+    MIRBuilder.buildCopy(Buf, MI.getOperand(IsSet ? 2 : 1).getReg());
+    if (IsSet) {
+      Register Res = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+      MIRBuilder.buildInstr(Wide ? PARISC::EH_SJLJ_SETJMP64
+                                 : PARISC::EH_SJLJ_SETJMP,
+                            {Res}, {Buf});
+      MIRBuilder.buildCopy(MI.getOperand(0).getReg(), Res);
+    } else {
+      MIRBuilder.buildInstr(Wide ? PARISC::EH_SJLJ_LONGJMP64
+                                 : PARISC::EH_SJLJ_LONGJMP,
+                            {}, {Buf});
+    }
+    MI.eraseFromParent();
+    return true;
+  }
+  case Intrinsic::vacopy: {
+    // A va_list is a single pointer in either ABI.
+    Register Dst = MI.getOperand(1).getReg();
+    Register Src = MI.getOperand(2).getReg();
+    LLT PtrTy = MIRBuilder.getMRI()->getType(Dst);
+    Align A(PtrTy.getSizeInBytes());
+    MIRBuilder.buildStore(
+        MIRBuilder.buildLoad(PtrTy, Src, MachinePointerInfo(), A), Dst,
+        MachinePointerInfo(), A);
+    MI.eraseFromParent();
+    return true;
+  }
+  default:
+    return true;
   }
 }

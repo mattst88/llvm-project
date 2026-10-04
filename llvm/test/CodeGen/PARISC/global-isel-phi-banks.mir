@@ -1,0 +1,96 @@
+# RUN: llc -mtriple=hppa-unknown-linux-gnu -run-pass=instruction-select \
+# RUN:   -global-isel-abort=1 -verify-machineinstrs %s -o - | FileCheck %s
+
+# RegBankSelect maps a phi by its result alone and does not repair an incoming
+# value in the other register file.  There is no move between the files, so
+# the value crosses through memory at the end of its block, before the
+# branch, and the phi takes the copy.  One whose values are all in the same
+# file is selected as it is.
+
+---
+name: mixed
+legalized: true
+regBankSelected: true
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r2, $r26, $r25, $fr5l
+    ; CHECK-LABEL: name: mixed
+    ; CHECK:       [[W:%[0-9]+]]:gprc = LDW
+    ; CHECK-NEXT:  STW [[W]], %stack.0, 0
+    ; CHECK-NEXT:  [[F:%[0-9]+]]:fpr32 = FLDWS %stack.0, 0
+    ; CHECK-NEXT:  COMB_NE
+    ; CHECK:       bb.2:
+    ; CHECK:       %4:fpr32 = PHI [[F]], %bb.0, %2, %bb.1
+    %0:gpr(s32) = COPY $r26
+    %1:gpr(p0) = COPY $r25
+    %2:fpr(s32) = COPY $fr5l
+    %3:gpr(s32) = G_LOAD %1 :: (load (s32))
+    G_BRCOND %0, %bb.2
+    G_BR %bb.1
+  bb.1:
+    successors: %bb.2
+  bb.2:
+    %4:fpr(s32) = G_PHI %3, %bb.0, %2, %bb.1
+    $fr4l = COPY %4
+    RET implicit $r2, implicit $fr4l
+...
+---
+name: same
+legalized: true
+regBankSelected: true
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r2, $r26, $r25, $fr5l
+    ; CHECK-LABEL: name: same
+    ; CHECK: bb.2:
+    ; CHECK: %4:fpr32 = PHI %3, %bb.0, %2, %bb.1
+    %0:gpr(s32) = COPY $r26
+    %1:gpr(p0) = COPY $r25
+    %2:fpr(s32) = COPY $fr5l
+    %3:fpr(s32) = G_LOAD %1 :: (load (s32))
+    G_BRCOND %0, %bb.2
+    G_BR %bb.1
+  bb.1:
+    successors: %bb.2
+  bb.2:
+    %4:fpr(s32) = G_PHI %3, %bb.0, %2, %bb.1
+    $fr4l = COPY %4
+    RET implicit $r2, implicit $fr4l
+...
+
+# A value from the phi's own block crosses before the branch back.
+---
+name: loop
+legalized: true
+regBankSelected: true
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $r2, $r26, $r25
+    %0:gpr(s32) = COPY $r26
+    %1:gpr(p0) = COPY $r25
+    G_BR %bb.1
+  bb.1:
+    successors: %bb.1, %bb.2
+    ; CHECK-LABEL: name: loop
+    ; CHECK:       bb.1:
+    ; CHECK:       %2:gprc = PHI %0, %bb.0, [[W:%[0-9]+]], %bb.1
+    ; CHECK-NEXT:  [[F:%[0-9]+]]:fpr32 = FLDWS
+    ; CHECK-NEXT:  LDW
+    ; CHECK-NEXT:  FSTWS [[F]], %stack.0, 0
+    ; CHECK-NEXT:  [[W]]:gprc = LDW %stack.0, 0
+    ; CHECK-NEXT:  COMB_NE
+    %2:gpr(s32) = G_PHI %0, %bb.0, %3, %bb.1
+    %3:fpr(s32) = G_LOAD %1 :: (load (s32))
+    %4:gpr(s32) = G_LOAD %1 :: (load (s32))
+    G_BRCOND %4, %bb.1
+    G_BR %bb.2
+  bb.2:
+    $r28 = COPY %2
+    RET implicit $r2, implicit $r28
+...

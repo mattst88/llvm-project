@@ -1,5 +1,9 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -stop-after=finalize-isel < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=WIDE
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -stop-after=finalize-isel -global-isel -global-isel-abort=1 \
+; RUN:   < %s | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -stop-after=finalize-isel -global-isel -global-isel-abort=1 \
+; RUN:   < %s | FileCheck %s --check-prefix=WIDE
 
 ; A longjmp resumes in the restore block with only SP and FP recovered, so
 ; nothing a register held survives.  That has to be said twice: once where the

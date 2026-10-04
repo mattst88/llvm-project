@@ -1,5 +1,9 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -O2 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=WIDE
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -O2 -verify-machineinstrs -global-isel -global-isel-abort=1 \
+; RUN:   < %s | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -O2 -verify-machineinstrs -global-isel -global-isel-abort=1 \
+; RUN:   < %s | FileCheck %s --check-prefix=WIDE
 
 ; The setjmp lowering stores the frame address in the jump buffer, so it reads
 ; the frame register, which nothing defines until the prologue is inserted
