@@ -8096,6 +8096,13 @@ LegalizerHelper::lowerBitCount(MachineInstr &MI) {
 
     assert(Size <= 128 && "Scalar size is too large for CTPOP lower algorithm");
 
+    // A byte's count is already in its only block.
+    if (Size == 8) {
+      MIRBuilder.buildCopy(MI.getOperand(0).getReg(), B8Count);
+      MI.eraseFromParent();
+      return Legalized;
+    }
+
     // Avoid the multiply when shift-add is cheaper.
     if (Size == 16 && !Ty.isVector()) {
       // v = (v + (v >> 8)) & 0xFF;
