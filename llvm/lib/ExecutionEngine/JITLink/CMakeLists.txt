@@ -46,6 +46,7 @@ add_llvm_component_library(LLVMJITLink
   # Architectures:
   aarch32.cpp
   aarch64.cpp
+  parisc.cpp
   hexagon.cpp
   loongarch.cpp
   ppc64.cpp
