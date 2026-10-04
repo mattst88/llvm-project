@@ -3003,6 +3003,7 @@ LegalizerHelper::widenScalar(MachineInstr &MI, unsigned TypeIdx, LLT WideTy) {
   case TargetOpcode::G_ADD:
   case TargetOpcode::G_AND:
   case TargetOpcode::G_MUL:
+  case TargetOpcode::G_CLMUL:
   case TargetOpcode::G_OR:
   case TargetOpcode::G_XOR:
   case TargetOpcode::G_SUB:
@@ -5120,6 +5121,8 @@ LegalizerHelper::lower(MachineInstr &MI, unsigned TypeIdx, LLT LowerHintTy) {
   case G_ROTL:
   case G_ROTR:
     return lowerRotate(MI);
+  case G_CLMUL:
+    return lowerCLMUL(MI);
   case G_MEMSET:
   case G_MEMCPY:
   case G_MEMMOVE:
@@ -8558,6 +8561,87 @@ LegalizerHelper::LegalizeResult LegalizerHelper::lowerRotate(MachineInstr &MI) {
         MIRBuilder.buildInstr(RevShiftOpc, {DstTy}, {Inner, RevAmt}).getReg(0);
   }
   MIRBuilder.buildOr(Dst, ShVal, RevShiftVal, MachineInstr::Disjoint);
+  MI.eraseFromParent();
+  return Legalized;
+}
+
+// This is TargetLowering::expandCLMUL for a scalar or an element.
+LegalizerHelper::LegalizeResult LegalizerHelper::lowerCLMUL(MachineInstr &MI) {
+  auto [Dst, X, Y] = MI.getFirst3Regs();
+  LLT Ty = MRI.getType(Dst);
+  unsigned BW = Ty.getScalarSizeInBits();
+
+  // A multiplier of N trailing ones, N a power of two or the width, is a
+  // parallel prefix XOR of the multiplicand.
+  if (std::optional<APInt> C = isConstantOrConstantSplatVector(Y, MRI)) {
+    unsigned N = C->countr_one();
+    if (C->isAllOnes() || (C->isMask() && isPowerOf2_32(N))) {
+      Register R = X;
+      for (unsigned I = 1; I < N; I <<= 1)
+        R = MIRBuilder
+                .buildXor(
+                    Ty, R,
+                    MIRBuilder.buildShl(Ty, R, MIRBuilder.buildConstant(Ty, I)))
+                .getReg(0);
+      MIRBuilder.buildCopy(Dst, R);
+      MI.eraseFromParent();
+      return Legalized;
+    }
+  }
+
+  LegalizeAction MulAction = LI.getAction({TargetOpcode::G_MUL, {Ty}}).Action;
+  bool HasMul = MulAction != LegalizeAction::Libcall &&
+                MulAction != LegalizeAction::Unsupported &&
+                MulAction != LegalizeAction::NotFound;
+
+  // Multiply with holes: keep one bit of each nibble of each operand, so a
+  // carry lands in a hole that is masked out of the result.
+  if (BW >= 32 && BW <= 64 && HasMul) {
+    APInt MaskVal = APInt::getSplat(BW, APInt(4, 0b0001));
+    Register M[4], Xp[4], Yp[4];
+    for (unsigned I = 0; I < 4; ++I) {
+      M[I] = MIRBuilder.buildConstant(Ty, MaskVal.shl(I)).getReg(0);
+      Xp[I] = MIRBuilder.buildAnd(Ty, X, M[I]).getReg(0);
+      Yp[I] = MIRBuilder.buildAnd(Ty, Y, M[I]).getReg(0);
+    }
+    Register Res;
+    for (unsigned I = 0; I < 4; ++I) {
+      Register Zi;
+      for (unsigned J = 0; J < 4; ++J) {
+        unsigned K = (I + 4 - J) % 4;
+        Register P = MIRBuilder.buildMul(Ty, Xp[J], Yp[K]).getReg(0);
+        Zi = Zi ? MIRBuilder.buildXor(Ty, Zi, P).getReg(0) : P;
+      }
+      Zi = MIRBuilder.buildAnd(Ty, Zi, M[I]).getReg(0);
+      Res = Res ? MIRBuilder.buildOr(Ty, Res, Zi, MachineInstr::Disjoint)
+                      .getReg(0)
+                : Zi;
+    }
+    MIRBuilder.buildCopy(Dst, Res);
+    MI.eraseFromParent();
+    return Legalized;
+  }
+
+  // Otherwise a partial product for each bit of the multiplier.
+  LLT BoolTy = Ty.changeElementSize(1);
+  auto Zero = MIRBuilder.buildConstant(Ty, 0);
+  Register Res;
+  for (unsigned I = 0; I < BW; ++I) {
+    auto YMasked = MIRBuilder.buildAnd(
+        Ty, Y, MIRBuilder.buildConstant(Ty, APInt::getOneBitSet(BW, I)));
+    Register Part;
+    if (HasMul) {
+      Part = MIRBuilder.buildMul(Ty, X, YMasked).getReg(0);
+    } else {
+      auto Clear =
+          MIRBuilder.buildICmp(CmpInst::ICMP_EQ, BoolTy, YMasked, Zero);
+      auto Shifted =
+          MIRBuilder.buildShl(Ty, X, MIRBuilder.buildConstant(Ty, I));
+      Part = MIRBuilder.buildSelect(Ty, Clear, Zero, Shifted).getReg(0);
+    }
+    Res = Res ? MIRBuilder.buildXor(Ty, Res, Part).getReg(0) : Part;
+  }
+  MIRBuilder.buildCopy(Dst, Res);
   MI.eraseFromParent();
   return Legalized;
 }
