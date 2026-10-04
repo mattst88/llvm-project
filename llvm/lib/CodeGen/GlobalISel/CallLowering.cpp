@@ -889,14 +889,28 @@ bool CallLowering::handleAssignments(ValueHandler &Handler,
     }
 
     bool IndirectParameterPassingHandled = false;
-    bool BigEndianPartOrdering = TLI->hasBigEndianPartOrdering(OrigVT, DL);
+    // On a big-endian target the most significant part of a split value comes
+    // first.  A vector keeps its elements in order, as SelectionDAG passes
+    // them: only the parts of each element that is itself split are reversed.
+    unsigned PartsPerElt = NumParts;
+    if (OrigVT.isVector()) {
+      unsigned NumElts = OrigVT.getVectorMinNumElements();
+      PartsPerElt = NumParts > NumElts && NumParts % NumElts == 0
+                        ? NumParts / NumElts
+                        : 1;
+    }
+    bool BigEndianPartOrdering =
+        TLI->hasBigEndianPartOrdering(OrigVT, DL) && PartsPerElt > 1;
     for (unsigned Part = 0; Part < NumParts; ++Part) {
       assert((VA.getLocInfo() != CCValAssign::Indirect || Part == 0) &&
              "Only the first parameter should be processed when "
              "handling indirect passing!");
       Register ArgReg = Args[i].Regs[Part];
       // There should be Regs.size() ArgLocs per argument.
-      unsigned Idx = BigEndianPartOrdering ? NumParts - 1 - Part : Part;
+      unsigned Idx = Part;
+      if (BigEndianPartOrdering)
+        Idx =
+            Part - Part % PartsPerElt + (PartsPerElt - 1 - Part % PartsPerElt);
       CCValAssign &VA = ArgLocs[j + Idx];
       const ISD::ArgFlagsTy Flags = Args[i].Flags[Part];
 
