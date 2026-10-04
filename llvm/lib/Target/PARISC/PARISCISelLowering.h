@@ -63,6 +63,9 @@ enum NodeType : unsigned {
 };
 } // namespace PARISCISD
 
+// The FP register that also carries an unnamed double passed in general
+// argument register GPR (either word of a narrow pair), as gcc passes one.
+MCRegister getVarArgFPShadowReg(MCRegister GPR, bool IsWide);
 class PARISCTargetLowering : public TargetLowering {
 public:
   PARISCTargetLowering(const PARISCTargetMachine &TM,
@@ -101,6 +104,11 @@ private:
   SDValue LowerExternalSymbol(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerSETCC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerSELECT_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerVASTART(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerVAARG(SDValue Op, SelectionDAG &DAG) const;
+
+  void ReplaceNodeResults(SDNode *N, SmallVectorImpl<SDValue> &Results,
+                          SelectionDAG &DAG) const override;
   SDValue LowerConstantPool(SDValue Op, SelectionDAG &DAG) const;
 
   // FP lowering helpers

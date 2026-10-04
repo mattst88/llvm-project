@@ -9,6 +9,7 @@
 #include "PARISCTargetMachine.h"
 #include "PARISC.h"
 #include "TargetInfo/PARISCTargetInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"

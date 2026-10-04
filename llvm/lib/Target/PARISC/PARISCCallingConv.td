@@ -39,13 +39,19 @@ def CC_PARISC_C : CallingConv<[
   // take r26, which would shift every argument by one register.
   CCIfSRet<CCIfType<[i32], CCAssignToReg<[R28]>>>,
 
-  // FP arguments in FP argument registers.
-  CCIfType<[f32], CCAssignToReg<[FR4L, FR5L, FR6L, FR7L]>>,
-  // Doubles: first->FR5, second->FR7 (PA-RISC 32-bit odd-slot convention).
-  CCIfType<[f64], CCAssignToReg<[FR5, FR7]>>,
+  // A float travels in the FP register shadowing its argument word (word 0 in
+  // FR4L, word 1 in FR5L, ...), so the word it occupies has to be reserved
+  // rather than the FP registers being handed out in order of the floats.
+  CCIfType<[f32], CCCustom<"CC_PARISC_Assign_f32">>,
+  // Doubles occupy an even-aligned general argument-word pair; the value goes
+  // to FR5 (words 0-1) or FR7 (words 2-3), else to an 8-aligned stack slot.
+  CCIfType<[f64], CCCustom<"CC_PARISC_Assign_f64">>,
 
   // Integer arguments in the four argument registers.
-  CCIfType<[i32], CCAssignToReg<[R26, R25, R24, R23]>>,
+  // A custom function enforces the doubleword-alignment rule: the first half
+  // of a split i64 must start on an even-indexed slot (R26 or R24), so if
+  // R25 would be next it is skipped and R24 is used instead.
+  CCIfType<[i32], CCCustom<"CC_PARISC_Assign_i32">>,
 
   // Remaining arguments on the stack.
   CCIfType<[f32, i32], CCAssignToStack<4, 4>>,

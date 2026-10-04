@@ -201,11 +201,26 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   // PA-RISC has mandatory delay slots after calls and conditional branches.
   // The R_PARISC_PCREL17F relocation overwrites bit 1 (the null modifier),
   // so we cannot use the ,n nullify form for these instructions.
-  // Fill every delay slot with an explicit NOP instead.
   if (MI->isCall() || (MI->isBranch() && !MI->isBarrier())) {
-    MCInst Nop;
-    Nop.setOpcode(PARISC::NOP);
-    OutStreamer->emitInstruction(Nop, getSubtargetInfo());
+    // $$dyncall millicode requires "copy %r31,%r2" in the delay slot so
+    // the callee can return to the instruction after the delay slot via %rp.
+    bool IsDyncall =
+        MI->getOpcode() == PARISC::BL_MILLICODE && MI->getNumOperands() > 0 &&
+        MI->getOperand(0).isSymbol() &&
+        StringRef(MI->getOperand(0).getSymbolName()) == "$$dyncall";
+    if (IsDyncall) {
+      // copy %r31, %rp  =  or %r0, %r31, %r2
+      MCInst CopyRP;
+      CopyRP.setOpcode(PARISC::OR);
+      CopyRP.addOperand(MCOperand::createReg(PARISC::R2));
+      CopyRP.addOperand(MCOperand::createReg(PARISC::R0));
+      CopyRP.addOperand(MCOperand::createReg(PARISC::R31));
+      OutStreamer->emitInstruction(CopyRP, getSubtargetInfo());
+    } else {
+      MCInst Nop;
+      Nop.setOpcode(PARISC::NOP);
+      OutStreamer->emitInstruction(Nop, getSubtargetInfo());
+    }
   }
 }
 
