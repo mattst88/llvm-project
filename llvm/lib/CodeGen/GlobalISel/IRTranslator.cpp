@@ -314,6 +314,15 @@ class IRTranslatorImpl {
   /// possible.
   std::optional<MCRegister> getArgPhysReg(Argument &Arg);
 
+  /// Parameters already described by the registers they arrive in.
+  SmallPtrSet<const DILocalVariable *, 8> ParamsDescribedFromEntry;
+
+  /// If a dbg.value in the entry block describes a parameter by the Argument
+  /// it arrived in, describe it from the function's entry by the livein
+  /// registers, as SelectionDAG does, before they are copied.
+  void describeArgFromEntry(const Argument &Arg, const DILocalVariable *Var,
+                            const DIExpression *Expr, const DebugLoc &DL);
+
   /// If debug-info targets an Argument and its expression is an EntryValue,
   /// lower it as either an entry in the MF debug table (dbg.declare), or a
   /// DBG_VALUE targeting the corresponding livein register for that Argument
@@ -2954,6 +2963,65 @@ std::optional<MCRegister> IRTranslatorImpl::getArgPhysReg(Argument &Arg) {
   return VRegDef->getOperand(1).getReg().asMCReg();
 }
 
+void IRTranslatorImpl::describeArgFromEntry(const Argument &Arg,
+                                            const DILocalVariable *Var,
+                                            const DIExpression *Expr,
+                                            const DebugLoc &DL) {
+  if (!Var->isParameter() || DL->getInlinedAt() ||
+      Expr->getNumElements() != 0 ||
+      &CurBuilder->getMBB() != &getMBB(Arg.getParent()->getEntryBlock()) ||
+      ParamsDescribedFromEntry.contains(Var))
+    return;
+  ArrayRef<Register> VRegs = getOrCreateVRegs(Arg);
+  if (VRegs.size() != 1)
+    return;
+  MachineRegisterInfo &MRI = MF->getRegInfo();
+  MachineInstr *Def = MRI.getVRegDef(VRegs[0]);
+  if (!Def)
+    return;
+  // A split argument is merged from the registers it arrived in, the low
+  // part first; a fragment is placed in memory order.
+  SmallVector<Register, 2> Parts;
+  if (Def->getOpcode() == TargetOpcode::G_MERGE_VALUES)
+    for (const MachineOperand &MO : Def->uses())
+      Parts.push_back(MO.getReg());
+  else
+    Parts.push_back(VRegs[0]);
+  SmallVector<MCRegister, 2> PhysRegs;
+  for (Register Part : Parts) {
+    // An argument narrower than its register is truncated from it.
+    MachineInstr *Copy = MRI.getVRegDef(Part);
+    while (Copy && (Copy->getOpcode() == TargetOpcode::G_TRUNC ||
+                    Copy->getOpcode() == TargetOpcode::G_ASSERT_SEXT ||
+                    Copy->getOpcode() == TargetOpcode::G_ASSERT_ZEXT))
+      Copy = MRI.getVRegDef(Copy->getOperand(1).getReg());
+    if (!Copy || !Copy->isCopy() || !Copy->getOperand(1).getReg().isPhysical())
+      return;
+    PhysRegs.push_back(Copy->getOperand(1).getReg().asMCReg());
+  }
+  uint64_t PartSize = MRI.getType(Parts[0]).getSizeInBits();
+  if (PhysRegs.size() > 1 && Var->getSizeInBits() != PartSize * Parts.size())
+    return;
+  bool IsBigEndian = MF->getDataLayout().isBigEndian();
+  MachineBasicBlock &EntryMBB = *Def->getParent();
+  MachineIRBuilder Builder(EntryMBB, EntryMBB.begin());
+  Builder.setDebugLoc(DL);
+  for (unsigned I = 0, E = PhysRegs.size(); I != E; ++I) {
+    const DIExpression *PartExpr = Expr;
+    if (E > 1) {
+      unsigned Pos = IsBigEndian ? E - 1 - I : I;
+      std::optional<DIExpression *> Fragment =
+          DIExpression::createFragmentExpression(Expr, Pos * PartSize,
+                                                 PartSize);
+      if (!Fragment)
+        return;
+      PartExpr = *Fragment;
+    }
+    Builder.buildDirectDbgValue(PhysRegs[I], Var, PartExpr);
+  }
+  ParamsDescribedFromEntry.insert(Var);
+}
+
 bool IRTranslatorImpl::translateIfEntryValueArgument(
     bool isDeclare, Value *Val, const DILocalVariable *Var,
     const DIExpression *Expr, const DebugLoc &DL,
@@ -4566,6 +4634,8 @@ void IRTranslatorImpl::translateDbgValueRecord(Value *V, bool HasArgList,
   if (translateIfEntryValueArgument(false, V, Variable, Expression, DL,
                                     MIRBuilder))
     return;
+  if (auto *Arg = dyn_cast<Argument>(V))
+    describeArgFromEntry(*Arg, Variable, Expression, DL);
   for (Register Reg : getOrCreateVRegs(*V)) {
     // FIXME: This does not handle register-indirect values at offset 0. The
     // direct/indirect thing shouldn't really be handled by something as
@@ -4981,6 +5051,7 @@ void IRTranslatorImpl::finalizeFunction() {
   VMap.reset();
   FrameIndices.clear();
   MachinePreds.clear();
+  ParamsDescribedFromEntry.clear();
   // MachineIRBuilder::DebugLoc can outlive the DILocation it holds. Clear it
   // to avoid accessing free’d memory (in runOnMachineFunction) and to avoid
   // destroying it twice (in ~IRTranslator() and ~LLVMContext())

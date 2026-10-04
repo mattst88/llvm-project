@@ -69,10 +69,11 @@ with open(sys.argv[1], "r") as dwarf_dump_file:
                         raise RuntimeError(
                             f"Location list for 'b' is discontinuous from [0x{LocationRanges[1]:x}, 0x{match_loc_start:x})"
                         )
+                    # Register locations are what the fake use keeps alive; an
+                    # entry value may take over once the epilogue has begun,
+                    # so it ends the range that is checked below.
                     if "stack_value" in match_expr:
-                        raise RuntimeError(
-                            f"Location list for 'b' contains a stack_value expression: {match_expr}"
-                        )
+                        break
                     LocationRanges = (LocationRanges[0], match_loc_end)
         # Get the prologue_end address.
         elif PrologueEnd is None:
