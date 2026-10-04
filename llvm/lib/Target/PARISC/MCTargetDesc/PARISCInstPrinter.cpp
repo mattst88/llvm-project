@@ -25,6 +25,57 @@ using namespace llvm;
 void PARISCInstPrinter::printInst(const MCInst *MI, uint64_t Address,
                                   StringRef Annot, const MCSubtargetInfo &STI,
                                   raw_ostream &O) {
+  // PA 2.0 gave addb's and addib's overflow and parity conditions to the
+  // doubleword tests, and the wide ABI's assembler knows the field only by
+  // those names.
+  if (MAI.getCodePointerSize() == 8) {
+    unsigned Wide = 0;
+    switch (MI->getOpcode()) {
+    case PARISC::ADDIB_ZNV:
+      Wide = PARISC::ADDIB_D_EQ;
+      break;
+    case PARISC::ADDIB_SV:
+      Wide = PARISC::ADDIB_D_LT;
+      break;
+    case PARISC::ADDIB_OD:
+      Wide = PARISC::ADDIB_D_LE;
+      break;
+    case PARISC::ADDIB_VNZ:
+      Wide = PARISC::ADDIB_D_NE;
+      break;
+    case PARISC::ADDIB_NSV:
+      Wide = PARISC::ADDIB_D_GE;
+      break;
+    case PARISC::ADDIB_EV:
+      Wide = PARISC::ADDIB_D_GT;
+      break;
+    case PARISC::ADDB_ZNV:
+      Wide = PARISC::ADDB_D_EQ;
+      break;
+    case PARISC::ADDB_SV:
+      Wide = PARISC::ADDB_D_LT;
+      break;
+    case PARISC::ADDB_OD:
+      Wide = PARISC::ADDB_D_LE;
+      break;
+    case PARISC::ADDB_VNZ:
+      Wide = PARISC::ADDB_D_NE;
+      break;
+    case PARISC::ADDB_NSV:
+      Wide = PARISC::ADDB_D_GE;
+      break;
+    case PARISC::ADDB_EV:
+      Wide = PARISC::ADDB_D_GT;
+      break;
+    }
+    if (Wide) {
+      MCInst WideMI(*MI);
+      WideMI.setOpcode(Wide);
+      printInstruction(&WideMI, Address, O);
+      printAnnotation(O, Annot);
+      return;
+    }
+  }
   // GNU as takes a doubleword condition only on shladd, not on the
   // sh1add..sh3add spellings.
   unsigned Op = MI->getOpcode();
@@ -64,6 +115,24 @@ void PARISCInstPrinter::printOperand(const MCInst *MI, int OpNum,
     MAI.printExpr(O, *MO.getExpr());
   else
     report_fatal_error("Invalid operand");
+}
+
+// A PC-relative target.  A number is a byte displacement from the branch plus
+// 8: objdump prints the address it reaches, and otherwise it prints as the
+// assembler reads it.
+void PARISCInstPrinter::printBranchTarget(const MCInst *MI, uint64_t Address,
+                                          int OpNum, raw_ostream &O) {
+  const MCOperand &MO = MI->getOperand(OpNum);
+  if (!MO.isImm())
+    return printOperand(MI, OpNum, O);
+  if (PrintBranchImmAsAddress) {
+    uint64_t Target = Address + 8 + MO.getImm();
+    if (MAI.getCodePointerSize() == 4)
+      Target &= 0xffffffff;
+    markup(O, Markup::Target) << formatHex(Target);
+  } else {
+    markup(O, Markup::Target) << MO.getImm();
+  }
 }
 
 // Extract/deposit/shift condition completer: never=0, ==1, <2, od=3, tr=4,
@@ -107,11 +176,12 @@ void PARISCInstPrinter::printModify(const MCInst *MI, int OpNum,
     O << ",m";
 }
 
-// movb/movib condition: never=0, ==1, <2, <=3, tr=4, <>5, >=6, >7.
+// movb/movib condition, the shift/extract/deposit set: never (no completer)
+// 0, = 1, < 2, od 3, tr 4, <> 5, >= 6, ev 7.
 void PARISCInstPrinter::printMovbCond(const MCInst *MI, int OpNum,
                                       raw_ostream &O) {
-  static const char *const Conds[8] = {
-      ",never", ",=", ",<", ",<=", ",tr", ",<>", ",>=", ",>"};
+  static const char *const Conds[8] = {"",    ",=",  ",<",  ",od",
+                                       ",tr", ",<>", ",>=", ",ev"};
   O << Conds[MI->getOperand(OpNum).getImm() & 7];
 }
 
@@ -261,7 +331,8 @@ void PARISCInstPrinter::printShortMemOp(const MCInst *MI, int OpNum,
 // set, bb,>= when it is clear.
 void PARISCInstPrinter::printBbCond(const MCInst *MI, int OpNum,
                                     raw_ostream &O) {
-  O << (MI->getOperand(OpNum).getImm() ? ",>=" : ",<");
+  int64_t C = MI->getOperand(OpNum).getImm();
+  O << ((C & 2) ? ",*" : ",") << ((C & 1) ? ">=" : "<");
 }
 
 // Cache and TLB flush operations share one encoding, distinguished by the

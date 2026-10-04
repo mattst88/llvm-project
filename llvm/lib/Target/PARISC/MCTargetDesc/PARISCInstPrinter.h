@@ -31,6 +31,8 @@ public:
                  const MCSubtargetInfo &STI, raw_ostream &O) override;
 
   void printOperand(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printBranchTarget(const MCInst *MI, uint64_t Address, int OpNum,
+                         raw_ostream &O);
 
   // PA-RISC spells several instruction variants as completers suffixed to the
   // mnemonic rather than as separate opcodes, so those fields are operands that

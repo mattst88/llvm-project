@@ -15,6 +15,7 @@
 
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "TargetInfo/PARISCTargetInfo.h"
+#include "llvm/BinaryFormat/PARISC.h"
 #include "llvm/MC/MCDecoder.h"
 #include "llvm/MC/MCDecoderOps.h"
 #include "llvm/MC/MCDisassembler/MCDisassembler.h"
@@ -203,6 +204,35 @@ static DecodeStatus decodeDepNotZero(MCInst &Inst, unsigned V, uint64_t,
 static DecodeStatus decodeDepPos(MCInst &Inst, unsigned V, uint64_t,
                                  const MCDisassembler *) {
   Inst.addOperand(MCOperand::createImm(31 - (int32_t)V));
+  return MCDisassembler::Success;
+}
+
+// Branch targets: the operand holds the w fields where the word holds them,
+// so undo the assembler's scattering and scale words to the byte displacement
+// the assembler reads.
+static DecodeStatus decodeBranchTarget12(MCInst &Inst, unsigned V, uint64_t,
+                                         const MCDisassembler *) {
+  Inst.addOperand(MCOperand::createImm(PARISC::disassemble12(V) * 4));
+  return MCDisassembler::Success;
+}
+
+static DecodeStatus decodeBranchTarget17(MCInst &Inst, unsigned V, uint64_t,
+                                         const MCDisassembler *) {
+  Inst.addOperand(MCOperand::createImm(PARISC::disassemble17(V) * 4));
+  return MCDisassembler::Success;
+}
+
+// be and be,l: the layouts have already put the w fields back in order, so
+// only the sign and the scaling to bytes are left.
+static DecodeStatus decodeExternal17(MCInst &Inst, unsigned V, uint64_t,
+                                     const MCDisassembler *) {
+  Inst.addOperand(MCOperand::createImm(SignExtend64<17>(V) * 4));
+  return MCDisassembler::Success;
+}
+
+static DecodeStatus decodeBranchTarget22(MCInst &Inst, unsigned V, uint64_t,
+                                         const MCDisassembler *) {
+  Inst.addOperand(MCOperand::createImm(PARISC::disassemble22(V) * 4));
   return MCDisassembler::Success;
 }
 
@@ -497,6 +527,38 @@ PARISCDisassembler::getInstruction(MCInst &MI, uint64_t &Size,
       ((Insn & 0xf020) != 0 || isCarrierOnlySubop((Insn >> 6) & 0x3f)) &&
       decodeAluCond(MI, Insn) == MCDisassembler::Success)
     return MCDisassembler::Success;
+
+  // mtsarcm and the branch target stack have records only for the assembler.
+  if ((Insn & 0xffe0ffff) == 0x016018c0) {
+    MI.setOpcode(PARISC::MTSARCM);
+    MI.addOperand(MCOperand::createReg(GPRDecoderTable[(Insn >> 16) & 0x1f]));
+    return MCDisassembler::Success;
+  }
+  if ((Insn & 0xffe0ffff) == 0xe8004001) {
+    unsigned R = (Insn >> 16) & 0x1f;
+    MI.setOpcode(R ? PARISC::PUSHBTS : PARISC::PUSHNOM);
+    if (R)
+      MI.addOperand(MCOperand::createReg(GPRDecoderTable[R]));
+    return MCDisassembler::Success;
+  }
+  if ((Insn & 0xfffff007) == 0xe8004005) {
+    unsigned N = (Insn >> 3) & 0x1ff;
+    MI.setOpcode(N ? PARISC::POPBTS : PARISC::CLRBTS);
+    if (N)
+      MI.addOperand(MCOperand::createImm(N));
+    return MCDisassembler::Success;
+  }
+
+  // Likewise blr, whose records link %r0 and %r2.
+  if ((Insn & 0xfc00fffd) == 0xe8004000) {
+    unsigned Link = (Insn >> 21) & 0x1f;
+    if (Link != 0 && Link != 2) {
+      MI.setOpcode((Insn & 2) ? PARISC::BLR_LINK_N : PARISC::BLR_LINK);
+      MI.addOperand(MCOperand::createReg(GPRDecoderTable[(Insn >> 16) & 0x1f]));
+      MI.addOperand(MCOperand::createReg(GPRDecoderTable[Link]));
+      return MCDisassembler::Success;
+    }
+  }
 
   // bve,l is a fixed word but for its base register, and the 22-bit b,l leaves
   // the bits that tell them apart to its displacement, so it would claim this.

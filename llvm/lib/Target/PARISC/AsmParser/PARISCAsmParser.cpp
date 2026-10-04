@@ -252,6 +252,10 @@ class PARISCAsmParser : public MCTargetAsmParser {
   int MovbCond = -1;
   bool MovbNullify = false;
 
+  // Whether PA2.0's instructions are available: the wide triple or -mattr=+pa20
+  // at the start, and then whatever the last .level said, as for GNU as.
+  bool PA20;
+
   // Register aliases defined in the source with `name = reg` (GNU-as style),
   // e.g. the kernel's `len = arg2` / `t1 = r19`.  Maps the alias to the
   // underlying GPR/FPR register.
@@ -1304,8 +1308,9 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       consumeAluCond(aluCondClass(MnemonicBuf)))
     return true;
 
-  // move-and-branch: movb,cond / movib,cond [,n].  The 3-bit condition field
-  // is never=0, ==1, <2, <=3, tr=4, <>5, >=6, >7.
+  // move-and-branch: movb[,cond][,n] / movib[,cond][,n].  The 3-bit condition
+  // field takes the shift/extract/deposit conditions: never (no completer) 0,
+  // = 1, < 2, od 3, tr 4, <> 5, >= 6, ev 7.
   if ((MnemonicBuf == "movb" || MnemonicBuf == "movib") &&
       getLexer().is(AsmToken::Comma)) {
     AsmToken::TokenKind K = getLexer().peekTok().getKind();
@@ -1318,23 +1323,18 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
     case AsmToken::Less:
       C = 2;
       break;
-    case AsmToken::LessEqual:
-      C = 3;
-      break;
     case AsmToken::LessGreater:
       C = 5;
       break;
     case AsmToken::GreaterEqual:
       C = 6;
       break;
-    case AsmToken::Greater:
-      C = 7;
-      break;
     case AsmToken::Identifier:
-      if (Id == "tr")
-        C = 4;
-      else if (Id == "never")
-        C = 0;
+      C = StringSwitch<int>(Id)
+              .Case("od", 3)
+              .Case("tr", 4)
+              .Case("ev", 7)
+              .Default(-1);
       break;
     default:
       break;
@@ -1343,17 +1343,21 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       getParser().Lex(); // eat ','
       getParser().Lex(); // eat condition token
       MovbCond = C;
-      if (getLexer().is(AsmToken::Comma) &&
-          getLexer().peekTok().is(AsmToken::Identifier) &&
-          getLexer().peekTok().getString() == "n") {
-        getParser().Lex(); // eat ','
-        getParser().Lex(); // eat 'n'
-        MovbNullify = true;
-      }
+    }
+    if (getLexer().is(AsmToken::Comma) &&
+        getLexer().peekTok().is(AsmToken::Identifier) &&
+        getLexer().peekTok().getString() == "n") {
+      getParser().Lex(); // eat ','
+      getParser().Lex(); // eat 'n'
+      MovbNullify = true;
     }
   }
 
   // Branch on bit: bb,< / bb,>= [,n].  The condition is an operator token.
+  // PA1.x's bvb takes the same completers and names the position in %sar.
+  bool Bvb = MnemonicBuf == "bvb";
+  if (Bvb)
+    MnemonicBuf = "bb";
   if (MnemonicBuf == "bb" && getLexer().is(AsmToken::Comma)) {
     // "bb,*" tests a bit of a doubleword; the star shares the condition's
     // comma, as everywhere else in the wide ABI.
@@ -1390,6 +1394,8 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       }
     }
   }
+  if (Bvb)
+    MnemonicBuf.insert(MnemonicBuf.begin() + 1, 'v');
 
   // PA-RISC uses "b,n", "bv,n", "comb,<COND>" as mnemonics.
   // The lexer stops identifier parsing at ',', so we extend the mnemonic here.
@@ -1398,8 +1404,10 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
     AsmToken::TokenKind NextKind = getLexer().peekTok().getKind();
     StringRef NextStr = getLexer().peekTok().getString();
 
-    // "b,n" / "bv,n" / "be,n": comma followed by 'n' identifier
-    if ((MnemonicBuf == "b" || MnemonicBuf == "bv" || MnemonicBuf == "be") &&
+    // "b,n" / "bv,n" / "be,n" / "ble,n": comma followed by 'n' identifier
+    if ((MnemonicBuf == "b" || MnemonicBuf == "bv" || MnemonicBuf == "be" ||
+         MnemonicBuf == "ble" || MnemonicBuf == "bl" ||
+         MnemonicBuf == "gate") &&
         NextKind == AsmToken::Identifier && NextStr == "n") {
       getParser().Lex(); // eat ','
       getParser().Lex(); // eat 'n'
@@ -1411,6 +1419,13 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       getParser().Lex(); // eat ','
       getParser().Lex(); // eat 'l'
       MnemonicBuf = "be,l";
+      if (getLexer().is(AsmToken::Comma) &&
+          getLexer().peekTok().is(AsmToken::Identifier) &&
+          getLexer().peekTok().getString() == "n") {
+        getParser().Lex(); // eat ','
+        getParser().Lex(); // eat 'n'
+        MnemonicBuf = "be,l,n";
+      }
     }
     // "b,l": branch and link.  Not a spelling of "bl": it is the form PA2.0
     // added, reaching eight megabytes rather than a quarter of one, and the
@@ -1420,6 +1435,34 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       getParser().Lex(); // eat ','
       getParser().Lex(); // eat 'l'
       MnemonicBuf = "b,l";
+      if (getLexer().is(AsmToken::Comma) &&
+          getLexer().peekTok().is(AsmToken::Identifier) &&
+          getLexer().peekTok().getString() == "push") {
+        getParser().Lex(); // eat ','
+        getParser().Lex(); // eat 'push'
+        MnemonicBuf = "b,l,push";
+      }
+      if (getLexer().is(AsmToken::Comma) &&
+          getLexer().peekTok().is(AsmToken::Identifier) &&
+          getLexer().peekTok().getString() == "n") {
+        getParser().Lex(); // eat ','
+        getParser().Lex(); // eat 'n'
+        MnemonicBuf += ",n";
+      }
+    }
+    // "b,gate" is GNU as's other spelling of gate, and what objdump prints.
+    else if (MnemonicBuf == "b" && NextKind == AsmToken::Identifier &&
+             NextStr == "gate") {
+      getParser().Lex(); // eat ','
+      getParser().Lex(); // eat 'gate'
+      MnemonicBuf = "gate";
+      if (getLexer().is(AsmToken::Comma) &&
+          getLexer().peekTok().is(AsmToken::Identifier) &&
+          getLexer().peekTok().getString() == "n") {
+        getParser().Lex(); // eat ','
+        getParser().Lex(); // eat 'n'
+        MnemonicBuf = "gate,n";
+      }
     }
     // "fstds,ma", "fldds,ma", "fstws,ma", "fldws,ma"
     else if ((MnemonicBuf == "fstds" || MnemonicBuf == "fldds" ||
@@ -1523,14 +1566,18 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       getParser().Lex(); // eat ','
       getParser().Lex(); // eat 'r'
       MnemonicBuf = "rfi,r";
-    }
-    else if (MnemonicBuf == "bve" && NextKind == AsmToken::Identifier &&
+    } else if (MnemonicBuf == "bve" && NextKind == AsmToken::Identifier &&
                (NextStr == "n" || NextStr == "l")) {
       getParser().Lex(); // eat ','
       StringRef Mod = getLexer().getTok().getString();
       getParser().Lex(); // eat the completer
       MnemonicBuf += ",";
       MnemonicBuf += Mod;
+    } else if (MnemonicBuf == "blr" && NextKind == AsmToken::Identifier &&
+               NextStr == "n") {
+      getParser().Lex(); // eat ','
+      getParser().Lex(); // eat 'n'
+      MnemonicBuf = "blr,n";
     } else if (MnemonicBuf == "mfctl" && NextKind == AsmToken::Identifier &&
                NextStr == "w") {
       getParser().Lex(); // eat ','
@@ -1542,7 +1589,7 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
     // share the same condition set; capture the condition index + nullify.
     else if (MnemonicBuf == "comb" || MnemonicBuf == "cmpb" ||
              MnemonicBuf == "cmpib" || MnemonicBuf == "comib" ||
-             MnemonicBuf == "addib") {
+             MnemonicBuf == "addib" || MnemonicBuf == "addb") {
       getParser().Lex(); // eat ','
       // The wide compare-and-branch is written cmpb,*<cond>: the star says the
       // comparison is of doublewords.
@@ -1595,20 +1642,34 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
         break;
       case AsmToken::Identifier: {
         // add-and-branch overflow conditions share the field/opcode slots with
-        // the compare conditions (field 4 = nuv/uv, field 5 = znv/vnz).
-        BranchCond = StringSwitch<int>(getLexer().getTok().getString().lower())
+        // the compare conditions (field 4 = nuv/uv, field 5 = znv/vnz).  The
+        // rest of the field, which neither family's operators name, follows
+        // the ten from index 10.  A lone ",n" nullifies the never condition.
+        StringRef Cond = getLexer().getTok().getString();
+        BranchCond = StringSwitch<int>(Cond.lower())
                          .Case("nuv", 3)
                          .Case("uv", 8)
                          .Case("znv", 4)
                          .Case("vnz", 9)
+                         .Case("n", 10)
+                         .Case("sv", 11)
+                         .Case("od", 12)
+                         .Case("tr", 13)
+                         .Case("nsv", 14)
+                         .Case("ev", 15)
                          .Default(-1);
         if (BranchCond < 0)
           return Error(getLexer().getLoc(), "unknown compare-branch condition");
+        BranchNullify = Cond == "n";
         getParser().Lex();
         break;
       }
       default:
-        return Error(getLexer().getLoc(), "unknown compare-branch condition");
+        // A star alone is the doubleword never condition.
+        if (!BranchWide)
+          return Error(getLexer().getLoc(), "unknown compare-branch condition");
+        BranchCond = 10;
+        break;
       }
       // Optional ",n" nullify.
       if (getLexer().is(AsmToken::Comma) &&
@@ -1623,6 +1684,17 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       else if (MnemonicBuf == "comib")
         MnemonicBuf = "cmpib";
     }
+  }
+
+  // With no completer at all, a compare-and-branch never branches.
+  if (BranchCond < 0 && (MnemonicBuf == "comb" || MnemonicBuf == "cmpb" ||
+                         MnemonicBuf == "cmpib" || MnemonicBuf == "comib" ||
+                         MnemonicBuf == "addib" || MnemonicBuf == "addb")) {
+    BranchCond = 10;
+    if (MnemonicBuf == "comb")
+      MnemonicBuf = "cmpb";
+    else if (MnemonicBuf == "comib")
+      MnemonicBuf = "cmpib";
   }
 
   // Intern the mnemonic so the StringRef stored in the token outlives this
@@ -1960,6 +2032,20 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
           return err("expected: register-indexed address x(base)");
         MBase = Op.getMemBase();
       } else {
+      int64_t D;
+      if (Base == "fdc" && !Modify && PA20 && !Op.isMemIndex() &&
+          (Op.isMem() || Op.isMemSR()) &&
+          (Op.isMemSR() ? Op.getMemSROff() : Op.getMemOff())
+              ->evaluateAsAbsolute(D) &&
+          isInt<5>(D)) {
+        Inst.setOpcode(PARISC::FDC_DISP);
+        Inst.addOperand(MCOperand::createImm(D));
+        Inst.addOperand(
+            MCOperand::createImm(Op.isMemSR() ? (int)Op.getMemSRNum() : -1));
+        Inst.addOperand(MCOperand::createReg(Op.isMemSR() ? Op.getMemSRBase()
+                                                          : Op.getMemBase()));
+        return emit(Inst);
+      }
         return err("expected: register-indexed address x(base)");
       }
       Inst.setOpcode(PARISC::CACHE_OP);
@@ -2680,14 +2766,42 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
-  // ---- mtsar rs  ----------------------------------------------------------
-  if (Mnemonic == "mtsar") {
+  // ---- mtsar rs, mtsarcm rs (which loads the complement) ----------------
+  if (Mnemonic == "mtsar" || Mnemonic == "mtsarcm") {
     NEED(1);
     MCRegister RS;
     if (!getRegOp(Operands, 1, RS))
       return err("expected register operand");
-    Inst.setOpcode(PARISC::MTSAR);
+    Inst.setOpcode(Mnemonic == "mtsar" ? PARISC::MTSAR : PARISC::MTSARCM);
     Inst.addOperand(MCOperand::createReg(RS));
+    return emit(Inst);
+  }
+
+  // ---- the branch target stack ------------------------------------------
+  if (Mnemonic == "pushnom" || Mnemonic == "clrbts") {
+    if (Operands.size() != 1)
+      return err((Mnemonic + " takes no operands").str());
+    Inst.setOpcode(Mnemonic == "pushnom" ? PARISC::PUSHNOM : PARISC::CLRBTS);
+    return emit(Inst);
+  }
+  if (Mnemonic == "pushbts") {
+    NEED(1);
+    MCRegister R;
+    if (!getRegOp(Operands, 1, R))
+      return err("expected: pushbts %r");
+    Inst.setOpcode(PARISC::PUSHBTS);
+    Inst.addOperand(MCOperand::createReg(R));
+    return emit(Inst);
+  }
+  if (Mnemonic == "popbts") {
+    NEED(1);
+    const MCExpr *E;
+    int64_t N;
+    if (!getImmOp(Operands, 1, E) || !E->evaluateAsAbsolute(N) || N < 1 ||
+        N > 511)
+      return err("popbts takes a count from 1 to 511");
+    Inst.setOpcode(PARISC::POPBTS);
+    Inst.addOperand(MCOperand::createImm(N));
     return emit(Inst);
   }
 
@@ -2868,12 +2982,93 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   }
 
   // ---- bl target, %r2/%r31/%r0  -------------------------------------------
-      return err("bl link register must be %%r0, %%r2, or %%r31");
+  if (Mnemonic == "gate" || Mnemonic == "gate,n") {
+    // "gate target, %link"
+    NEED(2);
+    const MCExpr *Target;
+    MCRegister Link;
+    if (!getImmOp(Operands, 1, Target) || !getRegOp(Operands, 2, Link))
+      return err("expected: gate target, %link");
+    Inst.setOpcode(Mnemonic == "gate,n" ? PARISC::GATE_N : PARISC::GATE);
+    addImmOp(Inst, Target);
+    Inst.addOperand(MCOperand::createReg(Link));
+    return emit(Inst);
+  }
 
+  // "b,l,push target, %r2" -- the 22-bit branch and link that also pushes
+  // the branch target stack.  It has no other link register or narrower form.
+  if (Mnemonic == "b,l,push" || Mnemonic == "b,l,push,n") {
+    NEED(2);
+    const MCExpr *Target;
+    MCRegister LinkReg;
+    if (!getImmOp(Operands, 1, Target) || !getRegOp(Operands, 2, LinkReg) ||
+        LinkReg != PARISC::R2)
+      return err(("expected: " + Mnemonic + " target, %r2").str());
+    Inst.setOpcode(Mnemonic == "b,l,push,n" ? PARISC::BL22_PUSH_N
+                                            : PARISC::BL22_PUSH);
+    addImmOp(Inst, Target);
+    return emit(Inst);
+  }
 
-  // ---- bv,n %r0(%target) or %r0(%r2)  ------------------------------------
-  if (Mnemonic == "bv,n") {
-    // The whole operand is a Memory (parsed as %r0(%target) or %r0(%r2)).
+  // "b,l target, %r2" -- the 22-bit branch and link.  Only the %r2 form has
+  // the wider reach: the 22-bit encoding has no link register field, so GNU as
+  // writes the 17-bit one for every other link register, and so do we.  The
+  // 22-bit form is PA2.0's, so before .level 2.0 %r2 takes the 17-bit one too.
+  // "bl" is always the 17-bit form, as in GNU as.
+  if (Mnemonic == "b,l" || Mnemonic == "b,l,n" || Mnemonic == "bl" ||
+      Mnemonic == "bl,n") {
+    NEED(2);
+    bool Nul = Mnemonic.ends_with(",n");
+    const MCExpr *Target;
+    MCRegister LinkReg;
+    if (!getImmOp(Operands, 1, Target) || !getRegOp(Operands, 2, LinkReg))
+      return err(("expected: " + Mnemonic + " target, %link").str());
+    unsigned Op;
+    if (Mnemonic.starts_with("b,l") && LinkReg == PARISC::R2 && PA20)
+      Op = Nul ? PARISC::BL22_N : PARISC::BL22;
+    else if (Nul)
+      Op = PARISC::BL_LINK_N;
+    else if (LinkReg == PARISC::R2)
+      Op = PARISC::BL;
+    else if (LinkReg == PARISC::R31)
+      Op = PARISC::BL_MILLICODE;
+    else if (LinkReg == PARISC::R0)
+      Op = PARISC::TAIL_CALL_DIRECT;
+    else
+      Op = PARISC::BL_LINK;
+    Inst.setOpcode(Op);
+    addImmOp(Inst, Target);
+    if (Op == PARISC::BL_LINK || Op == PARISC::BL_LINK_N)
+      Inst.addOperand(MCOperand::createReg(LinkReg));
+    return emit(Inst);
+  }
+
+  // ---- blr %index, %r2  ---------------------------------------------------
+  if (Mnemonic == "blr" || Mnemonic == "blr,n") {
+    bool Nul = Mnemonic == "blr,n";
+    NEED(2);
+    MCRegister IndexReg, LinkReg;
+    if (!getRegOp(Operands, 1, IndexReg) || !getRegOp(Operands, 2, LinkReg))
+      return err("expected: blr %index, %link");
+    // The link register selects the opcode form: %r2 keeps the return pointer
+    // (BLR), %r0 discards it (BLR0, used by the fault-vector dispatch), and
+    // any other register is hand-written assembly's (BLR_LINK).
+    if (LinkReg == PARISC::R0)
+      Inst.setOpcode(Nul ? PARISC::BLR0_N : PARISC::BLR0);
+    else if (LinkReg == PARISC::R2)
+      Inst.setOpcode(Nul ? PARISC::BLR_N : PARISC::BLR);
+    else
+      Inst.setOpcode(Nul ? PARISC::BLR_LINK_N : PARISC::BLR_LINK);
+    Inst.addOperand(MCOperand::createReg(IndexReg));
+    if (LinkReg != PARISC::R0 && LinkReg != PARISC::R2)
+      Inst.addOperand(MCOperand::createReg(LinkReg));
+    return emit(Inst);
+  }
+
+  // ---- bv x(b), bv,n x(b) -- branch vectored ------------------------------
+  // The index is a register, %r0 or GNU as's 0 for none; bv has no space
+  // register and no displacement.
+  if (Mnemonic == "bv" || Mnemonic == "bv,n") {
     NEED(1);
     bool N = Mnemonic == "bv,n";
     auto &MOp = static_cast<PARISCOperand &>(*Operands[1]);
@@ -2887,22 +3082,16 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
         return err("bv takes an index register, not a displacement");
       Base = MOp.getMemBase();
     } else {
-      Inst.setOpcode(PARISC::BV);
-      Inst.addOperand(MCOperand::createReg(Base));
+      return err(N ? "expected: bv,n x(b)" : "expected: bv x(b)");
     }
-    return emit(Inst);
-  }
-
-  // ---- bv %r0(%target) -- branch vectored, execute delay slot (N=0) ---------
-  if (Mnemonic == "bv") {
-    NEED(1);
-    MCRegister Base;
-    if (!getMemBase(Operands, 1, Base))
-      return err("expected: bv %r0(%target)");
-    if (Base == PARISC::R2) {
-      Inst.setOpcode(PARISC::RET_NODE);
+    if (Index != PARISC::R0) {
+      Inst.setOpcode(N ? PARISC::BVX_N : PARISC::BVX);
+      Inst.addOperand(MCOperand::createReg(Index));
+      Inst.addOperand(MCOperand::createReg(Base));
+    } else if (Base == PARISC::R2) {
+      Inst.setOpcode(N ? PARISC::RET : PARISC::RET_NODE);
     } else {
-      Inst.setOpcode(PARISC::BV0);
+      Inst.setOpcode(N ? PARISC::BV : PARISC::BV0);
       Inst.addOperand(MCOperand::createReg(Base));
     }
     return emit(Inst);
@@ -3003,9 +3192,287 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
 
       return err("expected: fldws,ma off(%%base), %%frNL");
 
+  // ---- b,n target  --------------------------------------------------------
+  if (Mnemonic == "b,n" || Mnemonic == "b") {
+    NEED(1);
+    const MCExpr *Target;
+    if (!getImmOp(Operands, 1, Target))
+      return err("expected branch target");
+    // Plain `b` runs the delay slot; `b,n` nullifies it.
+    Inst.setOpcode(Mnemonic == "b,n" ? PARISC::BRANCH : PARISC::BRANCH_NN);
+    addImmOp(Inst, Target);
+    return emit(Inst);
+  }
 
+  // ---- comb,COND r1, r2, target  ------------------------------------------
+  // cmpb/comb r1, r2, target -- compare and branch (condition and nullify were
+  // captured into BranchCond/BranchNullify while building the mnemonic).
+  // movb,cond r1,r2,target / movib,cond im,r2,target -- move and branch.
+  if (Mnemonic == "movb" || Mnemonic == "movib") {
+    bool Imm = Mnemonic == "movib";
+    NEED(3);
+    MCRegister R2;
+    const MCExpr *Dst;
+    if (!getRegOp(Operands, 2, R2) || !getImmOp(Operands, 3, Dst))
+      return err("expected: movb,cond r1, r2, target");
+    Inst.setOpcode(Imm ? PARISC::MOVIB : PARISC::MOVB);
+    if (Imm) {
+      const MCExpr *SRC;
+      if (!getImmOp(Operands, 1, SRC))
+        return err("expected: movib,cond im, r2, target");
+      addImmOp(Inst, SRC);
+    } else {
+      MCRegister R1;
+      if (!getRegOp(Operands, 1, R1))
+        return err("expected: movb,cond r1, r2, target");
+      Inst.addOperand(MCOperand::createReg(R1));
+    }
+    Inst.addOperand(MCOperand::createReg(R2));
+    addImmOp(Inst, Dst);
+    Inst.addOperand(MCOperand::createImm(MovbCond < 0 ? 0 : MovbCond));
+    Inst.addOperand(MCOperand::createImm(MovbNullify ? 1 : 0));
+    return emit(Inst);
+  }
 
+  // bb,< / bb,>= [,n] $r, $pos, $target -- branch on bit, and the doubleword
+  // spelling bb,*<cond>, whose position runs over 64 bits.  A position of %sar
+  // is the variable form, which bvb,cond $r, $target also writes.
+  if (Mnemonic.starts_with("bb,<") || Mnemonic.starts_with("bb,>=") ||
+      Mnemonic.starts_with("bb,*<") || Mnemonic.starts_with("bb,*>=") ||
+      Mnemonic.starts_with("bvb,<") || Mnemonic.starts_with("bvb,>=")) {
+    bool Bvb = Mnemonic.starts_with("bvb");
+    StringRef Cmp = Mnemonic.drop_front(Bvb ? 4 : 3);
+    bool Wide = Cmp.starts_with("*");
+    bool Ge = Cmp.starts_with(">=") || Cmp.starts_with("*>=");
+    bool Nullify = Mnemonic.ends_with(",n");
+    MCRegister R;
+    const MCExpr *POS, *Dst;
+    if (Bvb || (Operands.size() == 4 &&
+                static_cast<PARISCOperand &>(*Operands[2]).isSAR())) {
+      unsigned DstIdx = Bvb ? 2 : 3;
+      if (Operands.size() != DstIdx + 1 || !getRegOp(Operands, 1, R) ||
+          !getImmOp(Operands, DstIdx, Dst))
+        return err(Bvb ? "expected: bvb,cond r, target"
+                       : "expected: bb,cond r, %sar, target");
+      Inst.setOpcode(PARISC::BB_SAR);
+      Inst.addOperand(MCOperand::createReg(R));
+      addImmOp(Inst, Dst);
+      Inst.addOperand(MCOperand::createImm((Wide ? 2 : 0) | (Ge ? 1 : 0)));
+      Inst.addOperand(MCOperand::createImm(Nullify ? 1 : 0));
+      return emit(Inst);
+    }
+    NEED(3);
+    if (!getRegOp(Operands, 1, R) || !getImmOp(Operands, 2, POS) ||
+        !getImmOp(Operands, 3, Dst))
+      return err("expected: bb,cond r, pos, target");
+    auto *PC = dyn_cast<MCConstantExpr>(POS);
+    if (!PC)
+      return err("bb bit position must be a constant");
+    int64_t Pos = PC->getValue();
+    if (Pos < 0 || Pos > (Wide ? 63 : 31))
+      return err("bb bit position out of range");
+    Inst.setOpcode(PARISC::BB);
+    Inst.addOperand(MCOperand::createReg(R));
+    Inst.addOperand(MCOperand::createImm(Pos & 31));
+    addImmOp(Inst, Dst);
+    // A doubleword position below 32 sets the "*" bit; one above it is the
+    // narrow word's position less 32.
+    Inst.addOperand(
+        MCOperand::createImm((Wide && Pos < 32 ? 2 : 0) | (Ge ? 1 : 0)));
+    Inst.addOperand(MCOperand::createImm(Nullify ? 1 : 0));
+    return emit(Inst);
+  }
 
+  if (Mnemonic == "cmpb" && BranchCond >= 0) {
+    NEED(3);
+    MCRegister R1, R2;
+    const MCExpr *Dst;
+    if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 2, R2) ||
+        !getImmOp(Operands, 3, Dst))
+      return err("expected: cmpb,cond r1, r2, target");
+    static const unsigned CmpbOps[16] = {
+        PARISC::CMPB_EQ,  PARISC::CMPB_LT,    PARISC::CMPB_LE,
+        PARISC::CMPB_ULT, PARISC::CMPB_ULE,   PARISC::CMPB_NE,
+        PARISC::CMPB_GE,  PARISC::CMPB_GT,    PARISC::CMPB_UGE,
+        PARISC::CMPB_UGT, PARISC::CMPB_NEVER, PARISC::CMPB_SV,
+        PARISC::CMPB_OD,  PARISC::CMPB_TR,    PARISC::CMPB_NSV,
+        PARISC::CMPB_EV};
+    // The doubleword comparison is a different opcode rather than a completer
+    // bit, and it carries the nullify in the record instead of an operand.
+    static const unsigned CmpbWideOps[16] = {
+        PARISC::CMPB_D_EQ,  PARISC::CMPB_D_LT,    PARISC::CMPB_D_LE,
+        PARISC::CMPB_D_ULT, PARISC::CMPB_D_ULE,   PARISC::CMPB_D_NE,
+        PARISC::CMPB_D_GE,  PARISC::CMPB_D_GT,    PARISC::CMPB_D_UGE,
+        PARISC::CMPB_D_UGT, PARISC::CMPB_D_NEVER, PARISC::CMPB_D_SV,
+        PARISC::CMPB_D_OD,  PARISC::CMPB_D_TR,    PARISC::CMPB_D_NSV,
+        PARISC::CMPB_D_EV};
+    static const unsigned CmpbWideNOps[16] = {
+        PARISC::CMPB_D_EQ_N,  PARISC::CMPB_D_LT_N,    PARISC::CMPB_D_LE_N,
+        PARISC::CMPB_D_ULT_N, PARISC::CMPB_D_ULE_N,   PARISC::CMPB_D_NE_N,
+        PARISC::CMPB_D_GE_N,  PARISC::CMPB_D_GT_N,    PARISC::CMPB_D_UGE_N,
+        PARISC::CMPB_D_UGT_N, PARISC::CMPB_D_NEVER_N, PARISC::CMPB_D_SV_N,
+        PARISC::CMPB_D_OD_N,  PARISC::CMPB_D_TR_N,    PARISC::CMPB_D_NSV_N,
+        PARISC::CMPB_D_EV_N};
+    if (BranchWide) {
+      Inst.setOpcode((BranchNullify ? CmpbWideNOps : CmpbWideOps)[BranchCond]);
+      Inst.addOperand(MCOperand::createReg(R1));
+      Inst.addOperand(MCOperand::createReg(R2));
+      addImmOp(Inst, Dst);
+      return emit(Inst);
+    }
+    Inst.setOpcode(CmpbOps[BranchCond]);
+    Inst.addOperand(MCOperand::createReg(R1));
+    Inst.addOperand(MCOperand::createReg(R2));
+    addImmOp(Inst, Dst);
+    Inst.addOperand(MCOperand::createImm(BranchNullify ? 1 : 0));
+    return emit(Inst);
+  }
+
+  // addb r1, r2, target -- add and branch, with addib's conditions.
+  if (Mnemonic == "addb" && BranchCond >= 0) {
+    NEED(3);
+    MCRegister R1, R2;
+    const MCExpr *Dst;
+    if (!getRegOp(Operands, 1, R1) || !getRegOp(Operands, 2, R2) ||
+        !getImmOp(Operands, 3, Dst))
+      return err("expected: addb,cond r1, r2, target");
+    static const unsigned AddbOps[16] = {
+        PARISC::ADDB_EQ,  PARISC::ADDB_LT,    PARISC::ADDB_LE,
+        PARISC::ADDB_NUV, PARISC::ADDB_ZNV,   PARISC::ADDB_NE,
+        PARISC::ADDB_GE,  PARISC::ADDB_GT,    PARISC::ADDB_UV,
+        PARISC::ADDB_VNZ, PARISC::ADDB_NEVER, PARISC::ADDB_SV,
+        PARISC::ADDB_OD,  PARISC::ADDB_TR,    PARISC::ADDB_NSV,
+        PARISC::ADDB_EV};
+    static const unsigned AddbWideOps[16] = {
+        PARISC::ADDB_D_EQ, PARISC::ADDB_D_LT, PARISC::ADDB_D_LE, 0, 0,
+        PARISC::ADDB_D_NE, PARISC::ADDB_D_GE, PARISC::ADDB_D_GT, 0, 0};
+    unsigned Op = (BranchWide ? AddbWideOps : AddbOps)[BranchCond];
+    if (!Op)
+      return err("no doubleword form of this condition");
+    Inst.setOpcode(Op);
+    Inst.addOperand(MCOperand::createReg(R1));
+    Inst.addOperand(MCOperand::createReg(R2));
+    addImmOp(Inst, Dst);
+    Inst.addOperand(MCOperand::createImm(BranchNullify ? 1 : 0));
+    return emit(Inst);
+  }
+
+  // cmpib/comib/addib imm5, r, target -- compare/add immediate and branch.
+  if ((Mnemonic == "cmpib" || Mnemonic == "addib") && BranchCond >= 0) {
+    NEED(3);
+    const MCExpr *IMM, *Dst;
+    MCRegister R;
+    if (!getImmOp(Operands, 1, IMM) || !getRegOp(Operands, 2, R) ||
+        !getImmOp(Operands, 3, Dst))
+      return err("expected: cmpib/addib imm, r, target");
+    auto *CE = dyn_cast<MCConstantExpr>(IMM);
+    if (!CE)
+      return err("compare-branch immediate must be a constant");
+    // One record per condition (BranchCond 0..15): the low opcode bit and the
+    // 3-bit field come from the condition, so pick the matching def.
+    static const unsigned CmpibOps[16] = {
+        PARISC::CMPIB_EQ,  PARISC::CMPIB_LT,    PARISC::CMPIB_LE,
+        PARISC::CMPIB_ULT, PARISC::CMPIB_ULE,   PARISC::CMPIB_NE,
+        PARISC::CMPIB_GE,  PARISC::CMPIB_GT,    PARISC::CMPIB_UGE,
+        PARISC::CMPIB_UGT, PARISC::CMPIB_NEVER, PARISC::CMPIB_SV,
+        PARISC::CMPIB_OD,  PARISC::CMPIB_TR,    PARISC::CMPIB_NSV,
+        PARISC::CMPIB_EV};
+    static const unsigned AddibOps[16] = {
+        PARISC::ADDIB_EQ,  PARISC::ADDIB_LT,    PARISC::ADDIB_LE,
+        PARISC::ADDIB_NUV, PARISC::ADDIB_ZNV,   PARISC::ADDIB_NE,
+        PARISC::ADDIB_GE,  PARISC::ADDIB_GT,    PARISC::ADDIB_UV,
+        PARISC::ADDIB_VNZ, PARISC::ADDIB_NEVER, PARISC::ADDIB_SV,
+        PARISC::ADDIB_OD,  PARISC::ADDIB_TR,    PARISC::ADDIB_NSV,
+        PARISC::ADDIB_EV};
+    // The doubleword forms, indexed the same way; zero where the wide ABI has
+    // no such condition.
+    static const unsigned CmpibWideOps[16] = {PARISC::CMPIB_D_EQ,
+                                              PARISC::CMPIB_D_LT,
+                                              PARISC::CMPIB_D_LE,
+                                              PARISC::CMPIB_D_ULT,
+                                              0,
+                                              PARISC::CMPIB_D_NE,
+                                              PARISC::CMPIB_D_GE,
+                                              PARISC::CMPIB_D_GT,
+                                              PARISC::CMPIB_D_UGE,
+                                              0};
+    static const unsigned AddibWideOps[16] = {
+        PARISC::ADDIB_D_EQ, PARISC::ADDIB_D_LT, PARISC::ADDIB_D_LE, 0, 0,
+        PARISC::ADDIB_D_NE, PARISC::ADDIB_D_GE, PARISC::ADDIB_D_GT, 0, 0};
+    if (BranchWide) {
+      unsigned Op =
+          (Mnemonic == "addib" ? AddibWideOps : CmpibWideOps)[BranchCond];
+      if (!Op)
+        return err("no doubleword form of this condition");
+      Inst.setOpcode(Op);
+      Inst.addOperand(MCOperand::createImm(CE->getValue()));
+      Inst.addOperand(MCOperand::createReg(R));
+      addImmOp(Inst, Dst);
+      Inst.addOperand(MCOperand::createImm(BranchNullify ? 1 : 0));
+      return emit(Inst);
+    }
+    Inst.setOpcode((Mnemonic == "addib" ? AddibOps : CmpibOps)[BranchCond]);
+    Inst.addOperand(MCOperand::createImm(CE->getValue()));
+    Inst.addOperand(MCOperand::createReg(R));
+    addImmOp(Inst, Dst);
+    Inst.addOperand(MCOperand::createImm(BranchNullify ? 1 : 0));
+    return emit(Inst);
+  }
+
+  // be,l off(%srN,base),%sr0,%r31 and its PA 1.x name ble off(%srN,base):
+  // branch external and link, the way into the system call gateway.  be off
+  // (%srN,base) is the same branch without the link.  The link registers are
+  // fixed, and gas wants them written out for be,l.  be and be,l may leave
+  // out the space register, which is then %sr0; ble may not.
+  if (Mnemonic == "ble" || Mnemonic == "ble,n" || Mnemonic == "be,l" ||
+      Mnemonic == "be,l,n" || Mnemonic == "be" || Mnemonic == "be,n") {
+    bool IsLink = Mnemonic != "be" && Mnemonic != "be,n";
+    bool IsBeL = Mnemonic.starts_with("be,l");
+    StringRef Usage = IsBeL ? "expected: be,l off(%srN,base), %sr0, %r31"
+                            : "expected: off(%srN,base)";
+    if (Operands.size() != (IsBeL ? 4u : 2u))
+      return err(Usage);
+    auto &MOp = static_cast<PARISCOperand &>(*Operands[1]);
+    bool HasSR = MOp.isMemSR();
+    if (!HasSR && !(MOp.isMem() && !Mnemonic.starts_with("ble")))
+      return err(Usage);
+    if (IsBeL) {
+      const MCExpr *SR;
+      MCRegister Link;
+      int64_t V;
+      if (!getCtlOrSpaceRegOp(Operands, 2, SR) || !SR->evaluateAsAbsolute(V) ||
+          V != 0 || !getRegOp(Operands, 3, Link) || Link != PARISC::R31)
+        return err(Usage);
+    }
+    const MCExpr *Off = HasSR ? MOp.getMemSROff() : MOp.getMemOff();
+    Inst.setOpcode(IsLink ? PARISC::BLE : PARISC::BE);
+    Inst.addOperand(
+        MCOperand::createReg(HasSR ? MOp.getMemSRBase() : MOp.getMemBase()));
+    Inst.addOperand(MCOperand::createImm(HasSR ? MOp.getMemSRNum() : 0));
+    if (auto *CE = dyn_cast<MCConstantExpr>(Off)) {
+      // The field holds a signed 17-bit count of words.
+      int64_t V = CE->getValue();
+      if (V % 4)
+        return err("branch displacement must be a multiple of 4");
+      if (V < -262144 || V > 262140)
+        return err("branch displacement must be in the range [-262144, "
+                   "262140]");
+      Inst.addOperand(MCOperand::createImm(V));
+    } else {
+      // A symbol: R%sym is the part below the L% preloaded into the base
+      // register, a DIR17R relocation, and sym alone the whole address, a
+      // DIR17F one.  No other selector fits a branch.
+      if (auto *SE = dyn_cast<MCSpecifierExpr>(Off)) {
+        if (SE->getSpecifier() != ELF::R_PARISC_DIR14R)
+          return err("a branch displacement takes only R% or no selector");
+        Off = MCSpecifierExpr::create(SE->getSubExpr(), ELF::R_PARISC_DIR17R,
+                                      getContext());
+      }
+      Inst.addOperand(MCOperand::createExpr(Off));
+    }
+    Inst.addOperand(MCOperand::createImm(Mnemonic.ends_with(",n")));
+    return emit(Inst);
+  }
 
   return err(("unrecognized instruction: " + Mnemonic).str());
 }
@@ -3143,9 +3610,14 @@ ParseStatus PARISCAsmParser::parseDirective(AsmToken DirectiveID) {
       IDStr.equals_insensitive(".procend") ||
       IDStr.equals_insensitive(".label") || IDStr.equals_insensitive(".code") ||
       IDStr.equals_insensitive(".import") ||
-      IDStr.equals_insensitive(".comm") || IDStr.equals_insensitive(".level")) {
+      IDStr.equals_insensitive(".comm")) {
     getParser().eatToEndOfStatement();
     return ParseStatus::Success;
+  }
+  if (IDStr.equals_insensitive(".level")) {
+    StringRef Level = getParser().parseStringToEndOfStatement().trim();
+    PA20 = Level.starts_with("2.0");
+    return getParser().parseEOL() ? ParseStatus::Failure : ParseStatus::Success;
   }
 
   // `name: .reg %rN` -- GNU-as register alias.  The `name:` label was already

@@ -1,0 +1,83 @@
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s | FileCheck %s
+
+# The wide ABI's shared carriers, decoded by hand for the same reason the
+# narrow ones are: their records carry a sub-opcode as an operand and cannot be
+# matched from text.  Every encoding here is what hppa64-unknown-linux-gnu-as
+# writes for the same instruction.
+
+# bve,l is a fixed word but for its base register.  The 22-bit b,l leaves the
+# bits that tell them apart to its displacement, so it used to claim this.
+# CHECK: bve (%r2)
+0xe8 0x40 0xd0 0x00
+# CHECK: bve,n (%r5)
+0xe8 0xa0 0xd0 0x02
+# CHECK: bve,l (%r2),%r2
+0xe8 0x40 0xf0 0x00
+
+# Store bytes, which writes the bytes on one side of the address rather than a
+# whole word, and says which side instead of a modify sense.
+# CHECK: stdby,b,m %r3, 4(%r5)
+0x0c 0xa3 0x13 0x68
+# CHECK: stdby,e %r3, 0(%r5)
+0x0c 0xa3 0x33 0x40
+
+# The doubleword condition completer.
+# CHECK: andcm,* %r26, %r21, %r26
+0x0a 0xba 0x00 0x3a
+# CHECK: and,*= %r1, %r19, %r0
+0x0a 0x61 0x22 0x20
+# CHECK: add,*>= %r3, %r4, %r5
+0x08 0x83 0x56 0x25
+
+# A purge written ",l" affects this processor's translation only.
+# CHECK: pdtlb,l %r1(%r2)
+0x04 0x41 0x16 0x00
+
+# A doubleword carry and borrow are dc and db: GNU as takes addc and subb with
+# word conditions only.
+# CHECK: add,dc,* %r4, %r5, %r6
+0x08 0xa4 0x07 0x26
+# CHECK: sub,db,*<< %r4, %r5, %r6
+0x08 0xa4 0x85 0x26
+# CHECK: uaddcm,*sbz %r4, %r5, %r6
+0x08 0xa4 0x49 0xa6
+
+# b,l to %r2 is the 22-bit form, with its displacement's high bits in bits
+# 25-21.
+# CHECK: b,l 8388604, %r2
+0xeb 0xff 0xbf 0xfc
+# CHECK: b,l -8388608, %r2
+0xe8 0x00 0xa0 0x01
+
+# cmpib,* takes its condition straight after the star.
+# CHECK: cmpib,*<,n 5, %r6, 12
+0xec 0xca 0x40 0x1a
+# CHECK: cmpib,*>>=,n -16, %r6, -12
+0xec 0xc1 0x9f 0xef
+
+# The wide ABI knows addib's overflow and parity fields only by the doubleword
+# conditions PA 2.0 gave them.
+# CHECK: addib,*= 7, %r5, 20
+0xa4 0xae 0xa0 0x28
+# CHECK: addib,*<,n 7, %r5, 20
+0xa4 0xae 0xc0 0x2a
+# CHECK: addib,*<= 7, %r5, 20
+0xa4 0xae 0xe0 0x28
+# CHECK: addib,*<> 7, %r5, 20
+0xac 0xae 0xa0 0x28
+# CHECK: addib,*>=,n 7, %r5, 20
+0xac 0xae 0xc0 0x2a
+# CHECK: addib,*> 7, %r5, 20
+0xac 0xae 0xe0 0x28
+
+# shladd's doubleword bit is bit 5, which the decoder used to drop.
+# CHECK: shladd,* %r4, 2, %r5, %r6
+0x08 0xa4 0x06 0xa6
+# CHECK: shladd,l,*= %r4, 3, %r5, %r6
+0x08 0xa4 0x2a 0xe6
+
+# cmpiclr's doubleword bit is bit 11, which the decoder used to drop.
+# CHECK: cmpiclr,*<> 3, %r7, %r0
+0x90 0xe0 0x38 0x06
+# CHECK: cmpiclr,*= -1024, %r7, %r1
+0x90 0xe1 0x28 0x01

@@ -109,6 +109,7 @@ MCFixupKindInfo PARISCAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
       {"FIXUP_PARISC_TLS_LDM14R", 18, 14, 0},
       {"FIXUP_PARISC_TLS_LDO21L", 11, 21, 0},
       {"FIXUP_PARISC_TLS_LDO14R", 18, 14, 0},
+      {"FIXUP_PARISC_DIR17F", 0, 32, 0},
       {"FIXUP_PARISC_DIR14F", 0, 32, 0},
       {"FIXUP_PARISC_PCREL21L", 11, 21, 0},
       {"FIXUP_PARISC_PCREL14R", 18, 14, 0},
@@ -302,11 +303,14 @@ void PARISCAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
     break;
   }
   case PARISC::FIXUP_PARISC_DIR17R: {
-    // R%sym for BE: low 17 bits of the absolute address as a word-unit branch
-    // displacement (the L% part is preloaded into the base register).
-    Instr |= PARISC::assemble17((int32_t)((Value & 0x3ffff) >> 2));
+    // R%sym for be: the eleven bits of the address below the L% part, which
+    // is preloaded into the base register, as a word-unit displacement.
+    Instr |= PARISC::assemble17((int32_t)((Value & 0x7ff) >> 2));
     break;
   }
+  case PARISC::FIXUP_PARISC_DIR17F:
+    Instr |= PARISC::assemble17((int32_t)(Value >> 2));
+    break;
   }
 
   // Write back big-endian.

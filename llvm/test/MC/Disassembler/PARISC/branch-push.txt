@@ -1,0 +1,18 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s | FileCheck %s
+
+# b,l,push and b,l,push,n: the 22-bit branch and link with sub-opcode 4, whose
+# link is always %r2.  objdump prints each word so, with the same targets.
+
+# CHECK: b,l,push 1402576, %r2
+0xe8 0xab 0x8d 0xa0
+# CHECK: b,l,push 6879424, %r2
+0xeb 0x47 0x91 0x84
+# CHECK: b,l,push,n -2707792, %r2
+0xea 0xb5 0x9d 0x63
+# CHECK: b,l,push,n 854540, %r2
+0xe8 0x68 0x94 0x1a
+# CHECK: b,l,push 0, %r2
+0xe8 0x00 0x80 0x00
+# CHECK: b,l,push,n -4, %r2
+0xeb 0xff 0x9f 0xff

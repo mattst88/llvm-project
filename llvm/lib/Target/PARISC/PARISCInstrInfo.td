@@ -228,6 +228,23 @@ def movbcond : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printMovbCond";
 }
+// PC-relative branch and call targets.  A symbol emits an R_PARISC_PCREL*F
+// fixup that the AsmBackend or the linker fills.  A number is a byte
+// displacement from the branch plus 8, as GNU as reads it; the encoder
+// scatters it into the w fields, and the instruction records slice those at
+// the positions the word holds them, so the operand's value is laid out like
+// the instruction.
+class PARISCBranchTarget<ValueType vt, int width> : Operand<vt> {
+  let OperandType = "OPERAND_PCREL";
+  let EncoderMethod = "getBranchTarget" # width # "OpValue";
+  let DecoderMethod = "decodeBranchTarget" # width;
+  let PrintMethod = "printBranchTarget";
+}
+def brtarget : PARISCBranchTarget<OtherVT, 17>;
+def calltarget : PARISCBranchTarget<i32, 17>;
+def calltarget22 : PARISCBranchTarget<i32, 22>;
+// The 12-bit compare-and-branch target.
+def brtarget12 : PARISCBranchTarget<OtherVT, 12>;
 // PARISCISD::RET_GLUE
 def SDT_PARISCRet : SDTypeProfile<0, -1, []>;
 def retglue : SDNode<"PARISCISD::RET_GLUE", SDT_PARISCRet,
@@ -299,6 +316,20 @@ let isCodeGenOnly = 1, isPseudo = 1, Size = 8, hasSideEffects = 0,
 defm PARISC_ : CompareClearPseudos<GPRC, "">;
 defm PARISC_ : CompareClearPseudos<GPRC64, "_D">;
 }
+// Emitted by the setjmp inserter at the end of the block holding the setjmp.
+// It encodes nothing, but it is a branch to the block a returning longjmp
+// resumes at: that edge is real and leaves the block with two successors, and
+// a block with two successors and no terminator is a shape the rest of CodeGen
+// does not expect -- MachineCSE's partial redundancy elimination, for one,
+// hoists to getFirstTerminator() and would insert *after* the setup, on the
+// far side of the clobber below.  X86, PowerPC and SystemZ all model their
+// EH_SjLj_Setup the same way.  The all-clobber regmask the inserter attaches
+// keeps any value from staying in a register across the setjmp.
+let isCodeGenOnly = 1, hasSideEffects = 1, hasNoSchedulingInfo = 1,
+    isBranch = 1, isTerminator = 1 in
+def EH_SJLJ_SETUP : PARISCInst<(outs), (ins brtarget:$dst), "", []> {
+  let Inst = 0;
+}
 // The same clobber marker, at the point a returning longjmp re-enters.  That
 // one is not a branch and must not be a terminator: it is the *first*
 // instruction of the landing block, which goes on to compute the return value
@@ -334,11 +365,13 @@ def COPY_I32 : PARISCInst<(outs GPRC:$dst), (ins GPRC:$src),
 def IsWide  : Predicate<"Subtarget->isWide()">;
 def NotWide : Predicate<"!Subtarget->isWide()">;
 def HasPA20Insns : Predicate<"Subtarget->hasPA20Insns()">;
+
 let isReturn = 1, isBarrier = 1, isTerminator = 1, Uses = [R2] in {
 def RET : PARISCInst<(outs), (ins), "bv,n\t%r0(%r2)", [(retglue)]> {
   let Inst = 0xe840c002;
   let Predicates = [NotWide];
 }
+
 // bve,n (%r2) -- the PA2.0-wide return.  It is the same encoding as the general
 // bve,n with %r2 for a base, so leave the decoding to that one and keep this
 // as the pattern ISel selects.
@@ -348,6 +381,7 @@ def RET64 : PARISCInst<(outs), (ins), "bve,n\t(%r2)", [(retglue)]> {
   let Predicates = [IsWide];
 }
 }
+
 // bve (%r2) -- the wide return with its delay slot executed, which the filler
 // turns RET64 into when it has an instruction for the slot.
 let isCodeGenOnly = 1, isReturn = 1, isBarrier = 1, isTerminator = 1,
@@ -366,9 +400,168 @@ def RET_NODE : PARISCInst<(outs), (ins), "bv\t%r0(%r2)", []> {
   let Inst = 0xe840c000;
 }
 
+// Unconditional branch, opcode 0x3a, link %r0.  The 17-bit displacement is a
+// PCREL17F fixup emitted by getBranchTarget17OpValue; $dst is bound so that
+// encoder runs (it contributes 0 -- the AsmBackend ORs in the real bits).
+let SchedRW = [WriteBranch] in
+class BranchForm<bit nullify, list<dag> pattern>
+    : PARISCInst<(outs), (ins brtarget:$dst), "b\t$dst", pattern> {
+  bits<21> dst;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = 0;          // link = %r0
+  let Inst{20-16} = dst{20-16};
+  let Inst{12-2}  = dst{12-2};
+  let Inst{0}     = dst{0};
+  let Inst{15-13} = 0;          // the sub-opcode that tells b from bv and bve
+  let Inst{1}     = nullify;
+  let isBranch = 1;
+  let isTerminator = 1;
+  let isBarrier = 1;
+}
+def BRANCH : BranchForm<1, [(br bb:$dst)]> { let AsmString = "b,n\t$dst"; }
 
+// Plain `b $dst` -- unconditional branch, execute the delay slot (no nullify).
+def BRANCH_NN : BranchForm<0, []>;
 
+// comb,cond r1, r2, dst -- opcode 0x20 (true) / 0x22 (false-sense), r2[25:21],
+// r1[20:16], 3-bit condition [15:13], PCREL12F target.  $dst is bound to the
+// displacement bits so getBranchTarget12OpValue runs (it contributes 0; the
+// AsmBackend ORs in the real 12-bit displacement).
+let SchedRW = [WriteBranch] in
+class COMBbase<string mn, bit nul, string cond, bits<6> op, bits<3> condf,
+               string sfx = "">
+    : PARISCInst<(outs), (ins GPRC:$r1, GPRC:$r2, brtarget12:$dst),
+                 mn # cond # sfx # "\t$r1, $r2, $dst", []> {
+  bits<5>  r1;
+  bits<5>  r2;
+  bits<13> dst;
+  let Inst{31-26} = op;
+  let Inst{25-21} = r2;
+  let Inst{20-16} = r1;
+  let Inst{15-13} = condf;
+  let Inst{12-2}  = dst{12-2};
+  let Inst{0}  = dst{0};
+  let Inst{1}     = nul;
+  let isBranch = 1;
+  let isTerminator = 1;
+}
+class COMB<string cond, bits<6> op, bits<3> condf>
+    : COMBbase<!if(!empty(cond), "comb", "comb,"), 0, cond, op, condf>;
+// Nullified variant (comb,cond,n): the delay-slot filler produces these when it
+// moves the fall-through block's first instruction into the slot -- on a taken
+// (forward) branch the nullify bit skips that instruction.  Never created by
+// ISel, so no patterns.
+//
+// The nullify completer must come after the condition: GNU as accepts
+// "comb,=,n" and rejects "comb,n,=" with "Invalid operands".
+// Not code-generation only, unlike most of the hand-built forms: the delay
+// slot filler emits these, so the disassembler has to be able to read them
+// back.  The parser builds compare-branches from the completers it collects
+// while reading the mnemonic rather than by matching these records.
+class COMBN<string cond, bits<6> op, bits<3> condf>
+    : COMBbase<!if(!empty(cond), "comb", "comb,"), 1, cond, op, condf, ",n">;
+def COMB_EQ  : COMB<"=",   0b100000, 1>;   // 0x20
+def COMB_NE  : COMB<"<>",  0b100010, 1>;   // 0x22
+def COMB_LT  : COMB<"<",   0b100000, 2>;
+def COMB_LE  : COMB<"<=",  0b100000, 3>;
+def COMB_ULT : COMB<"<<",  0b100000, 4>;
+def COMB_ULE : COMB<"<<=", 0b100000, 5>;
+// Inverse conditions, needed by reverseBranchCondition for branch relaxation:
+// the "false" opcode 0x22 with the field of the negated condition.
+def COMB_GE  : COMB<">=",  0b100010, 2>;
+def COMB_GT  : COMB<">",   0b100010, 3>;
+def COMB_UGE : COMB<">>=", 0b100010, 4>;
+def COMB_UGT : COMB<">>",  0b100010, 5>;
+// Nullified variants (delay-slot filler only); same encoding with bit1 set.
+def COMB_N_EQ  : COMBN<"=",   0b100000, 1>;
+def COMB_N_NE  : COMBN<"<>",  0b100010, 1>;
+def COMB_N_LT  : COMBN<"<",   0b100000, 2>;
+def COMB_N_LE  : COMBN<"<=",  0b100000, 3>;
+def COMB_N_ULT : COMBN<"<<",  0b100000, 4>;
+def COMB_N_ULE : COMBN<"<<=", 0b100000, 5>;
+def COMB_N_GE  : COMBN<">=",  0b100010, 2>;
+def COMB_N_GT  : COMBN<">",   0b100010, 3>;
+def COMB_N_UGE : COMBN<">>=", 0b100010, 4>;
+def COMB_N_UGT : COMBN<">>",  0b100010, 5>;
+// The rest of the condition field, which code generation never asks for: the
+// never and always conditions and the overflow and parity tests.
+def COMB_NEVER : COMB<"",    0b100000, 0>;
+def COMB_SV    : COMB<"sv",  0b100000, 6>;
+def COMB_OD    : COMB<"od",  0b100000, 7>;
+def COMB_TR    : COMB<"tr",  0b100010, 0>;
+def COMB_NSV   : COMB<"nsv", 0b100010, 6>;
+def COMB_EV    : COMB<"ev",  0b100010, 7>;
+def COMB_N_NEVER : COMBN<"",    0b100000, 0>;
+def COMB_N_SV    : COMBN<"sv",  0b100000, 6>;
+def COMB_N_OD    : COMBN<"od",  0b100000, 7>;
+def COMB_N_TR    : COMBN<"tr",  0b100010, 0>;
+def COMB_N_NSV   : COMBN<"nsv", 0b100010, 6>;
+def COMB_N_EV    : COMBN<"ev",  0b100010, 7>;
 
+//===----------------------------------------------------------------------===//
+// Wide-mode 64-bit compare-and-branch: cmpb,*<cond> (the `*` completer selects
+// a doubleword compare).  Same condition-field encoding as comb, but distinct
+// opcodes: 0x27 for the true family (=, <, <=, <<, <<=) and 0x2f for the
+// negated family (<>, >=, >, >>=, >>).  Selected for i64 BR_CC.
+//===----------------------------------------------------------------------===//
+let SchedRW = [WriteBranch] in
+class CMPBbase<string cond, bits<6> op, bits<3> condf, bit nul = 0,
+               string sfx = "">
+    : PARISCInst<(outs), (ins GPRC64:$r1, GPRC64:$r2, brtarget12:$dst),
+                 "cmpb,*" # cond # sfx # "\t$r1, $r2, $dst", []> {
+  bits<5>  r1;
+  bits<5>  r2;
+  bits<13> dst;
+  let Inst{31-26} = op;
+  let Inst{25-21} = r2;
+  let Inst{20-16} = r1;
+  let Inst{15-13} = condf;
+  let Inst{12-2}  = dst{12-2};
+  let Inst{0}  = dst{0};
+  let Inst{1}     = nul;
+  let isBranch = 1;
+  let isTerminator = 1;
+}
+// The nullified spelling, cmpb,*<cond>,n, which the kernel's cache flushing
+// loops use.  As with comb, the completer comes after the condition.
+class CMPBN<string cond, bits<6> op, bits<3> condf>
+    : CMPBbase<cond, op, condf, 1, ",n">;
+
+def CMPB_D_EQ  : CMPBbase<"=",   0b100111, 1>;   // 0x27
+def CMPB_D_NE  : CMPBbase<"<>",  0b101111, 1>;   // 0x2f
+def CMPB_D_LT  : CMPBbase<"<",   0b100111, 2>;
+def CMPB_D_LE  : CMPBbase<"<=",  0b100111, 3>;
+def CMPB_D_ULT : CMPBbase<"<<",  0b100111, 4>;
+def CMPB_D_ULE : CMPBbase<"<<=", 0b100111, 5>;
+def CMPB_D_GE  : CMPBbase<">=",  0b101111, 2>;
+def CMPB_D_GT  : CMPBbase<">",   0b101111, 3>;
+def CMPB_D_UGE : CMPBbase<">>=", 0b101111, 4>;
+def CMPB_D_UGT : CMPBbase<">>",  0b101111, 5>;
+def CMPB_D_EQ_N  : CMPBN<"=",   0b100111, 1>;
+def CMPB_D_NE_N  : CMPBN<"<>",  0b101111, 1>;
+def CMPB_D_LT_N  : CMPBN<"<",   0b100111, 2>;
+def CMPB_D_LE_N  : CMPBN<"<=",  0b100111, 3>;
+def CMPB_D_ULT_N : CMPBN<"<<",  0b100111, 4>;
+def CMPB_D_ULE_N : CMPBN<"<<=", 0b100111, 5>;
+def CMPB_D_GE_N  : CMPBN<">=",  0b101111, 2>;
+def CMPB_D_GT_N  : CMPBN<">",   0b101111, 3>;
+def CMPB_D_UGE_N : CMPBN<">>=", 0b101111, 4>;
+def CMPB_D_UGT_N : CMPBN<">>",  0b101111, 5>;
+
+// The rest of the condition field, as for comb: never, always, and the
+// overflow and parity tests, which PA 2.0 kept for the doubleword compare.
+def CMPB_D_NEVER : CMPBbase<"",    0b100111, 0>;
+def CMPB_D_SV    : CMPBbase<"sv",  0b100111, 6>;
+def CMPB_D_OD    : CMPBbase<"od",  0b100111, 7>;
+def CMPB_D_TR    : CMPBbase<"tr",  0b101111, 0>;
+def CMPB_D_NSV   : CMPBbase<"nsv", 0b101111, 6>;
+def CMPB_D_EV    : CMPBbase<"ev",  0b101111, 7>;
+def CMPB_D_NEVER_N : CMPBN<"",    0b100111, 0>;
+def CMPB_D_SV_N    : CMPBN<"sv",  0b100111, 6>;
+def CMPB_D_OD_N    : CMPBN<"od",  0b100111, 7>;
+def CMPB_D_TR_N    : CMPBN<"tr",  0b101111, 0>;
+def CMPB_D_NSV_N   : CMPBN<"nsv", 0b101111, 6>;
+def CMPB_D_EV_N    : CMPBN<"ev",  0b101111, 7>;
 
 // bv,n %r0($target) -- opcode 0x3a, base $target[25:21], sub-op 0xc000, nullify.
 def BV : PARISCInst<(outs), (ins GPRC:$target),
@@ -406,7 +599,189 @@ def BV0 : PARISCInst<(outs), (ins GPRC:$target), "bv\t%r0($target)", []> {
   let Inst{20-16} = 0; let Inst{11-2} = 0; let Inst{0} = 0;
 }
 
+// bv x(b) -- the target is b plus x shifted left three.  Code generation
+// branches through BV and BV0, whose index is %r0; these carry the rest.
+class BVXbase<bit nul, string sfx>
+    : PARISCInst<(outs), (ins GPRC:$index, GPRC:$target),
+                 "bv" # sfx # "\t$index($target)", []> {
+  bits<5> index;
+  bits<5> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = target;
+  let Inst{20-16} = index;
+  let Inst{15-12} = 0b1100;     // ext[15:13]=110 (bv), bit 12 clear
+  let Inst{11-2} = 0;
+  let Inst{1} = nul;
+  let Inst{0} = 0;
+  let isBranch = 1;
+  let isIndirectBranch = 1;
+  let isTerminator = 1;
+  let isBarrier = 1;
+}
+let SchedRW = [WriteBranch] in {
+def BVX   : BVXbase<0, "">;
+def BVX_N : BVXbase<1, ",n">;
+}
 
+def BL : PARISCInst<(outs), (ins calltarget:$target),
+    "bl\t$target, %r2", []> {
+  bits<21> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = 2;          // link = %r2
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+  let Inst{15-13} = 0;          // the sub-opcode that tells bl from bv and bve
+  let Inst{1}     = 0;
+  let isCall = 1;
+  let hasDelaySlot = 1;
+  let Defs = [R2, R31];
+}
+// b,l target,%r2 -- the 22-bit-displacement branch-and-link (PA2.0).  Used for
+// direct calls in the default (short-call) code model: it reaches +-8 MB
+// directly, and out-of-range/cross-module targets are resolved through a
+// linker/module-loader stub keyed by the R_PARISC_PCREL22F symbol (which is
+// what switches %dp for a module->kernel call).  target is bound to Inst so the
+// PCREL22F encoder runs; applyFixup/linker scatter in the real displacement.
+// %r27 is in the clobber list because this is the form a module's direct call
+// takes, and the module loader routes such a call through an import stub that
+// loads the callee's data pointer into %r27 on the way -- so the register does
+// not survive the call even though nothing here writes it.  LowerCall saves
+// and restores the caller's own %dp around it, and without the register named
+// here those copies look redundant and are deleted again.  In the narrow ABI
+// %r27 is reserved, so saying so costs nothing there.
+def BL22 : PARISCInst<(outs), (ins calltarget22:$target),
+    "b,l\t$target, %r2", []> {
+  bits<26> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = target{25-21};
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+  let Inst{15}    = 1;          // 22-bit form
+  let Inst{13}    = 1;          // link = %r2 (b,l)
+  let isCall = 1;
+  let hasDelaySlot = 1;
+  // The stub reads %r27 to find the module's linkage table before replacing it
+  // with the callee's, so this both uses and defines it.  Saying only that it
+  // is defined leaves the caller's restore looking like a write nothing reads,
+  // and it is deleted -- after which a second call's stub indexes the callee's
+  // table instead of its own.
+  let Uses = [R27];
+  let Defs = [R2, R27, R31];
+  let Inst{14}    = 0;
+  let Inst{1}     = 0;
+}
+// b,l,n target,%r2 -- the 22-bit form with the delay slot nullified.  The
+// call lowering never asks for it.
+let SchedRW = [WriteBranch] in
+def BL22_N : PARISCInst<(outs), (ins calltarget22:$target),
+    "b,l,n\t$target, %r2", []> {
+  bits<26> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = target{25-21};
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+  let Inst{15-13} = 0b101;      // 22-bit form, link = %r2
+  let Inst{1}     = 1;
+  let isCall = 1;
+  let Defs = [R2, R31];
+}
+// b,l,push target,%r2 and b,l,push,n -- the 22-bit branch and link that also
+// pushes the return point onto the branch target stack (PA2.0).  Only
+// assembled and disassembled; GNU as takes no other link register.
+let SchedRW = [WriteBranch] in
+class BLPushForm<bit nullify, string n>
+    : PARISCInst<(outs), (ins calltarget22:$target),
+                 "b,l,push"#n#"\t$target, %r2", []> {
+  bits<26> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = target{25-21};
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+  let Inst{15-13} = 0b100;      // 22-bit form, push
+  let Inst{1}     = nullify;
+  let isCall = 1;
+  let hasDelaySlot = !not(nullify);
+  let Defs = [R2, R31];
+}
+def BL22_PUSH   : BLPushForm<0, "">;
+def BL22_PUSH_N : BLPushForm<1, ",n">;
+
+// gate $target, $link -- branch and (conditionally) raise privilege level.
+// opcode 0x3a like bl, with ext[15:13]=001 and a PCREL17F target (via
+// calltarget's getBranchTarget17OpValue).
+let SchedRW = [WriteBranch] in
+class GateForm<bit nullify, string n>
+    : PARISCInst<(outs), (ins calltarget:$target, GPRC:$link),
+                 "gate"#n#"\t$target, $link", []> {
+  bits<21> target;
+  bits<5>  link;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = link;
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+  let Inst{15-13} = 0b001;      // gate
+  let Inst{1}     = nullify;
+  let isBranch = 1;
+  let isTerminator = 1;
+}
+def GATE   : GateForm<0, "">;
+def GATE_N : GateForm<1, ",n">;
+
+// PA-RISC millicode ($$mulI, $$divI, etc.) uses bl target,%r31 and returns
+// via bv,n r0(%r31). Normal BL uses %r2; millicode callers use %r31.
+let isCodeGenOnly = 1 in def BL_MILLICODE : PARISCInst<(outs), (ins calltarget:$target),
+    "bl\t$target, %r31", []> {
+  bits<21> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = 31;         // link = %r31
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+  let isCall = 1;
+  let Defs = [R2, R31];
+}
+// A word divide or remainder: bl into $$divI, $$divU, $$remI or $$remU with
+// the dividend in %r26 and the divisor in %r25, and the result in %r29.  The
+// routines touch only %r1, %r25, %r26, %r29 and the link %r31 (gcc's divsi3
+// pattern clobbers the same; libgcc's milli64.S is the source), so this is
+// not a call: a function whose only calls are divides needs no frame, and
+// nothing else live across one has to move.  A zero divisor traps inside the
+// routine, which is the side effect that keeps it where it is.
+let isCodeGenOnly = 1, hasSideEffects = 1, Uses = [R25, R26],
+    Defs = [R1, R25, R26, R29, R31], SchedRW = [WriteBranch] in
+def BL_MILLI_DIV : PARISCInst<(outs), (ins calltarget:$target),
+    "bl\t$target, %r31", []> {
+  bits<21> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = 31;         // link = %r31
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+}
+// Wide, the routines link through %r2 instead (gcc's divsi3 clobbers it in
+// place of %r31) and are reached by the 22-bit b,l.  They are 32-bit code
+// that shifts the dividend through the whole of %r29, so the high word of the
+// result is not an extension of the low one; nothing here says it is.
+let isCodeGenOnly = 1, hasSideEffects = 1, Uses = [R25, R26],
+    Defs = [R1, R2, R25, R26, R29], SchedRW = [WriteBranch] in
+def BL_MILLI_DIV_W : PARISCInst<(outs), (ins calltarget22:$target),
+    "b,l\t$target, %r2", []> {
+  bits<26> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = target{25-21};
+  let Inst{20-16} = target{20-16};
+  let Inst{15}    = 1;          // 22-bit form
+  let Inst{14}    = 0;
+  let Inst{13}    = 1;          // link = %r2 (b,l)
+  let Inst{12-2}  = target{12-2};
+  let Inst{1}     = 0;
+  let Inst{0}     = target{0};
+}
 // The word divides and remainders select to these, and the custom inserter
 // moves the operands into place around a BL_MILLI_DIV(_W, _LONG).
 class MilliDiv<SDNode op> : PARISCInst<(outs GPRC:$dst), (ins GPRC:$a, GPRC:$b),
@@ -419,6 +794,30 @@ def MILLI_UDIV : MilliDiv<udiv>;
 def MILLI_SREM : MilliDiv<srem>;
 def MILLI_UREM : MilliDiv<urem>;
 }
+// bl target,link and bl,n -- the 17-bit branch and link to any register, as
+// hand-written assembly uses it (%r1, %r31 into millicode, ...).  Spelled bl,
+// which GNU as reads as the 17-bit form at every level, where b,l to %r2
+// takes the 22-bit one from PA2.0 on.  Only assembled and disassembled: bl to
+// %r2 and %r31 and b to %r0 are the forms the compiler emits, and the
+// disassembler hands every other word here.
+let isCodeGenOnly = 1, SchedRW = [WriteBranch] in
+class BLLinkForm<bit nullify, string n>
+    : PARISCInst<(outs), (ins calltarget:$target, GPRC:$link),
+                 "bl"#n#"\t$target, $link", []> {
+  bits<21> target;
+  bits<5>  link;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = link;
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+  let Inst{15-13} = 0;
+  let Inst{1}     = nullify;
+  let isCall = 1;
+}
+def BL_LINK   : BLLinkForm<0, "">;
+def BL_LINK_N : BLLinkForm<1, ",n">;
+
 // Indirect call via register: blr %rN, %r2
 // blr $target, %r2 -- opcode 0x3a, link %r2[25:21], index $target[20:16], 0x4000.
 // blr,n nullifies the delay slot; only the assembler writes it.
@@ -438,6 +837,8 @@ class BLRbase<bit nul, string sfx>
   // Bit 0 set is one of the push/pop branch-target-stack forms.
   let Inst{0} = 0;
 }
+def BLR   : BLRbase<0, "">;
+def BLR_N : BLRbase<1, ",n">;
 // bve ($base) -- the wide indirect branch, with the nullifying spelling beside
 // it.  The link form below returns to %r2; this one does not return at all,
 // which is how a wide-mode gateway or trap handler leaves.
@@ -492,9 +893,108 @@ class BLR0base<bit nul, string sfx>
   let isBarrier = 1;
   let Inst{1} = nul; let Inst{0} = 0;
 }
+def BLR0   : BLR0base<0, "">;
+def BLR0_N : BLR0base<1, ",n">;
 
+// blr $target, $link to any other link register (assembler only).  The
+// disassembler hands it every word the two forms above do not claim.
+let isCodeGenOnly = 1, SchedRW = [WriteBranch] in
+class BLRLinkForm<bit nul, string sfx>
+    : PARISCInst<(outs), (ins GPRC:$target, GPRC:$link),
+                 "blr" # sfx # "\t$target, $link", []> {
+  bits<5> target;
+  bits<5> link;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = link;
+  let Inst{20-16} = target;
+  let Inst{15-13} = 0b010;      // blr
+  let Inst{12-2} = 0;
+  let Inst{1} = nul;
+  let Inst{0} = 0;
+  let isCall = 1;
+}
+def BLR_LINK   : BLRLinkForm<0, "">;
+def BLR_LINK_N : BLRLinkForm<1, ",n">;
 
+// The PA2.0 branch target stack, which blr's word with bit 0 set drives.
+// pushnom is pushbts %r0 and clrbts is popbts 0 (which popbts itself may not
+// say), and GNU objdump prints those names for those words.  Assembler only,
+// and decoded by hand, since each pair shares an encoding.
+let isCodeGenOnly = 1, SchedRW = [WriteBranch] in {
+def PUSHBTS : PARISCInst<(outs), (ins GPRC:$r), "pushbts\t$r", []> {
+  bits<5> r;
+  let Inst = 0xe8004001;
+  let Inst{20-16} = r;
+}
+def PUSHNOM : PARISCInst<(outs), (ins), "pushnom", []> {
+  let Inst = 0xe8004001;
+}
+def POPBTS : PARISCInst<(outs), (ins i32imm:$n), "popbts\t$n", []> {
+  bits<9> n;
+  let Inst = 0xe8004005;
+  let Inst{11-3} = n;
+}
+def CLRBTS : PARISCInst<(outs), (ins), "clrbts", []> {
+  let Inst = 0xe8004005;
+}
+}
 
+// Direct tail call: bl target, %r0 -- r0 is the zero register, so the link
+// is discarded and the caller's RP (r2) is reused by the callee for its own
+// return.  isReturn=1 makes PEI run emitEpilogue on blocks ending here.
+let isCall = 1, isReturn = 1, isTerminator = 1, isBarrier = 1,
+    hasDelaySlot = 1, Uses = [R2] in
+let isCodeGenOnly = 1 in def TAIL_CALL_DIRECT : PARISCInst<(outs), (ins calltarget:$target),
+    "bl\t$target, %r0", []> {
+  bits<21> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = 0;          // link = %r0 (discards the link)
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+}
+// Branch External Long: be,l off(%srN,%base),%sr0,%r31
+// Used for system calls. Links return address into %r31.
+// be/be,l absolute 17-bit word target: the encoder returns off>>2 and the
+// layouts scatter it into the w1 [20:16] / w2 [12:2] / w [0] fields.
+def brtarget17 : Operand<OtherVT> {
+  let EncoderMethod = "getAssemble17OpValue";
+  let DecoderMethod = "decodeExternal17";
+}
+
+def BLE : PARISCInst<(outs), (ins GPRC:$base, spacesel:$sr, brtarget17:$offset,
+    nullifyflag:$n), "be,l$n\t$offset($sr$base), %sr0, %r31", []> {
+  bits<5> base; bits<3> sr; bits<17> offset; bits<1> n;
+  let Inst{31-26} = 0b111001;        // opcode 0x39
+  let Inst{25-21} = base;
+  let Inst{20-16} = offset{15-11};   // w1
+  let Inst{15-13} = sr;
+  let Inst{12-3}  = offset{9-0};     // w2 (high 10 bits)
+  let Inst{2}     = offset{10};      // w2 (low bit)
+  let Inst{1}     = n;
+  let Inst{0}     = offset{16};      // w
+  let isCall = 1;
+  let Defs = [R31];
+}
+
+// be off(%srN,base) -- Branch External (no link).  Used by the vdso to jump
+// into the syscall gateway.  Same format as be,l but opcode 0x38.
+def BE : PARISCInst<(outs), (ins GPRC:$base, spacesel:$sr, brtarget17:$offset,
+    nullifyflag:$n), "be$n\t$offset($sr$base)", []> {
+  bits<5> base; bits<3> sr; bits<17> offset; bits<1> n;
+  let Inst{31-26} = 0b111000;        // opcode 0x38
+  let Inst{25-21} = base;
+  let Inst{20-16} = offset{15-11};   // w1
+  let Inst{15-13} = sr;
+  let Inst{12-3}  = offset{9-0};     // w2 (high 10 bits)
+  let Inst{2}     = offset{10};      // w2 (low bit)
+  let Inst{1}     = n;
+  let Inst{0}     = offset{16};      // w
+  let isBranch = 1;
+  let isIndirectBranch = 1;
+  let isTerminator = 1;
+  let isBarrier = 1;
+}
 
 // Register/register arithmetic-logical, opcode 0x02.  ext is the 6-bit
 // sub-opcode in [11:6]; the condition [15:13] and f [12] fields are 0 for the
@@ -1556,15 +2056,289 @@ class ExtractWCC<string mnem, bit sgn>
 let isCodeGenOnly = 1 in def EXTRU_CC : ExtractWCC<"extru", 0>;
 let isCodeGenOnly = 1 in def EXTR_CC  : ExtractWCC<"extrs", 1>;
 
+// Move and branch (assembler only): movb,cond r1,r2,target / movib,cond i,r2,t.
+// opcode 0x32 (movb) / 0x33 (movib), r2[25:21], r1-or-im5[20:16], cond[15:13],
+// nullify bit1, 12-bit PC-relative displacement.
+// move-and-branch: opcode 0x32 (movb) / 0x33 (movib), r2[25:21], src[20:16],
+// 3-bit condition [15:13], nullify bit1, PCREL12F target.
+def MOVB : PARISCInst<(outs),
+    (ins GPRC:$r1, GPRC:$r2, brtarget12:$target, movbcond:$cond,
+     nullifyflag:$n),
+    "movb$cond$n\t$r1, $r2, $target", []> {
+  bits<5>  r1;
+  bits<5>  r2;
+  bits<13> target;
+  bits<3>  cond;
+  bits<1>  n;
+  let Inst{31-26} = 0b110010;   // 0x32
+  let Inst{25-21} = r2;
+  let Inst{20-16} = r1;
+  let Inst{15-13} = cond;
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}  = target{0};
+  let Inst{1}     = n;
+  let isBranch = 1;
+  let isTerminator = 1;
+}
+def MOVIB : PARISCInst<(outs),
+    (ins imm5:$im, GPRC:$r2, brtarget12:$target, movbcond:$cond,
+     nullifyflag:$n),
+    "movib$cond$n\t$im, $r2, $target", []> {
+  bits<5>  im;
+  bits<5>  r2;
+  bits<13> target;
+  bits<3>  cond;
+  bits<1>  n;
+  let Inst{31-26} = 0b110011;   // 0x33
+  let Inst{25-21} = r2;
+  let Inst{20-16} = im;
+  let Inst{15-13} = cond;
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}  = target{0};
+  let Inst{1}     = n;
+  let isBranch = 1;
+  let isTerminator = 1;
+}
 
+// Branch on bit (assembler only): bb,</,>= $r, $pos, $target [,n].
+// opcode 0x31, pos[25:21], reg[20:16], cond bit15 (0 for <, 1 for >=),
+// fixed bit14, nullify bit1, 12-bit PC-relative displacement.  Bit 13 is the
+// doubleword "*", which carries the position's high bit inverted: bb,*< r,8
+// sets it, and bb,*< r,40 is the same word as bb,< r,8, as GNU as writes it.
+def BB : PARISCInst<(outs),
+    (ins GPRC:$r, i32imm:$pos, brtarget12:$target, bbcond:$cond,
+     nullifyflag:$n),
+    "bb$cond$n\t$r, $pos, $target", []> {
+  bits<5>  r;
+  bits<5>  pos;
+  bits<13> target;
+  bits<2>  cond;
+  bits<1>  n;
+  let Inst{31-26} = 0b110001;   // 0x31
+  let Inst{25-21} = pos;
+  let Inst{20-16} = r;
+  let Inst{15}    = cond{0};
+  let Inst{14}    = 1;
+  let Inst{13}    = cond{1};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}  = target{0};
+  let Inst{1}     = n;
+  let isBranch = 1;
+  let isTerminator = 1;
+}
 
+// Branch on the bit %sar names (assembler only): bb,cond $r, %sar, $target,
+// PA1.x's bvb.  Opcode 0x30 with the position field zero; the rest as bb.
+let SchedRW = [WriteBranch] in
+def BB_SAR : PARISCInst<(outs),
+    (ins GPRC:$r, brtarget12:$target, bbcond:$cond, nullifyflag:$n),
+    "bb$cond$n\t$r, %sar, $target", []> {
+  bits<5>  r;
+  bits<13> target;
+  bits<2>  cond;
+  bits<1>  n;
+  let Inst{31-26} = 0b110000;   // 0x30
+  let Inst{25-21} = 0;
+  let Inst{20-16} = r;
+  let Inst{15}    = cond{0};
+  let Inst{14}    = 1;
+  let Inst{13}    = cond{1};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}  = target{0};
+  let Inst{1}     = n;
+  let isBranch = 1;
+  let isTerminator = 1;
+}
 
+// General compare-and-branch (cmpb/comb): one record per condition, opcode
+// 0x20 (true) / 0x22 (false) with the 3-bit field, PCREL12F target, nullify in
+// bit1.  These share their encoding with the comb family used by codegen, so
+// they are isCodeGenOnly (the parser emits them; the disassembler decodes the
+// bytes through the comb records instead).
+let SchedRW = [WriteBranch] in
+class CMPBc<string cond, bits<6> op, bits<3> condf>
+    : PARISCInst<(outs),
+                 (ins GPRC:$r1, GPRC:$r2, brtarget12:$dst, nullifyflag:$n),
+                 "cmpb" # !if(!empty(cond), "", "," # cond) #
+                     "$n\t$r1, $r2, $dst", []> {
+  bits<5>  r1;
+  bits<5>  r2;
+  bits<13> dst;
+  bits<1>  n;
+  let Inst{31-26} = op;
+  let Inst{25-21} = r2;
+  let Inst{20-16} = r1;
+  let Inst{15-13} = condf;
+  let Inst{12-2}  = dst{12-2};
+  let Inst{0}  = dst{0};
+  let Inst{1}     = n;
+  let isBranch = 1;
+  let isTerminator = 1;
+  let isCodeGenOnly = 1;
+}
 
+def CMPB_EQ : CMPBc<"=", 0b100000, 1>;   // 0x20
+def CMPB_LT : CMPBc<"<", 0b100000, 2>;
+def CMPB_LE : CMPBc<"<=", 0b100000, 3>;
+def CMPB_ULT : CMPBc<"<<", 0b100000, 4>;
+def CMPB_ULE : CMPBc<"<<=", 0b100000, 5>;
+def CMPB_NE : CMPBc<"<>", 0b100010, 1>;   // 0x22
+def CMPB_GE : CMPBc<">=", 0b100010, 2>;
+def CMPB_GT : CMPBc<">", 0b100010, 3>;
+def CMPB_UGE : CMPBc<">>=", 0b100010, 4>;
+def CMPB_UGT : CMPBc<">>", 0b100010, 5>;
+def CMPB_NEVER : CMPBc<"", 0b100000, 0>;
+def CMPB_SV : CMPBc<"sv", 0b100000, 6>;
+def CMPB_OD : CMPBc<"od", 0b100000, 7>;
+def CMPB_TR : CMPBc<"tr", 0b100010, 0>;
+def CMPB_NSV : CMPBc<"nsv", 0b100010, 6>;
+def CMPB_EV : CMPBc<"ev", 0b100010, 7>;
 
+// Compare/add-immediate-and-branch (assembler only): opcode 0x21/0x23 (cmpib)
+// or 0x29/0x2b (addib); im5 in bits[20:16], reg in bits[25:21], condition field
+// in bits[15:13], nullify in bit1, PCREL12F target.  The condition selects the
+// opcode's low bit (base for the first five, base+2 for the reversed five), so
+// there is one record per condition, mirroring the comb family.
+let SchedRW = [WriteBranch] in
+class CMPADDIB<string mn, string cond, bits<6> op, bits<3> condf,
+               RegisterClass RC = GPRC>
+    : PARISCInst<(outs),
+                 (ins imm5:$imm, RC:$r, brtarget12:$dst, nullifyflag:$n),
+                 // The doubleword mnemonics end in the ",*" the condition
+                 // follows directly.
+                 mn # !if(!or(!empty(cond), !ne(!find(mn, "*"), -1)), "", ",") #
+                     cond #
+                     "$n\t$imm, $r, $dst", []> {
+  bits<5>  imm;
+  bits<5>  r;
+  bits<13> dst;
+  bits<1>  n;
+  let Inst{31-26} = op;
+  let Inst{25-21} = r;
+  let Inst{20-16} = imm;
+  let Inst{15-13} = condf;
+  let Inst{12-2}  = dst{12-2};
+  let Inst{0}  = dst{0};
+  let Inst{1}     = n;
+  let isBranch = 1;
+  let isTerminator = 1;
+}
 
+def CMPIB_EQ  : CMPADDIB<"cmpib", "=",   0b100001, 1>;   // 0x21
+def CMPIB_LT  : CMPADDIB<"cmpib", "<",   0b100001, 2>;
+def CMPIB_LE  : CMPADDIB<"cmpib", "<=",  0b100001, 3>;
+def CMPIB_ULT : CMPADDIB<"cmpib", "<<",  0b100001, 4>;
+def CMPIB_ULE : CMPADDIB<"cmpib", "<<=", 0b100001, 5>;
+def CMPIB_NE  : CMPADDIB<"cmpib", "<>",  0b100011, 1>;   // 0x23
+def CMPIB_GE  : CMPADDIB<"cmpib", ">=",  0b100011, 2>;
+def CMPIB_GT  : CMPADDIB<"cmpib", ">",   0b100011, 3>;
+def CMPIB_UGE : CMPADDIB<"cmpib", ">>=", 0b100011, 4>;
+def CMPIB_UGT : CMPADDIB<"cmpib", ">>",  0b100011, 5>;
+def CMPIB_NEVER : CMPADDIB<"cmpib", "",    0b100001, 0>;
+def CMPIB_SV    : CMPADDIB<"cmpib", "sv",  0b100001, 6>;
+def CMPIB_OD    : CMPADDIB<"cmpib", "od",  0b100001, 7>;
+def CMPIB_TR    : CMPADDIB<"cmpib", "tr",  0b100011, 0>;
+def CMPIB_NSV   : CMPADDIB<"cmpib", "nsv", 0b100011, 6>;
+def CMPIB_EV    : CMPADDIB<"cmpib", "ev",  0b100011, 7>;
 
+// The doubleword spellings.  cmpib,* gathers into one opcode, 0x3b, with the
+// condition field carrying the sense that the word form splits across two
+// opcodes; addib,* keeps its opcode and sets the field's high bit.  Neither
+// has a form for every word condition: <<= and >> are missing from one, the
+// overflow conditions from the other.
+def CMPIB_D_EQ  : CMPADDIB<"cmpib,*", "=",   0b111011, 1, GPRC64>;   // 0x3b
+def CMPIB_D_LT  : CMPADDIB<"cmpib,*", "<",   0b111011, 2, GPRC64>;
+def CMPIB_D_LE  : CMPADDIB<"cmpib,*", "<=",  0b111011, 3, GPRC64>;
+def CMPIB_D_ULT : CMPADDIB<"cmpib,*", "<<",  0b111011, 0, GPRC64>;
+def CMPIB_D_NE  : CMPADDIB<"cmpib,*", "<>",  0b111011, 5, GPRC64>;
+def CMPIB_D_GE  : CMPADDIB<"cmpib,*", ">=",  0b111011, 6, GPRC64>;
+def CMPIB_D_GT  : CMPADDIB<"cmpib,*", ">",   0b111011, 7, GPRC64>;
+def CMPIB_D_UGE : CMPADDIB<"cmpib,*", ">>=", 0b111011, 4, GPRC64>;
 
+// The doubleword conditions share their encodings with the overflow ones the
+// word form spells differently -- addib,*<> and addib,vnz are the same
+// instruction -- so these are spellings the assembler accepts rather than
+// names the disassembler prints.
+let isCodeGenOnly = 1 in {
+def ADDIB_D_EQ  : CMPADDIB<"addib,*", "=",   0b101001, 5>;
+def ADDIB_D_LT  : CMPADDIB<"addib,*", "<",   0b101001, 6>;
+def ADDIB_D_LE  : CMPADDIB<"addib,*", "<=",  0b101001, 7>;
+def ADDIB_D_NE  : CMPADDIB<"addib,*", "<>",  0b101011, 5>;
+def ADDIB_D_GE  : CMPADDIB<"addib,*", ">=",  0b101011, 6>;
+def ADDIB_D_GT  : CMPADDIB<"addib,*", ">",   0b101011, 7>;
+}
 
+def ADDIB_EQ  : CMPADDIB<"addib", "=",   0b101001, 1>;   // 0x29
+def ADDIB_LT  : CMPADDIB<"addib", "<",   0b101001, 2>;
+def ADDIB_LE  : CMPADDIB<"addib", "<=",  0b101001, 3>;
+def ADDIB_NUV : CMPADDIB<"addib", "nuv", 0b101001, 4>;
+def ADDIB_ZNV : CMPADDIB<"addib", "znv", 0b101001, 5>;
+def ADDIB_NE  : CMPADDIB<"addib", "<>",  0b101011, 1>;   // 0x2b
+def ADDIB_GE  : CMPADDIB<"addib", ">=",  0b101011, 2>;
+def ADDIB_GT  : CMPADDIB<"addib", ">",   0b101011, 3>;
+def ADDIB_UV  : CMPADDIB<"addib", "uv",  0b101011, 4>;
+def ADDIB_VNZ : CMPADDIB<"addib", "vnz", 0b101011, 5>;
+// The wide ABI spells fields 5 to 7 as the doubleword conditions; the printer
+// swaps these for the ADDIB_D records there.
+def ADDIB_NEVER : CMPADDIB<"addib", "",    0b101001, 0>;
+def ADDIB_SV    : CMPADDIB<"addib", "sv",  0b101001, 6>;
+def ADDIB_OD    : CMPADDIB<"addib", "od",  0b101001, 7>;
+def ADDIB_TR    : CMPADDIB<"addib", "tr",  0b101011, 0>;
+def ADDIB_NSV   : CMPADDIB<"addib", "nsv", 0b101011, 6>;
+def ADDIB_EV    : CMPADDIB<"addib", "ev",  0b101011, 7>;
+
+// Add-and-branch: addb r1, r2, target adds r1 into r2 and branches on the
+// add's condition.  Opcode 0x28 carries the first eight conditions and 0x2a
+// their reverses, with the field in bits[15:13]; r1 is in the r-field and r2
+// in the b-field, where GNU as puts them.  Like addib, the word form's
+// overflow and parity fields are the doubleword conditions in PA 2.0.
+let SchedRW = [WriteBranch] in
+class ADDBc<string mn, string cond, bits<6> op, bits<3> condf>
+    : PARISCInst<(outs),
+                 (ins GPRC:$r1, GPRC:$r2, brtarget12:$dst, nullifyflag:$n),
+                 mn # !if(!or(!empty(cond), !ne(!find(mn, "*"), -1)), "", ",") #
+                     cond #
+                     "$n\t$r1, $r2, $dst", []> {
+  bits<5>  r1;
+  bits<5>  r2;
+  bits<13> dst;
+  bits<1>  n;
+  let Inst{31-26} = op;
+  let Inst{25-21} = r2;
+  let Inst{20-16} = r1;
+  let Inst{15-13} = condf;
+  let Inst{12-2}  = dst{12-2};
+  let Inst{0}  = dst{0};
+  let Inst{1}     = n;
+  let isBranch = 1;
+  let isTerminator = 1;
+}
+
+let isCodeGenOnly = 1 in {
+def ADDB_D_EQ  : ADDBc<"addb,*", "=",   0b101000, 5>;
+def ADDB_D_LT  : ADDBc<"addb,*", "<",   0b101000, 6>;
+def ADDB_D_LE  : ADDBc<"addb,*", "<=",  0b101000, 7>;
+def ADDB_D_NE  : ADDBc<"addb,*", "<>",  0b101010, 5>;
+def ADDB_D_GE  : ADDBc<"addb,*", ">=",  0b101010, 6>;
+def ADDB_D_GT  : ADDBc<"addb,*", ">",   0b101010, 7>;
+}
+
+def ADDB_EQ    : ADDBc<"addb", "=",   0b101000, 1>;   // 0x28
+def ADDB_LT    : ADDBc<"addb", "<",   0b101000, 2>;
+def ADDB_LE    : ADDBc<"addb", "<=",  0b101000, 3>;
+def ADDB_NUV   : ADDBc<"addb", "nuv", 0b101000, 4>;
+def ADDB_ZNV   : ADDBc<"addb", "znv", 0b101000, 5>;
+def ADDB_NE    : ADDBc<"addb", "<>",  0b101010, 1>;   // 0x2a
+def ADDB_GE    : ADDBc<"addb", ">=",  0b101010, 2>;
+def ADDB_GT    : ADDBc<"addb", ">",   0b101010, 3>;
+def ADDB_UV    : ADDBc<"addb", "uv",  0b101010, 4>;
+def ADDB_VNZ   : ADDBc<"addb", "vnz", 0b101010, 5>;
+def ADDB_NEVER : ADDBc<"addb", "",    0b101000, 0>;
+def ADDB_SV    : ADDBc<"addb", "sv",  0b101000, 6>;
+def ADDB_OD    : ADDBc<"addb", "od",  0b101000, 7>;
+def ADDB_TR    : ADDBc<"addb", "tr",  0b101010, 0>;
+def ADDB_NSV   : ADDBc<"addb", "nsv", 0b101010, 6>;
+def ADDB_EV    : ADDBc<"addb", "ev",  0b101010, 7>;
 
 // add immediate: addi imm11, rs, rd (assembler only).
 let Defs = [CARRY] in
@@ -2226,6 +3000,29 @@ def FTEST : PARISCInst<(outs), (ins), "ftest", []> {
   let Inst = 0x30002420;
   let Uses = [FPSR];
   let hasSideEffects = 1;
+}
+// FTESTBR: `ftest` followed by `b,n $dst`, emitted as a single unit.
+//
+// FTEST nullifies the branch when the FP condition is true, so control falls
+// through to the next block; when the condition is false the branch to $dst is
+// taken.  That makes the pair behave as a conditional branch, so it must be
+// modeled as one non-barrier terminator: describing the `b,n` on its own as an
+// unconditional barrier leaves the fall-through successor unreachable in the
+// CFG, and the resulting bogus liveness lets the register allocator reuse
+// registers that are still live across the diamond.
+//
+// Keeping the two in one instruction also guarantees nothing is ever scheduled
+// between the ftest and the branch it nullifies.  The b,n form nullifies its
+// own delay slot, so the AsmPrinter emits no delay-slot nop after it.
+def FTESTBR : PARISCInst<(outs), (ins brtarget:$dst), "", []> {
+  let Uses = [FPSR];
+  let isBranch = 1;
+  let isTerminator = 1;
+  let isBarrier = 0;
+  let hasSideEffects = 1;
+  let isCodeGenOnly = 1;
+  let Size = 8;                 // ftest + b,n
+  let Inst = 0;                 // expanded by the AsmPrinter
 }
 // PARISC_FSETCC32/64: FP compare producing an i32 0/1 result.
 // Expanded in PARISCAsmPrinter::emitInstruction to the branchless sequence:

@@ -65,6 +65,30 @@ inline uint32_t assemble22(int32_t W) {
          | ((V & 0x0003ff) << 3); // w  -> bits 12:3
 }
 
+/// Recover the signed word displacement assemble12 scattered into an
+/// instruction.
+inline int32_t disassemble12(uint32_t I) {
+  uint32_t V = ((I >> 3) & 0x3ff) | ((I >> 2 & 1) << 10) | ((I & 1) << 11);
+  return (int32_t)(V << 20) >> 20;
+}
+
+/// Recover the signed word displacement assemble17 scattered into an
+/// instruction.
+inline int32_t disassemble17(uint32_t I) {
+  uint32_t V = ((I >> 3) & 0x3ff) | ((I >> 2 & 1) << 10) |
+               ((I >> 16 & 0x1f) << 11) | ((I & 1) << 16);
+  return (int32_t)(V << 15) >> 15;
+}
+
+/// Recover the signed word displacement assemble22 scattered into an
+/// instruction.
+inline int32_t disassemble22(uint32_t I) {
+  uint32_t V = ((I >> 3) & 0x3ff) | ((I >> 2 & 1) << 10) |
+               ((I >> 16 & 0x1f) << 11) | ((I >> 21 & 0x1f) << 16) |
+               ((I & 1) << 21);
+  return (int32_t)(V << 10) >> 10;
+}
+
 } // end namespace PARISC
 } // end namespace llvm
 
