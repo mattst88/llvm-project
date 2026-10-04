@@ -146,9 +146,9 @@ bool lld::elf::needsGot(RelExpr expr) {
 // file (PC, or GOT for example).
 static bool isRelExpr(RelExpr expr) {
   return oneof<R_PC, R_GOTREL, R_GOTPLTREL, RE_ARM_PCA, RE_MIPS_GOTREL,
-               RE_PARISC_DPREL, RE_PPC64_CALL, RE_AARCH64_PAGE_PC,
-               R_RELAX_GOT_PC, RE_RISCV_PC_INDIRECT, RE_LOONGARCH_PAGE_PC,
-               RE_LOONGARCH_PC_INDIRECT>(expr);
+               RE_PARISC_DPREL, RE_PARISC_SEGREL, RE_PPC64_CALL,
+               RE_AARCH64_PAGE_PC, R_RELAX_GOT_PC, RE_RISCV_PC_INDIRECT,
+               RE_LOONGARCH_PAGE_PC, RE_LOONGARCH_PC_INDIRECT>(expr);
 }
 
 static RelExpr toPlt(RelExpr expr) {
@@ -679,6 +679,14 @@ bool elf::maybeReportUndefined(Ctx &ctx, Undefined &sym, InputSectionBase &sec,
   // because .LC0-.LTOC is not representable if the two labels are in different
   // .got2
   if (sym.discardedSecIdx != 0 && (sec.name == ".got2" || sec.name == ".toc"))
+    return false;
+
+  // PA-RISC .PARISC.unwind is one section per object, outside every comdat,
+  // with entries for the functions in that object's comdat groups.  GNU ld
+  // drops the relocations of an entry whose function was discarded and leaves
+  // the entry zero; RE_PARISC_SEGREL does the same.
+  if (sym.discardedSecIdx != 0 && ctx.arg.emachine == EM_PARISC &&
+      sec.name == ".PARISC.unwind")
     return false;
 
   bool isWarning =

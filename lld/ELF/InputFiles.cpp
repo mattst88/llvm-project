@@ -1194,7 +1194,13 @@ InputSectionBase *ObjFile<ELFT>::createInputSection(uint32_t idx,
 
   if ((sec.sh_flags & SHF_MERGE) && shouldMerge(sec, name))
     return makeThreadLocal<MergeInputSection>(*this, sec, name);
-  return makeThreadLocal<InputSection>(*this, sec, name);
+  auto *isec = makeThreadLocal<InputSection>(*this, sec, name);
+  // glibc's hppa crtn.o names .PARISC.unwind without flags, so its entries for
+  // the ends of _init and _fini arrive non-allocated.  They belong to the same
+  // loaded table as every other object's, which GNU ld relocates them into.
+  if (ctx.arg.emachine == EM_PARISC && name == ".PARISC.unwind")
+    isec->flags |= SHF_ALLOC;
+  return isec;
 }
 
 // Initialize symbols. symbols is a parallel array to the corresponding ELF

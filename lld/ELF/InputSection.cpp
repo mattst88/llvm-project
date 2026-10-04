@@ -752,6 +752,19 @@ static Relocation *getPCRelHi20(Ctx &ctx, const InputSectionBase *loSec,
 
 // A TLS symbol's virtual address is relative to the TLS segment. Add a
 // target-specific adjustment to produce a thread-pointer-relative offset.
+// GNU ld measures a PA-RISC segment-relative address from the lowest segment
+// holding a loaded section of the same kind: read-only for a symbol in code,
+// writable otherwise.  The unwind table is built from these, and like the
+// other relative forms they need no dynamic relocation.
+static uint64_t getPariscSegmentBase(Ctx &ctx, bool code) {
+  uint64_t base = -1;
+  for (OutputSection *os : ctx.outputSections)
+    if ((os->flags & SHF_ALLOC) && os->type != SHT_NOBITS && os->ptLoad &&
+        !(os->flags & SHF_WRITE) == code)
+      base = std::min<uint64_t>(base, os->ptLoad->p_vaddr);
+  return base;
+}
+
 static int64_t getTlsTpOffset(Ctx &ctx, const Symbol &s) {
   // On targets that support TLSDESC, _TLS_MODULE_BASE_@tpoff = 0.
   if (&s == ctx.sym.tlsModuleBase)
@@ -852,6 +865,15 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
   case RE_PARISC_DPREL:
     // Straight from the data pointer, with no DLT slot in between.
     return r.sym->getVA(ctx, a) - ctx.sym.pariscGlobal->getVA(ctx);
+  case RE_PARISC_SEGREL: {
+    // An unwind entry for a function in a discarded comdat; zero, as GNU ld
+    // leaves it, rather than an offset to nowhere.
+    if (r.sym->isUndefined())
+      return 0;
+    auto *d = dyn_cast<Defined>(r.sym);
+    bool code = d && d->section && (d->section->flags & SHF_EXECINSTR);
+    return r.sym->getVA(ctx, a) - getPariscSegmentBase(ctx, code);
+  }
   case RE_PARISC_PLABEL:
     // A narrow procedure label points two bytes past the descriptor: the low
     // bit set is what tells $$dyncall that a data pointer follows the address.

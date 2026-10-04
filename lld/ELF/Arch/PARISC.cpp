@@ -182,7 +182,7 @@ RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
     // wanted.
     return R_ABS;
   case R_PARISC_SEGREL32:
-    return R_ABS;
+    return RE_PARISC_SEGREL;
   default:
     Err(ctx) << getErrorLoc(ctx, loc) << "unknown relocation (" << type.v
              << ") against symbol " << &s;
@@ -426,8 +426,13 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     break;
   case R_PARISC_DIR32:
   case R_PARISC_PLABEL32:
-  case R_PARISC_SEGREL32:
     checkUInt(ctx, loc, val, 32, rel);
+    write32be(loc, val);
+    break;
+  // Measured from a segment base, so a symbol below the base of its kind's
+  // segment (read-only data under the writable one) comes out negative.
+  case R_PARISC_SEGREL32:
+    checkIntUInt(ctx, loc, val, 32, rel);
     write32be(loc, val);
     break;
   // A thread-local slot the linker fills in itself: the module index, the
