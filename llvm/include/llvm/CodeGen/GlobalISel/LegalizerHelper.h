@@ -471,6 +471,8 @@ public:
                                             LLT Ty);
   LLVM_ABI LegalizeResult narrowScalarAddSub(MachineInstr &MI, unsigned TypeIdx,
                                              LLT NarrowTy);
+  LLVM_ABI LegalizeResult narrowScalarFunnelShift(MachineInstr &MI,
+                                                  unsigned TypeIdx, LLT Ty);
   LLVM_ABI LegalizeResult narrowScalarMul(MachineInstr &MI, LLT Ty);
   LLVM_ABI LegalizeResult narrowScalarFPTOI(MachineInstr &MI, unsigned TypeIdx,
                                             LLT Ty);

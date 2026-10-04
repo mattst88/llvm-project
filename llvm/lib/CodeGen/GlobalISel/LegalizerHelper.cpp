@@ -1796,6 +1796,11 @@ LegalizerHelper::LegalizeResult LegalizerHelper::narrowScalar(MachineInstr &MI,
   case TargetOpcode::G_LSHR:
   case TargetOpcode::G_ASHR:
     return narrowScalarShift(MI, TypeIdx, NarrowTy);
+  case TargetOpcode::G_FSHL:
+  case TargetOpcode::G_FSHR:
+  case TargetOpcode::G_ROTL:
+  case TargetOpcode::G_ROTR:
+    return narrowScalarFunnelShift(MI, TypeIdx, NarrowTy);
   case TargetOpcode::G_CTLZ:
   case TargetOpcode::G_CTLZ_ZERO_POISON:
   case TargetOpcode::G_CTTZ:
@@ -7895,6 +7900,86 @@ LegalizerHelper::narrowScalarCTLS(MachineInstr &MI, unsigned TypeIdx,
 
   B.buildSelect(DstReg, HiIsSign, HiIsSignCTLS, HiCTLS);
 
+  MI.eraseFromParent();
+  return Legalized;
+}
+
+// Funnel shift a value twice NarrowTy's width in halves.  The operands' four
+// halves, high to low, are A1 A0 B1 B0; the amount's bit for NarrowTy's width
+// picks which three adjacent ones the result comes from, and each half of the
+// result is a narrow funnel shift of a neighbouring pair by what is left of
+// the amount.  A rotate is a funnel shift of its operand with itself.
+LegalizerHelper::LegalizeResult
+LegalizerHelper::narrowScalarFunnelShift(MachineInstr &MI, unsigned TypeIdx,
+                                         LLT NarrowTy) {
+  if (TypeIdx != 0)
+    return UnableToLegalize;
+
+  unsigned Opc = MI.getOpcode();
+  bool IsRotate = Opc == TargetOpcode::G_ROTL || Opc == TargetOpcode::G_ROTR;
+  bool IsLeft = Opc == TargetOpcode::G_FSHL || Opc == TargetOpcode::G_ROTL;
+  Register Dst = MI.getOperand(0).getReg();
+  Register A = MI.getOperand(1).getReg();
+  Register B = MI.getOperand(IsRotate ? 1 : 2).getReg();
+  Register Amt = MI.getOperand(IsRotate ? 2 : 3).getReg();
+  LLT DstTy = MRI.getType(Dst);
+  LLT AmtTy = MRI.getType(Amt);
+  unsigned NarrowSize = NarrowTy.getSizeInBits();
+  if (DstTy.isVector() || DstTy.getSizeInBits() != 2 * NarrowSize ||
+      !isPowerOf2_32(NarrowSize))
+    return UnableToLegalize;
+
+  auto AParts = MIRBuilder.buildUnmerge(NarrowTy, A);
+  auto BParts = MIRBuilder.buildUnmerge(NarrowTy, B);
+  Register A0 = AParts.getReg(0), A1 = AParts.getReg(1);
+  Register B0 = BParts.getReg(0), B1 = BParts.getReg(1);
+
+  // Left, a shift by less than NarrowSize takes the result from A1 A0 B1 and
+  // a longer one from A0 B1 B0.  Right, a short shift takes it from A0 B1 B0
+  // and a long one from A1 A0 B1.
+  Register Short[3] = {A1, A0, B1}, Long[3] = {A0, B1, B0};
+  if (!IsLeft)
+    std::swap(Short, Long);
+
+  unsigned FshOpc = IsLeft ? TargetOpcode::G_FSHL : TargetOpcode::G_FSHR;
+  Register X[3];
+  if (auto C = getIConstantVRegValWithLookThrough(Amt, MRI)) {
+    // A constant amount picks the halves here, and a multiple of NarrowSize
+    // needs no shift at all.
+    uint64_t Sh = C->Value.urem(NarrowSize);
+    bool IsLong = C->Value.urem(2 * NarrowSize) >= NarrowSize;
+    for (unsigned I = 0; I != 3; ++I)
+      X[I] = IsLong ? Long[I] : Short[I];
+    if (Sh == 0) {
+      if (IsLeft)
+        MIRBuilder.buildMergeLikeInstr(Dst, {X[1], X[0]});
+      else
+        MIRBuilder.buildMergeLikeInstr(Dst, {X[2], X[1]});
+      MI.eraseFromParent();
+      return Legalized;
+    }
+    auto ShC = MIRBuilder.buildConstant(NarrowTy, Sh);
+    auto Hi = MIRBuilder.buildInstr(FshOpc, {NarrowTy}, {X[0], X[1], ShC});
+    auto Lo = MIRBuilder.buildInstr(FshOpc, {NarrowTy}, {X[1], X[2], ShC});
+    MIRBuilder.buildMergeLikeInstr(Dst, {Lo, Hi});
+    MI.eraseFromParent();
+    return Legalized;
+  }
+
+  auto HalfBit = MIRBuilder.buildConstant(AmtTy, NarrowSize);
+  auto Zero = MIRBuilder.buildConstant(AmtTy, 0);
+  auto IsLong =
+      MIRBuilder.buildICmp(CmpInst::ICMP_NE, LLT::scalar(1),
+                           MIRBuilder.buildAnd(AmtTy, Amt, HalfBit), Zero);
+  for (unsigned I = 0; I != 3; ++I)
+    X[I] =
+        MIRBuilder.buildSelect(NarrowTy, IsLong, Long[I], Short[I]).getReg(0);
+
+  // A narrow funnel shift takes its amount modulo NarrowSize.
+  auto NarrowAmt = MIRBuilder.buildZExtOrTrunc(NarrowTy, Amt);
+  auto Hi = MIRBuilder.buildInstr(FshOpc, {NarrowTy}, {X[0], X[1], NarrowAmt});
+  auto Lo = MIRBuilder.buildInstr(FshOpc, {NarrowTy}, {X[1], X[2], NarrowAmt});
+  MIRBuilder.buildMergeLikeInstr(Dst, {Lo, Hi});
   MI.eraseFromParent();
   return Legalized;
 }
