@@ -4,6 +4,7 @@ set(LLVM_TARGET_DEFINITIONS PARISC.td)
 
 tablegen(LLVM PARISCGenAsmWriter.inc      -gen-asm-writer)
 tablegen(LLVM PARISCGenCallingConv.inc    -gen-callingconv)
+tablegen(LLVM PARISCGenDisassemblerTables.inc -gen-disassembler)
 tablegen(LLVM PARISCGenDAGISel.inc        -gen-dag-isel)
 tablegen(LLVM PARISCGenMCCodeEmitter.inc  -gen-emitter)
 tablegen(LLVM PARISCGenInstrInfo.inc      -gen-instr-info)
@@ -40,5 +41,6 @@ add_llvm_target(PARISCCodeGen
   )
 
 add_subdirectory(AsmParser)
+add_subdirectory(Disassembler)
 add_subdirectory(MCTargetDesc)
 add_subdirectory(TargetInfo)

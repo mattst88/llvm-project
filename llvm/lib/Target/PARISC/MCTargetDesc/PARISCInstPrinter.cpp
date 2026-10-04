@@ -74,6 +74,13 @@ void PARISCInstPrinter::printNullify(const MCInst *MI, int OpNum,
     O << ",n";
 }
 
+// Base-modify completer.
+void PARISCInstPrinter::printModify(const MCInst *MI, int OpNum,
+                                    raw_ostream &O) {
+  if (MI->getOperand(OpNum).getImm())
+    O << ",m";
+}
+
 // movb/movib condition: never=0, ==1, <2, <=3, tr=4, <>5, >=6, >7.
 void PARISCInstPrinter::printMovbCond(const MCInst *MI, int OpNum,
                                       raw_ostream &O) {
@@ -160,9 +167,18 @@ void PARISCInstPrinter::printShortMemOp(const MCInst *MI, int OpNum,
 
   static const char *const Loads[8] = {"ldb",   "ldh",   "ldw",  "ldd",
                                        "<bad>", "<bad>", "ldwa", "ldcw"};
-  static const char *const Stores[8] = {"stb",   "sth",   "stw",  "std",
-                                        "<bad>", "<bad>", "stwa", "<bad>"};
+  static const char *const Stores[8] = {"stb",  "sth",   "stw",  "std",
+                                        "stby", "stdby", "stwa", "<bad>"};
   O << (Store ? Stores : Loads)[Size];
+
+  // The store-bytes forms write the bytes on one side of the address rather
+  // than a whole word, and say which side instead of taking a modify sense.
+  if (Store && (Size == 4 || Size == 5)) {
+    O << (Pre ? ",e" : ",b");
+    if (Modify)
+      O << ",m";
+    return;
+  }
   if (Modify)
     O << (Pre ? ",mb" : ",ma");
 }
@@ -180,7 +196,10 @@ void PARISCInstPrinter::printBbCond(const MCInst *MI, int OpNum,
 void PARISCInstPrinter::printCacheOp(const MCInst *MI, int OpNum,
                                      raw_ostream &O) {
   uint64_t Ext = MI->getOperand(OpNum).getImm();
-  switch (Ext & ~0x20u) {
+  // ",l" purges this processor's own translation only, one bit above the
+  // sub-opcode, and is written after the mnemonic.
+  const bool Local = (Ext >> 10) & 1;
+  switch (Ext & ~0x420u) {
   case 0x1280:
     O << "fdc";
     break;
@@ -212,6 +231,8 @@ void PARISCInstPrinter::printCacheOp(const MCInst *MI, int OpNum,
     O << "<unknown-cache-op>";
     break;
   }
+  if (Local)
+    O << ",l";
 }
 
 // idtlba / idtlbp / iitlba / iitlbp: bit 12 selects data over instruction and
@@ -219,8 +240,13 @@ void PARISCInstPrinter::printCacheOp(const MCInst *MI, int OpNum,
 void PARISCInstPrinter::printTlbInsertOp(const MCInst *MI, int OpNum,
                                          raw_ostream &O) {
   uint64_t Ext = MI->getOperand(OpNum).getImm();
-  O << (((Ext >> 12) & 1) ? "id" : "ii") << "tlb"
-    << (((Ext >> 6) & 1) ? 'a' : 'p');
+  O << (((Ext >> 12) & 1) ? "id" : "ii") << "tlb";
+  // Bit 11 is the tag half, which takes neither an address nor a protection.
+  if ((Ext >> 11) & 1) {
+    O << 't';
+    return;
+  }
+  O << (((Ext >> 6) & 1) ? 'a' : 'p');
 }
 
 // prober / probew and their immediate-privilege forms.

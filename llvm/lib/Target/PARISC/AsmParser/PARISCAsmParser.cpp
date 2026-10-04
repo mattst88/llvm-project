@@ -1064,6 +1064,7 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
   SmallString<16> MnemonicBuf(Name.lower());
   ExtractCond = 0;
   BranchCond = -1;
+  BranchWide = false;
   BranchNullify = false;
   AluCond = -1;
   AluWide = false;
@@ -1772,6 +1773,52 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
+  // ---- cache/TLB flush: fdc/fic/pdc/fdce/fice [,m] x(sr,b) ----------------
+  {
+    StringRef Base = Mnemonic;
+    bool Modify = Base.consume_back(",m");
+    unsigned Ext = StringSwitch<unsigned>(Base)
+                       .Case("fdc", 0x1280)
+                       .Case("fic", 0x0280)
+                       .Case("pdc", 0x1380)
+                       .Case("fdce", 0x12c0)
+                       .Case("fice", 0x02c0)
+                       .Default(0xffffffff);
+    if (Ext != 0xffffffff) {
+      NEED(1);
+      // Accept the register-indexed form `x(sr,b)` or a zero-displacement
+      // `0(b)` / `0(sr,b)` (index defaults to %r0), as `fdc 0(%0)` in the boot
+      // decompressor uses.
+      auto &Op = static_cast<PARISCOperand &>(*Operands[1]);
+      MCRegister X = PARISC::R0, MBase;
+      int MSR = -1;
+      if (Op.isMemIndex()) {
+        X = Op.getMemIdxIndex();
+        MSR = Op.getMemIdxSR();
+        MBase = Op.getMemIdxBase();
+      } else if (Op.isMemSR()) {
+        auto *CE = dyn_cast<MCConstantExpr>(Op.getMemSROff());
+        if (!CE || CE->getValue() != 0)
+          return err("expected: register-indexed address x(base)");
+        MSR = (int)Op.getMemSRNum();
+        MBase = Op.getMemSRBase();
+      } else if (Op.isMem()) {
+        auto *CE = dyn_cast<MCConstantExpr>(Op.getMemOff());
+        if (!CE || CE->getValue() != 0)
+          return err("expected: register-indexed address x(base)");
+        MBase = Op.getMemBase();
+      } else {
+        return err("expected: register-indexed address x(base)");
+      }
+      Inst.setOpcode(PARISC::CACHE_OP);
+      Inst.addOperand(MCOperand::createReg(X));
+      Inst.addOperand(MCOperand::createImm(MSR));
+      Inst.addOperand(MCOperand::createReg(MBase));
+      Inst.addOperand(MCOperand::createImm(Ext));
+      Inst.addOperand(MCOperand::createImm(Modify ? 1 : 0));
+      return emit(Inst);
+    }
+  }
 
   // ---- rfir: alias for rfi,r ----------------------------------------------
   if (Mnemonic == "rfir") {
@@ -1930,6 +1977,49 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
+  // ---- TLB purge: pdtlb/pitlb/pdtlbe/pitlbe [,m] %rX(sr,b) ----------------
+  {
+    StringRef PBase = Mnemonic;
+    bool PModify = PBase.consume_back(",m");
+    // ",l" purges only this processor's own translation, which PA2.0 added and
+    // the kernel uses on every flush; it is one bit above the sub-opcode.
+    bool PLocal = PBase.consume_back(",l");
+    unsigned Ext = StringSwitch<unsigned>(PBase)
+                       .Case("pdtlb", 0x1200)
+                       .Case("pitlb", 0x0200)
+                       .Case("pdtlbe", 0x1240)
+                       .Case("pitlbe", 0x0240)
+                       .Default(0xffffffff);
+    if (Ext != 0xffffffff) {
+      NEED(1);
+      // The address is either the register-indexed form `%rX(sr,b)` or the
+      // displacement form `0(sr,b)`; both share the opcode-0x01 encoding with
+      // the index (r0 for the displacement form) in [20:16].
+      auto &Op = static_cast<PARISCOperand &>(*Operands[1]);
+      MCRegister X = PARISC::R0, BASE;
+      int SR;
+      if (Op.isMemIndex()) {
+        X = Op.getMemIdxIndex();
+        SR = Op.getMemIdxSR();
+        BASE = Op.getMemIdxBase();
+      } else if (Op.isMemSR()) {
+        auto *CE = dyn_cast<MCConstantExpr>(Op.getMemSROff());
+        if (!CE || CE->getValue() != 0)
+          return err("TLB purge displacement must be 0");
+        SR = (int)Op.getMemSRNum();
+        BASE = Op.getMemSRBase();
+      } else {
+        return err("expected: TLB purge %rX(sr,base)");
+      }
+      Inst.setOpcode(PARISC::CACHE_OP);
+      Inst.addOperand(MCOperand::createReg(X));
+      Inst.addOperand(MCOperand::createImm(SR));
+      Inst.addOperand(MCOperand::createReg(BASE));
+      Inst.addOperand(MCOperand::createImm(Ext | (PLocal ? 0x400u : 0u)));
+      Inst.addOperand(MCOperand::createImm(PModify ? 1 : 0));
+      return emit(Inst);
+    }
+  }
 
   // ---- system/privileged: sync, rfi, break, rsm, ssm, mtsm ----------------
   if (Mnemonic == "sync") {

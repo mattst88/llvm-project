@@ -39,6 +39,7 @@ public:
   void printDepZ(const MCInst *MI, int OpNum, raw_ostream &O);
   void printSignedCompleter(const MCInst *MI, int OpNum, raw_ostream &O);
   void printNullify(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printModify(const MCInst *MI, int OpNum, raw_ostream &O);
   void printMovbCond(const MCInst *MI, int OpNum, raw_ostream &O);
   void printAluCond(const MCInst *MI, int OpNum, raw_ostream &O);
   void printSpaceSel(const MCInst *MI, int OpNum, raw_ostream &O);

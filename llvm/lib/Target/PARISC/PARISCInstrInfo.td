@@ -212,6 +212,12 @@ def nullifyflag : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printNullify";
 }
+// Base-modify completer, printed as ",m".
+def modifyflag : Operand<i32> {
+  let OperandType = "OPERAND_IMMEDIATE";
+  let PrintMethod = "printModify";
+}
+
 // movb/movib condition completer.
 def movbcond : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
@@ -879,6 +885,20 @@ def MFCTL_W : PARISCInst<(outs GPRC:$rd), (ins i32imm:$ct),
   let Inst{20-15} = 0; let Inst{13-12} = 0;
 }
 
+// Cache/TLB flush ops (fdc/fic/pdc/fdce/fice) -- opcode 0x01, register-indexed:
+// x in [20:16], base in [25:21], space register in [15:13], op-specific ext
+// bits, modify bit5.  The parser supplies the ext value and modify flag.
+let isCodeGenOnly = 1 in def CACHE_OP : PARISCInst<(outs),
+    (ins GPRC:$x, spacesel0:$sr, GPRC:$b, cacheop:$ext, modifyflag:$m),
+    "$ext$m\t$x($sr$b)", []> {
+  bits<5> x; bits<3> sr; bits<5> b; bits<13> ext; bits<1> m;
+  let Inst{31-26} = 0b000001;
+  let Inst{25-21} = b;
+  let Inst{20-16} = x;
+  let Inst{15-13} = sr;
+  let Inst{12-6}  = ext{12-6};
+  let Inst{5}     = m;
+}
 
 // fdc d(sr,b) -- PA2.0's displacement form of fdc: bit 13 set, the 5-bit
 // displacement where the index goes, and a 2-bit space field.  The parser
@@ -895,6 +915,7 @@ let isCodeGenOnly = 1 in def FDC_DISP : PARISCInst<(outs),
   let Inst{13-6}  = 0b11001010;
   let Inst{5-0}   = 0;
 }
+
 // Short/absolute stores (stbs/sths/stws/stwas [,ma/,mb]) -- opcode 0x03.
 // The parser packs the size/absolute/modify/pre bits into $ext; the emitter
 // adds base[25:21], source[20:16], space[15:14] and the 5-bit displacement.
@@ -1135,6 +1156,7 @@ def SHRPD64_SAR : ShiftPairCG<GPRC64, (ins), "shrpd\t$r1, $r2, %sar, $t"> {
 }
 }
 
+
 // syncdma -- synchronize DMA (fixed encoding).
 def SYNCDMA : PARISCInst<(outs), (ins), "syncdma", []> { let Inst = 0x00100400; }
 
@@ -1374,6 +1396,9 @@ class ExtractWCC<string mnem, bit sgn>
 }
 let isCodeGenOnly = 1 in def EXTRU_CC : ExtractWCC<"extru", 0>;
 let isCodeGenOnly = 1 in def EXTR_CC  : ExtractWCC<"extrs", 1>;
+
+
+
 
 
 

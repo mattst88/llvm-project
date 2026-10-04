@@ -1,0 +1,18 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s | FileCheck %s
+
+# PA2.0's displacement form of fdc, as GNU as assembles fdc N(b) at .level 2.0.
+# Bit 13 set used to decode as a space register above %sr3, which the data
+# side's 2-bit field cannot name.
+# CHECK: fdc 0(%r3)
+0x04 0x60 0x32 0x80
+# CHECK: fdc 5(%r3)
+0x04 0x6a 0x32 0x80
+# CHECK: fdc -16(%sr1,%r3)
+0x04 0x61 0x72 0x80
+# CHECK: fdc 15(%r3)
+0x04 0x7e 0x32 0x80
+# CHECK: fdc 0(%sr1,%r3)
+0x04 0x60 0x72 0x80
+# CHECK: fdc,m %r5(%r3)
+0x04 0x65 0x12 0xa0
