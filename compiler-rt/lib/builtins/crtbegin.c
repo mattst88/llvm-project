@@ -98,6 +98,11 @@ __asm__(".pushsection .init,\"ax\",@progbits\n\t"
 __asm__(".pushsection .init,\"ax\",@progbits\n\t"
         "call __do_init\n\t"
         ".popsection");
+#elif defined(__hppa__)
+__asm__(".pushsection .init,\"ax\",@progbits\n\t"
+        "bl __do_init,%r2\n\t"
+        "nop\n\t"
+        ".popsection");
 #else
 #error "crtbegin without .init_fini array unimplemented for this architecture"
 #endif // CRT_HAS_INITFINI_ARRAY
@@ -171,6 +176,11 @@ __asm__(".pushsection .fini,\"ax\",@progbits\n\t"
 #elif defined(__sparc__)
 __asm__(".pushsection .fini,\"ax\",@progbits\n\t"
         "call __do_fini\n\t"
+        ".popsection");
+#elif defined(__hppa__)
+__asm__(".pushsection .fini,\"ax\",@progbits\n\t"
+        "bl __do_fini,%r2\n\t"
+        "nop\n\t"
         ".popsection");
 #else
 #error "crtbegin without .init_fini array unimplemented for this architecture"
