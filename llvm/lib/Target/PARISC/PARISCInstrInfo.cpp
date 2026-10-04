@@ -336,11 +336,24 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   case PARISC::PARISC_FSETCC64:
     return 16; // ldo; fcmp; ftest; ldo
   case PARISC::LOAD_FUNC_PLABEL:
-    return 12; // addil; ldw; ldw
+  case PARISC::LOAD_FUNC_PLABEL64:
+    return 12; // addil; ldw/ldd; ldw/ldd
   case PARISC::LOAD_DATA_GOT:
-    return 8; // addil; ldw
+  case PARISC::LOAD_DATA_GOT64:
+    return 8; // addil; ldw/ldd
+  case PARISC::LOAD_TLS_IE:
+  case PARISC::LOAD_TLS_GD:
+  case PARISC::LOAD_TLS_LDM:
+    return 8; // addil; ldw/ldo
+  case PARISC::CALL_LONG:
+    return 16; // ldil; ldo; bve,l; nop
   case PARISC::LONG_BRANCH:
     return 16; // bl; addil; ldo; bv,n
+  case PARISC::CALLR_LONG:
+    return 12; // ldd; bve,l; nop
+  case PARISC::MILLICALL_LONG:
+    // mfia; addil; ldo; bve,l; nop when position-independent.
+    return MI.getMF()->getTarget().isPositionIndependent() ? 20 : 16;
   case TargetOpcode::INLINEASM:
   case TargetOpcode::INLINEASM_BR: {
     const MachineFunction &MF = *MI.getParent()->getParent();

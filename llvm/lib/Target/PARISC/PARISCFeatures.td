@@ -12,3 +12,13 @@
 
 def FeaturePA20 : SubtargetFeature<"pa20", "HasPA20", "false",
     "Enable PA 2.0 instruction set">;
+
+// Matches gcc's -mlong-calls.  When set, direct calls use the absolute
+// ldil/ldo/bve long-call sequence (reaches any target, but never routes
+// through a linker/module-loader stub, so it does not switch %dp across a DSO
+// boundary).  When clear (the default), direct calls use the PCREL22F b,l form,
+// which the linker/module loader can redirect through a %dp-switching stub --
+// required for loadable modules.  The Linux kernel builds vmlinux with
+// -mlong-calls and modules without it.
+def FeatureLongCalls : SubtargetFeature<"long-calls", "HasLongCalls", "true",
+    "Use absolute long calls instead of PCREL22F b,l">;

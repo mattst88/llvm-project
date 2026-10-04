@@ -213,9 +213,13 @@ public:
   // address to them; static entries are absolute and are used as loaded.
   bool isJumpTableRelative() const override { return isPositionIndependent(); }
 
-  /// Narrow ABI: the virtual register holding the %r19 this function was
-  /// entered with, created on first use.  A call leaves the callee's %r19
-  /// behind, and the caller restores its own from here.
+  /// The register a call may leave the callee's linkage-table pointer in:
+  /// %r19 in the narrow ABI, %dp (%r27) in the wide one.
+  MCRegister getLinkageReg() const;
+
+  /// The virtual register holding the linkage register this function was
+  /// entered with, created on first use; the caller restores its own from
+  /// here.
   Register getLinkageVReg(MachineFunction &MF) const;
 
   /// Define the linkage vreg in the entry block, if nothing does yet.
@@ -244,6 +248,7 @@ public:
 
   Register getRegisterByName(const char *RegName, LLT VT,
                              const MachineFunction &MF) const override;
+  ConstraintType getConstraintType(StringRef Constraint) const override;
   void LowerAsmOperandForConstraint(SDValue Op, StringRef Constraint,
                                     std::vector<SDValue> &Ops,
                                     SelectionDAG &DAG) const override;

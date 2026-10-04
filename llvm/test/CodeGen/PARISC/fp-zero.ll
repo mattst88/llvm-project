@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -filetype=obj < %s \
 ; RUN:   | llvm-objdump -d - | FileCheck %s --check-prefix=OBJ
 

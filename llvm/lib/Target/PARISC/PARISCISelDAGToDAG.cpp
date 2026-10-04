@@ -667,9 +667,30 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     if (HasGlue)
       Ops.push_back(Node->getOperand(NumOps - 1)); // glue last
 
-    unsigned BrOpc = IsMillicode  ? PARISC::BL_MILLICODE
-                     : IsIndirect ? PARISC::BLR
-                                  : PARISC::BL;
+    // Wide mode: the kernel .text exceeds the 17-bit `bl` reach, and 64-bit
+    // indirect calls dispatch through a function descriptor (not 32-bit
+    // $$dyncall millicode).  Use the long-call pseudos.
+    bool Wide = Subtarget && Subtarget->isWide();
+    unsigned BrOpc;
+    if (Wide) {
+      // Direct calls (millicode included): with -mlong-calls use the absolute
+      // ldil/ldo/bve pseudo (reaches any target, one DSO/%dp); by default use
+      // the PCREL22F b,l, which the linker/module loader can route through a
+      // stub (needed for loadable modules -- an absolute call would emit
+      // R_PARISC_DIR21L/DIR14R, which the module loader does not relocate).
+      // The wide millicode helpers ($$divU etc.) use the standard convention
+      // (link via %r2, result in %r29), so a plain b,l reaches them via the
+      // same stub as any other module->kernel call; LowerCall reads the result
+      // from %r29.  Indirect calls always dispatch through the descriptor.
+      bool LongCalls = Subtarget->hasLongCalls();
+      BrOpc = IsMillicode  ? (LongCalls ? PARISC::MILLICALL_LONG : PARISC::BL22)
+              : IsIndirect ? PARISC::CALLR_LONG
+              : LongCalls  ? PARISC::CALL_LONG
+                           : PARISC::BL22;
+    } else
+      BrOpc = IsMillicode  ? PARISC::BL_MILLICODE
+              : IsIndirect ? PARISC::BLR
+                           : PARISC::BL;
     SDNode *BL = CurDAG->getMachineNode(BrOpc, DL, MVT::Other, MVT::Glue, Ops);
     ReplaceNode(Node, BL);
     return;
@@ -819,6 +840,58 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     SDValue Ops[] = {LHS, RHS, Dest, Chain};
     CurDAG->SelectNodeTo(Node, BrOpc, MVT::Other, Ops);
     return;
+  }
+
+  // -----------------------------------------------------------------------
+  // Wide-mode data-symbol GOT address: PARISCISD::GOT_ADDR (i64) -> the
+  // LOAD_DATA_GOT64 pseudo (addil LT'/ldd RT').  The i32 form is
+  // table-selected.
+  // -----------------------------------------------------------------------
+  case PARISCISD::GOT_ADDR: {
+    if (Node->getSimpleValueType(0) == MVT::i64) {
+      CurDAG->SelectNodeTo(Node, PARISC::LOAD_DATA_GOT64, MVT::i64,
+                           Node->getOperand(0));
+      return;
+    }
+    break;
+  }
+
+  // -----------------------------------------------------------------------
+  // Wide-mode absolute address materialisation: PARISCISD::HI/LO at i64.
+  // Jump tables, constant pools and block addresses are local, so they keep
+  // the ldil/ldo sequence rather than going through the GOT.  The typed
+  // address operands do not express cleanly as patterns at doubleword width
+  // (the target's pointer type in TableGen is 32-bit), so select them here;
+  // the i32 forms are table-selected.
+  // -----------------------------------------------------------------------
+  case PARISCISD::HI: {
+    if (Node->getSimpleValueType(0) == MVT::i64) {
+      CurDAG->SelectNodeTo(Node, PARISC::LDIL64, MVT::i64, Node->getOperand(0));
+      return;
+    }
+    break;
+  }
+  case PARISCISD::LO: {
+    if (Node->getSimpleValueType(0) == MVT::i64) {
+      CurDAG->SelectNodeTo(Node, PARISC::LDO64, MVT::i64, Node->getOperand(0),
+                           Node->getOperand(1));
+      return;
+    }
+    break;
+  }
+
+  // -----------------------------------------------------------------------
+  // Wide-mode function plabel: PARISCISD::PLABEL_ADDR (i64) -> the
+  // LOAD_FUNC_PLABEL64 pseudo (64-bit R_PARISC_FPTR64 descriptor slot).  The
+  // i32 form is table-selected.
+  // -----------------------------------------------------------------------
+  case PARISCISD::PLABEL_ADDR: {
+    if (Node->getSimpleValueType(0) == MVT::i64) {
+      CurDAG->SelectNodeTo(Node, PARISC::LOAD_FUNC_PLABEL64, MVT::i64,
+                           Node->getOperand(0));
+      return;
+    }
+    break;
   }
 
   // -----------------------------------------------------------------------

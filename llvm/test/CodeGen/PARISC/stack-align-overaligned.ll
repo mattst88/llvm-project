@@ -1,3 +1,4 @@
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s --check-prefix=NARROW
 
 ; A local more aligned than a word really has to be that aligned, because the
@@ -18,6 +19,8 @@ declare void @use(ptr)
 
 define void @overaligned(ptr %f, ptr %i) {
 ; Every frame is a multiple of 64, so the 32-byte-aligned object stays aligned.
+; CHECK-LABEL: overaligned:
+; CHECK:         ldo 192(%r30), %r30
 ;
 ; NARROW-LABEL: overaligned:
 ; NARROW:         ldo 128(%r30), %r30

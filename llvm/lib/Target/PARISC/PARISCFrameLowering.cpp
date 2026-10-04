@@ -165,6 +165,7 @@ void PARISCFrameLowering::processFunctionBeforeFrameFinalized(
     MachineFunction &MF, RegScavenger *RS) const {
   auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
   MachineFrameInfo &MFI = MF.getFrameInfo();
+  // R3 is 64-bit in wide mode, so its save slot must be 8 bytes.
   unsigned Sz = MF.getSubtarget<PARISCSubtarget>().isWide() ? 8 : 4;
   if (hasFP(MF)) {
     int FI = MFI.CreateStackObject(Sz, Align(Sz), false);

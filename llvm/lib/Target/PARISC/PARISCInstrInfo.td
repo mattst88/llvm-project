@@ -615,6 +615,14 @@ let Uses = [R19] in
 def LOAD_FUNC_PLABEL : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
     [(set GPRC:$rd, (PARISCplabel tglobaladdr:$sym))]>;
 
+// Wide-mode variant: the descriptor slot is a 64-bit R_PARISC_FPTR64 value,
+// loaded with ldd.  Selected in PARISCISelDAGToDAG (the i64 PLABEL_ADDR typing
+// does not express as a pattern) and expanded in the AsmPrinter.  With no
+// pattern to infer from, it would count as having side effects; like the
+// narrow form, it reads only the linkage table, which does not change.
+let Uses = [R27], hasSideEffects = 0 in
+def LOAD_FUNC_PLABEL64 : Pseudo<(outs GPRC64:$rd), (ins i32imm:$sym), "", []>;
+
 //===----------------------------------------------------------------------===//
 // Pseudo: load data-symbol address from GOT.
 // Expanded in PARISCAsmPrinter::emitInstruction to:
@@ -626,6 +634,12 @@ def LOAD_FUNC_PLABEL : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
 let Uses = [R19] in
 def LOAD_DATA_GOT : Pseudo<(outs GPRC:$rd), (ins i32imm:$sym), "",
     [(set GPRC:$rd, (PARISCgotaddr tglobaladdr:$sym))]>;
+
+// Wide-mode variant: the GOT slot is 64-bit, so the AsmPrinter emits ldd.
+// Selected in PARISCISelDAGToDAG (the i64/tglobaladdr typing does not express
+// cleanly as a pattern).  Free of side effects, as LOAD_FUNC_PLABEL64 is.
+let Uses = [R27], hasSideEffects = 0 in
+def LOAD_DATA_GOT64 : Pseudo<(outs GPRC64:$rd), (ins i32imm:$sym), "", []>;
 
 // TLS Initial-Exec: load the TP-relative offset from the GOT.  Expanded in the
 // AsmPrinter to addil LT'sym(%r19) + ldw RT'sym(%r1) with the LTOFF_TP relocs.
@@ -1014,6 +1028,7 @@ def BL22 : PARISCInst<(outs), (ins calltarget22:$target),
   let Inst{14}    = 0;
   let Inst{1}     = 0;
 }
+
 // b,l,n target,%r2 -- the 22-bit form with the delay slot nullified.  The
 // call lowering never asks for it.
 let SchedRW = [WriteBranch] in
@@ -1030,6 +1045,7 @@ def BL22_N : PARISCInst<(outs), (ins calltarget22:$target),
   let isCall = 1;
   let Defs = [R2, R31];
 }
+
 // b,l,push target,%r2 and b,l,push,n -- the 22-bit branch and link that also
 // pushes the return point onto the branch target stack (PA2.0).  Only
 // assembled and disassembled; GNU as takes no other link register.
@@ -1218,6 +1234,36 @@ def BVE_L : PARISCInst<(outs), (ins GPRC:$base), "bve,l\t($base),%r2", []> {
   let isCall = 1;
   let Defs = [R2, R31];
 }
+
+// Wide-mode long calls.  The kernel (CONFIG_MLONGCALLS) has a >256KB .text, so
+// the 17-bit `bl` cannot reach; and 64-bit indirect calls go through a function
+// descriptor rather than 32-bit $$dyncall millicode.  Both are custom-expanded
+// in PARISCAsmPrinter::emitInstruction.  Kernel text sits at a low, positive
+// virtual address (__PAGE_OFFSET=0x40000000), so the absolute code address is
+// materializable with ldil/ldo and the shared kernel dp needs no per-call
+// reload.
+//   CALL_LONG:  ldil L%target,%r1 ; be,l R%target(%sr4,%r1),%sr0,%r31
+//               ; copy %r31,%r2
+//   CALLR_LONG: ldd 16($target),%r1 ; bve,l (%r1),%r2 ; ldd 24($target),%r27
+// CALL_LONG stays within one DSO (same %dp), so it does not switch %r27.
+// CALLR_LONG dispatches through a function descriptor whose gp field (offset 24)
+// is the callee's %dp; it loads that into %r27 in the branch delay slot so the
+// callee (which may live in another module) runs with its own data pointer.  It
+// therefore also clobbers %r27, and the caller saves/restores its own %dp
+// around the call (see LowerCall).
+let isCall = 1, hasDelaySlot = 1, Defs = [R1, R2, R31] in
+def CALL_LONG  : Pseudo<(outs), (ins calltarget:$target), "", []>;
+let isCall = 1, Defs = [R1, R2, R27, R31] in
+def CALLR_LONG : Pseudo<(outs), (ins GPRC64:$target), "", []>;
+
+// Long millicode call ($$divI etc., out of 17-bit reach in a big kernel).
+// The hppa64 (PA2.0W) millicode uses the standard call convention: it links via
+// %r2 and returns with `bv,n r0(%r2)`, returning its result in %r29.  Expanded
+// in the AsmPrinter exactly like CALL_LONG (bve,l (%r1),%r2):
+//   ldil L%target,%r1 ; ldo R%target(%r1),%r1 ; bve,l (%r1),%r2 ; nop
+let isCall = 1, Defs = [R1, R2, R29] in
+def MILLICALL_LONG : Pseudo<(outs), (ins calltarget:$target), "", []>;
+
 // A branch past even a b,n's reach, from branch relaxation.  Its target's
 // address relative to the branch goes into the reserved %r1, so it needs no
 // scavenged register and no text relocation:
@@ -1639,6 +1685,13 @@ def : Pat<(i64 (sext_inreg GPRC64:$src, i32)), (SEXTD32 GPRC64:$src)>;
 // zext i32 -> i64 appears as an AND with the low-32 mask; extract-unsigned the
 // low 32 bits instead of materializing the 0xFFFFFFFF constant.
 def : Pat<(i64 (and GPRC64:$src, (i64 4294967295))), (ZEXTD32 GPRC64:$src)>;
+
+// zero_extend/sign_extend of an i32 register (GPRC) to i64: reinterpret in a
+// 64-bit register, then extract-unsigned/signed the low 32 bits.
+def : Pat<(i64 (zext GPRC:$src)),
+          (ZEXTD32 (COPY_TO_REGCLASS GPRC:$src, GPRC64))>;
+def : Pat<(i64 (sext GPRC:$src)),
+          (SEXTD32 (COPY_TO_REGCLASS GPRC:$src, GPRC64))>;
 
 // i32 and i64 occupy the same physical registers, so trunc/anyext between them
 // is just a register-class reinterpretation (the copy coalesces away).  Wide
@@ -3501,6 +3554,31 @@ def : Pat<(i64 (sextloadi32 i64:$addr)), (SEXTD32 (LDW64 GPRC64:$addr, 0))>;
 def : Pat<(truncstorei8  i64:$rs, i64:$addr), (STB64 GPRC64:$rs, GPRC64:$addr, 0)>;
 def : Pat<(truncstorei16 i64:$rs, i64:$addr), (STH64 GPRC64:$rs, GPRC64:$addr, 0)>;
 def : Pat<(truncstorei32 i64:$rs, i64:$addr), (STW64 GPRC64:$rs, GPRC64:$addr, 0)>;
+
+// i32-typed access through a 64-bit pointer (int/char via a wide pointer): load
+// into a 64-bit register and reinterpret the low 32 bits as GPRC, or widen an
+// i32 value to GPRC64 for the store.  The reinterpreting copies coalesce away.
+def : Pat<(i32 (load i64:$addr)),
+          (COPY_TO_REGCLASS (LDW64 GPRC64:$addr, 0), GPRC)>;
+def : Pat<(i32 (zextloadi8  i64:$addr)),
+          (COPY_TO_REGCLASS (LDB64 GPRC64:$addr, 0), GPRC)>;
+def : Pat<(i32 (extloadi8   i64:$addr)),
+          (COPY_TO_REGCLASS (LDB64 GPRC64:$addr, 0), GPRC)>;
+def : Pat<(i32 (zextloadi16 i64:$addr)),
+          (COPY_TO_REGCLASS (LDH64 GPRC64:$addr, 0), GPRC)>;
+def : Pat<(i32 (extloadi16  i64:$addr)),
+          (COPY_TO_REGCLASS (LDH64 GPRC64:$addr, 0), GPRC)>;
+def : Pat<(i32 (sextloadi8  i64:$addr)),
+          (COPY_TO_REGCLASS (SEXTD8  (LDB64 GPRC64:$addr, 0)), GPRC)>;
+def : Pat<(i32 (sextloadi16 i64:$addr)),
+          (COPY_TO_REGCLASS (SEXTD16 (LDH64 GPRC64:$addr, 0)), GPRC)>;
+
+def : Pat<(store GPRC:$rs, i64:$addr),
+          (STW64 (COPY_TO_REGCLASS GPRC:$rs, GPRC64), GPRC64:$addr, 0)>;
+def : Pat<(truncstorei8  i32:$rs, i64:$addr),
+          (STB64 (COPY_TO_REGCLASS GPRC:$rs, GPRC64), GPRC64:$addr, 0)>;
+def : Pat<(truncstorei16 i32:$rs, i64:$addr),
+          (STH64 (COPY_TO_REGCLASS GPRC:$rs, GPRC64), GPRC64:$addr, 0)>;
 
 //===----------------------------------------------------------------------===//
 // Constant materialisation

@@ -150,6 +150,10 @@ bool PARISCDelaySlotFiller::needsDelaySlot(const MachineInstr &MI) const {
   // AsmPrinter emits no NOP for it and there is no slot to fill.
   if (MI.getOpcode() == PARISC::FTESTBR)
     return false;
+  // CALLR_LONG owns its delay slot: the AsmPrinter emits the %dp switch
+  // (ldd 24(desc),%r27) there so the callee runs with its own data pointer.
+  if (MI.getOpcode() == PARISC::CALLR_LONG)
+    return false;
   return (MI.isCall() || (MI.isBranch() && !MI.isBarrier())) && !isDyncall(MI);
 }
 
@@ -217,8 +221,6 @@ PARISCDelaySlotFiller::findCandidate(MachineBasicBlock &MBB,
     SlotUses.push_back(PARISC::R2);
   else
     collectRegs(*Slot, SlotDefs, SlotUses);
-  // A call's def of %r19 is the callee leaving its own there, which happens
-  // after the slot has run; the slot may still save or restore the caller's.
   // A call's implicit uses are its arguments, %dp and the argument pointer,
   // which the callee reads after the slot has run; the slot may set them, as
   // gcc's argument setup does.  The one call that reads an implicit use itself
@@ -229,8 +231,14 @@ PARISCDelaySlotFiller::findCandidate(MachineBasicBlock &MBB,
       if (MO.isReg() && MO.getReg() && MO.isUse() && !MO.isImplicit())
         SlotUses.push_back(MO.getReg());
   }
+  // A call's def of the linkage register is the callee leaving its own
+  // there, which happens after the slot has run; the slot may still save or
+  // restore the caller's.
   if (Slot->isCall())
-    llvm::erase(SlotDefs, PARISC::R19);
+    llvm::erase(SlotDefs,
+                MBB.getParent()->getSubtarget<PARISCSubtarget>().isWide()
+                    ? PARISC::R27
+                    : PARISC::R19);
   // Nor does a call move %sp before the callee runs: the def the
   // SelectionDAG gives it stands for the call frame, so the slot may read %sp
   // (to set the argument pointer or a return buffer), though not write it.

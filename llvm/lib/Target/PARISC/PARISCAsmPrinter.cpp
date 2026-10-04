@@ -41,7 +41,7 @@ class PARISCAsmPrinter : public AsmPrinter {
   // Plabel slots collected during a function body: local symbol -> function GV.
   // Each slot gets a .word P%GV entry in .data.rel.ro.local, emitted after the
   // function body in emitFunctionBodyEnd.
-  SmallVector<std::pair<MCSymbol *, const GlobalValue *>, 4> PLABELSlots;
+  SmallVector<std::pair<MCSymbol *, MCSymbol *>, 4> PLABELSlots;
   unsigned PLABELCounter = 0;
 
   // Set while inside emitGlobalVariable so that lowerConstant can apply
@@ -315,7 +315,12 @@ const MCExpr *PARISCAsmPrinter::lowerConstant(const Constant *CV,
   if (InGlobalVariableEmit && GV && isFunctionAddress(GV)) {
     MCContext &Ctx = OutContext;
     const MCExpr *Expr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
-    return MCSpecifierExpr::create(Expr, ELF::R_PARISC_PLABEL32, Ctx);
+    // Wide mode uses a full 64-bit function descriptor (R_PARISC_FPTR64);
+    // narrow mode uses the 32-bit PLABEL.
+    uint16_t Spec = TM.getTargetTriple().getArch() == Triple::hppa64
+                        ? ELF::R_PARISC_FPTR64
+                        : ELF::R_PARISC_PLABEL32;
+    return MCSpecifierExpr::create(Expr, Spec, Ctx);
   }
   return AsmPrinter::lowerConstant(CV, BaseCV, Offset);
 }
@@ -345,15 +350,21 @@ void PARISCAsmPrinter::emitFunctionBodyEnd() {
   MCSection *DataSection = Ctx.getELFSection(
       ".data.rel.ro.local", ELF::SHT_PROGBITS, ELF::SHF_ALLOC | ELF::SHF_WRITE);
 
+  // Wide mode uses 64-bit function descriptors (R_PARISC_FPTR64); narrow mode
+  // uses 32-bit PLABELs.
+  bool Wide = TM.getTargetTriple().getArch() == Triple::hppa64;
+  unsigned Size = Wide ? 8 : 4;
+  uint16_t Spec = Wide ? ELF::R_PARISC_FPTR64 : ELF::R_PARISC_PLABEL32;
+
   OutStreamer->pushSection();
   OutStreamer->switchSection(DataSection);
-  OutStreamer->emitValueToAlignment(Align(4));
+  OutStreamer->emitValueToAlignment(Align(Size));
 
-  for (auto &[LocalSym, GV] : PLABELSlots) {
+  for (auto &[LocalSym, FnSym] : PLABELSlots) {
     OutStreamer->emitLabel(LocalSym);
-    const MCExpr *Expr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
-    Expr = MCSpecifierExpr::create(Expr, ELF::R_PARISC_PLABEL32, Ctx);
-    OutStreamer->emitValue(Expr, 4);
+    const MCExpr *Expr = MCSymbolRefExpr::create(FnSym, Ctx);
+    Expr = MCSpecifierExpr::create(Expr, Spec, Ctx);
+    OutStreamer->emitValue(Expr, Size);
   }
 
   OutStreamer->popSection();
@@ -436,16 +447,24 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
 
-  if (MI->getOpcode() == PARISC::LOAD_FUNC_PLABEL) {
-    // Expand to: addil LT'.LPL_N, %r19 ; ldw RT'.LPL_N(%r1), rd
-    // The plabel slot .LPL_N is collected and emitted in emitFunctionBodyEnd.
+  if (MI->getOpcode() == PARISC::LOAD_FUNC_PLABEL ||
+      MI->getOpcode() == PARISC::LOAD_FUNC_PLABEL64) {
+    // Expand to: addil LT'.LPL_N, %r19 ; ldw/ldd RT'.LPL_N(%r1), rd ; ldw/ldd
+    // 0(rd), rd.  The plabel slot .LPL_N is collected and emitted (32- or
+    // 64-bit) in emitFunctionBodyEnd.
+    bool Wide = MI->getOpcode() == PARISC::LOAD_FUNC_PLABEL64;
+    unsigned LdOpc = Wide ? PARISC::LDD : PARISC::LDW;
     MCContext &Ctx = OutContext;
     Register DstReg = MI->getOperand(0).getReg();
-    const GlobalValue *GV = MI->getOperand(1).getGlobal();
+    // A libcall made through its descriptor names an external symbol.
+    const MachineOperand &FnMO = MI->getOperand(1);
+    MCSymbol *FnSym = FnMO.isGlobal()
+                          ? getSymbol(FnMO.getGlobal())
+                          : GetExternalSymbolSymbol(FnMO.getSymbolName());
 
     MCSymbol *PlabelSym =
         Ctx.createTempSymbol("PL" + Twine(PLABELCounter++), true);
-    PLABELSlots.push_back({PlabelSym, GV});
+    PLABELSlots.push_back({PlabelSym, FnSym});
 
     const MCExpr *SymExpr = MCSymbolRefExpr::create(PlabelSym, Ctx);
 
@@ -454,21 +473,23 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.setOpcode(PARISC::ADDIL);
     AddIL.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND21L, Ctx)));
-    AddIL.addOperand(MCOperand::createReg(PARISC::R19));
+    AddIL.addOperand(MCOperand::createReg(
+        TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
+                                                         : PARISC::R19));
     OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
 
-    // ldw RT'.LPL_N(%r1), rd  -- rd = address of the plabel slot
+    // ldw/ldd RT'.LPL_N(%r1), rd  -- rd = address of the plabel slot
     MCInst Load;
-    Load.setOpcode(PARISC::LDW);
+    Load.setOpcode(LdOpc);
     Load.addOperand(MCOperand::createReg(DstReg));
     Load.addOperand(MCOperand::createReg(PARISC::R1));
     Load.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND14R, Ctx)));
     OutStreamer->emitInstruction(Load, getSubtargetInfo());
 
-    // ldw 0(rd), rd  -- rd = plabel value (PLT stub address | bit 1)
+    // ldw/ldd 0(rd), rd  -- rd = plabel value (descriptor address | bit)
     MCInst Deref;
-    Deref.setOpcode(PARISC::LDW);
+    Deref.setOpcode(LdOpc);
     Deref.addOperand(MCOperand::createReg(DstReg));
     Deref.addOperand(MCOperand::createReg(DstReg));
     Deref.addOperand(MCOperand::createImm(0));
@@ -476,24 +497,48 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
 
-  if (MI->getOpcode() == PARISC::LOAD_DATA_GOT) {
-    // Expand to: addil LT%sym, %r19 ; ldw RT%sym(%r1), rd
-    // GOT entry holds the runtime address of the data symbol.
+  if (MI->getOpcode() == PARISC::LOAD_DATA_GOT ||
+      MI->getOpcode() == PARISC::LOAD_DATA_GOT64) {
+    // Expand to: addil LT%sym, %r19 ; ldw/ldd RT%sym(%r1), rd
+    // GOT entry holds the runtime address of the data symbol; the wide GOT slot
+    // is 64-bit, so load it with ldd.  Position-independent code also takes a
+    // jump table's, a block's or a constant-pool entry's address this way.
+    bool Wide = MI->getOpcode() == PARISC::LOAD_DATA_GOT64;
     MCContext &Ctx = OutContext;
     Register DstReg = MI->getOperand(0).getReg();
-    const GlobalValue *GV = MI->getOperand(1).getGlobal();
+    const MachineOperand &MO = MI->getOperand(1);
+    MCSymbol *Sym;
+    switch (MO.getType()) {
+    case MachineOperand::MO_GlobalAddress:
+      Sym = getSymbol(MO.getGlobal());
+      break;
+    case MachineOperand::MO_JumpTableIndex:
+      Sym = GetJTISymbol(MO.getIndex());
+      break;
+    case MachineOperand::MO_BlockAddress:
+      Sym = GetBlockAddressSymbol(MO.getBlockAddress());
+      break;
+    case MachineOperand::MO_ConstantPoolIndex:
+      Sym = GetCPISymbol(MO.getIndex());
+      break;
+    default:
+      llvm_unreachable("unexpected linkage-table operand");
+    }
+    assert(MO.isJTI() || MO.getOffset() == 0);
 
-    const MCExpr *SymExpr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
+    const MCExpr *SymExpr = MCSymbolRefExpr::create(Sym, Ctx);
 
     MCInst AddIL;
     AddIL.setOpcode(PARISC::ADDIL);
     AddIL.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND21L, Ctx)));
-    AddIL.addOperand(MCOperand::createReg(PARISC::R19));
+    AddIL.addOperand(MCOperand::createReg(
+        TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
+                                                         : PARISC::R19));
     OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
 
     MCInst Load;
-    Load.setOpcode(PARISC::LDW);
+    Load.setOpcode(Wide ? PARISC::LDD : PARISC::LDW);
     Load.addOperand(MCOperand::createReg(DstReg));
     Load.addOperand(MCOperand::createReg(PARISC::R1));
     Load.addOperand(MCOperand::createExpr(
@@ -533,7 +578,9 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.setOpcode(PARISC::ADDIL);
     AddIL.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_LTOFF_TP21L, Ctx)));
-    AddIL.addOperand(MCOperand::createReg(PARISC::R19));
+    AddIL.addOperand(MCOperand::createReg(
+        TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
+                                                         : PARISC::R19));
     OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
 
     MCInst Load;
@@ -562,7 +609,9 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.addOperand(MCOperand::createExpr(MCSpecifierExpr::create(
         SymExpr, IsGD ? ELF::R_PARISC_TLS_GD21L : ELF::R_PARISC_TLS_LDM21L,
         Ctx)));
-    AddIL.addOperand(MCOperand::createReg(PARISC::R19));
+    AddIL.addOperand(MCOperand::createReg(
+        TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
+                                                         : PARISC::R19));
     OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
 
     MCInst Ldo;
@@ -573,6 +622,169 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
         SymExpr, IsGD ? ELF::R_PARISC_TLS_GD14R : ELF::R_PARISC_TLS_LDM14R,
         Ctx)));
     OutStreamer->emitInstruction(Ldo, getSubtargetInfo());
+    return;
+  }
+
+  // Wide-mode long direct call:
+  //   ldil L%target,%r1 ; ldo R%target(%r1),%r1 ; bve,l (%r1),%r2 ; nop
+  // The kernel .text exceeds the 17-bit `bl` reach; its virtual address is low
+  // and positive, so ldil/ldo materialize the absolute code address and bve,l
+  // branches to it (return address in %r2).
+  if (MI->getOpcode() == PARISC::CALL_LONG) {
+    MCContext &Ctx = OutContext;
+    const MachineOperand &MO = MI->getOperand(0);
+    const MCExpr *SymExpr =
+        MO.isGlobal() ? MCSymbolRefExpr::create(getSymbol(MO.getGlobal()), Ctx)
+                      : MCSymbolRefExpr::create(
+                            GetExternalSymbolSymbol(MO.getSymbolName()), Ctx);
+
+    MCInst Ldil;
+    Ldil.setOpcode(PARISC::LDIL);
+    Ldil.addOperand(MCOperand::createReg(PARISC::R1));
+    Ldil.addOperand(MCOperand::createExpr(
+        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DIR21L, Ctx)));
+    OutStreamer->emitInstruction(Ldil, getSubtargetInfo());
+
+    MCInst Ldo;
+    Ldo.setOpcode(PARISC::LDO);
+    Ldo.addOperand(MCOperand::createReg(PARISC::R1));
+    Ldo.addOperand(MCOperand::createReg(PARISC::R1));
+    Ldo.addOperand(MCOperand::createExpr(
+        MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DIR14R, Ctx)));
+    OutStreamer->emitInstruction(Ldo, getSubtargetInfo());
+
+    MCInst Bve;
+    Bve.setOpcode(PARISC::BVE_L);
+    Bve.addOperand(MCOperand::createReg(PARISC::R1));
+    OutStreamer->emitInstruction(Bve, getSubtargetInfo());
+
+    // The delay-slot filler may bundle a real instruction with this call to run
+    // in the bve,l delay slot; if so, the bundle walker emits it next, so do
+    // not emit a NOP here (emitting one would push the slot instruction past
+    // the call, where the call's clobbers would corrupt its inputs).
+    if (!MI->isBundledWithSucc()) {
+      MCInst Nop;
+      Nop.setOpcode(PARISC::NOP);
+      OutStreamer->emitInstruction(Nop, getSubtargetInfo());
+    }
+    return;
+  }
+
+  // Wide-mode long millicode call ($$divI etc.):
+  //   ldil L%target,%r1 ; ldo R%target(%r1),%r1 ; bve,l (%r1),%r2 ; nop
+  // The hppa64 (PA2.0W) millicode linked into a wide kernel uses the standard
+  // call-return convention -- it links via %r2 and returns with `bv,n r0(%r2)`,
+  // NOT the 32-bit `%r31` millicode convention.  (Verified from the linked
+  // $$divU/$$divI/$$remU: every return path is `bv r0(rp)`.)  So expand exactly
+  // like CALL_LONG; the only difference is that millicode returns its result in
+  // %r29, which LowerCall already accounts for.  Using be,l/%r31 here left the
+  // return address in %r31 while the millicode branched through the stale %r2,
+  // corrupting control flow after every 32-bit divide/remainder.
+  //
+  // Position-independent code cannot name the routine's absolute address, and
+  // millicode has no descriptor to load, so it is found relative to the call,
+  // as gcc does:
+  //   mfia %r1 ; addil L'target-$PIC_pcrel$0+12,%r1
+  //   ldo R'target-$PIC_pcrel$0+16(%r1),%r1 ; bve,l (%r1),%r2 ; nop
+  // The linker takes the pair relative to each instruction's address plus 8,
+  // which the addends turn back into the address mfia read.
+  if (MI->getOpcode() == PARISC::MILLICALL_LONG) {
+    MCContext &Ctx = OutContext;
+    const MachineOperand &MO = MI->getOperand(0);
+    const MCExpr *SymExpr =
+        MO.isGlobal() ? MCSymbolRefExpr::create(getSymbol(MO.getGlobal()), Ctx)
+                      : MCSymbolRefExpr::create(
+                            GetExternalSymbolSymbol(MO.getSymbolName()), Ctx);
+
+    if (TM.isPositionIndependent()) {
+      MCInst Mfia;
+      Mfia.setOpcode(PARISC::MFIA);
+      Mfia.addOperand(MCOperand::createReg(PARISC::R1));
+      OutStreamer->emitInstruction(Mfia, getSubtargetInfo());
+
+      MCInst AddIL;
+      AddIL.setOpcode(PARISC::ADDIL);
+      AddIL.addOperand(MCOperand::createExpr(MCSpecifierExpr::create(
+          MCBinaryExpr::createAdd(SymExpr, MCConstantExpr::create(12, Ctx),
+                                  Ctx),
+          ELF::R_PARISC_PCREL21L, Ctx)));
+      AddIL.addOperand(MCOperand::createReg(PARISC::R1));
+      OutStreamer->emitInstruction(AddIL, getSubtargetInfo());
+
+      MCInst Ldo;
+      Ldo.setOpcode(PARISC::LDO);
+      Ldo.addOperand(MCOperand::createReg(PARISC::R1));
+      Ldo.addOperand(MCOperand::createReg(PARISC::R1));
+      Ldo.addOperand(MCOperand::createExpr(MCSpecifierExpr::create(
+          MCBinaryExpr::createAdd(SymExpr, MCConstantExpr::create(16, Ctx),
+                                  Ctx),
+          ELF::R_PARISC_PCREL14R, Ctx)));
+      OutStreamer->emitInstruction(Ldo, getSubtargetInfo());
+    } else {
+      MCInst Ldil;
+      Ldil.setOpcode(PARISC::LDIL);
+      Ldil.addOperand(MCOperand::createReg(PARISC::R1));
+      Ldil.addOperand(MCOperand::createExpr(
+          MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DIR21L, Ctx)));
+      OutStreamer->emitInstruction(Ldil, getSubtargetInfo());
+
+      MCInst Ldo;
+      Ldo.setOpcode(PARISC::LDO);
+      Ldo.addOperand(MCOperand::createReg(PARISC::R1));
+      Ldo.addOperand(MCOperand::createReg(PARISC::R1));
+      Ldo.addOperand(MCOperand::createExpr(
+          MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DIR14R, Ctx)));
+      OutStreamer->emitInstruction(Ldo, getSubtargetInfo());
+    }
+
+    MCInst Bve;
+    Bve.setOpcode(PARISC::BVE_L);
+    Bve.addOperand(MCOperand::createReg(PARISC::R1));
+    OutStreamer->emitInstruction(Bve, getSubtargetInfo());
+
+    // See CALL_LONG: emit the bundled delay-slot instruction (if any) instead
+    // of a NOP so the filler's slot instruction stays before the call.
+    if (!MI->isBundledWithSucc()) {
+      MCInst Nop;
+      Nop.setOpcode(PARISC::NOP);
+      OutStreamer->emitInstruction(Nop, getSubtargetInfo());
+    }
+    return;
+  }
+
+  // Wide-mode long indirect call through a 64-bit function descriptor:
+  //   ldd 16($target),%r1 ; bve,l (%r1),%r2 ; ldd 24($target),%r27
+  // The function pointer ($target) is a descriptor address; the code entry is
+  // at offset 16 and the callee's data pointer (gp) at offset 24 (Elf64_Fdesc:
+  // u64 dummy[2]; u64 addr; u64 gp).  We load gp into %r27 in the branch delay
+  // slot so the callee runs with its OWN %dp -- required for cross-module calls
+  // (a kernel module has a different %dp from vmlinux; e.g. do_one_initcall
+  // dispatches the module init through this path).  For intra-vmlinux calls the
+  // gp field equals the kernel __gp, so the switch is a harmless no-op.  The
+  // delay-slot filler leaves this call alone (see needsDelaySlot) so the slot
+  // is always available for the %dp switch.
+  if (MI->getOpcode() == PARISC::CALLR_LONG) {
+    Register Tgt = MI->getOperand(0).getReg();
+
+    MCInst Ldd;
+    Ldd.setOpcode(PARISC::LDD);
+    Ldd.addOperand(MCOperand::createReg(PARISC::R1));
+    Ldd.addOperand(MCOperand::createReg(Tgt));
+    Ldd.addOperand(MCOperand::createImm(16));
+    OutStreamer->emitInstruction(Ldd, getSubtargetInfo());
+
+    MCInst Bve;
+    Bve.setOpcode(PARISC::BVE_L);
+    Bve.addOperand(MCOperand::createReg(PARISC::R1));
+    OutStreamer->emitInstruction(Bve, getSubtargetInfo());
+
+    // Delay slot: switch %dp to the callee's gp (descriptor offset 24).
+    MCInst LddGp;
+    LddGp.setOpcode(PARISC::LDD);
+    LddGp.addOperand(MCOperand::createReg(PARISC::R27));
+    LddGp.addOperand(MCOperand::createReg(Tgt));
+    LddGp.addOperand(MCOperand::createImm(24));
+    OutStreamer->emitInstruction(LddGp, getSubtargetInfo());
     return;
   }
 

@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic < %s \
 ; RUN:   | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic < %s \
+; RUN:   | FileCheck %s --check-prefix=WIDE
 
 ; An alias of a function is a function: its address is a plabel, as gcc gives
 ; it.  C++ complete-object destructors are aliases of the base-object ones, and
@@ -20,13 +22,23 @@ define void @h() {
 ; CHECK-NEXT: ldw RT'[[PL]](%r1), %r28
 ; CHECK: [[PL]]:
 ; CHECK-NEXT: .long P%a
+; WIDE-LABEL: k:
+; WIDE: addil LT'[[PL:\.LPL[0-9]+]], %r27
+; WIDE-NEXT: ldd RT'[[PL]](%r1), %r28
+; WIDE: [[PL]]:
+; WIDE-NEXT: .quad P%a
 define ptr @k() {
   ret ptr @a
 }
 
 ; CHECK-LABEL: p:
 ; CHECK-NEXT: .long P%a
+; WIDE-LABEL: p:
+; WIDE-NEXT: .quad P%a
 
 ; CHECK-LABEL: vt:
 ; CHECK-NEXT: .long 0
 ; CHECK-NEXT: .long P%a
+; WIDE-LABEL: vt:
+; WIDE-NEXT: .quad 0
+; WIDE-NEXT: .quad P%a

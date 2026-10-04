@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -O1 \
+; RUN:   -verify-machineinstrs -stop-after=finalize-isel < %s | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -O1 \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefix=ASM
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic -O1 \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefix=ASM
@@ -11,6 +13,11 @@ declare void @g()
 declare void @h()
 declare i32 @__gxx_personality_v0(...)
 
+; CHECK-LABEL: name: two_invokes
+; CHECK:       bb.2.lpad (landing-pad):
+; CHECK:         {{^ *}}%{{[0-9]+}}:gprc = PHI
+; CHECK-NEXT:    EH_LABEL
+; CHECK-NEXT:    $r19 = COPY
 
 ; ASM-LABEL: two_invokes:
 define void @two_invokes() personality ptr @__gxx_personality_v0 {

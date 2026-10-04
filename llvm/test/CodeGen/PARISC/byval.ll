@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s --check-prefix=NARROW
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu < %s | FileCheck %s --check-prefix=WIDE
 
 ; A byval argument is passed as a pointer to a copy in the caller's frame: the
 ; callee owns what it is handed and may write to it, so passing @g itself
@@ -20,6 +21,11 @@ define void @call() {
 ;
 ; GlobalISel makes the same copy inline, in words or doublewords.
 ;
+; WIDE-LABEL: call:
+; WIDE:         ldd 8({{%r[0-9]+}}), [[W:%r[0-9]+]]
+; WIDE:         std [[W]], -120(%r30)
+; WIDE:         b,l h, %r2
+; WIDE-NEXT:    ldo -128(%r30), %r26
   tail call void @h(ptr byval(%struct.S) align 8 @g)
   ret void
 }

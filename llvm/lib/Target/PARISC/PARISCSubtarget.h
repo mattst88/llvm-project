@@ -62,6 +62,10 @@ public:
 
   bool hasPA20() const { return HasPA20; }
 
+  /// True when direct calls should use the absolute long-call sequence
+  /// (gcc -mlong-calls) rather than the stubbable PCREL22F b,l form.
+  bool hasLongCalls() const { return HasLongCalls; }
+
   /// True for the 64-bit wide PA-RISC target (hppa64 / PA2.0 wide).
   bool isWide() const { return IsWide; }
 

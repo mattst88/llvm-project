@@ -1,5 +1,13 @@
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -filetype=obj < %s | llvm-readobj -r - | FileCheck %s --check-prefix=OBJ
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefix=WIDE
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefix=WIDE
 
 ; The unwinder enters a landing pad with its own %r19, not the module's, and
 ; the restore after the call that threw never runs; the landing pad copies
@@ -19,7 +27,21 @@ declare ptr @__cxa_begin_catch(ptr)
 declare void @__cxa_end_catch()
 declare void @use(ptr)
 
+; CHECK-LABEL: f:
+; CHECK:         .cfi_personality 155, DW.ref.__gxx_personality_v0
+; CHECK-NEXT:    .cfi_lsda 27, .Lexception0
+; CHECK:         copy %r19, [[R:%r[0-9]+]]
+; CHECK:       %lpad
+; CHECK-NEXT:  .Ltmp{{[0-9]+}}:
+; CHECK-NEXT:    copy [[R]], %r19
+; CHECK-NEXT:    bl __cxa_begin_catch, %r2
+; CHECK-NEXT:    copy %r20, %r26
 ;
+; WIDE-LABEL: f:
+; WIDE:         copy %r27, [[R:%r[0-9]+]]
+; WIDE:       %lpad
+; WIDE-NEXT:  .Ltmp{{[0-9]+}}:
+; WIDE-NEXT:    copy [[R]], %r27
 define void @f() personality ptr @__gxx_personality_v0 {
 entry:
   invoke void @g() to label %ok unwind label %lpad
@@ -33,7 +55,21 @@ lpad:
   ret void
 }
 
+; CHECK-LABEL: dyn:
+; CHECK:         ldo 128(%r30), %r30
+; CHECK:         ldo -128(%r30), %r3
+; CHECK:         copy %r19, [[R:%r[0-9]+]]
+; CHECK:       %lpad
+; CHECK-NEXT:  .Ltmp{{[0-9]+}}:
+; CHECK-NEXT:    copy [[R]], %r19
+; CHECK-NEXT:    bl __cxa_begin_catch, %r2
+; CHECK-NEXT:    copy %r20, %r26
 ;
+; WIDE-LABEL: dyn:
+; WIDE:         copy %r27, [[R:%r[0-9]+]]
+; WIDE:       %lpad
+; WIDE-NEXT:  .Ltmp{{[0-9]+}}:
+; WIDE-NEXT:    copy [[R]], %r27
 define void @dyn(i32 %n) personality ptr @__gxx_personality_v0 {
 entry:
   %a = alloca i8, i32 %n
@@ -48,6 +84,8 @@ lpad:
   ret void
 }
 
+; CHECK-LABEL: DW.ref.__gxx_personality_v0:
+; CHECK-NEXT:    .long P%__gxx_personality_v0
 
 ; OBJ:      Section ({{[0-9]+}}) .rela.data.DW.ref.__gxx_personality_v0 {
 ; OBJ-NEXT:   0x0 R_PARISC_PLABEL32 __gxx_personality_v0 0x0

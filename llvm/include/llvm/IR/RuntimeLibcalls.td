@@ -79,7 +79,8 @@ def IsPPC32 : LibcallPredicate<[{TT.isPPC32()}]>;
 def IsPPC64 : LibcallPredicate<[{TT.isPPC64()}]>;
 def IsOSAIX : LibcallPredicate<[{TT.isOSAIX()}]>;
 
-def IsPARISC : LibcallPredicate<[{TT.getArch() == Triple::hppa}]>;
+def IsPARISC : LibcallPredicate<
+    [{TT.getArch() == Triple::hppa || TT.getArch() == Triple::hppa64}]>;
 def IsPARISC64 : LibcallPredicate<[{TT.getArch() == Triple::hppa64}]>;
 def IsRISCV : LibcallPredicate<[{TT.isRISCV()}]>;
 def IsRISCV64 : LibcallPredicate<[{TT.isRISCV64()}]>;
@@ -3327,15 +3328,21 @@ def RISCVSystemLibrary
 def isPARISC : RuntimeLibcallAvailability<(all_of IsPARISC)>;
 def isPARISC64 : RuntimeLibcallAvailability<(all_of IsPARISC64)>;
 
-// PA-RISC uses the generic compiler-rt integer arithmetic helpers
-// (__mulsi3/__divsi3/__udivsi3/__modsi3/__umodsi3), which follow the standard
-// C calling convention, rather than GCC libgcc's $$-prefixed millicode (a
-// nonstandard convention returning in r29).  This lets programs link against
-// compiler-rt's builtins instead of libgcc.  (i32 multiply is lowered inline
-// via xmpyu, so MUL_I32 normally emits no call at all.)
+// PA-RISC 32-bit integer divide/remainder go through GCC libgcc's $$-prefixed
+// millicode ($$divI/$$divU/$$remI/$$remU), which the runtime (libgcc, and the
+// Linux kernel) actually provides.  The millicode calling convention (result in
+// r29, called with bl ...,%r31) is handled by the "$$"-prefixed millicode path
+// in PARISCTargetLowering::LowerCall and PARISCISelDAGToDAG.  (i32 multiply is
+// lowered inline via xmpyu, so MUL_I32 normally emits no call at all.)
+def parisc_divI : RuntimeLibcallImpl<SDIV_I32, "$$divI">;
+def parisc_divU : RuntimeLibcallImpl<UDIV_I32, "$$divU">;
+def parisc_remI : RuntimeLibcallImpl<SREM_I32, "$$remI">;
+def parisc_remU : RuntimeLibcallImpl<UREM_I32, "$$remU">;
+
 def PARISCSystemLibrary
     : SystemRuntimeLibrary<isPARISC,
       (add DefaultLibcallImpls32,
+           parisc_divI, parisc_divU, parisc_remI, parisc_remU,
            // The wide libgcc multiplies quadwords, as gcc calls it to.  Its
            // quadword shifts are not used: gcc and the SelectionDAG inline
            // them.

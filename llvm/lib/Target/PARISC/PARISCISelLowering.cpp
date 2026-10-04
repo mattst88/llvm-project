@@ -241,11 +241,38 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setOperationAction(ISD::SETCC, MVT::i64, Custom);
     setOperationAction(ISD::SELECT_CC, MVT::i64, Custom);
     setOperationAction(ISD::SELECT, MVT::i64, Expand);
+
+    // No bit-count hardware for i64; expand like the i32 forms.
+    setOperationAction(ISD::CTLZ, MVT::i64, Expand);
+    setOperationAction(ISD::CTTZ, MVT::i64, Expand);
+    setOperationAction(ISD::CTPOP, MVT::i64, Expand);
+
     // No byte-swap or rotate hardware for i64; expand to shift/mask/or.
     setOperationAction(ISD::BSWAP, MVT::i64, Expand);
     setOperationAction(ISD::ROTL, MVT::i64, Expand);
     setOperationAction(ISD::ROTR, MVT::i64, Expand);
 
+    // Symbol/address operations produce 64-bit addresses in wide mode.
+    setOperationAction(ISD::GlobalAddress, MVT::i64, Custom);
+    setOperationAction(ISD::BlockAddress, MVT::i64, Custom);
+    setOperationAction(ISD::ExternalSymbol, MVT::i64, Custom);
+    setOperationAction(ISD::JumpTable, MVT::i64, Custom);
+    setOperationAction(ISD::ConstantPool, MVT::i64, Custom);
+
+    // i64 multiply/divide/remainder go through libcalls for now (__muldi3,
+    // __divdi3, ...); an inline xmpyu multiply is a later optimization.
+    setOperationAction(ISD::MUL, MVT::i64, LibCall);
+    setOperationAction(ISD::SDIV, MVT::i64, LibCall);
+    setOperationAction(ISD::UDIV, MVT::i64, LibCall);
+    setOperationAction(ISD::SREM, MVT::i64, LibCall);
+    setOperationAction(ISD::UREM, MVT::i64, LibCall);
+    // No i64 mulhi/divrem hardware; keep them from being formed.
+    setOperationAction(ISD::MULHS, MVT::i64, Expand);
+    setOperationAction(ISD::MULHU, MVT::i64, Expand);
+    setOperationAction(ISD::SDIVREM, MVT::i64, Expand);
+    setOperationAction(ISD::UDIVREM, MVT::i64, Expand);
+    setOperationAction(ISD::SMUL_LOHI, MVT::i64, Expand);
+    setOperationAction(ISD::UMUL_LOHI, MVT::i64, Expand);
   }
 
   // SELECT expands to SELECT_CC (which is Custom), so the chain terminates.
@@ -1146,22 +1173,26 @@ SDValue PARISCTargetLowering::LowerGlobalAddress(SDValue Op,
   const GlobalValue *GV = GAN->getGlobal();
   int64_t Offset = GAN->getOffset();
 
-  // Functions need a plabel (PLT slot with {code_ptr, dp}) so $dyncall can
-  // set r19. Load the plabel slot via the GOT using DLTIND relocations.
+  // Taking a function's address yields the address of its descriptor (a plabel
+  // slot).  In wide mode the descriptor is 64-bit (R_PARISC_FPTR64); in narrow
+  // mode it is a 32-bit PLABEL.
   if (isFunctionAddress(GV) && Offset == 0) {
-    SDValue GA = DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0);
-    return DAG.getNode(PARISCISD::PLABEL_ADDR, DL, MVT::i32, GA);
+    MVT FVT = Subtarget.isWide() ? MVT::i64 : MVT::i32;
+    SDValue GA = DAG.getTargetGlobalAddress(GV, DL, FVT, 0);
+    return DAG.getNode(PARISCISD::PLABEL_ADDR, DL, FVT, GA);
   }
 
   // Non-function globals: use GOT-relative addressing to avoid TEXTREL in PIE.
-  // The GOT entry holds the runtime address; DLTIND relocations are used.
-  SDValue GA = DAG.getTargetGlobalAddress(GV, DL, MVT::i32, 0);
-  SDValue Addr = DAG.getNode(PARISCISD::GOT_ADDR, DL, MVT::i32, GA);
+  // The GOT entry holds the runtime address; DLTIND relocations are used.  In
+  // wide mode the GOT slot is 64-bit (ldd), so the address is i64.
+  MVT PtrVT = Subtarget.isWide() ? MVT::i64 : MVT::i32;
+  SDValue GA = DAG.getTargetGlobalAddress(GV, DL, PtrVT, 0);
+  SDValue Addr = DAG.getNode(PARISCISD::GOT_ADDR, DL, PtrVT, GA);
   // The offset is signed (a negative offset into a global is valid), so it has
   // to be built with getSignedConstant; getConstant takes a uint64_t.
   if (Offset != 0)
-    Addr = DAG.getNode(ISD::ADD, DL, MVT::i32, Addr,
-                       DAG.getSignedConstant(Offset, DL, MVT::i32));
+    Addr = DAG.getNode(ISD::ADD, DL, PtrVT, Addr,
+                       DAG.getSignedConstant(Offset, DL, PtrVT));
   return Addr;
 }
 
@@ -1223,10 +1254,19 @@ SDValue PARISCTargetLowering::LowerBlockAddress(SDValue Op,
   // Block addresses live in the current function's text; materialize the
   // absolute address with ldil L%/ldo R% (DIR21L/DIR14R), same as jump tables,
   // or take it from the linkage table in position-independent code.
-  SDValue Hi = DAG.getTargetBlockAddress(BA, MVT::i32, Offset, PARISCMO::MO_HI);
-  SDValue Lo = DAG.getTargetBlockAddress(BA, MVT::i32, Offset, PARISCMO::MO_LO);
-  SDValue R = DAG.getNode(PARISCISD::HI, DL, MVT::i32, Hi);
-  return DAG.getNode(PARISCISD::LO, DL, MVT::i32, R, Lo);
+  EVT VT = Op.getValueType();
+  if (isPositionIndependent()) {
+    SDValue Addr = DAG.getNode(PARISCISD::GOT_ADDR, DL, VT,
+                               DAG.getTargetBlockAddress(BA, VT));
+    if (Offset != 0)
+      Addr = DAG.getNode(ISD::ADD, DL, VT, Addr,
+                         DAG.getSignedConstant(Offset, DL, VT));
+    return Addr;
+  }
+  SDValue Hi = DAG.getTargetBlockAddress(BA, VT, Offset, PARISCMO::MO_HI);
+  SDValue Lo = DAG.getTargetBlockAddress(BA, VT, Offset, PARISCMO::MO_LO);
+  SDValue R = DAG.getNode(PARISCISD::HI, DL, VT, Hi);
+  return DAG.getNode(PARISCISD::LO, DL, VT, R, Lo);
 }
 
 SDValue PARISCTargetLowering::LowerGlobalTLSAddress(SDValue Op,
@@ -1343,6 +1383,31 @@ PARISCTargetLowering::getRegisterByName(const char *RegName, LLT VT,
       .Case("rp", R2)
       .Case("dp", R27)
       .Default(Register());
+}
+
+// GCC's 'q' constraint (the shift-amount register) is not a standard LLVM
+// constraint letter, so classify it as a register class here.  Without this the
+// generic code leaves it C_Unknown and a matching input ("0") tied to a "=q"
+// output dereferences a null register class in visitInlineAsm.
+PARISCTargetLowering::ConstraintType
+PARISCTargetLowering::getConstraintType(StringRef Constraint) const {
+  if (Constraint.size() == 1) {
+    switch (Constraint[0]) {
+    case 'q':
+    case 'f':
+      return C_RegisterClass;
+    case 'I':
+    case 'J':
+    case 'K':
+    case 'L':
+    case 'M':
+    case 'N':
+    case 'O':
+    case 'P':
+      return C_Immediate;
+    }
+  }
+  return TargetLowering::getConstraintType(Constraint);
 }
 
 // The tests are GCC's: K is zdepi_cint_p, N is ldil_cint_p and P is
@@ -1499,12 +1564,17 @@ SDValue PARISCTargetLowering::LowerJumpTable(SDValue Op,
                                              SelectionDAG &DAG) const {
   SDLoc DL(Op);
   auto *JTN = cast<JumpTableSDNode>(Op);
-  SDValue JTHi =
-      DAG.getTargetJumpTable(JTN->getIndex(), MVT::i32, PARISCMO::MO_HI);
-  SDValue JTLo =
-      DAG.getTargetJumpTable(JTN->getIndex(), MVT::i32, PARISCMO::MO_LO);
-  SDValue Hi = DAG.getNode(PARISCISD::HI, DL, MVT::i32, JTHi);
-  return DAG.getNode(PARISCISD::LO, DL, MVT::i32, Hi, JTLo);
+  // Addresses are pointer-width: i32 in the narrow ABI, i64 in the wide one.
+  EVT VT = Op.getValueType();
+  // Position-independent code takes a local address from the linkage table,
+  // as gcc does for its constants, rather than building it absolute in text.
+  if (isPositionIndependent())
+    return DAG.getNode(PARISCISD::GOT_ADDR, DL, VT,
+                       DAG.getTargetJumpTable(JTN->getIndex(), VT));
+  SDValue JTHi = DAG.getTargetJumpTable(JTN->getIndex(), VT, PARISCMO::MO_HI);
+  SDValue JTLo = DAG.getTargetJumpTable(JTN->getIndex(), VT, PARISCMO::MO_LO);
+  SDValue Hi = DAG.getNode(PARISCISD::HI, DL, VT, JTHi);
+  return DAG.getNode(PARISCISD::LO, DL, VT, Hi, JTLo);
 }
 
 SDValue PARISCTargetLowering::LowerConstantPool(SDValue Op,
@@ -1514,23 +1584,29 @@ SDValue PARISCTargetLowering::LowerConstantPool(SDValue Op,
   // Constant-pool entries live in this module's read-only data; materialize
   // their absolute address with ldil L%/ldo R%, same as jump tables, or take
   // it from the linkage table in position-independent code.
+  EVT VT = Op.getValueType();
   auto GetAddr = [&](unsigned Flag) {
     if (CP->isMachineConstantPoolEntry())
-      return DAG.getTargetConstantPool(CP->getMachineCPVal(), MVT::i32,
+      return DAG.getTargetConstantPool(CP->getMachineCPVal(), VT,
                                        CP->getAlign(), CP->getOffset(), Flag);
-    return DAG.getTargetConstantPool(CP->getConstVal(), MVT::i32,
-                                     CP->getAlign(), CP->getOffset(), Flag);
+    return DAG.getTargetConstantPool(CP->getConstVal(), VT, CP->getAlign(),
+                                     CP->getOffset(), Flag);
   };
-  SDValue Hi =
-      DAG.getNode(PARISCISD::HI, DL, MVT::i32, GetAddr(PARISCMO::MO_HI));
-  return DAG.getNode(PARISCISD::LO, DL, MVT::i32, Hi, GetAddr(PARISCMO::MO_LO));
+  if (isPositionIndependent())
+    return DAG.getNode(PARISCISD::GOT_ADDR, DL, VT, GetAddr(0));
+  SDValue Hi = DAG.getNode(PARISCISD::HI, DL, VT, GetAddr(PARISCMO::MO_HI));
+  return DAG.getNode(PARISCISD::LO, DL, VT, Hi, GetAddr(PARISCMO::MO_LO));
+}
+
+MCRegister PARISCTargetLowering::getLinkageReg() const {
+  return Subtarget.isWide() ? PARISC::R27 : PARISC::R19;
 }
 
 Register PARISCTargetLowering::getLinkageVReg(MachineFunction &MF) const {
   auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
   if (!FuncInfo->getLinkageVReg())
-    FuncInfo->setLinkageVReg(
-        MF.getRegInfo().createVirtualRegister(&PARISC::GPRCRegClass));
+    FuncInfo->setLinkageVReg(MF.getRegInfo().createVirtualRegister(
+        Subtarget.isWide() ? &PARISC::GPRC64RegClass : &PARISC::GPRCRegClass));
   return FuncInfo->getLinkageVReg();
 }
 
@@ -1549,22 +1625,23 @@ void PARISCTargetLowering::copyLinkageRegAtEntry(MachineFunction &MF) const {
     ++I;
   BuildMI(Entry, I, DebugLoc(),
           Subtarget.getInstrInfo()->get(TargetOpcode::COPY), LinkageVReg)
-      .addReg(PARISC::R19);
+      .addReg(getLinkageReg());
 }
 
-/// Whether %r19 may be read after \p Def, which sets it, before something
-/// sets it again.  A call reads it: a PLT stub finds the callee's entry
-/// through it.  Returning does not: every caller restores its own.
-static bool isLinkageRegReadAfter(MachineInstr &Def,
+/// Whether \p Reg, the linkage register, may be read after \p Def, which
+/// sets it, before something sets it again.  A call reads it: a PLT stub finds
+/// the callee's entry through %r19, and a callee in this module uses the
+/// caller's %dp.  Returning does not: every caller restores its own.
+static bool isLinkageRegReadAfter(MachineInstr &Def, MCRegister Reg,
                                   const TargetRegisterInfo *TRI) {
-  // 1 if [I, E) reads %r19 before setting it, 0 if it sets it first, -1 if
+  // 1 if [I, E) reads Reg before setting it, 0 if it sets it first, -1 if
   // neither.
   auto Scan = [&](MachineBasicBlock::iterator I,
                   MachineBasicBlock::iterator E) {
     for (; I != E; ++I) {
-      if (I->isCall() || I->readsRegister(PARISC::R19, TRI))
+      if (I->isCall() || I->readsRegister(Reg, TRI))
         return 1;
-      if (I->modifiesRegister(PARISC::R19, TRI))
+      if (I->modifiesRegister(Reg, TRI))
         return 0;
     }
     return -1;
@@ -1598,39 +1675,41 @@ void PARISCTargetLowering::finalizeLowering(MachineFunction &MF) const {
     const TargetInstrInfo *TII = Subtarget.getInstrInfo();
     const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
     MachineRegisterInfo &MRI = MF.getRegInfo();
+    MCRegister LinkageReg = getLinkageReg();
     // GlobalISel defines it as soon as a call asks for it, since the verifier
     // runs between its passes; SelectionDAG leaves it to here.
     copyLinkageRegAtEntry(MF);
     // A landing pad is entered from the unwinder, not from the call that
-    // threw, so the restore that follows the call never runs and %r19 is
-    // whatever the unwinder left there: libgcc_s's own, which is not this
-    // module's.  Restore it on entry, as gcc's landing pads copy it back from
-    // the register that holds it.
+    // threw, so the restore that follows the call never runs and the linkage
+    // register is whatever the unwinder left there: libgcc_s's own, which is
+    // not this module's.  Restore it on entry, as gcc's landing pads copy it
+    // back from the register that holds it.
     for (MachineBasicBlock &MBB : MF) {
       if (!MBB.isEHPad())
         continue;
       // The pad's PHIs come before its EH label, and both before the restore.
       auto I = MBB.SkipPHIsAndLabels(MBB.begin());
-      BuildMI(MBB, I, DebugLoc(), TII->get(TargetOpcode::COPY), PARISC::R19)
+      BuildMI(MBB, I, DebugLoc(), TII->get(TargetOpcode::COPY), LinkageReg)
           .addReg(LinkageVReg);
     }
-    // A call leaves the callee's %r19 behind.  The call-preserved mask says
-    // so, but a mask is not a def, and a reserved register nothing defines is
-    // taken for a constant: once the restores below go, the sinking and
-    // rematerializing passes would move a linkage-table read past the call.
+    // A call may leave the callee's linkage register behind.  The
+    // call-preserved mask says so, but a mask is not a def, and a reserved
+    // register nothing defines is taken for a constant: once the restores
+    // below go, the sinking and rematerializing passes would move a
+    // linkage-table read past the call.
     for (MachineBasicBlock &MBB : MF)
       for (MachineInstr &MI : MBB)
         if (MI.isCall() && !MI.isReturn() &&
-            !MI.definesRegister(PARISC::R19, TRI))
-          MI.addOperand(MF, MachineOperand::CreateReg(PARISC::R19,
+            !MI.definesRegister(LinkageReg, TRI))
+          MI.addOperand(MF, MachineOperand::CreateReg(LinkageReg,
                                                       /*isDef=*/true,
                                                       /*isImp=*/true));
     // A restore that nothing reads is dropped, as gcc drops the one after a
     // function's last call, so the entry value need not live that long.
     SmallVector<MachineInstr *, 8> Dead;
     for (MachineInstr &UseMI : MRI.use_instructions(LinkageVReg))
-      if (UseMI.isCopy() && UseMI.getOperand(0).getReg() == PARISC::R19 &&
-          !isLinkageRegReadAfter(UseMI, TRI))
+      if (UseMI.isCopy() && UseMI.getOperand(0).getReg() == LinkageReg &&
+          !isLinkageRegReadAfter(UseMI, LinkageReg, TRI))
         Dead.push_back(&UseMI);
     for (MachineInstr *MI : Dead)
       MI->eraseFromParent();
@@ -1644,10 +1723,11 @@ SDValue PARISCTargetLowering::LowerExternalSymbol(SDValue Op,
                                                   SelectionDAG &DAG) const {
   SDLoc DL(Op);
   const char *Sym = cast<ExternalSymbolSDNode>(Op)->getSymbol();
-  SDValue ESHi = DAG.getTargetExternalSymbol(Sym, MVT::i32, PARISCMO::MO_HI);
-  SDValue ESLo = DAG.getTargetExternalSymbol(Sym, MVT::i32, PARISCMO::MO_LO);
-  SDValue Hi = DAG.getNode(PARISCISD::HI, DL, MVT::i32, ESHi);
-  return DAG.getNode(PARISCISD::LO, DL, MVT::i32, Hi, ESLo);
+  EVT VT = Op.getValueType();
+  SDValue ESHi = DAG.getTargetExternalSymbol(Sym, VT, PARISCMO::MO_HI);
+  SDValue ESLo = DAG.getTargetExternalSymbol(Sym, VT, PARISCMO::MO_LO);
+  SDValue Hi = DAG.getNode(PARISCISD::HI, DL, VT, ESHi);
+  return DAG.getNode(PARISCISD::LO, DL, VT, Hi, ESLo);
 }
 
 SDValue PARISCTargetLowering::LowerFormalArguments(
@@ -2103,11 +2183,52 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee))
     IsMillicode = StringRef(E->getSymbol()).starts_with("$$");
 
+  // In the wide (PA2.0W) ABI, %r27 (dp) is the global data pointer and is
+  // call-clobbered: a call that crosses into another DSO leaves %r27 holding
+  // the callee's dp on return.  Two call forms cross a DSO boundary:
+  //   * an indirect call (CALLR_LONG) switches %dp to the descriptor's gp field
+  //     in its delay slot, and
+  //   * a module-built direct call (BL22, no -mlong-calls) may be routed by the
+  //     module loader through a %dp-switching import stub.
+  // For those the caller must save its own %dp before the call and restore it
+  // after.  A module-built non-millicode direct call (BL22, no -mlong-calls) is
+  // routed by the loader through a %dp-switching GOT import stub, so it
+  // clobbers %dp too.  Millicode is exempt: a module's `b,l $$divU` (PCREL22F
+  // to a "$$" symbol) is stubbed as ELF_STUB_MILLI (ldil/ldo; ldd 16(%r1);
+  // bve,n), which does NOT touch %dp -- and the vmlinux MILLICALL_LONG is a
+  // same-DSO absolute call.  Direct long calls (CALL_LONG, -mlong-calls ->
+  // vmlinux) also stay within one DSO and preserve %dp.  So only indirect and
+  // module non-millicode direct calls need the save/restore, leaving vmlinux
+  // codegen unchanged.
+  bool IsSymbolCallee =
+      isa<GlobalAddressSDNode>(Callee) || isa<ExternalSymbolSDNode>(Callee);
+  // A wide long call from position-independent code goes through the callee's
+  // descriptor, as gcc's does: the absolute ldil/ldo pair that vmlinux's long
+  // calls use would be a text relocation, and would leave %dp the caller's
+  // when the callee is in another module.  It is then an indirect call.
+  if (Subtarget.isWide() && Subtarget.hasLongCalls() &&
+      isPositionIndependent() && IsSymbolCallee && !IsMillicode) {
+    SDValue Sym =
+        isa<GlobalAddressSDNode>(Callee)
+            ? DAG.getTargetGlobalAddress(
+                  cast<GlobalAddressSDNode>(Callee)->getGlobal(), DL, MVT::i64)
+            : DAG.getTargetExternalSymbol(
+                  cast<ExternalSymbolSDNode>(Callee)->getSymbol(), MVT::i64);
+    Callee = DAG.getNode(PARISCISD::PLABEL_ADDR, DL, MVT::i64, Sym);
+    IsSymbolCallee = false;
+  }
+  bool DpClobbered =
+      Subtarget.isWide() &&
+      (!IsSymbolCallee || (!IsMillicode && !Subtarget.hasLongCalls()));
+
   // Tail calls are eligible for direct (non-millicode, non-vararg) calls only.
   // bl target,%r0 discards the link; the callee reuses our RP (r2) to return
   // directly to our caller.
+  // Wide mode uses long calls (the kernel .text exceeds the 17-bit branch
+  // reach); the direct tail-call path emits a short `bl target,%r0` that would
+  // truncate, so disable tail calls there.
   bool IsTailCall =
-      CLI.IsTailCall && !IsVarArg && !IsMillicode &&
+      CLI.IsTailCall && !IsVarArg && !IsMillicode && !Subtarget.isWide() &&
       (isa<GlobalAddressSDNode>(Callee) || isa<ExternalSymbolSDNode>(Callee));
 
   // For variadic calls, PA-RISC requires all non-fixed FP arguments to be
@@ -2338,6 +2459,25 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     RegsToPass.push_back({PARISC::R29, Ap});
   }
 
+  // PLT stubs and callees may leave another module's %r19 (linkage-table
+  // pointer) behind, so restore it after return from the copy of the one this
+  // function was entered with, as gcc restores it from %r4.  Wide mode's %r19
+  // is an argument register; its %dp is r27, handled below.
+  SDValue SavedR19;
+  if (!Subtarget.isWide()) {
+    SavedR19 = DAG.getCopyFromReg(
+        Chain, DL, getLinkageVReg(DAG.getMachineFunction()), PtrVT);
+    Chain = SavedR19.getValue(1);
+  }
+
+  // Wide mode: a call that may switch %dp to the callee's restores the one
+  // this function was entered with, as gcc restores it from %r5.
+  SDValue SavedR27;
+  if (DpClobbered) {
+    SavedR27 = DAG.getCopyFromReg(
+        Chain, DL, getLinkageVReg(DAG.getMachineFunction()), PtrVT);
+    Chain = SavedR27.getValue(1);
+  }
 
   // Copy args into registers, chaining glue.
   SDValue InFlag;
@@ -2352,11 +2492,16 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     Callee = DAG.getTargetGlobalAddress(G->getGlobal(), DL, PtrVT, 0);
   else if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee))
     Callee = DAG.getTargetExternalSymbol(E->getSymbol(), PtrVT);
-  else {
-    // Indirect call through a function pointer.  PA-RISC uses $$dyncall
-    // millicode to dispatch through PLABELs (function descriptors with bit 1
-    // set).  The convention requires the function pointer in r22; copy it
-    // there and use $$dyncall as the nominal callee.
+  else if (Subtarget.isWide()) {
+    // Wide mode: an indirect call dispatches through a 64-bit function
+    // descriptor inline (CALLR_LONG), so leave the callee as the descriptor
+    // pointer value; ISel sees a non-symbol callee and selects the long
+    // indirect call.
+  } else {
+    // Narrow mode indirect call through a function pointer.  PA-RISC uses
+    // $$dyncall millicode to dispatch through PLABELs (function descriptors
+    // with bit 1 set).  The convention requires the function pointer in r22;
+    // copy it there and use $$dyncall as the nominal callee.
     IsIndirectCall = true;
     Chain = DAG.getCopyToReg(Chain, DL, PARISC::R22, Callee, InFlag);
     InFlag = Chain.getValue(1);
@@ -2389,6 +2534,21 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
   Chain = DAG.getNode(PARISCISD::CALL, DL, NodeTys, Ops);
   InFlag = Chain.getValue(1);
+
+  // Put the linkage-register restores inside the call sequence, before its
+  // end, rather than on the chain this function returns.  A caller is not
+  // obliged to keep that chain: expanding a libcall takes the call's value and
+  // re-roots the chain from the call itself, which dropped the restore and
+  // left the rest of the function running with the callee's %dp.  Everything
+  // keeps CALLSEQ_END, so a restore placed ahead of it cannot go missing.
+  if (!Subtarget.isWide()) {
+    Chain = DAG.getCopyToReg(Chain, DL, PARISC::R19, SavedR19, InFlag);
+    InFlag = Chain.getValue(1);
+  }
+  if (DpClobbered) {
+    Chain = DAG.getCopyToReg(Chain, DL, PARISC::R27, SavedR27, InFlag);
+    InFlag = Chain.getValue(1);
+  }
 
   Chain = DAG.getCALLSEQ_END(Chain, NumBytes, 0, InFlag, DL);
   InFlag = Chain.getValue(1);
@@ -2437,6 +2597,6 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     InVals.push_back(RetVal);
   }
 
-
+  // R19 and %dp were restored above, inside the call sequence.
   return Chain;
 }

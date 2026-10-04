@@ -1,3 +1,7 @@
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefixes=PIC,DAG
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefixes=WPIC,WDAG
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=static < %s \
 ; RUN:   | FileCheck %s --check-prefix=STATIC
 
@@ -8,6 +12,14 @@
 ; A select between FP constants becomes a load from a constant-pool table
 ; in the DAG; GlobalISel selects the constants directly.
 define double @cp(i32 %a) {
+; DAG-LABEL: cp:
+; DAG:         addil LT'.LCPI0_0, %r19
+; DAG-NEXT:    ldw RT'.LCPI0_0(%r1),
+; PIC-NOT:     L%.LCPI0_0
+; WDAG-LABEL: cp:
+; WDAG:        addil LT'.LCPI0_0, %r27
+; WDAG-NEXT:   ldd RT'.LCPI0_0(%r1),
+; WPIC-NOT:    L%.LCPI0_0
 ; STATIC-LABEL: cp:
 ; STATIC:      ldil L%.LCPI0_0,
   %c = icmp slt i32 %a, 7
@@ -16,6 +28,14 @@ define double @cp(i32 %a) {
 }
 
 define ptr @ba() {
+; PIC-LABEL: ba:
+; PIC:         addil LT'.Ltmp0, %r19
+; PIC-NEXT:    ldw RT'.Ltmp0(%r1), %r28
+; PIC-NOT:     L%.Ltmp0
+; WPIC-LABEL: ba:
+; WPIC:        addil LT'.Ltmp0, %r27
+; WPIC-NEXT:   ldd RT'.Ltmp0(%r1), %r28
+; WPIC-NOT:    L%.Ltmp0
 ; STATIC-LABEL: ba:
 ; STATIC:      ldil L%.Ltmp0,
 entry:

@@ -49,10 +49,10 @@ enum : unsigned {
 class PARISCMachineFunctionInfo : public MachineFunctionInfo {
   // Frame index of the first variable argument (for va_start).
   int VarArgsFrameIndex = 0;
-  // Narrow ABI only: the virtual register holding the %r19 (linkage-table
-  // pointer) this function was entered with, from which every call and landing
-  // pad restores it; none until the first call asks for it.  It is copied
-  // from %r19 at the top of the entry block, and restores nothing reads are
+  // The virtual register holding the linkage-table pointer (%r19, or %dp in
+  // the wide ABI) this function was entered with, from which every call and
+  // landing pad restores it; none until the first call asks for it.  It is
+  // copied at the top of the entry block, and restores nothing reads are
   // dropped, in PARISCTargetLowering::finalizeLowering.
   Register LinkageVReg;
   bool LinkageVRegFinalized = false;
