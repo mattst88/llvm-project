@@ -944,6 +944,11 @@ set(hexagon_SOURCES
   ${GENERIC_TF_SOURCES}
 )
 
+set(hppa_SOURCES
+  hppa/dyncall.S
+  ${GENERIC_SOURCES}
+)
+
 # 64-bit wide PA-RISC: LP64, so it also needs the TImode (128-bit) helpers
 # (__multi3 etc.).  The 32-bit $$dyncall trampoline does not apply.
 set(hppa64_SOURCES
