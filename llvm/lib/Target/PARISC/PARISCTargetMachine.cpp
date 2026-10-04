@@ -9,11 +9,15 @@
 #include "PARISCTargetMachine.h"
 #include "PARISC.h"
 #include "TargetInfo/PARISCTargetInfo.h"
+#include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/TargetRegistry.h"
 
 using namespace llvm;
@@ -38,6 +42,34 @@ class PARISCELFTargetObjectFile : public TargetLoweringObjectFileELF {
   }
 
 public:
+  // The unwinder calls the personality routine through a function pointer,
+  // and on PA-RISC that is a plabel, not the routine's address: the pointer
+  // stored in DW.ref.<personality> needs P% as any other stored function
+  // pointer does, or the call from another module lands nowhere.  gcc also
+  // reaches the personality, the LSDA and the type info pc-relatively in
+  // every relocation model, so an executable's .eh_frame never holds an
+  // absolute pointer to a function in a shared library.
+  void Initialize(MCContext &Ctx, const TargetMachine &TM) override {
+    TargetLoweringObjectFileELF::Initialize(Ctx, TM);
+    if (TM.getTargetTriple().getArch() != Triple::hppa)
+      return;
+    PersonalityEncoding = dwarf::DW_EH_PE_indirect | dwarf::DW_EH_PE_pcrel |
+                          dwarf::DW_EH_PE_sdata4;
+    LSDAEncoding = dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata4;
+    TTypeEncoding = dwarf::DW_EH_PE_indirect | dwarf::DW_EH_PE_pcrel |
+                    dwarf::DW_EH_PE_sdata4;
+  }
+
+  void emitPersonalityValueImpl(MCStreamer &Streamer, const DataLayout &DL,
+                                const MCSymbol *Sym,
+                                const MachineModuleInfo *MMI) const override {
+    uint16_t Spec = DL.getPointerSize() == 8 ? ELF::R_PARISC_FPTR64
+                                             : ELF::R_PARISC_PLABEL32;
+    const MCExpr *E = MCSymbolRefExpr::create(Sym, getContext());
+    Streamer.emitValue(MCSpecifierExpr::create(E, Spec, getContext()),
+                       DL.getPointerSize());
+  }
+
   MCSection *SelectSectionForGlobal(const GlobalObject *GO, SectionKind Kind,
                                     const TargetMachine &TM) const override {
     return TargetLoweringObjectFileELF::SelectSectionForGlobal(

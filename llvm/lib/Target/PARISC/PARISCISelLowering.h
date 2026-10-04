@@ -166,6 +166,12 @@ private:
   SDValue LowerMUL(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantFP(SDValue Op, SelectionDAG &DAG) const;
 
+  // Dwarf EH: the exception pointer and selector arrive in %r20 and %r21.
+  Register getExceptionPointerRegister(ExceptionHandling,
+                                       const Constant *) const override;
+  Register getExceptionSelectorRegister(ExceptionHandling,
+                                        const Constant *) const override;
+
   const PARISCSubtarget &Subtarget;
 };
 

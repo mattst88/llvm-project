@@ -904,6 +904,20 @@ SDValue PARISCTargetLowering::LowerBlockAddress(SDValue Op,
   return DAG.getNode(PARISCISD::LO, DL, MVT::i32, R, Lo);
 }
 
+Register
+PARISCTargetLowering::getExceptionPointerRegister(ExceptionHandling,
+                                                  const Constant *) const {
+  // libgcc's personality routine hands the exception over in gcc's
+  // EH_RETURN_DATA_REGNO registers, which on PA-RISC are %r20 and %r21.
+  return PARISC::R20;
+}
+
+Register
+PARISCTargetLowering::getExceptionSelectorRegister(ExceptionHandling,
+                                                   const Constant *) const {
+  return PARISC::R21;
+}
+
 unsigned PARISCTargetLowering::getJumpTableEncoding() const {
   // Position-independent code holds each target as its distance from the
   // table, as gcc's branch tables do, since an absolute address in read-only
