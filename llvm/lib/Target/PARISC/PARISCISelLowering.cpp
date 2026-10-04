@@ -1910,8 +1910,8 @@ PARISCTargetLowering::getRegForInlineAsmConstraint(
     // (it appears only in empty scheduling-hint asms).
     case 'q':
     case 'r':
-      // In wide mode a 64-bit integer lives in a single register.
-      if (VT == MVT::i64 && Subtarget.isWide())
+      // In wide mode a 64-bit value lives in a single register.
+      if ((VT == MVT::i64 || VT == MVT::f64) && Subtarget.isWide())
         return {0U, &PARISC::GPRC64RegClass};
       // In narrow mode a 64-bit value bound to "r" needs an even/odd GPR pair.
       if (VT == MVT::i64 || VT == MVT::f64)
@@ -1947,10 +1947,11 @@ PARISCTargetLowering::getRepRegClassFor(MVT VT) const {
 bool PARISCTargetLowering::splitValueIntoRegisterParts(
     SelectionDAG &DAG, const SDLoc &DL, SDValue Val, SDValue *Parts,
     unsigned NumParts, MVT PartVT, std::optional<CallingConv::ID> CC) const {
-  // Pack an i64 value into a single Untyped GR64 register pair (sub_hi = MS
-  // word, sub_lo = LS word), for inline asm "r" on 64-bit operands.
+  // Pack an i64 or f64 value into a single Untyped GR64 register pair (sub_hi
+  // = MS word, sub_lo = LS word), for inline asm "r" on 64-bit operands.
   if (NumParts == 1 && PartVT == MVT::Untyped &&
-      Val.getValueType() == MVT::i64) {
+      (Val.getValueType() == MVT::i64 || Val.getValueType() == MVT::f64)) {
+    Val = DAG.getBitcast(MVT::i64, Val);
     SDValue Lo = DAG.getNode(ISD::EXTRACT_ELEMENT, DL, MVT::i32, Val,
                              DAG.getConstant(0, DL, MVT::i32));
     SDValue Hi = DAG.getNode(ISD::EXTRACT_ELEMENT, DL, MVT::i32, Val,
@@ -1967,11 +1968,13 @@ bool PARISCTargetLowering::splitValueIntoRegisterParts(
 SDValue PARISCTargetLowering::joinRegisterPartsIntoValue(
     SelectionDAG &DAG, const SDLoc &DL, const SDValue *Parts, unsigned NumParts,
     MVT PartVT, EVT ValueVT, std::optional<CallingConv::ID> CC) const {
-  // Unpack an Untyped GR64 register pair back into an i64 value.
-  if (NumParts == 1 && PartVT == MVT::Untyped && ValueVT == MVT::i64) {
+  // Unpack an Untyped GR64 register pair back into an i64 or f64 value.
+  if (NumParts == 1 && PartVT == MVT::Untyped &&
+      (ValueVT == MVT::i64 || ValueVT == MVT::f64)) {
     SDValue Hi = DAG.getTargetExtractSubreg(sub_hi, DL, MVT::i32, Parts[0]);
     SDValue Lo = DAG.getTargetExtractSubreg(sub_lo, DL, MVT::i32, Parts[0]);
-    return DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, Lo, Hi);
+    return DAG.getBitcast(ValueVT,
+                          DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64, Lo, Hi));
   }
   return SDValue();
 }

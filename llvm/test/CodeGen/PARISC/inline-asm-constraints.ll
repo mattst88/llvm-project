@@ -3,6 +3,10 @@
 ; RUN:   | FileCheck %s --check-prefixes=CHECK,SDAG
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefixes=WIDE,WIDE-SDAG
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,GISEL
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=WIDE,WIDE-GISEL
 
 ; GCC's PA-RISC constant constraints, and the %I and %r modifiers gmp's
 ; longlong.h uses with them.
@@ -132,7 +136,23 @@ define i32 @mod_i_imm(i32 %a) {
 ; WIDE-SDAG-NEXT:    ;NO_APP
 ; WIDE-SDAG-NEXT:    bve,n (%r2)
 ;
+; GISEL-LABEL: mod_i_imm:
+; GISEL:       ; %bb.0:
+; GISEL-NEXT:    ldo 5(%r0), %r20
+; GISEL-NEXT:    ;APP
+; GISEL-NEXT:    add %r20, %r26, %r28
+; GISEL-EMPTY:
+; GISEL-NEXT:    ;NO_APP
+; GISEL-NEXT:    bv,n %r0(%r2)
 ;
+; WIDE-GISEL-LABEL: mod_i_imm:
+; WIDE-GISEL:       ; %bb.0:
+; WIDE-GISEL-NEXT:    ldo 5(%r0), %r19
+; WIDE-GISEL-NEXT:    ;APP
+; WIDE-GISEL-NEXT:    add %r19, %r26, %r28
+; WIDE-GISEL-EMPTY:
+; WIDE-GISEL-NEXT:    ;NO_APP
+; WIDE-GISEL-NEXT:    bve,n (%r2)
   %r = call i32 asm "add${2:I} $2,$1,$0", "=r,r,rI"(i32 %a, i32 5)
   ret i32 %r
 }

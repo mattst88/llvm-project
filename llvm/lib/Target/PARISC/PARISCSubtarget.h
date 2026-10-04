@@ -14,6 +14,7 @@
 #include "PARISCISelLowering.h"
 #include "PARISCInstrInfo.h"
 #include "llvm/CodeGen/GlobalISel/CallLowering.h"
+#include "llvm/CodeGen/GlobalISel/InlineAsmLowering.h"
 #include "llvm/CodeGen/GlobalISel/InstructionSelector.h"
 #include "llvm/CodeGen/GlobalISel/LegalizerInfo.h"
 #include "llvm/CodeGen/RegisterBankInfo.h"
@@ -88,12 +89,14 @@ public:
   InstructionSelector *getInstructionSelector() const override;
   const LegalizerInfo *getLegalizerInfo() const override;
   const RegisterBankInfo *getRegBankInfo() const override;
+  const InlineAsmLowering *getInlineAsmLowering() const override;
 
 private:
   mutable std::unique_ptr<CallLowering> CallLoweringInfo;
   mutable std::unique_ptr<LegalizerInfo> Legalizer;
   mutable std::unique_ptr<RegisterBankInfo> RegBankInfo;
   mutable std::unique_ptr<InstructionSelector> InstSelector;
+  mutable std::unique_ptr<InlineAsmLowering> InlineAsmLoweringInfo;
 };
 
 } // end namespace llvm

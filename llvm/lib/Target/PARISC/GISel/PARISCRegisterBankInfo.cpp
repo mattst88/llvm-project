@@ -271,6 +271,19 @@ bool movesFPValue(const MachineInstr &MI, const MachineRegisterInfo &MRI) {
   }
 }
 
+// Whether a narrow doubleword is the one an inline asm operand takes in a
+// general register pair: copied into a GR64 register, or out of one.
+bool isGRPairValue(Register Reg, const MachineRegisterInfo &MRI) {
+  auto IsPair = [&](Register R) {
+    return R.isVirtual() && MRI.getRegClassOrNull(R) == &PARISC::GR64RegClass;
+  };
+  for (const MachineInstr &Use : MRI.use_nodbg_instructions(Reg))
+    if (Use.isCopy() && IsPair(Use.getOperand(0).getReg()))
+      return true;
+  const MachineInstr *Def = MRI.getVRegDef(Reg);
+  return Def && Def->isCopy() && IsPair(Def->getOperand(1).getReg());
+}
+
 } // end anonymous namespace
 
 PARISCRegisterBankInfo::PARISCRegisterBankInfo(const TargetRegisterInfo &TRI) {}
@@ -333,9 +346,16 @@ PARISCRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
   // pointer is 64 bits wide while the value a load or store moves may be 32,
   // and an extension's source is narrower than its result.  A pointer always
   // lives in a general register.  A merge or unmerge joins the words of a
-  // double, which is in a floating-point register while they are not.
+  // double, which is in a floating-point register while they are not, or
+  // those of an inline asm operand's register pair.
   bool Words = Opc == TargetOpcode::G_MERGE_VALUES ||
                Opc == TargetOpcode::G_UNMERGE_VALUES;
+  bool Pair =
+      Words && isGRPairValue(MI.getOperand(Opc == TargetOpcode::G_MERGE_VALUES
+                                               ? 0
+                                               : NumOperands - 1)
+                                 .getReg(),
+                             MRI);
   for (unsigned I = 0; I != NumOperands; ++I) {
     const MachineOperand &MO = MI.getOperand(I);
     if (!MO.isReg() || !MO.getReg())
@@ -355,7 +375,8 @@ PARISCRegisterBankInfo::getInstrMapping(const MachineInstr &MI) const {
     }
     bool Wide = Ty.getSizeInBits() == 64;
     if (Words) {
-      OpdsMapping[I] = &ValueMappings[Wide ? FPR64Idx : GPR32Idx];
+      OpdsMapping[I] =
+          &ValueMappings[Wide ? (Pair ? GPR64Idx : FPR64Idx) : GPR32Idx];
       continue;
     }
     // A select's condition is an integer whatever it chooses between, and a

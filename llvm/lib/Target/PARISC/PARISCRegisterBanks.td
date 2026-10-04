@@ -12,5 +12,5 @@
 //
 //===----------------------------------------------------------------------===//
 
-def GPRRegBank : RegisterBank<"GPR", [GPRC, GPRC64]>;
+def GPRRegBank : RegisterBank<"GPR", [GPRC, GPRC64, GR64]>;
 def FPRRegBank : RegisterBank<"FPR", [FPR64, FPR32]>;

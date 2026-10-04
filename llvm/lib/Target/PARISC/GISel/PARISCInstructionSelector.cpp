@@ -162,8 +162,11 @@ bool PARISCInstructionSelector::constrainGenericOperands(
     if (RB && RB->getID() == PARISC::FPRRegBankID)
       RC = Ty.getSizeInBits() == 64 ? &PARISC::FPR64RegClass
                                     : &PARISC::FPR32RegClass;
+    else if (STI.isWide())
+      RC = &PARISC::GPRC64RegClass;
     else
-      RC = STI.isWide() ? &PARISC::GPRC64RegClass : &PARISC::GPRCRegClass;
+      RC = Ty.getSizeInBits() == 64 ? &PARISC::GR64RegClass
+                                    : &PARISC::GPRCRegClass;
     MRI.setRegClass(MO.getReg(), RC);
   }
   return true;
@@ -396,13 +399,17 @@ bool PARISCInstructionSelector::selectCopyAcrossFiles(
   // SelectionDAG path does a bitcast between them.
   Register Dst = MI.getOperand(0).getReg();
   Register Src = MI.getOperand(1).getReg();
+  // An inline asm operand's register has a class but no type.
   Register V = Dst.isVirtual() ? Dst : Src;
-  if (!V.isVirtual() || !MRI.getType(V).isValid())
-    return false;
-  unsigned Size = MRI.getType(V).getSizeInBits();
+  unsigned Size = V.isVirtual() && MRI.getType(V).isValid()
+                      ? MRI.getType(V).getSizeInBits()
+                      : TRI.getRegSizeInBits(V, MRI);
   const bool IsWide = STI.isWide();
-  if (Size != 32 && !(Size == 64 && (IsWide || isFPR(V))))
+  if (Size != 32 && Size != 64)
     return false;
+  // Narrow, a doubleword in the general registers is a register pair, which
+  // crosses a word at a time, the high word at the lower address.
+  const bool Pair = Size == 64 && !IsWide;
 
   auto Access = [&](bool FP, bool Store, const TargetRegisterClass *&RC) {
     if (FP) {
@@ -412,7 +419,7 @@ bool PARISCInstructionSelector::selectCopyAcrossFiles(
       return Store ? PARISC::FSTWS : PARISC::FLDWS;
     }
     if (!IsWide) {
-      RC = &PARISC::GPRCRegClass;
+      RC = Pair ? &PARISC::GR64RegClass : &PARISC::GPRCRegClass;
       return Store ? PARISC::STW : PARISC::LDW;
     }
     RC = &PARISC::GPRC64RegClass;
@@ -435,17 +442,43 @@ bool PARISCInstructionSelector::selectCopyAcrossFiles(
   MachinePointerInfo PtrInfo = MachinePointerInfo::getFixedStack(MF, FI);
   MachineBasicBlock &MBB = *MI.getParent();
   const DebugLoc &DL = MI.getDebugLoc();
-  BuildMI(MBB, MI, DL, TII.get(StOpc))
-      .addReg(Src)
-      .addFrameIndex(FI)
-      .addImm(0)
-      .addMemOperand(MF.getMachineMemOperand(
-          PtrInfo, MachineMemOperand::MOStore, LLT::scalar(Size), A));
-  BuildMI(MBB, MI, DL, TII.get(LdOpc), Dst)
-      .addFrameIndex(FI)
-      .addImm(0)
-      .addMemOperand(MF.getMachineMemOperand(PtrInfo, MachineMemOperand::MOLoad,
-                                             LLT::scalar(Size), A));
+  auto Store = [&](Register Reg, unsigned SubReg, unsigned Offset,
+                   unsigned Bits) {
+    BuildMI(MBB, MI, DL, TII.get(StOpc))
+        .addReg(Reg, {}, SubReg)
+        .addFrameIndex(FI)
+        .addImm(Offset)
+        .addMemOperand(MF.getMachineMemOperand(
+            PtrInfo.getWithOffset(Offset), MachineMemOperand::MOStore,
+            LLT::scalar(Bits), commonAlignment(A, Offset)));
+  };
+  auto Load = [&](Register Reg, unsigned Offset, unsigned Bits) {
+    BuildMI(MBB, MI, DL, TII.get(LdOpc), Reg)
+        .addFrameIndex(FI)
+        .addImm(Offset)
+        .addMemOperand(MF.getMachineMemOperand(
+            PtrInfo.getWithOffset(Offset), MachineMemOperand::MOLoad,
+            LLT::scalar(Bits), commonAlignment(A, Offset)));
+  };
+  if (Pair && !isFPR(Src)) {
+    Store(Src, sub_hi, 0, 32);
+    Store(Src, sub_lo, 4, 32);
+  } else {
+    Store(Src, 0, 0, Size);
+  }
+  if (Pair && !isFPR(Dst)) {
+    Register Hi = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+    Register Lo = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+    Load(Hi, 0, 32);
+    Load(Lo, 4, 32);
+    BuildMI(MBB, MI, DL, TII.get(TargetOpcode::REG_SEQUENCE), Dst)
+        .addReg(Hi)
+        .addImm(sub_hi)
+        .addReg(Lo)
+        .addImm(sub_lo);
+  } else {
+    Load(Dst, 0, Size);
+  }
   MI.eraseFromParent();
   return true;
 }
@@ -458,6 +491,27 @@ bool PARISCInstructionSelector::selectWords(MachineInstr &MI,
   Register Whole = MI.getOperand(Merge ? 0 : 2).getReg();
   Register Lo = MI.getOperand(Merge ? 1 : 0).getReg();
   Register Hi = MI.getOperand(Merge ? 2 : 1).getReg();
+  // Narrow, an inline asm operand's doubleword is a general register pair,
+  // the high word in the even register.
+  if (!STI.isWide() && !isFPR(Whole) && !isFPR(Lo) && !isFPR(Hi)) {
+    if (!RBI.constrainGenericRegister(Whole, PARISC::GR64RegClass, MRI) ||
+        !RBI.constrainGenericRegister(Lo, PARISC::GPRCRegClass, MRI) ||
+        !RBI.constrainGenericRegister(Hi, PARISC::GPRCRegClass, MRI))
+      return false;
+    MachineIRBuilder MIB(MI);
+    if (Merge)
+      MIB.buildInstr(TargetOpcode::REG_SEQUENCE, {Whole}, {})
+          .addUse(Hi)
+          .addImm(sub_hi)
+          .addUse(Lo)
+          .addImm(sub_lo);
+    else {
+      MIB.buildInstr(TargetOpcode::COPY, {Hi}, {}).addUse(Whole, {}, sub_hi);
+      MIB.buildInstr(TargetOpcode::COPY, {Lo}, {}).addUse(Whole, {}, sub_lo);
+    }
+    MI.eraseFromParent();
+    return true;
+  }
   if (!isFPR(Whole) || isFPR(Lo) || isFPR(Hi) ||
       !RBI.constrainGenericRegister(Whole, PARISC::FPR64RegClass, MRI) ||
       !RBI.constrainGenericRegister(Lo, PARISC::GPRCRegClass, MRI) ||

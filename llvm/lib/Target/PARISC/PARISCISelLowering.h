@@ -325,18 +325,20 @@ public:
     return true;
   }
 
-  // An i64 inline-asm "r" operand occupies a single Untyped GR64 register
-  // pair rather than two i32 registers.
+  // A 64-bit inline-asm "r" operand, integer or double, occupies a single
+  // Untyped GR64 register pair rather than two i32 registers.
   unsigned
   getNumRegisters(LLVMContext &Context, EVT VT,
                   std::optional<MVT> RegisterVT = std::nullopt) const override {
-    if (VT == MVT::i64 && RegisterVT && *RegisterVT == MVT::Untyped)
+    if ((VT == MVT::i64 || VT == MVT::f64) && RegisterVT &&
+        *RegisterVT == MVT::Untyped)
       return 1;
     return TargetLowering::getNumRegisters(Context, VT, RegisterVT);
   }
 
-  // Convert an i64 value to/from the Untyped GR64 pair used by inline asm
-  // "r" constraints on 64-bit operands (uaccess get/put_user of 8-byte types).
+  // Convert an i64 or f64 value to/from the Untyped GR64 pair used by inline
+  // asm "r" constraints on 64-bit operands (uaccess get/put_user of 8-byte
+  // types).
   bool
   splitValueIntoRegisterParts(SelectionDAG &DAG, const SDLoc &DL, SDValue Val,
                               SDValue *Parts, unsigned NumParts, MVT PartVT,

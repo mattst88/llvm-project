@@ -358,12 +358,16 @@ bool PARISCAsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
   if (ExtraCode && ExtraCode[0])
     return true; // unsupported modifier
   // "m" operands are lowered to (base register, displacement) by
-  // SelectInlineAsmMemoryOperand.  Print as "disp(%base)".
+  // SelectInlineAsmMemoryOperand.  Print as "disp(%base)".  GlobalISel's
+  // generic lowering passes the base alone, so the group's flag word, just
+  // before it, says whether there is a displacement; the operand after a
+  // one-register group is the next group's flag word.
   const MachineOperand &Base = MI->getOperand(OpNo);
-  const MachineOperand &Disp = MI->getOperand(OpNo + 1);
-  if (Disp.isImm())
-    OS << Disp.getImm();
-  OS << '(' << PARISCInstPrinter::getRegisterName(Base.getReg()) << ')';
+  InlineAsm::Flag F(MI->getOperand(OpNo - 1).getImm());
+  int64_t Disp = 0;
+  if (F.getNumOperandRegisters() > 1 && MI->getOperand(OpNo + 1).isImm())
+    Disp = MI->getOperand(OpNo + 1).getImm();
+  OS << Disp << '(' << PARISCInstPrinter::getRegisterName(Base.getReg()) << ')';
   return false;
 }
 

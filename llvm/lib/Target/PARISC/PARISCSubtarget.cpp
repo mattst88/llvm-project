@@ -59,3 +59,36 @@ const LegalizerInfo *PARISCSubtarget::getLegalizerInfo() const {
 const RegisterBankInfo *PARISCSubtarget::getRegBankInfo() const {
   return RegBankInfo.get();
 }
+
+namespace {
+// The register constraints are the SelectionDAG path's, through
+// getRegForInlineAsmConstraint; only GCC's constant constraints need lowering
+// here.
+class PARISCInlineAsmLowering : public InlineAsmLowering {
+public:
+  using InlineAsmLowering::InlineAsmLowering;
+
+  bool
+  lowerAsmOperandForConstraint(Value *Val, StringRef Constraint,
+                               std::vector<MachineOperand> &Ops,
+                               MachineIRBuilder &MIRBuilder) const override {
+    if (Constraint.size() != 1 ||
+        !StringRef("IJKLMNOP").contains(Constraint[0]))
+      return InlineAsmLowering::lowerAsmOperandForConstraint(Val, Constraint,
+                                                             Ops, MIRBuilder);
+    auto *CI = dyn_cast<ConstantInt>(Val);
+    if (!CI || CI->getBitWidth() > 64 ||
+        !PARISC::isAsmConstraintConstant(Constraint[0], CI->getSExtValue()))
+      return false;
+    Ops.push_back(MachineOperand::CreateImm(CI->getSExtValue()));
+    return true;
+  }
+};
+} // namespace
+
+const InlineAsmLowering *PARISCSubtarget::getInlineAsmLowering() const {
+  if (!InlineAsmLoweringInfo)
+    InlineAsmLoweringInfo.reset(
+        new PARISCInlineAsmLowering(getTargetLowering()));
+  return InlineAsmLoweringInfo.get();
+}
