@@ -26,6 +26,13 @@ def RetCC_PARISC_C : CallingConv<[
 //===----------------------------------------------------------------------===//
 
 def CC_PARISC_C : CallingConv<[
+  // A value returned in memory (a struct or _Complex larger than 8 bytes) is
+  // written through a buffer whose address the caller passes in r28.  That is
+  // not an argument register, so the real arguments still begin at r26 -- the
+  // sret pointer must not be allowed to fall through to the rules below and
+  // take r26, which would shift every argument by one register.
+  CCIfSRet<CCIfType<[i32], CCAssignToReg<[R28]>>>,
+
   // Integer arguments in the four argument registers.
   CCIfType<[i32], CCAssignToReg<[R26, R25, R24, R23]>>,
 

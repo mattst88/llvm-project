@@ -22,6 +22,16 @@ enum NodeType : unsigned {
 
   // Return with a glue-connected chain of copies into the return registers.
   RET_GLUE,
+
+  // Function call.
+  CALL,
+
+  // High 21 bits of a symbol address (for LDIL).
+  HI,
+
+  // Low 11 bits of a symbol address + base register (for LDO).
+  LO,
+
   // Unsigned fixed-point multiply on the FP unit (xmpyu): two f32 operands
   // each holding a 32-bit integer in an FP register's low half, producing the
   // full 64-bit unsigned product in an f64 FP register.  Used to implement
@@ -38,6 +48,14 @@ public:
 
   const char *getTargetNodeName(unsigned Opcode) const override;
 
+  // PA-RISC has no vector comparisons; the generic vector legalizer still asks
+  // for a setcc result type while it scalarizes, and the default implementation
+  // only handles scalars.
+  EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
+                         EVT VT) const override;
+
+  SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+
   SDValue LowerFormalArguments(SDValue Chain, CallingConv::ID CallConv,
                                bool IsVarArg,
                                const SmallVectorImpl<ISD::InputArg> &Ins,
@@ -53,6 +71,9 @@ public:
                     SmallVectorImpl<SDValue> &InVals) const override;
 
 private:
+  SDValue LowerGlobalAddress(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerExternalSymbol(SDValue Op, SelectionDAG &DAG) const;
+
   const PARISCSubtarget &Subtarget;
 };
 

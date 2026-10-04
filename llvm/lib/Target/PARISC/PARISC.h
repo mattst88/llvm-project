@@ -11,11 +11,47 @@
 #define LLVM_LIB_TARGET_PARISC_PARISC_H
 
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
+#include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/Support/CodeGen.h"
 
 namespace llvm {
 class FunctionPass;
 class PassRegistry;
+
+// MachineOperand target flags for PA-RISC symbol references.
+// Used to tag the hi/lo halves of a global-address operand so the
+// asm printer knows which GAS modifier to emit (L% vs R%).
+namespace PARISCMO {
+enum : unsigned {
+  MO_NO_FLAG = 0,
+  MO_HI = 1, // LDIL operand: emit L%symbol
+  MO_LO = 2, // LDO  operand: emit R%symbol
+};
+} // namespace PARISCMO
+
+// Per-function state for the PARISC backend.
+class PARISCMachineFunctionInfo : public MachineFunctionInfo {
+  // Frame index of the first variable argument (for va_start).
+  int VarArgsFrameIndex = 0;
+  SmallVector<int, 4> TransferFIs;
+
+public:
+  PARISCMachineFunctionInfo(const Function &F, const TargetSubtargetInfo *STI)
+      : VarArgsFrameIndex(0) {}
+
+  MachineFunctionInfo *
+  clone(BumpPtrAllocator &Allocator, MachineFunction &DestMF,
+        const DenseMap<MachineBasicBlock *, MachineBasicBlock *> &Src2DstMBB)
+      const override {
+    return DestMF.cloneInfo<PARISCMachineFunctionInfo>(*this);
+  }
+
+  int getVarArgsFrameIndex() const { return VarArgsFrameIndex; }
+  void setVarArgsFrameIndex(int FI) { VarArgsFrameIndex = FI; }
+  void addTransferFI(int FI) { TransferFIs.push_back(FI); }
+  bool isTransferFI(int FI) const { return is_contained(TransferFIs, FI); }
+  ArrayRef<int> getTransferFIs() const { return TransferFIs; }
+};
 
 class PARISCTargetMachine;
 class FunctionPass;

@@ -11,10 +11,12 @@
 #include "PARISCFrameLowering.h"
 #include "PARISCInstrInfo.h"
 #include "PARISCSubtarget.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/MathExtras.h"
 
 #define GET_REGINFO_TARGET_DESC
 #include "PARISCGenRegisterInfo.inc"
@@ -67,10 +69,29 @@ BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   return Reserved;
 }
 
-bool PARISCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator MI,
+bool PARISCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
                                              int SPAdj, unsigned FIOperandNum,
                                              RegScavenger *RS) const {
-  report_fatal_error("PARISC eliminateFrameIndex not yet implemented");
+  MachineInstr &MI = *II;
+  MachineFunction &MF = *MI.getMF();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const PARISCInstrInfo &TII =
+      *MF.getSubtarget<PARISCSubtarget>().getInstrInfo();
+
+  int FI = MI.getOperand(FIOperandNum).getIndex();
+
+  // Frame object offset from the incoming SP (bottom of frame for
+  // StackGrowsUp).
+  int64_t FIOffset = MFI.getObjectOffset(FI);
+  // After prologue, SP = incoming_SP + StackSize.
+  // To access object at incoming_SP + FIOffset from current SP:
+  //   addr = current_SP + (FIOffset - StackSize)
+  int64_t Offset = FIOffset - (int64_t)MFI.getStackSize() +
+                   MI.getOperand(FIOperandNum + 1).getImm() + SPAdj;
+
+  MI.getOperand(FIOperandNum).ChangeToRegister(PARISC::R30, false);
+  MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
+  return false;
 }
 
 Register PARISCRegisterInfo::getFrameRegister(const MachineFunction &MF) const {

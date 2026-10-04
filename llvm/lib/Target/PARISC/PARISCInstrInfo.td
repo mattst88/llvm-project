@@ -8,6 +8,10 @@
 
 include "PARISCInstrFormats.td"
 
+//===----------------------------------------------------------------------===//
+// Operand definitions
+//===----------------------------------------------------------------------===//
+
 def simm5 : Operand<i32>, ImmLeaf<i32, [{return isInt<5>(Imm);}]> {
   let OperandType = "OPERAND_SIMM5";
   let OperandNamespace = "PARISCOp";
@@ -20,6 +24,7 @@ def simm14 : Operand<i32>, ImmLeaf<i32, [{return isInt<14>(Imm);}]> {
   let EncoderMethod = "getDisp14OpValue";
   let DecoderMethod = "decodeSimm14";
 }
+
 // The same displacement seen from wide mode, where the value it is added to is
 // a 64-bit register, so the pattern has to match an i64 immediate.
 def simm14_64 : Operand<i64>, ImmLeaf<i64, [{return isInt<14>(Imm);}]> {
@@ -119,6 +124,7 @@ def simm21 : Operand<i32>, ImmLeaf<i32, [{return isInt<21>(Imm);}]> {
   let EncoderMethod = "getAssemble21OpValue";
   let DecoderMethod = "decodeAssemble21";
 }
+
 // 11-bit low-sign-unextended immediate at Inst[10:0] (addi / addi,cond /
 // subi,cond / cmpiclr).  Immediate-only (no relocation form).
 def imm11 : Operand<i32> {
@@ -127,6 +133,7 @@ def imm11 : Operand<i32> {
   let EncoderMethod = "getImm11OpValue";
   let DecoderMethod = "decodeSimm11";
 }
+
 // 5-bit low-sign-unextended immediate at Inst[20:16] (movib source).
 def imm5 : Operand<i32> {
   let OperandType = "OPERAND_SIMM5";
@@ -134,6 +141,7 @@ def imm5 : Operand<i32> {
   let EncoderMethod = "getImm5OpValue";
   let DecoderMethod = "decodeSimm5";
 }
+
 // Space-register selector at Inst[15:13]: the 3-bit space number is stored
 // rotated as ((sr&3)<<1)|(sr>>2) (mtsp/mfsp).
 def spacesel : Operand<i32> {
@@ -142,6 +150,7 @@ def spacesel : Operand<i32> {
   let DecoderMethod = "decodeSpaceSelect";
   let PrintMethod = "printSpaceSel";
 }
+
 // The same field as a plain register operand, printed "%srN" (mtsp/mfsp).
 def spacereg : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
@@ -163,6 +172,7 @@ def spacesel0 : Operand<i32> {
   // written without one.
   let DecoderMethod = "decodeSpaceSelOrNone";
 }
+
 // 2-bit space selector (sr & 3) at Inst[15:14], for the loads and stores and
 // the probe forms.
 def spacesel2 : Operand<i32> {
@@ -172,6 +182,7 @@ def spacesel2 : Operand<i32> {
   let EncoderMethod = "getSpaceSel2OrZeroOpValue";
   let DecoderMethod = "decodeSpaceSel2OrNone";
 }
+
 // Word extract/deposit length field, encoded as (32 - len) at Inst[4:0].
 def deplen : Operand<i32> {
   let OperandType = "OPERAND_LEN32";
@@ -179,6 +190,7 @@ def deplen : Operand<i32> {
   let EncoderMethod = "getDepLenOpValue";
   let DecoderMethod = "decodeDepLen";
 }
+
 // Deposit bit position, encoded as (31 - p) at Inst[9:5].
 def deppos : Operand<i32> {
   let OperandType = "OPERAND_POS32";
@@ -186,6 +198,7 @@ def deppos : Operand<i32> {
   let EncoderMethod = "getDepPosOpValue";
   let DecoderMethod = "decodeDepPos";
 }
+
 // Deposit merge/zero-fill flag: Inst[10] holds NOT z (0 for the ,z zero-fill
 // form, 1 for the plain merge form).
 def depnotz : Operand<i32> {
@@ -194,6 +207,7 @@ def depnotz : Operand<i32> {
   let DecoderMethod = "decodeDepNotZero";
   let PrintMethod = "printDepZ";
 }
+
 // Extract bit position, stored as written: the word forms take 0..31 and the
 // doubleword forms 0..63.
 def xpos : Operand<i32> {
@@ -213,6 +227,7 @@ def dclen : Operand<i32> {
   let EncoderMethod = "getDep64LenOpValue";
   let DecoderMethod = "decodeDep64Len";
 }
+
 // 64-bit deposit position: 63 - p, scattered by the .td bit bindings.
 def dcpos : Operand<i32> {
   let OperandType = "OPERAND_POS64";
@@ -220,6 +235,7 @@ def dcpos : Operand<i32> {
   let EncoderMethod = "getDep63PosOpValue";
   let DecoderMethod = "decodeDep63Pos";
 }
+
 // Compare-condition completer already shifted into place at Inst[15:12] by the
 // parser ((field<<13)|(f<<12)); the encoder un-shifts it back into the field.
 // The compare-condition completer, as the parser packs it: the condition
@@ -229,6 +245,7 @@ def condimm : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printAluCond";
 }
+
 // Sub-opcode fields the assembler carries for the encodings it shares between
 // several mnemonics.
 def cacheop : Operand<i32> {
@@ -247,16 +264,19 @@ def indexedloadop : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printIndexedLoadOp";
 }
+
 // Short load/store sub-opcode field, printed as the mnemonic and completer.
 def shortmemop : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printShortMemOp";
 }
+
 // Register/register ALU sub-opcode, printed as the mnemonic.
 def alusubop : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printAluSubop";
 }
+
 // Extract/deposit/shift condition completer, printed as the ",cond" suffix.
 def extractcond : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
@@ -267,22 +287,26 @@ def extractcond64 : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printExtractCond64";
 }
+
 // extrd,u vs extrd,s.
 def signcompleter : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printSignedCompleter";
 }
+
 // Branch-on-bit condition completer: bit 0 is ">=" (bit 15 of the word),
 // bit 1 the doubleword "*" (bit 13).
 def bbcond : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printBbCond";
 }
+
 // Branch nullify completer, printed as ",n".
 def nullifyflag : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printNullify";
 }
+
 // Base-modify completer, printed as ",m".
 def modifyflag : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
@@ -294,6 +318,7 @@ def movbcond : Operand<i32> {
   let OperandType = "OPERAND_IMMEDIATE";
   let PrintMethod = "printMovbCond";
 }
+
 // PC-relative branch and call targets.  A symbol emits an R_PARISC_PCREL*F
 // fixup that the AsmBackend or the linker fills.  A number is a byte
 // displacement from the branch plus 8, as GNU as reads it; the encoder
@@ -306,15 +331,48 @@ class PARISCBranchTarget<ValueType vt, int width> : Operand<vt> {
   let DecoderMethod = "decodeBranchTarget" # width;
   let PrintMethod = "printBranchTarget";
 }
+
 def brtarget : PARISCBranchTarget<OtherVT, 17>;
 def calltarget : PARISCBranchTarget<i32, 17>;
 def calltarget22 : PARISCBranchTarget<i32, 22>;
 // The 12-bit compare-and-branch target.
 def brtarget12 : PARISCBranchTarget<OtherVT, 12>;
+
+// Pattern leaf: value fits in a 14-bit signed immediate.
+def immSExt14 : PatLeaf<(imm), [{
+  return isInt<14>(N->getSExtValue());
+}]>;
+
+// A base plus a constant displacement that fits, split for a load or store:
+// fourteen bits for the integer forms, a multiple of eight as well for ldd and
+// std, and five bits for the short floating-point forms.  An or of bits the
+// base has clear counts as an add.  The integer forms take a frame index base
+// as well.  The floating-point ones do not: a stack slot is rarely within five
+// bits of the stack pointer, and eliminateFrameIndex would then put an ldo to
+// %r1 before every access, where one register holding the address serves them
+// all.  The exception is a narrow transfer slot, which is likely to end up at
+// -16(%sp).  GlobalISel has no equivalent; it folds the displacement after
+// selection instead.
+def addr14     : ComplexPattern<i32, 2, "selectAddrImm<14, 1>",
+                                [add, or, frameindex]>;
+//===----------------------------------------------------------------------===//
+// SDNode definitions
+//===----------------------------------------------------------------------===//
+
 // PARISCISD::RET_GLUE
 def SDT_PARISCRet : SDTypeProfile<0, -1, []>;
 def retglue : SDNode<"PARISCISD::RET_GLUE", SDT_PARISCRet,
     [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+
+// PARISCISD::CALL
+def SDT_PARISCCall : SDTypeProfile<0, -1, [SDTCisPtrTy<0>]>;
+def PARISCcall : SDNode<"PARISCISD::CALL", SDT_PARISCCall,
+    [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue, SDNPVariadic]>;
+
+// PARISCISD::HI / PARISCISD::LO for global address materialisation.
+def PARISCHi : SDNode<"PARISCISD::HI", SDTIntUnaryOp>;
+def PARISCLo : SDNode<"PARISCISD::LO", SDTIntBinOp>;
+
 // PARISCISD::TLSTP -- read thread pointer from %cr27.
 def SDT_PARISC_TLSTP : SDTypeProfile<1, 0, [SDTCisVT<0, i32>]>;
 // xmpyu: two f32 operands (each an integer in the FP register's low half) ->
@@ -414,6 +472,11 @@ def NOP : PARISCInst<(outs), (ins), "nop", []> {
   let Inst = 0x08000240;
   let hasSideEffects = 0;
 }
+
+//===----------------------------------------------------------------------===//
+// Register copy
+//===----------------------------------------------------------------------===//
+
 // copy src, dst  (PA-RISC alias for or src, %r0, dst)
 def COPY_I32 : PARISCInst<(outs GPRC:$dst), (ins GPRC:$src),
     "copy\t$src, $dst", []> {
@@ -428,6 +491,11 @@ def COPY_I32 : PARISCInst<(outs GPRC:$dst), (ins GPRC:$src),
   let hasSideEffects = 0;
   let Inst{15-12} = 0; let Inst{5} = 0;
 }
+
+//===----------------------------------------------------------------------===//
+// Return
+//===----------------------------------------------------------------------===//
+
 // Narrow mode returns with bv,n %r0(%r2); wide mode (hppa64) with bve,n (%r2).
 def IsWide  : Predicate<"Subtarget->isWide()">;
 def NotWide : Predicate<"!Subtarget->isWide()">;
@@ -467,6 +535,10 @@ def RET_NODE : PARISCInst<(outs), (ins), "bv\t%r0(%r2)", []> {
   let Inst = 0xe840c000;
 }
 
+//===----------------------------------------------------------------------===//
+// Unconditional branch
+//===----------------------------------------------------------------------===//
+
 // Unconditional branch, opcode 0x3a, link %r0.  The 17-bit displacement is a
 // PCREL17F fixup emitted by getBranchTarget17OpValue; $dst is bound so that
 // encoder runs (it contributes 0 -- the AsmBackend ORs in the real bits).
@@ -485,10 +557,16 @@ class BranchForm<bit nullify, list<dag> pattern>
   let isTerminator = 1;
   let isBarrier = 1;
 }
+
 def BRANCH : BranchForm<1, [(br bb:$dst)]> { let AsmString = "b,n\t$dst"; }
 
 // Plain `b $dst` -- unconditional branch, execute the delay slot (no nullify).
 def BRANCH_NN : BranchForm<0, []>;
+
+//===----------------------------------------------------------------------===//
+// Conditional branches (compare-and-branch)
+// PA-RISC comb,cond r1, r2, target -- branch if r1 cond r2
+//===----------------------------------------------------------------------===//
 
 // comb,cond r1, r2, dst -- opcode 0x20 (true) / 0x22 (false-sense), r2[25:21],
 // r1[20:16], 3-bit condition [15:13], PCREL12F target.  $dst is bound to the
@@ -512,6 +590,7 @@ class COMBbase<string mn, bit nul, string cond, bits<6> op, bits<3> condf,
   let isBranch = 1;
   let isTerminator = 1;
 }
+
 class COMB<string cond, bits<6> op, bits<3> condf>
     : COMBbase<!if(!empty(cond), "comb", "comb,"), 0, cond, op, condf>;
 // Nullified variant (comb,cond,n): the delay-slot filler produces these when it
@@ -539,6 +618,7 @@ def COMB_GE  : COMB<">=",  0b100010, 2>;
 def COMB_GT  : COMB<">",   0b100010, 3>;
 def COMB_UGE : COMB<">>=", 0b100010, 4>;
 def COMB_UGT : COMB<">>",  0b100010, 5>;
+
 // Nullified variants (delay-slot filler only); same encoding with bit1 set.
 def COMB_N_EQ  : COMBN<"=",   0b100000, 1>;
 def COMB_N_NE  : COMBN<"<>",  0b100010, 1>;
@@ -630,6 +710,10 @@ def CMPB_D_TR_N    : CMPBN<"tr",  0b101111, 0>;
 def CMPB_D_NSV_N   : CMPBN<"nsv", 0b101111, 6>;
 def CMPB_D_EV_N    : CMPBN<"ev",  0b101111, 7>;
 
+//===----------------------------------------------------------------------===//
+// Indirect branch via register: bv,n %r0(%target)
+//===----------------------------------------------------------------------===//
+
 // bv,n %r0($target) -- opcode 0x3a, base $target[25:21], sub-op 0xc000, nullify.
 def BV : PARISCInst<(outs), (ins GPRC:$target),
     "bv,n\t%r0($target)", []> {
@@ -648,6 +732,7 @@ def BV : PARISCInst<(outs), (ins GPRC:$target),
   // No index register, and the reserved bits clear, as GNU as fixes them.
   let Inst{20-16} = 0; let Inst{11-2} = 0; let Inst{0} = 0;
 }
+
 // bv %r0($target) with no nullify (execute the delay slot) -- assembler.
 // bv %r0($target) -- like BV but no nullify (delay slot runs).
 def BV0 : PARISCInst<(outs), (ins GPRC:$target), "bv\t%r0($target)", []> {
@@ -690,6 +775,10 @@ def BVX   : BVXbase<0, "">;
 def BVX_N : BVXbase<1, ",n">;
 }
 
+//===----------------------------------------------------------------------===//
+// Function call
+//===----------------------------------------------------------------------===//
+
 def BL : PARISCInst<(outs), (ins calltarget:$target),
     "bl\t$target, %r2", []> {
   bits<21> target;
@@ -704,6 +793,7 @@ def BL : PARISCInst<(outs), (ins calltarget:$target),
   let hasDelaySlot = 1;
   let Defs = [R2, R31];
 }
+
 // b,l target,%r2 -- the 22-bit-displacement branch-and-link (PA2.0).  Used for
 // direct calls in the default (short-call) code model: it reaches +-8 MB
 // directly, and out-of-range/cross-module targets are resolved through a
@@ -812,6 +902,7 @@ let isCodeGenOnly = 1 in def BL_MILLICODE : PARISCInst<(outs), (ins calltarget:$
   let isCall = 1;
   let Defs = [R2, R31];
 }
+
 // A word divide or remainder: bl into $$divI, $$divU, $$remI or $$remU with
 // the dividend in %r26 and the divisor in %r25, and the result in %r29.  The
 // routines touch only %r1, %r25, %r26, %r29 and the link %r31 (gcc's divsi3
@@ -906,6 +997,7 @@ class BLRbase<bit nul, string sfx>
 }
 def BLR   : BLRbase<0, "">;
 def BLR_N : BLRbase<1, ",n">;
+
 // bve ($base) -- the wide indirect branch, with the nullifying spelling beside
 // it.  The link form below returns to %r2; this one does not return at all,
 // which is how a wide-mode gateway or trap handler leaves.
@@ -1063,6 +1155,10 @@ def BE : PARISCInst<(outs), (ins GPRC:$base, spacesel:$sr, brtarget17:$offset,
   let isBarrier = 1;
 }
 
+//===----------------------------------------------------------------------===//
+// Integer arithmetic (register-register)
+//===----------------------------------------------------------------------===//
+
 // Register/register arithmetic-logical, opcode 0x02.  ext is the 6-bit
 // sub-opcode in [11:6]; the condition [15:13] and f [12] fields are 0 for the
 // plain forms.  The two sources sit in the b-field [25:21] and r-field [20:16].
@@ -1088,6 +1184,7 @@ class ALUrrC<string op, SDNode opnode, bits<6> ext>
   let Inst{5}     = 0;
   let Inst{4-0}   = rd;
 }
+
 // Non-commutative variant: $r1 -> r-field, $r2 -> b-field (e.g. sub computes
 // $r1 - $r2, so the minuend must stay in the b-field).
 let SchedRW = [WriteALU] in
@@ -1107,6 +1204,7 @@ class ALUrrN<string op, SDNode opnode, bits<6> ext>
   let Inst{5}     = 0;
   let Inst{4-0}   = rd;
 }
+
 // Non-commutative, assembler-only (no ISel pattern): $r1 -> r-field, $r2 ->
 // b-field, same layout as ALUrrN.
 let SchedRW = [WriteALU] in
@@ -1126,6 +1224,7 @@ class ALUrrNbare<string op, bits<6> ext>
   let Inst{5}     = 0;
   let Inst{4-0}   = rd;
 }
+
 // PA-RISC updates the carry/borrow bits on every arithmetic add and subtract,
 // not only on the forms written to make use of them, so each one has to say it
 // writes CARRY.  Otherwise nothing stops a scheduler from placing an ordinary
@@ -1135,6 +1234,7 @@ class ALUrrNbare<string op, bits<6> ext>
 // verified against qemu-hppa one instruction at a time.
 let Defs = [CARRY] in
 def ADD : ALUrrC<"add", add, 0x18>;
+
 // Wide-mode 64-bit add.  In PA2.0 wide the ALU operates on full 64-bit
 // registers; add,l (logical add, no overflow trap) implements LLVM's wrapping
 // i64 add.  Same encoding as the 32-bit ALU op with ext = 0x28, but i64/GPRC64
@@ -1353,20 +1453,29 @@ def ALU_CC : PARISCInst<(outs GPRC:$rd),
 // add that sets the carry bit -- used as the low-word of i64 additions.
 let Defs = [CARRY] in
 let isCodeGenOnly = 1 in def ADDCC : ALUrrC<"add", addc, 0x18>;
+
 // addc -- add with carry in; high-word of i64 additions.
 let Uses = [CARRY], Defs = [CARRY] in
 def ADDWC : ALUrrC<"addc", adde, 0x1c>;
+
 let Defs = [CARRY] in
 def SUB : ALUrrN<"sub", sub, 0x10>;
+
 // sub that sets the borrow bit.
 let Defs = [CARRY] in
 let isCodeGenOnly = 1 in def SUBCC : ALUrrN<"sub", subc, 0x10>;
+
 // subb -- subtract with borrow; high-word of i64 subtractions.
 let Uses = [CARRY], Defs = [CARRY] in
 def SUBB : ALUrrN<"subb", sube, 0x14>;
 def AND : ALUrrC<"and", and, 0x08>;
 def OR  : ALUrrC<"or",  or,  0x09>;
 def XOR : ALUrrC<"xor", xor, 0x0a>;
+
+//===----------------------------------------------------------------------===//
+// Add-immediate (LDO) and load-immediate-left (LDIL)
+//===----------------------------------------------------------------------===//
+
 // ldo imm14(base), dst   -- dst = base + sext(imm14)
 def LDO : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rb, disp16:$imm),
     "ldo\t$imm($rb), $rd", []> {
@@ -1378,6 +1487,7 @@ def LDO : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rb, disp16:$imm),
   let Inst{20-16} = rd;
   let Inst{15-0}  = imm;
 }
+
 // ldil imm21, dst   -- loads upper 21 bits
 def LDIL : PARISCInst<(outs GPRC:$rd), (ins simm21:$imm),
     "ldil\t$imm, $rd", []> {
@@ -1387,6 +1497,7 @@ def LDIL : PARISCInst<(outs GPRC:$rd), (ins simm21:$imm),
   let Inst{25-21} = rd;
   let Inst{20-0}  = imm;
 }
+
 // Wide-mode 64-bit ldo/ldil for materializing i64 constants.  Same encodings
 // as the 32-bit forms (in wide mode they operate on and sign-extend into the
 // full 64-bit register), but GPRC64 results.  isCodeGenOnly: bit-identical to
@@ -1424,6 +1535,7 @@ def ADDIL : PARISCInst<(outs), (ins simm21:$imm, GPRC:$base),
   let Defs = [R1];
   let hasSideEffects = 0;
 }
+
 // Generic control-register moves (assembler only).
 def MTCTL : PARISCInst<(outs), (ins i32imm:$ct, GPRC:$rs),
     "mtctl\t$rs,%cr$ct", []> {
@@ -2865,6 +2977,25 @@ def MFSP : PARISCInst<(outs GPRC:$rd), (ins spacereg:$sr),
   let Inst{25-16} = 0;
 }
 
+// Arithmetic add-immediate patterns.  ldo does the same addition as add,l
+// without needing the constant in a register first, and unlike add it leaves
+// the carry bit alone.  The immediate is an ImmLeaf, which GlobalISel imports.
+def : Pat<(add i32:$rb, simm14:$imm), (LDO GPRC:$rb, simm14:$imm)>;
+
+// Global address / external-symbol materialisation: ldil L%sym, r1 ; ldo R%sym(r1), rd
+def : Pat<(PARISCHi tglobaladdr:$addr),   (LDIL tglobaladdr:$addr)>;
+def : Pat<(PARISCLo GPRC:$hi, tglobaladdr:$addr), (LDO GPRC:$hi, tglobaladdr:$addr)>;
+def : Pat<(PARISCHi texternalsym:$addr),  (LDIL texternalsym:$addr)>;
+def : Pat<(PARISCLo GPRC:$hi, texternalsym:$addr), (LDO GPRC:$hi, texternalsym:$addr)>;
+
+// Large integer constant materialisation (also via PARISCISD::HI/LO).
+def : Pat<(PARISCHi timm:$imm),            (LDIL timm:$imm)>;
+def : Pat<(PARISCLo GPRC:$hi, timm:$imm),  (LDO GPRC:$hi, timm:$imm)>;
+
+//===----------------------------------------------------------------------===//
+// Memory: word loads and stores
+//===----------------------------------------------------------------------===//
+
 // Long-displacement load: opcode | base[25:21] | rd[20:16] | disp14[13:0].
 // The 14-bit displacement (or its DIR14R / DLTIND14R relocation) is encoded by
 // simm14's getDisp14OpValue.
@@ -2881,6 +3012,7 @@ class LoadDisp14<bits<6> op, string mnem>
   let Inst{15-0}  = off;
   let mayLoad = 1;
 }
+
 // Long-displacement store: opcode | base[25:21] | rs[20:16] | disp14[13:0].
 let SchedRW = [WriteStore] in
 class StoreDisp14<bits<6> op, string mnem>
@@ -2895,6 +3027,7 @@ class StoreDisp14<bits<6> op, string mnem>
   let Inst{15-0}  = off;
   let mayStore = 1;
 }
+
 // The same with a space register, off(sr,base), which only narrow mode can
 // tell apart from a displacement; the disassembler decodes it by hand.
 let SchedRW = [WriteLoad], isCodeGenOnly = 1 in
@@ -2956,6 +3089,7 @@ def LDD_MB_SR : LoadDisp14SR<0b010100, "ldd,mb", GPRC, simm14_d>;
 def STD_MB_SR : StoreDisp14SR<0b011100, "std,mb", GPRC, simm14_d>;
 }
 }
+
 def LDW : LoadDisp14<0b010010, "ldw">;    // 0x12
 def STW : StoreDisp14<0b011010, "stw">;   // 0x1a
 
@@ -2969,6 +3103,20 @@ let mayLoad = 1 in
 def LDW_PAIR : PARISCInst<(outs GR64:$rd), (ins GPRC:$base, disp16:$off),
                           "", []>;
 }
+def : Pat<(i32 (load (addr14 GPRC:$base, simm14:$off))),
+          (LDW GPRC:$base, simm14:$off)>;
+def : Pat<(i32 (load i32:$addr)),
+          (LDW GPRC:$addr, 0)>;
+
+// The stored value is named by its register class, not its type: GlobalISel
+// sees i32 and f32 alike as s32, and only a class makes the imported pattern
+// check which register bank the value is in.  Without it a float in a
+// floating-point register matched stw.
+def : Pat<(store GPRC:$rs, (addr14 GPRC:$base, simm14:$off)),
+          (STW GPRC:$rs, GPRC:$base, simm14:$off)>;
+def : Pat<(store GPRC:$rs, i32:$addr),
+          (STW GPRC:$rs, GPRC:$addr, 0)>;
+
 //===----------------------------------------------------------------------===//
 // Wide-mode (hppa64) 64-bit load/store: ldd/std, long-displacement form.
 // The 14-bit displacement uses the same low_sign_unext encoding as ldw/stw
@@ -3003,11 +3151,42 @@ def STD : PARISCInst<(outs), (ins GPRC64:$rs, GPRC64:$base, disp16_64_d:$off),
   let Inst{1}     = 0;          // 1 is fldd/fstd
   let mayStore = 1;
 }
+// Memory: halfword and byte loads/stores
+//===----------------------------------------------------------------------===//
+
 // ldb/ldh zero-extend on PA-RISC; sign-extension requires a follow-up extrs.
 def LDH : LoadDisp14<0b010001, "ldh">;    // 0x11
 def LDB : LoadDisp14<0b010000, "ldb">;    // 0x10
 def STH : StoreDisp14<0b011001, "sth">;   // 0x19
 def STB : StoreDisp14<0b011000, "stb">;   // 0x18
+
+// Zero-extending and any-extending loads (ldb/ldh zero-extend natively).
+def : Pat<(i32 (zextloadi8  (addr14 GPRC:$base, simm14:$off))),
+          (LDB GPRC:$base, simm14:$off)>;
+def : Pat<(i32 (zextloadi8  i32:$addr)), (LDB GPRC:$addr, 0)>;
+def : Pat<(i32 (extloadi8   (addr14 GPRC:$base, simm14:$off))),
+          (LDB GPRC:$base, simm14:$off)>;
+def : Pat<(i32 (extloadi8   i32:$addr)), (LDB GPRC:$addr, 0)>;
+def : Pat<(i32 (zextloadi16 (addr14 GPRC:$base, simm14:$off))),
+          (LDH GPRC:$base, simm14:$off)>;
+def : Pat<(i32 (zextloadi16 i32:$addr)), (LDH GPRC:$addr, 0)>;
+def : Pat<(i32 (extloadi16  (addr14 GPRC:$base, simm14:$off))),
+          (LDH GPRC:$base, simm14:$off)>;
+def : Pat<(i32 (extloadi16  i32:$addr)), (LDH GPRC:$addr, 0)>;
+
+// Sign-extending loads: ldb/ldh zero-extend; EXTR (extrs) adds sign
+// extension.  These patterns must appear AFTER the EXTR definition below.
+
+// Truncating store patterns.
+def : Pat<(truncstorei16 i32:$rs, (addr14 GPRC:$base, simm14:$off)),
+          (STH GPRC:$rs, GPRC:$base, simm14:$off)>;
+def : Pat<(truncstorei16 i32:$rs, i32:$addr),
+          (STH GPRC:$rs, GPRC:$addr, 0)>;
+def : Pat<(truncstorei8  i32:$rs, (addr14 GPRC:$base, simm14:$off)),
+          (STB GPRC:$rs, GPRC:$base, simm14:$off)>;
+def : Pat<(truncstorei8  i32:$rs, i32:$addr),
+          (STB GPRC:$rs, GPRC:$addr, 0)>;
+
 //===----------------------------------------------------------------------===//
 // Wide-mode (hppa64) sub-word load/store into 64-bit registers.  Same encodings
 // as ldb/ldh/stb/sth/ldw, GPRC64 operands; ldb/ldh/ldw zero-extend into the full
@@ -3035,6 +3214,17 @@ def LDW64 : LoadDisp14_64<0b010010, "ldw">;   // 0x12
 def STB64 : StoreDisp14_64<0b011000, "stb">;  // 0x18
 def STH64 : StoreDisp14_64<0b011001, "sth">;  // 0x19
 def STW64 : StoreDisp14_64<0b011010, "stw">;  // 0x1a
+//===----------------------------------------------------------------------===//
+// Constant materialisation
+//===----------------------------------------------------------------------===//
+
+// Small constants fit in a sign-extended 14-bit LDO from R0.
+def : Pat<(i32 immSExt14:$imm), (LDO R0, simm14:$imm)>;
+
+//===----------------------------------------------------------------------===//
+// Bit-field / shift instructions (stubs -- no patterns yet)
+//===----------------------------------------------------------------------===//
+
 // zdep  rs, p, len, rd  -- zero-and-deposit (left shift / zero-extend)
 let isCodeGenOnly = 1 in def ZDEP : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs, deppos:$p, deplen:$len),
     "zdep\t$rs, $p, $len, $rd", []> {
@@ -3047,6 +3237,7 @@ let isCodeGenOnly = 1 in def ZDEP : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs, d
   let Inst{9-5}   = p;
   let Inst{4-0}   = len;
 }
+
 // zdepi im, p, len, rd -- a sign-extended 5-bit immediate deposited into a
 // zeroed register: a constant that is a run of ones, or a small value,
 // shifted, as gcc materialises one.
@@ -3102,6 +3293,11 @@ class ExtractW<bit sgn, string mnem>
 }
 def EXTRU : ExtractW<0, "extru">;
 def EXTR  : ExtractW<1, "extrs">;   // extract signed (arithmetic right shift)
+
+//===----------------------------------------------------------------------===//
+// Variable shift instructions (use SAR = shift amount register)
+//===----------------------------------------------------------------------===//
+
 // mtsar rs  -- move rs to SAR (CR11).  Used before variable-shift ops.
 def MTSAR : PARISCInst<(outs), (ins GPRC:$rs), "mtsar\t$rs", []> {
   let hasSideEffects = 0;
@@ -3116,6 +3312,7 @@ def MTSAR : PARISCInst<(outs), (ins GPRC:$rs), "mtsar\t$rs", []> {
   // Bit 7 set is mtsarcm.
   let Inst{15-13} = 0; let Inst{10-7} = 0; let Inst{5-0} = 0;
 }
+
 // subi imm, rs, rd  -- rd = sext(imm) - rs  (used to compute 31-n for SHL/SRA)
 // The immediate is 11 bits; above it are the condition (15-12) and the trap on
 // overflow bit (11), all clear here.
@@ -3132,6 +3329,7 @@ def SUBI : PARISCInst<(outs GPRC:$rd), (ins imm11:$imm, GPRC:$rs),
   let Inst{15-11} = 0;
   let Inst{10-0}  = imm;
 }
+
 // zvdep rs, 32, rd  -- zero-variable-deposit: rd = rs << SAR (logical left shift)
 let isCodeGenOnly = 1 in def ZVDEP : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs),
     "zvdep\t$rs, 32, $rd", []> {
@@ -3144,6 +3342,7 @@ let isCodeGenOnly = 1 in def ZVDEP : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs),
   // No condition, and a length of 32, stored as 32 - len.
   let Inst{15-0}  = 0;
 }
+
 // zvdepi im, len, rd -- zero and deposit immediate variable: rd = the low
 // len bits of the sign-extended im, shifted left by 31 - SAR.
 // opcode 0x35, rd[25:21], 5-bit signed immediate[20:16], bit12, 32 - len[4:0].
@@ -3170,6 +3369,7 @@ let isCodeGenOnly = 1 in def VSHD : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs),
   let Inst{4-0}   = rd;
   let Uses = [SAR];
 }
+
 // vextrs rs, 32, rd  -- variable-extract-signed: rd = rs >> SAR (arithmetic right shift)
 let isCodeGenOnly = 1 in def VEXTRS : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs),
     "vextrs\t$rs, 32, $rd", []> {
@@ -3184,6 +3384,25 @@ let isCodeGenOnly = 1 in def VEXTRS : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs)
   // No condition, and a length of 32, stored as 32 - len.
   let Inst{15-13} = 0; let Inst{11} = 0; let Inst{9-0} = 0;
 }
+
+// Sign-extension via extr: extr rs, 31, N, rd sign-extends the low N bits.
+def : Pat<(sext_inreg i32:$rs, i8),  (EXTR GPRC:$rs, 31,  8)>;
+def : Pat<(sext_inreg i32:$rs, i16), (EXTR GPRC:$rs, 31, 16)>;
+
+// Zero-extension (and masking) via extru: extru rs, 31, N, rd clears bits above
+// N, in place of materializing the mask.
+foreach N = 1...31 in
+def : Pat<(and i32:$rs, (i32 !sub(!shl(1, N), 1))), (EXTRU GPRC:$rs, 31, N)>;
+
+// Sign-extending loads: ldb/ldh zero-extend; follow with EXTR (extrs) to sign-extend.
+def : Pat<(i32 (sextloadi8  (addr14 GPRC:$base, simm14:$off))),
+          (EXTR (LDB GPRC:$base, simm14:$off), 31, 8)>;
+def : Pat<(i32 (sextloadi8  i32:$addr)),
+          (EXTR (LDB GPRC:$addr, 0), 31, 8)>;
+def : Pat<(i32 (sextloadi16 (addr14 GPRC:$base, simm14:$off))),
+          (EXTR (LDH GPRC:$base, simm14:$off), 31, 16)>;
+def : Pat<(i32 (sextloadi16 i32:$addr)),
+          (EXTR (LDH GPRC:$addr, 0), 31, 16)>;
 // Register-indexed loads for codegen: fixed forms of LOAD_INDEXED, which the
 // assembler builds from the completers.  ,s scales the index by the access
 // size.

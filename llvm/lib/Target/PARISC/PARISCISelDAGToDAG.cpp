@@ -7,8 +7,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "PARISC.h"
+#include "PARISCISelLowering.h"
 #include "PARISCSubtarget.h"
 #include "PARISCTargetMachine.h"
+#include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/Support/Debug.h"
 
@@ -31,6 +33,89 @@ public:
   }
 
   void Select(SDNode *Node) override;
+
+  /// An address that is a base plus a constant that fits a Bits-bit signed
+  /// displacement, and is a multiple of Align: split it for a load or store.
+  /// An or of bits the base has clear is such an add too.  With FI, a frame
+  /// index base is left for eliminateFrameIndex to rewrite into the access;
+  /// without it, only a narrow transfer slot's, which is likely to end up at
+  /// -16(%sp).
+  template <unsigned Bits, unsigned Align, bool FI = true>
+  bool selectAddrImm(SDValue Addr, SDValue &Base, SDValue &Off) {
+    int64_t C = 0;
+    if (CurDAG->isBaseWithConstantOffset(Addr)) {
+      C = cast<ConstantSDNode>(Addr.getOperand(1))->getSExtValue();
+      if (!isIntN(Bits, C) || C % Align != 0)
+        return false;
+      Base = Addr.getOperand(0);
+    } else if (isa<FrameIndexSDNode>(Addr)) {
+      Base = Addr;
+    } else {
+      return false;
+    }
+    if (auto *FIN = dyn_cast<FrameIndexSDNode>(Base)) {
+      if (!FI && (Subtarget->isWide() ||
+                  !MF->getInfo<PARISCMachineFunctionInfo>()->isTransferFI(
+                      FIN->getIndex())))
+        return false;
+      Base = CurDAG->getTargetFrameIndex(FIN->getIndex(), Base.getValueType());
+    }
+    Off = CurDAG->getSignedTargetConstant(C, SDLoc(Addr), MVT::i32);
+    return true;
+  }
+
+  /// Wide, an address for the long floating-point forms: a frame index, or a
+  /// base plus a 14-bit multiple of Align that the short forms' five bits do
+  /// not reach.  Their base is a GPRC, which the address's register is
+  /// reinterpreted as, as for the short forms.
+  template <unsigned Align>
+  bool selectAddrFPLong(SDValue Addr, SDValue &Base, SDValue &Off) {
+    if (!Subtarget->isWide() || !selectAddrImm<14, Align>(Addr, Base, Off))
+      return false;
+    if (auto *FIN = dyn_cast<FrameIndexSDNode>(Base)) {
+      Base = CurDAG->getTargetFrameIndex(FIN->getIndex(), MVT::i32);
+      return true;
+    }
+    if (isInt<5>(cast<ConstantSDNode>(Off)->getSExtValue()))
+      return false;
+    SDLoc DL(Addr);
+    Base = SDValue(
+        CurDAG->getMachineNode(
+            TargetOpcode::COPY_TO_REGCLASS, DL, MVT::i32, Base,
+            CurDAG->getTargetConstant(PARISC::GPRCRegClassID, DL, MVT::i32)),
+        0);
+    return true;
+  }
+
+  /// The sum of two registers, for an indexed load: a base plus an index
+  /// shifted left by Shift, or with Shift 0 any two registers.  A constant
+  /// addend belongs to the displacement forms.  A sum something else uses
+  /// stays one: an sh3addl feeding two word loads of a doubleword is shorter
+  /// than a separate shift for one and an indexed load.
+  template <unsigned Shift>
+  bool selectAddrIndexed(SDValue Addr, SDValue &Base, SDValue &Index) {
+    if (Addr.getOpcode() != ISD::ADD || !Addr.hasOneUse())
+      return false;
+    for (unsigned I = 0; I != 2; ++I) {
+      SDValue X = Addr.getOperand(I);
+      if (Shift == 0) {
+        if (isa<ConstantSDNode>(X))
+          return false;
+        continue;
+      }
+      if (X.getOpcode() == ISD::SHL && isa<ConstantSDNode>(X.getOperand(1)) &&
+          X.getConstantOperandVal(1) == Shift) {
+        Index = X.getOperand(0);
+        Base = Addr.getOperand(1 - I);
+        return true;
+      }
+    }
+    if (Shift != 0)
+      return false;
+    Base = Addr.getOperand(0);
+    Index = Addr.getOperand(1);
+    return true;
+  }
 
 #include "PARISCGenDAGISel.inc"
 };
@@ -56,6 +141,265 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     Node->setNodeId(-1);
     return;
   }
+
+  unsigned Opc = Node->getOpcode();
+  SDLoc DL(Node);
+
+  switch (Opc) {
+  // -----------------------------------------------------------------------
+  // Standalone FrameIndex: compute stack-slot address via LDO 0(FI).
+  // eliminateFrameIndex will rewrite FI -> SP and adjust the immediate.
+  // -----------------------------------------------------------------------
+  case ISD::FrameIndex: {
+    int FI = cast<FrameIndexSDNode>(Node)->getIndex();
+    SDValue TFI = CurDAG->getTargetFrameIndex(FI, MVT::i32);
+    SDNode *N =
+        CurDAG->getMachineNode(PARISC::LDO, DL, MVT::i32, TFI,
+                               CurDAG->getTargetConstant(0, DL, MVT::i32));
+    ReplaceNode(Node, N);
+    return;
+  }
+  // -----------------------------------------------------------------------
+  // Large constants: values outside simm14 range need LDIL + LDO.
+  // Compute L%/R% encoding: split into upper 21 bits (for LDIL) and a
+  // signed 11-bit residual (for LDO), adjusting for sign extension.
+  // -----------------------------------------------------------------------
+  case ISD::Constant: {
+    auto *C = cast<ConstantSDNode>(Node);
+    int64_t Val = C->getSExtValue();
+    if (isInt<14>(Val))
+      break; // small constant -- table-driven Pat<(i32 immSExt14), LDO R0>
+
+    // PA-RISC L%/R% split: R% is the signed 11-bit low portion;
+    // L% is the matching high portion that, when loaded by LDIL
+    // (which places the 21-bit value at bits 31..11), sums to Val.
+    int64_t Lo = Val & 0x7FF;
+    if (Lo >= 0x400)
+      Lo -= 0x800;                 // sign-extend from 11 bits
+    int64_t Hi = (Val - Lo) >> 11; // upper 21 bits
+
+    SDNode *LdilN =
+        CurDAG->getMachineNode(PARISC::LDIL, DL, MVT::i32,
+                               CurDAG->getTargetConstant(Hi, DL, MVT::i32));
+    // ldil alone when the low bits are zero.
+    if (Lo == 0) {
+      ReplaceNode(Node, LdilN);
+      return;
+    }
+    SDNode *LdoN =
+        CurDAG->getMachineNode(PARISC::LDO, DL, MVT::i32, SDValue(LdilN, 0),
+                               CurDAG->getTargetConstant(Lo, DL, MVT::i32));
+    ReplaceNode(Node, LdoN);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // Constant shifts: SHL -> ZDEP, SRL -> EXTRU, SRA -> EXTR
+  // PA-RISC uses bit 0 = MSB numbering; ZDEP/EXTRU/EXTR encode p and len.
+  // -----------------------------------------------------------------------
+  case ISD::SHL: {
+    SDValue Val = Node->getOperand(0);
+    SDValue Amt = Node->getOperand(1);
+    if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
+      unsigned N = C->getZExtValue() & 31;
+      if (N == 0) {
+        ReplaceNode(Node, Val.getNode());
+        return;
+      }
+      // zdep rs, p=31-N, len=32-N, rd
+      SDValue Ops[] = {Val, CurDAG->getTargetConstant(31 - N, DL, MVT::i32),
+                       CurDAG->getTargetConstant(32 - N, DL, MVT::i32)};
+      CurDAG->SelectNodeTo(Node, PARISC::ZDEP, MVT::i32, Ops);
+      return;
+    }
+    // Variable: subi 31, amt, tmp; mtsar tmp; zvdep val, 32, rd
+    SDNode *Sub = CurDAG->getMachineNode(
+        PARISC::SUBI, DL, MVT::i32, CurDAG->getTargetConstant(31, DL, MVT::i32),
+        Amt);
+    SDNode *Mts =
+        CurDAG->getMachineNode(PARISC::MTSAR, DL, MVT::Glue, SDValue(Sub, 0));
+    SDValue ZvOps[] = {Val, SDValue(Mts, 0)};
+    ReplaceNode(Node,
+                CurDAG->getMachineNode(PARISC::ZVDEP, DL, MVT::i32, ZvOps));
+    return;
+  }
+  case ISD::SRL: {
+    SDValue Val = Node->getOperand(0);
+    SDValue Amt = Node->getOperand(1);
+    if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
+      unsigned N = C->getZExtValue() & 31;
+      if (N == 0) {
+        ReplaceNode(Node, Val.getNode());
+        return;
+      }
+      // extru rs, p=31-N, len=32-N, rd
+      SDValue Ops[] = {Val, CurDAG->getTargetConstant(31 - N, DL, MVT::i32),
+                       CurDAG->getTargetConstant(32 - N, DL, MVT::i32)};
+      CurDAG->SelectNodeTo(Node, PARISC::EXTRU, MVT::i32, Ops);
+      return;
+    }
+    // Variable: mtsar amt; vshd r0, val, rd
+    SDNode *Mts = CurDAG->getMachineNode(PARISC::MTSAR, DL, MVT::Glue, Amt);
+    SDValue VshdOps[] = {Val, SDValue(Mts, 0)};
+    ReplaceNode(Node,
+                CurDAG->getMachineNode(PARISC::VSHD, DL, MVT::i32, VshdOps));
+    return;
+  }
+  case ISD::SRA: {
+    SDValue Val = Node->getOperand(0);
+    SDValue Amt = Node->getOperand(1);
+    if (auto *C = dyn_cast<ConstantSDNode>(Amt)) {
+      unsigned N = C->getZExtValue() & 31;
+      if (N == 0) {
+        ReplaceNode(Node, Val.getNode());
+        return;
+      }
+      // extr rs, p=31-N, len=32-N, rd
+      SDValue Ops[] = {Val, CurDAG->getTargetConstant(31 - N, DL, MVT::i32),
+                       CurDAG->getTargetConstant(32 - N, DL, MVT::i32)};
+      CurDAG->SelectNodeTo(Node, PARISC::EXTR, MVT::i32, Ops);
+      return;
+    }
+    // Variable: subi 31, amt, tmp; mtsar tmp; vextrs val, 32, rd
+    SDNode *Sub = CurDAG->getMachineNode(
+        PARISC::SUBI, DL, MVT::i32, CurDAG->getTargetConstant(31, DL, MVT::i32),
+        Amt);
+    SDNode *Mts =
+        CurDAG->getMachineNode(PARISC::MTSAR, DL, MVT::Glue, SDValue(Sub, 0));
+    SDValue VeOps[] = {Val, SDValue(Mts, 0)};
+    ReplaceNode(Node,
+                CurDAG->getMachineNode(PARISC::VEXTRS, DL, MVT::i32, VeOps));
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // Function call: PARISCISD::CALL -> PARISC::BL
+  // -----------------------------------------------------------------------
+  case PARISCISD::CALL: {
+    SDValue Chain = Node->getOperand(0);
+    SDValue Callee = Node->getOperand(1);
+
+    // PA-RISC millicode ($$mulI, $$divI, etc.) uses bl target,%r31 and
+    // returns via r31 rather than the normal r2 calling convention.
+    bool IsMillicode = false;
+    if (auto *ES = dyn_cast<ExternalSymbolSDNode>(Callee))
+      IsMillicode = StringRef(ES->getSymbol()).starts_with("$$");
+
+    // Indirect call: callee is a register value, not a symbol.
+    bool IsIndirect =
+        !isa<GlobalAddressSDNode>(Callee) && !isa<ExternalSymbolSDNode>(Callee);
+
+    unsigned NumOps = Node->getNumOperands();
+    // Glue must be the last operand of the machine node; chain before it.
+    bool HasGlue = Node->getOperand(NumOps - 1).getValueType() == MVT::Glue;
+    unsigned EndIdx = HasGlue ? NumOps - 1 : NumOps;
+
+    SmallVector<SDValue, 8> Ops;
+    Ops.push_back(Callee);
+    for (unsigned i = 2; i < EndIdx; ++i)
+      Ops.push_back(Node->getOperand(i));
+    Ops.push_back(Chain); // chain before glue
+    if (HasGlue)
+      Ops.push_back(Node->getOperand(NumOps - 1)); // glue last
+
+    unsigned BrOpc = IsMillicode  ? PARISC::BL_MILLICODE
+                     : IsIndirect ? PARISC::BLR
+                                  : PARISC::BL;
+    SDNode *BL = CurDAG->getMachineNode(BrOpc, DL, MVT::Other, MVT::Glue, Ops);
+    ReplaceNode(Node, BL);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // Conditional branch: ISD::BR_CC -> PARISC::COMB_*
+  // -----------------------------------------------------------------------
+  case ISD::BR_CC: {
+    ISD::CondCode CC = cast<CondCodeSDNode>(Node->getOperand(1))->get();
+    SDValue LHS = Node->getOperand(2);
+    SDValue RHS = Node->getOperand(3);
+    SDValue Dest = Node->getOperand(4);
+    SDValue Chain = Node->getOperand(0);
+
+    unsigned BrOpc;
+    bool SwapOps = false;
+    switch (CC) {
+    case ISD::SETEQ:
+      BrOpc = PARISC::COMB_EQ;
+      break;
+    case ISD::SETNE:
+      BrOpc = PARISC::COMB_NE;
+      break;
+    case ISD::SETLT:
+      BrOpc = PARISC::COMB_LT;
+      break;
+    case ISD::SETLE:
+      BrOpc = PARISC::COMB_LE;
+      break;
+    case ISD::SETGT:
+      BrOpc = PARISC::COMB_LT;
+      SwapOps = true;
+      break;
+    case ISD::SETGE:
+      BrOpc = PARISC::COMB_LE;
+      SwapOps = true;
+      break;
+    case ISD::SETULT:
+      BrOpc = PARISC::COMB_ULT;
+      break;
+    case ISD::SETULE:
+      BrOpc = PARISC::COMB_ULE;
+      break;
+    case ISD::SETUGT:
+      BrOpc = PARISC::COMB_ULT;
+      SwapOps = true;
+      break;
+    case ISD::SETUGE:
+      BrOpc = PARISC::COMB_ULE;
+      SwapOps = true;
+      break;
+    default:
+      SelectCode(Node);
+      return;
+    }
+
+    if (SwapOps)
+      std::swap(LHS, RHS);
+
+    SDValue Ops[] = {LHS, RHS, Dest, Chain};
+    CurDAG->SelectNodeTo(Node, BrOpc, MVT::Other, Ops);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // Indirect branch: ISD::BRIND -> PARISC::BV via register
+  // -----------------------------------------------------------------------
+  case ISD::BRIND: {
+    SDValue Chain = Node->getOperand(0);
+    SDValue Target = Node->getOperand(1);
+    SDValue Ops[] = {Target, Chain};
+    CurDAG->SelectNodeTo(Node, PARISC::BV, MVT::Other, Ops);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // Boolean branch: ISD::BRCOND -> COMB_NE cond, R0
+  // -----------------------------------------------------------------------
+  case ISD::BRCOND: {
+    SDValue Chain = Node->getOperand(0);
+    SDValue Cond = Node->getOperand(1);
+    SDValue Dest = Node->getOperand(2);
+
+    // Branch if Cond != R0 (== branch if Cond is non-zero / true).
+    SDValue Zero = CurDAG->getRegister(PARISC::R0, MVT::i32);
+    SDValue Ops[] = {Cond, Zero, Dest, Chain};
+    CurDAG->SelectNodeTo(Node, PARISC::COMB_NE, MVT::Other, Ops);
+    return;
+  }
+
+  default:
+    break;
+  }
+
   SelectCode(Node);
 }
 

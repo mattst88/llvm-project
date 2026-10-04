@@ -27,14 +27,122 @@ void PARISCInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                   const DebugLoc &DL, Register DestReg,
                                   Register SrcReg, bool KillSrc,
                                   bool RenamableDest, bool RenamableSrc) const {
-  report_fatal_error("PARISC copyPhysReg not yet implemented");
+  BuildMI(MBB, MI, DL, get(PARISC::COPY_I32), DestReg)
+      .addReg(SrcReg, getKillRegState(KillSrc));
 }
 
 void PARISCInstrInfo::storeRegToStackSlot(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI, Register SrcReg,
     bool isKill, int FrameIndex, const TargetRegisterClass *RC, Register VReg,
     MachineInstr::MIFlag Flags) const {
-  report_fatal_error("PARISC storeRegToStackSlot not yet implemented");
+  DebugLoc DL;
+  if (MBBI != MBB.end())
+    DL = MBBI->getDebugLoc();
+  BuildMI(MBB, MBBI, DL, get(PARISC::STW))
+      .addReg(SrcReg, getKillRegState(isKill))
+      .addFrameIndex(FrameIndex)
+      .addImm(0)
+      .setMIFlags(Flags);
+}
+
+static bool isCOMB(unsigned Opc) {
+  switch (Opc) {
+  case PARISC::COMB_EQ:
+  case PARISC::COMB_NE:
+  case PARISC::COMB_LT:
+  case PARISC::COMB_LE:
+  case PARISC::COMB_ULT:
+  case PARISC::COMB_ULE:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool PARISCInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
+                                    MachineBasicBlock *&TBB,
+                                    MachineBasicBlock *&FBB,
+                                    SmallVectorImpl<MachineOperand> &Cond,
+                                    bool AllowModify) const {
+  MachineBasicBlock::iterator I = MBB.getLastNonDebugInstr();
+  if (I == MBB.end())
+    return false;
+
+  unsigned LastOpc = I->getOpcode();
+
+  // Conditional branch only: COMB r1, r2, target
+  if (isCOMB(LastOpc)) {
+    TBB = I->getOperand(2).getMBB();
+    Cond.push_back(MachineOperand::CreateImm(LastOpc));
+    Cond.push_back(I->getOperand(0));
+    Cond.push_back(I->getOperand(1));
+    return false;
+  }
+
+  if (LastOpc != PARISC::BRANCH)
+    return true; // cannot analyze
+
+  // Unconditional branch; look for a preceding conditional branch.
+  TBB = I->getOperand(0).getMBB();
+  if (I == MBB.begin())
+    return false;
+
+  --I;
+  while (I->isDebugInstr()) {
+    if (I == MBB.begin())
+      return false;
+    --I;
+  }
+
+  unsigned PrevOpc = I->getOpcode();
+  if (!isCOMB(PrevOpc))
+    return false; // just an unconditional branch
+
+  // COMB cond, r1, r2, T  followed by  BRANCH F
+  FBB = TBB;
+  TBB = I->getOperand(2).getMBB();
+  Cond.push_back(MachineOperand::CreateImm(PrevOpc));
+  Cond.push_back(I->getOperand(0));
+  Cond.push_back(I->getOperand(1));
+  return false;
+}
+
+unsigned PARISCInstrInfo::removeBranch(MachineBasicBlock &MBB,
+                                       int *BytesRemoved) const {
+  assert(!BytesRemoved && "not counting bytes");
+  MachineBasicBlock::iterator I = MBB.end();
+  unsigned Count = 0;
+  while (I != MBB.begin()) {
+    --I;
+    if (I->isDebugInstr())
+      continue;
+    unsigned Opc = I->getOpcode();
+    if (Opc != PARISC::BRANCH && !isCOMB(Opc))
+      break;
+    I->eraseFromParent();
+    I = MBB.end();
+    ++Count;
+  }
+  return Count;
+}
+
+unsigned PARISCInstrInfo::insertBranch(
+    MachineBasicBlock &MBB, MachineBasicBlock *TBB, MachineBasicBlock *FBB,
+    ArrayRef<MachineOperand> Cond, const DebugLoc &DL, int *BytesAdded) const {
+  assert(!BytesAdded && "not counting bytes");
+
+  if (Cond.empty()) {
+    assert(TBB && !FBB && "unconditional branch needs one target");
+    BuildMI(&MBB, DL, get(PARISC::BRANCH)).addMBB(TBB);
+    return 1;
+  }
+
+  unsigned Opc = Cond[0].getImm();
+  BuildMI(&MBB, DL, get(Opc)).add(Cond[1]).add(Cond[2]).addMBB(TBB);
+  if (!FBB)
+    return 1;
+  BuildMI(&MBB, DL, get(PARISC::BRANCH)).addMBB(FBB);
+  return 2;
 }
 
 void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
@@ -43,5 +151,11 @@ void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
                                            const TargetRegisterClass *RC,
                                            Register VReg, unsigned SubReg,
                                            MachineInstr::MIFlag Flags) const {
-  report_fatal_error("PARISC loadRegFromStackSlot not yet implemented");
+  DebugLoc DL;
+  if (MBBI != MBB.end())
+    DL = MBBI->getDebugLoc();
+  BuildMI(MBB, MBBI, DL, get(PARISC::LDW), DestReg)
+      .addFrameIndex(FrameIndex)
+      .addImm(0)
+      .setMIFlags(Flags);
 }

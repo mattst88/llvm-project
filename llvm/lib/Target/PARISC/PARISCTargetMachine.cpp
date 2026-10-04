@@ -78,3 +78,10 @@ bool PARISCPassConfig::addInstSelector() {
 TargetPassConfig *PARISCTargetMachine::createPassConfig(PassManagerBase &PM) {
   return new PARISCPassConfig(*this, PM);
 }
+
+MachineFunctionInfo *PARISCTargetMachine::createMachineFunctionInfo(
+    BumpPtrAllocator &Allocator, const Function &F,
+    const TargetSubtargetInfo *STI) const {
+  return PARISCMachineFunctionInfo::create<PARISCMachineFunctionInfo>(Allocator,
+                                                                      F, STI);
+}
