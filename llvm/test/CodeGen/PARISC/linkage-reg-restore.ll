@@ -1,3 +1,5 @@
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefixes=CHECK,DAG
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefix=WIDE
 
@@ -14,6 +16,11 @@
 declare void @g()
 declare i32 @h(i32)
 
+; CHECK-LABEL: last_call:
+; CHECK-NOT:     %r19
+; CHECK:         bl g, %r2
+; CHECK-NOT:     %r19
+; CHECK:         bv %r0(%r2)
 ; WIDE-LABEL:  last_call:
 ; WIDE-NOT:      %r19
 ; WIDE:          b,l g, %r2
@@ -24,6 +31,13 @@ define void @last_call() {
   ret void
 }
 
+; CHECK-LABEL: load_after_call:
+; DAG:           bl g, %r2
+; DAG-NEXT:      copy %r19, %r[[S:[0-9]+]]
+; DAG-NEXT:      copy %r[[S]], %r19
+; DAG-NEXT:      addil LT'x, %r19
+; CHECK-NOT:     %r19
+; CHECK:         bv %r0(%r2)
 ; WIDE-LABEL:  load_after_call:
 ; WIDE:          b,l g, %r2
 ; WIDE:          addil LT'x, %r27
@@ -35,6 +49,16 @@ define i32 @load_after_call() {
 
 ; The load is on one path out of the call's block.  GlobalISel selects the
 ; address in the entry block; it stays there.
+; CHECK-LABEL: load_on_one_path:
+; DAG:           copy %r19, %r[[S:[0-9]+]]
+; DAG:           bl h, %r2
+; DAG-NEXT:      ldo 1(%r0), %r26
+; DAG-NEXT:      comb,= {{%r[0-9]+}}, %r0, .LBB2_2
+; DAG-NEXT:      copy %r[[S]], %r19
+; DAG-NEXT:    ; %bb.1:
+; DAG-NEXT:      addil LT'x, %r19
+; CHECK-NOT:     %r19
+; CHECK:         .Lfunc_end2:
 ; WIDE-LABEL:  load_on_one_path:
 ; WIDE:          b,l h, %r2
 ; WIDE:          addil LT'x, %r27
@@ -48,12 +72,24 @@ b:
   ret i32 %r
 }
 
+; CHECK-LABEL: two_calls:
+; CHECK:         bl g, %r2
+; CHECK-NEXT:    copy %r19, %r[[S:[0-9]+]]
+; CHECK-NEXT:    bl g, %r2
+; CHECK-NEXT:    copy %r[[S]], %r19
+; CHECK-NOT:     %r19
+; CHECK:         bv %r0(%r2)
 define void @two_calls() {
   call void @g()
   call void @g()
   ret void
 }
 
+; CHECK-LABEL: no_call:
+; CHECK-NOT:     copy {{.*}}%r19
+; CHECK:         addil LT'x, %r19
+; CHECK:         bv %r0(%r2)
+; CHECK-NEXT:    stw
 ; WIDE-LABEL:  no_call:
 ; WIDE:          addil LT'x, %r27
 define void @no_call() {

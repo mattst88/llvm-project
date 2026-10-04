@@ -71,6 +71,12 @@ public:
   /// True for the 64-bit wide PA-RISC target (hppa64 / PA2.0 wide).
   bool isWide() const { return IsWide; }
 
+  /// Run the machine scheduler, so that the per-processor models in
+  /// PARISCSchedule*.td are actually consulted.  This is safe with respect to
+  /// delay slots: PARISCDelaySlotFiller runs in addPreEmitPass, long after
+  /// scheduling, and so still has the final say over instruction order.
+  bool enableMachineScheduler() const override { return true; }
+
   void ParseSubtargetFeatures(StringRef CPU, StringRef TuneCPU, StringRef FS);
 };
 

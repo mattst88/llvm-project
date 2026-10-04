@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -filetype=asm < %s | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -filetype=asm < %s \
+; RUN:   | FileCheck %s --check-prefix=WIDE
 
 ; PA-RISC DWARF register numbering for the floating-point registers follows
 ; GCC (gcc/config/pa/pa.h): the halves of %fr4..%fr31 occupy DWARF 32..87, so
@@ -23,6 +25,14 @@ define double @spill_callee_saved_fp(double %a) nounwind uwtable {
 ; CHECK:       fstds %fr12,
 ; CHECK:       .cfi_offset 48,
 ; CHECK-NEXT:  .cfi_offset 49,
+; WIDE-LABEL:  spill_callee_saved_fp:
+; WIDE:        .cfi_startproc
+; WIDE:        fstd %fr12,
+; WIDE:        .cfi_offset 40,
+; WIDE-NEXT:   .cfi_offset 41,
+; WIDE:        .cfi_offset 48,
+; WIDE-NOT:    .cfi_offset
+; WIDE:        .cfi_endproc
 entry:
   %v0 = call double @g(double %a)
   %v1 = call double @g(double %v0)

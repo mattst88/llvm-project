@@ -423,10 +423,12 @@ bool PARISCDelaySlotFiller::trySuccessorNullifyFill(
   MachineInstr *AMI = &*A;
   // The instruction now runs (on the not-taken path) in MBB, so any register it
   // defines is defined in MBB and live into FT -- record that so liveness stays
-  // consistent.
+  // consistent.  A dead definition is not live out of anywhere, and saying it
+  // is makes the verifier look for a definition that reaches; the carry bit an
+  // ordinary add writes and nothing reads arrives here that way.
   for (const MachineOperand &MO : AMI->operands())
-    if (MO.isReg() && MO.isDef() && MO.getReg() && MO.getReg().isPhysical() &&
-        !FT->isLiveIn(MO.getReg()))
+    if (MO.isReg() && MO.isDef() && !MO.isDead() && MO.getReg() &&
+        MO.getReg().isPhysical() && !FT->isLiveIn(MO.getReg()))
       FT->addLiveIn(MO.getReg());
   // A register the instruction killed as FT's first is still among FT's
   // live-ins, so it must now stay live past the branch out of MBB.

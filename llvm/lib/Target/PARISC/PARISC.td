@@ -24,19 +24,20 @@ def PARISCInstrInfo : InstrInfo;
 // PA-RISC processors.
 //===----------------------------------------------------------------------===//
 
-// PA 1.1 baseline (no additional features).
-def : ProcessorModel<"generic",  PARISCGenericModel, []>;
-def : ProcessorModel<"pa7000",   PARISCGenericModel, []>;
-def : ProcessorModel<"pa7100",   PARISCGenericModel, []>;
-def : ProcessorModel<"pa7100lc", PARISCGenericModel, []>;
-def : ProcessorModel<"pa7200",   PARISCGenericModel, []>;
-def : ProcessorModel<"pa7300lc", PARISCGenericModel, []>;
+// PA 1.1 baseline (no additional features).  The 7200 and 7300LC share the
+// 7100LC pipeline description, as they do in GCC.
+def : ProcessorModel<"generic",  PARISCGenericModel,  []>;
+def : ProcessorModel<"pa7000",   PARISCP7000Model,    []>;
+def : ProcessorModel<"pa7100",   PARISCP7100Model,    []>;
+def : ProcessorModel<"pa7100lc", PARISCP7100LCModel,  []>;
+def : ProcessorModel<"pa7200",   PARISCP7100LCModel,  []>;
+def : ProcessorModel<"pa7300lc", PARISCP7100LCModel,  []>;
 
 // PA 2.0 processors.
-def : ProcessorModel<"pa8000",   PARISCGenericModel, [FeaturePA20]>;
-def : ProcessorModel<"pa8200",   PARISCGenericModel, [FeaturePA20]>;
-def : ProcessorModel<"pa8500",   PARISCGenericModel, [FeaturePA20]>;
-def : ProcessorModel<"pa8700",   PARISCGenericModel, [FeaturePA20]>;
+def : ProcessorModel<"pa8000",   PARISCP8000Model, [FeaturePA20]>;
+def : ProcessorModel<"pa8200",   PARISCP8000Model, [FeaturePA20]>;
+def : ProcessorModel<"pa8500",   PARISCP8000Model, [FeaturePA20]>;
+def : ProcessorModel<"pa8700",   PARISCP8000Model, [FeaturePA20]>;
 
 //===----------------------------------------------------------------------===//
 // Target declaration.
