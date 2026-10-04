@@ -39,12 +39,49 @@ def simm14_64_d : Operand<i64>,
   let EncoderMethod = "getDisp14OpValue";
   let DecoderMethod = "decodeSimm14";
 }
+// The displacement of ldo and the long loads and stores.  Narrow mode keeps a
+// space register in [15:14], above the 14-bit field (ldo leaves it clear);
+// wide mode gives those two bits to the displacement, which then reaches +-32K
+// (GNU as's assemble_16).  Code generation only folds what fits in 14 bits,
+// which both modes encode alike.
+def disp16 : Operand<i32>, ImmLeaf<i32, [{return isInt<14>(Imm);}]> {
+  let OperandType = "OPERAND_DISP16";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp16OpValue";
+  let DecoderMethod = "decodeDisp16";
+}
+def disp16_64_d : Operand<i64>,
+                  ImmLeaf<i64, [{return isInt<14>(Imm) && (Imm % 8) == 0;}]> {
+  let OperandType = "OPERAND_DISP16_D8";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp16OpValue";
+  let DecoderMethod = "decodeDisp16";
+}
 // The same, for the base-modifying forms, whose base is a word in narrow mode.
 def simm14_d : Operand<i32> {
   let OperandType = "OPERAND_SIMM14_D8";
   let OperandNamespace = "PARISCOp";
   let EncoderMethod = "getDisp14OpValue";
   let DecoderMethod = "decodeSimm14";
+}
+// ldwm's and stwm's displacement, 16 bits in wide mode like the long loads'
+// and stores.  "${off:M}" prints "m", or ",ma" or ",mb" for a displacement
+// that only the ldw and stw spellings of them take.
+def disp16_m : Operand<i32> {
+  let OperandType = "OPERAND_DISP16";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp16OpValue";
+  let DecoderMethod = "decodeDisp16";
+  let PrintMethod = "printModifyDisp";
+}
+// The same, for PA 2.0's ldw and stw with base modify, whose completer the
+// displacement's sign decides; "${off:m}" prints it.
+def disp16_wm : Operand<i32> {
+  let OperandType = "OPERAND_DISP16_D4";
+  let OperandNamespace = "PARISCOp";
+  let EncoderMethod = "getDisp16OpValue";
+  let DecoderMethod = "decodeDisp16";
+  let PrintMethod = "printModifyDisp";
 }
 def simm21 : Operand<i32>, ImmLeaf<i32, [{return isInt<21>(Imm);}]> {
   let OperandType = "OPERAND_IMMEDIATE";
@@ -1300,6 +1337,17 @@ def SUBB : ALUrrN<"subb", sube, 0x14>;
 def AND : ALUrrC<"and", and, 0x08>;
 def OR  : ALUrrC<"or",  or,  0x09>;
 def XOR : ALUrrC<"xor", xor, 0x0a>;
+// ldo imm14(base), dst   -- dst = base + sext(imm14)
+def LDO : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rb, disp16:$imm),
+    "ldo\t$imm($rb), $rd", []> {
+  bits<5>  rd;
+  bits<5>  rb;
+  bits<16> imm;
+  let Inst{31-26} = 0b001101;   // 0x0d
+  let Inst{25-21} = rb;
+  let Inst{20-16} = rd;
+  let Inst{15-0}  = imm;
+}
 // ldil imm21, dst   -- loads upper 21 bits
 def LDIL : PARISCInst<(outs GPRC:$rd), (ins simm21:$imm),
     "ldil\t$imm, $rd", []> {
@@ -1467,6 +1515,26 @@ let isCodeGenOnly = 1 in def LOAD_INDEXED : PARISCInst<(outs GPRC:$t),
   let Inst{4-0}   = t;
 }
 
+// FP double load/store, register-indexed (flddx/fstdx) -- opcode 0x0b:
+// base[25:21], index[20:16], space[15:14], store bit9, fr[4:0].
+// Word load/store with base modify, 14-bit displacement (opcode 0x13 / 0x1b),
+// or 16-bit in wide mode.
+let SchedRW = [WriteLoad] in
+class LoadWordM<string mnem, bits<6> opc>
+    : PARISCInst<(outs GPRC:$t), (ins GPRC:$b, disp16_m:$off),
+                 mnem # "\t$off($b), $t", []> {
+  bits<5> t; bits<5> b; bits<16> off;
+  let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = t;
+  let Inst{15-0} = off;
+}
+let SchedRW = [WriteStore] in
+class StoreWordM<string mnem, bits<6> opc>
+    : PARISCInst<(outs), (ins GPRC:$rs, GPRC:$b, disp16_m:$off),
+                 mnem # "\t$rs, $off($b)", []> {
+  bits<5> rs; bits<5> b; bits<16> off;
+  let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = rs;
+  let Inst{15-0} = off;
+}
 // Word load/store short base-modify (opcode 0x03, bit12, ext sub-op, modify bit5).
 let SchedRW = [WriteLoad] in
 class LoadShortM<bits<2> size, bit pre, string mnem>
@@ -1758,6 +1826,31 @@ class LpaOp<bit m, string asmstr>
   let Inst{4-0}   = t;
 }
 
+// stwm/ldwm -- store/load word with base modify, 14-bit displacement.
+// stwm: opcode 0x1b, b[25:21], rs[20:16]; ldwm: opcode 0x13, b[25:21], t[20:16].
+def STWM : StoreWordM<"stw${off:M}", 0b011011>;
+def LDWM : LoadWordM<"ldw${off:M}", 0b010011>;
+
+// ldwm and stwm modify after the access when the displacement is >= 0 and
+// before it when it is < 0.  PA 2.0's ldw and stw with base modify, which
+// share fldw's and fstw's opcodes with bit 2 set, do the reverse, so ldw,mb
+// with a displacement >= 0 and ldw,ma with one < 0 have an encoding.
+let SchedRW = [WriteLoad] in
+def LDW_M20 : PARISCInst<(outs GPRC:$t), (ins GPRC:$b, disp16_wm:$off),
+                         "ldw${off:m}\t$off($b), $t", []> {
+  bits<5> t; bits<5> b; bits<16> off;
+  let Inst{31-26} = 0b010111; let Inst{25-21} = b; let Inst{20-16} = t;
+  let Inst{15-0} = off; let Inst{2} = 1; let Inst{1} = 0;
+  let mayLoad = 1;
+}
+let SchedRW = [WriteStore] in
+def STW_M20 : PARISCInst<(outs), (ins GPRC:$rs, GPRC:$b, disp16_wm:$off),
+                         "stw${off:m}\t$rs, $off($b)", []> {
+  bits<5> rs; bits<5> b; bits<16> off;
+  let Inst{31-26} = 0b011111; let Inst{25-21} = b; let Inst{20-16} = rs;
+  let Inst{15-0} = off; let Inst{2} = 1; let Inst{1} = 0;
+  let mayStore = 1;
+}
 
 // Probe access (prober/proberi/probew/probewi) -- opcode 0x01, `(sr,b),priv,t`.
 // $flags packs the immediate-priv bit13 and write bit6; fixed bits 0x1180.
@@ -2520,6 +2613,36 @@ def MFSP : PARISCInst<(outs GPRC:$rd), (ins spacereg:$sr),
   let Inst{25-16} = 0;
 }
 
+// Long-displacement load: opcode | base[25:21] | rd[20:16] | disp14[13:0].
+// The 14-bit displacement (or its DIR14R / DLTIND14R relocation) is encoded by
+// simm14's getDisp14OpValue.
+let SchedRW = [WriteLoad] in
+class LoadDisp14<bits<6> op, string mnem>
+    : PARISCInst<(outs GPRC:$rd), (ins GPRC:$base, disp16:$off),
+                 mnem # "\t$off($base), $rd", []> {
+  bits<5>  rd;
+  bits<5>  base;
+  bits<16> off;
+  let Inst{31-26} = op;
+  let Inst{25-21} = base;
+  let Inst{20-16} = rd;
+  let Inst{15-0}  = off;
+  let mayLoad = 1;
+}
+// Long-displacement store: opcode | base[25:21] | rs[20:16] | disp14[13:0].
+let SchedRW = [WriteStore] in
+class StoreDisp14<bits<6> op, string mnem>
+    : PARISCInst<(outs), (ins GPRC:$rs, GPRC:$base, disp16:$off),
+                 mnem # "\t$rs, $off($base)", []> {
+  bits<5>  rs;
+  bits<5>  base;
+  bits<16> off;
+  let Inst{31-26} = op;
+  let Inst{25-21} = base;
+  let Inst{20-16} = rs;
+  let Inst{15-0}  = off;
+  let mayStore = 1;
+}
 // The same with a space register, off(sr,base), which only narrow mode can
 // tell apart from a displacement; the disassembler decodes it by hand.
 let SchedRW = [WriteLoad], isCodeGenOnly = 1 in
@@ -2552,7 +2675,83 @@ class StoreDisp14SR<bits<6> op, string mnem, RegisterClass RC, Operand Off>
   let Inst{13-0}  = off;
   let mayStore = 1;
 }
+def LDB_SR : LoadDisp14SR<0b010000, "ldb", GPRC, simm14>;
+def LDWM_SR : LoadDisp14SR<0b010011, "ldwm", GPRC, simm14>;
+def STWM_SR : StoreDisp14SR<0b011011, "stwm", GPRC, simm14>;
+def LDH_SR : LoadDisp14SR<0b010001, "ldh", GPRC, simm14>;
+def LDW_SR : LoadDisp14SR<0b010010, "ldw", GPRC, simm14>;
+def STB_SR : StoreDisp14SR<0b011000, "stb", GPRC, simm14>;
+def STH_SR : StoreDisp14SR<0b011001, "sth", GPRC, simm14>;
+def STW_SR : StoreDisp14SR<0b011010, "stw", GPRC, simm14>;
+def LDD_SR : LoadDisp14SR<0b010100, "ldd", GPRC64, simm14_64_d> {
+  let Inst{3} = 0; let Inst{2} = ?; let Inst{1} = 0;
+}
+def STD_SR : StoreDisp14SR<0b011100, "std", GPRC64, simm14_64_d> {
+  let Inst{3} = 0; let Inst{2} = ?; let Inst{1} = 0;
+}
+// ldd,ma/mb and std,ma/mb, whose long records are in wide mode's layout.
+let Inst{3} = 1, Inst{1} = 0 in {
+let Inst{2} = 0 in {
+def LDD_MA_SR : LoadDisp14SR<0b010100, "ldd,ma", GPRC, simm14_d>;
+def STD_MA_SR : StoreDisp14SR<0b011100, "std,ma", GPRC, simm14_d>;
+}
+let Inst{2} = 1 in {
+def LDD_MB_SR : LoadDisp14SR<0b010100, "ldd,mb", GPRC, simm14_d>;
+def STD_MB_SR : StoreDisp14SR<0b011100, "std,mb", GPRC, simm14_d>;
+}
+}
+def LDW : LoadDisp14<0b010010, "ldw">;    // 0x12
+def STW : StoreDisp14<0b011010, "stw">;   // 0x1a
 
+// The spill and reload of a GR64 pair, which expandPostRAPseudo splits into a
+// word access per half, the high word first.
+let isCodeGenOnly = 1, isPseudo = 1, hasSideEffects = 0, Size = 8 in {
+let mayStore = 1 in
+def STW_PAIR : PARISCInst<(outs), (ins GR64:$rs, GPRC:$base, disp16:$off),
+                          "", []>;
+let mayLoad = 1 in
+def LDW_PAIR : PARISCInst<(outs GR64:$rd), (ins GPRC:$base, disp16:$off),
+                          "", []>;
+}
+//===----------------------------------------------------------------------===//
+// Wide-mode (hppa64) 64-bit load/store: ldd/std, long-displacement form.
+// The 14-bit displacement uses the same low_sign_unext encoding as ldw/stw
+// (getDisp14OpValue), so simm14 is reused; only the opcode and 64-bit operands
+// differ.  The effective address must be doubleword-aligned at run time.
+//===----------------------------------------------------------------------===//
+def LDD : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$base, disp16_64_d:$off),
+                     "ldd\t$off($base), $rd", []> {
+  bits<5>  rd;
+  bits<5>  base;
+  bits<16> off;
+  let Inst{31-26} = 0b010100;   // 0x14
+  let Inst{25-21} = base;
+  let Inst{20-16} = rd;
+  let Inst{15-0}  = off;
+  let Inst{3}     = 0;          // no base modify, as against ldd,ma
+  let Inst{2}     = ?;          // ,mb without ,ma's bit 3; GNU as ignores it
+  let Inst{1}     = 0;          // 1 is fldd/fstd
+  let mayLoad = 1;
+}
+def STD : PARISCInst<(outs), (ins GPRC64:$rs, GPRC64:$base, disp16_64_d:$off),
+                     "std\t$rs, $off($base)", []> {
+  bits<5>  rs;
+  bits<5>  base;
+  bits<16> off;
+  let Inst{31-26} = 0b011100;   // 0x1c
+  let Inst{25-21} = base;
+  let Inst{20-16} = rs;
+  let Inst{15-0}  = off;
+  let Inst{3}     = 0;          // no base modify, as against std,ma
+  let Inst{2}     = ?;          // ,mb without ,ma's bit 3; GNU as ignores it
+  let Inst{1}     = 0;          // 1 is fldd/fstd
+  let mayStore = 1;
+}
+// ldb/ldh zero-extend on PA-RISC; sign-extension requires a follow-up extrs.
+def LDH : LoadDisp14<0b010001, "ldh">;    // 0x11
+def LDB : LoadDisp14<0b010000, "ldb">;    // 0x10
+def STH : StoreDisp14<0b011001, "sth">;   // 0x19
+def STB : StoreDisp14<0b011000, "stb">;   // 0x18
 //===----------------------------------------------------------------------===//
 // Wide-mode (hppa64) sub-word load/store into 64-bit registers.  Same encodings
 // as ldb/ldh/stb/sth/ldw, GPRC64 operands; ldb/ldh/ldw zero-extend into the full
@@ -2800,6 +2999,62 @@ def FLDDS : FPLoadShort<11, FPR64, "fldds">;
 // FP stores
 def FSTWS : FPStoreShort<9,  FPR32, "fstws">;
 def FSTDS : FPStoreShort<11, FPR64, "fstds">;
+// The FP loads and stores naming a space register, which the short forms keep
+// in [15:14] and the long ones there too in narrow mode.  The records above
+// leave those bits clear.  $m is the base modify of the short forms, bit 1
+// modify and bit 0 before, and their cache hint in bits 3-2.
+def fpmodify : Operand<i32> {
+  let PrintMethod = "printFPModify";
+}
+class FPShortSR<bits<6> opc, bit store, string mnem, dag outs, dag iops,
+                string ops>
+    : PARISCInst<outs, !con(iops, (ins fpmodify:$m)), mnem # "$m\t" # ops, []> {
+  bits<6> fr; bits<2> s; bits<5> b; bits<5> off; bits<4> m;
+  let SchedRW = !if(store, [WriteFPStore], [WriteFPLoad]);
+  let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = off;
+  let Inst{15-14} = s; let Inst{13} = m{0}; let Inst{12} = 1;
+  let Inst{11-10} = m{3-2}; let Inst{9} = store; let Inst{8-7} = 0;
+  let Inst{6} = fr{5}; let Inst{5} = m{1}; let Inst{4-0} = fr{4-0};
+  let mayLoad = !not(store); let mayStore = store;
+}
+class FPLongSR<bits<6> opc, bit store, string mnem, dag outs, dag ins,
+               string ops>
+    : PARISCInst<outs, ins, mnem # "\t" # ops, []> {
+  bits<6> fr; bits<2> s; bits<5> b; bits<14> off;
+  let SchedRW = !if(store, [WriteFPStore], [WriteFPLoad]);
+  let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = fr{4-0};
+  let Inst{15-14} = s; let Inst{13-0} = off;
+  let mayLoad = !not(store); let mayStore = store;
+}
+// The word forms, whose bit 1 is the right half of the register.
+class FPLongSRW<bits<6> opc, bit store, string mnem, dag outs, dag ins,
+                string ops>
+    : FPLongSR<opc, store, mnem, outs, ins, ops> {
+  let Inst{1} = fr{5};
+}
+let isCodeGenOnly = 1 in {
+def FLDWS_SR : FPShortSR<9, 0, "fldw", (outs FPR32:$fr),
+                         (ins spacesel2:$s, GPRC:$b, imm5:$off),
+                         "$off($s$b), $fr">;
+def FLDDS_SR : FPShortSR<11, 0, "fldd", (outs FPR64:$fr),
+                         (ins spacesel2:$s, GPRC:$b, imm5:$off),
+                         "$off($s$b), $fr">;
+def FSTWS_SR : FPShortSR<9, 1, "fstw", (outs),
+                         (ins FPR32:$fr, spacesel2:$s, GPRC:$b, imm5:$off),
+                         "$fr, $off($s$b)">;
+def FSTDS_SR : FPShortSR<11, 1, "fstd", (outs),
+                         (ins FPR64:$fr, spacesel2:$s, GPRC:$b, imm5:$off),
+                         "$fr, $off($s$b)">;
+let Inst{3-2} = 0, Inst{1} = 1 in {
+def FLDD_SR : FPLongSR<0x14, 0, "fldd", (outs FPR64:$fr),
+                       (ins spacesel2:$s, GPRC:$b, simm14_d:$off),
+                       "$off($s$b), $fr">;
+def FSTD_SR : FPLongSR<0x1c, 1, "fstd", (outs),
+                       (ins FPR64:$fr, spacesel2:$s, GPRC:$b, simm14_d:$off),
+                       "$fr, $off($s$b)">;
+}
+}
+
 // FP arithmetic (3-operand: src1, src2, dst)
 // FP two-source arithmetic: opcode 0x0C, r1[25:21], r2[20:16], sub-op [15:13]
 // (fadd=0 fsub=1 fmpy=2 fdiv=3), format [12:11] (sgl=0 dbl=1), class bits

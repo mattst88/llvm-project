@@ -47,12 +47,16 @@ public:
   void printAluCond(const MCInst *MI, int OpNum, raw_ostream &O);
   void printSpaceSel(const MCInst *MI, int OpNum, raw_ostream &O);
   void printSpaceReg(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printFPModify(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printModifyDisp(const MCInst *MI, int OpNum, raw_ostream &O,
+                       const char *Modifier = nullptr);
   void printAluSubop(const MCInst *MI, int OpNum, raw_ostream &O);
   void printShortMemOp(const MCInst *MI, int OpNum, raw_ostream &O);
   void printBbCond(const MCInst *MI, int OpNum, raw_ostream &O);
   void printCacheOp(const MCInst *MI, int OpNum, raw_ostream &O);
   void printTlbInsertOp(const MCInst *MI, int OpNum, raw_ostream &O);
   void printProbeOp(const MCInst *MI, int OpNum, raw_ostream &O);
+  void printCacheHint(uint64_t Ext, bool Store, raw_ostream &O);
   void printIndexedLoadOp(const MCInst *MI, int OpNum, raw_ostream &O);
 };
 

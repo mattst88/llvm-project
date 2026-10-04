@@ -138,6 +138,18 @@ static DecodeStatus decodeSimm14(MCInst &Inst, unsigned Imm, uint64_t,
   return MCDisassembler::Success;
 }
 
+// The inverse of the emitter's getDisp16OpValue.  In narrow mode the two bits
+// above the 14-bit field are a space register, and a load or store naming one
+// never reaches here, so they are clear and this is decodeSimm14.
+static DecodeStatus decodeDisp16(MCInst &Inst, unsigned Imm, uint64_t,
+                                 const MCDisassembler *) {
+  uint32_t Sign = Imm & 1;
+  uint32_t V = ((Imm >> 1) & 0x1fff) |
+               ((((Imm >> 14) & 3) ^ (Sign ? 3 : 0)) << 13) | (Sign << 15);
+  Inst.addOperand(MCOperand::createImm((int16_t)V));
+  return MCDisassembler::Success;
+}
+
 static DecodeStatus decodeSimm11(MCInst &Inst, unsigned Imm, uint64_t,
                                  const MCDisassembler *) {
   Inst.addOperand(MCOperand::createImm(lowSignExt(Imm, 11)));
@@ -271,10 +283,16 @@ static DecodeStatus decodeShortMemory(MCInst &MI, uint32_t Insn) {
   const bool IsStore = (Insn >> 9) & 1;
   const unsigned Size = (Insn >> 6) & 7;
 
-  // Only some widths name an instruction; the rest of the space is unassigned.
-  // Three is the doubleword the wide ABI loads and stores, and four and five
-  // are the store-bytes forms, which have no load counterpart.
-  if ((Size == 4 || Size == 5) && !(IsShort && IsStore))
+  // The absolute accesses -- ldda, ldwa, stwa and stda -- have no space
+  // register, and GNU as's masks require the field clear.
+  if (SField && (IsStore ? Size >= 6 : (Size == 4 || Size == 6)))
+    return MCDisassembler::Fail;
+
+  // The cache hint in bits 11:10: a store takes ,bc (1) or ,sl (2), ldcw and
+  // ldcd ,co (1) and the other loads ,sl (2).  The rest are reserved.
+  const unsigned Hint = (Insn >> 10) & 3;
+  const bool LoadClear = !IsStore && (Size == 5 || Size == 7);
+  if (IsStore ? Hint == 3 : LoadClear ? Hint > 1 : Hint & 1)
     return MCDisassembler::Fail;
 
   // A zero space field is the form written without a space register.

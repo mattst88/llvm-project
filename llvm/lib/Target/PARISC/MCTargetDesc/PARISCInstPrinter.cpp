@@ -309,10 +309,10 @@ void PARISCInstPrinter::printShortMemOp(const MCInst *MI, int OpNum,
   bool Modify = (Ext >> 5) & 1;
   bool Pre = (Ext >> 13) & 1;
 
-  static const char *const Loads[8] = {"ldb",   "ldh",   "ldw",  "ldd",
-                                       "<bad>", "<bad>", "ldwa", "ldcw"};
+  static const char *const Loads[8] = {"ldb",  "ldh",  "ldw",  "ldd",
+                                       "ldda", "ldcd", "ldwa", "ldcw"};
   static const char *const Stores[8] = {"stb",  "sth",   "stw",  "std",
-                                        "stby", "stdby", "stwa", "<bad>"};
+                                        "stby", "stdby", "stwa", "stda"};
   O << (Store ? Stores : Loads)[Size];
 
   // The store-bytes forms write the bytes on one side of the address rather
@@ -321,10 +321,24 @@ void PARISCInstPrinter::printShortMemOp(const MCInst *MI, int OpNum,
     O << (Pre ? ",e" : ",b");
     if (Modify)
       O << ",m";
-    return;
-  }
-  if (Modify)
+  } else if (Modify) {
     O << (Pre ? ",mb" : ",ma");
+  }
+  printCacheHint(Ext, Store, O);
+}
+
+// The cache hint in bits 11:10, after the other completers.  The decoder
+// refuses the reserved values.
+void PARISCInstPrinter::printCacheHint(uint64_t Ext, bool Store,
+                                       raw_ostream &O) {
+  unsigned Hint = (Ext >> 10) & 3;
+  if (!Hint)
+    return;
+  unsigned Size = (Ext >> 6) & 7;
+  if (!Store && (Size == 5 || Size == 7))
+    O << ",co";
+  else
+    O << (Hint == 2 ? ",sl" : ",bc");
 }
 
 // Branch-on-bit tests the sign of the selected bit: bb,< branches when it is
@@ -408,13 +422,15 @@ void PARISCInstPrinter::printProbeOp(const MCInst *MI, int OpNum,
 void PARISCInstPrinter::printIndexedLoadOp(const MCInst *MI, int OpNum,
                                            raw_ostream &O) {
   uint64_t Ext = MI->getOperand(OpNum).getImm();
-  static const char *const Widths[8] = {"ldbx",  "ldhx",  "ldwx",  "lddx",
-                                        "<bad>", "<bad>", "ldwax", "ldcwx"};
+  // GNU as knows the doubleword one only by PA 2.0's name.
+  static const char *const Widths[8] = {"ldbx", "ldhx", "ldwx",  "ldd",
+                                        "ldda", "ldcd", "ldwax", "ldcwx"};
   O << Widths[(Ext >> 6) & 7];
   if ((Ext >> 13) & 1)
     O << ",s";
   if ((Ext >> 5) & 1)
     O << ",m";
+  printCacheHint(Ext, /*Store=*/false, O);
 }
 
 // Space register selector; a negative value means the form without one.
@@ -425,7 +441,35 @@ void PARISCInstPrinter::printSpaceSel(const MCInst *MI, int OpNum,
     O << "%sr" << SR << ',';
 }
 
+void PARISCInstPrinter::printFPModify(const MCInst *MI, int OpNum,
+                                      raw_ostream &O) {
+  int64_t M = MI->getOperand(OpNum).getImm();
+  if (M & 2)
+    O << (M & 1 ? ",mb" : ",ma");
+}
+
 void PARISCInstPrinter::printSpaceReg(const MCInst *MI, int OpNum,
                                       raw_ostream &O) {
   O << "%sr" << MI->getOperand(OpNum).getImm();
+}
+
+// The displacement of PA 2.0's ldw and stw with base modify, or with the "m"
+// modifier the completer it implies: ,ma when it is < 0, ,mb otherwise.
+void PARISCInstPrinter::printModifyDisp(const MCInst *MI, int OpNum,
+                                        raw_ostream &O, const char *Modifier) {
+  if (!Modifier) {
+    printOperand(MI, OpNum, O);
+    return;
+  }
+  const MCOperand &MO = MI->getOperand(OpNum);
+  // ldwm and stwm, whose sign says the reverse and whose own spelling GNU as
+  // takes only with a 14-bit displacement.
+  if (StringRef(Modifier) == "M") {
+    if (!MO.isImm() || isInt<14>(MO.getImm()))
+      O << "m";
+    else
+      O << (MO.getImm() < 0 ? ",mb" : ",ma");
+    return;
+  }
+  O << (MO.isImm() && MO.getImm() < 0 ? ",ma" : ",mb");
 }

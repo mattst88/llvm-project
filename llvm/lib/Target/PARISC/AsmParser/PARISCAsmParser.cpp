@@ -59,6 +59,9 @@ class PARISCOperand : public MCParsedAsmOperand {
     unsigned SR;
     MCRegister Base;
     const MCExpr *Off;
+    // The space was a bare number, `off(0,base)`, which GNU as gives a plain
+    // load or store's long form even when the displacement would fit.
+    bool BareSR;
   };
   // MemIndex: %rX(%rB) or %rX(%srN,%rB) -- register index (+ optional space
   // register) + base register.  SR = -1 means no space register.
@@ -121,6 +124,10 @@ public:
   unsigned getMemSRNum() const {
     assert(Kind == MemorySR);
     return MemSR.SR;
+  }
+  bool isMemSRBare() const {
+    assert(Kind == MemorySR);
+    return MemSR.BareSR;
   }
   MCRegister getMemSRBase() const {
     assert(Kind == MemorySR);
@@ -205,11 +212,13 @@ public:
   static std::unique_ptr<PARISCOperand> createMemSR(unsigned SR,
                                                     MCRegister Base,
                                                     const MCExpr *Off, SMLoc S,
-                                                    SMLoc E) {
+                                                    SMLoc E,
+                                                    bool BareSR = false) {
     auto Op = std::make_unique<PARISCOperand>(MemorySR, S, E);
     Op->MemSR.SR = SR;
     Op->MemSR.Base = Base;
     Op->MemSR.Off = Off;
+    Op->MemSR.BareSR = BareSR;
     return Op;
   }
   static std::unique_ptr<PARISCOperand>
@@ -251,6 +260,10 @@ class PARISCAsmParser : public MCTargetAsmParser {
   // mnemonic.  -1 = none.
   int MovbCond = -1;
   bool MovbNullify = false;
+
+  // A load/store cache hint (",sl", ",bc", or ldcw's ",co"), written after
+  // any modify completer; emit() puts it in bits 11:10.  Empty = none.
+  StringRef CacheHint;
 
   // Whether PA2.0's instructions are available: the wide triple or -mattr=+pa20
   // at the start, and then whatever the last .level said, as for GNU as.
@@ -358,9 +371,9 @@ class PARISCAsmParser : public MCTargetAsmParser {
 
   // Inside a `(...)` address, parse an optional leading space register followed
   // by a comma: either `%srN,` or a bare integer `N,` (the kernel passes the
-  // space as an "i" immediate, e.g. `fdc,m %r5(0,%r3)`).  Sets SR and returns
-  // true if one was consumed.
-  bool tryParseMemSpace(int &SR) {
+  // space as an "i" immediate, e.g. `fdc,m %r5(0,%r3)`).  Sets SR, and Bare if
+  // it was a number, and returns true if one was consumed.
+  bool tryParseMemSpace(int &SR, bool *Bare = nullptr) {
     if (getLexer().is(AsmToken::Percent) &&
         getLexer().peekTok().is(AsmToken::Identifier) &&
         getLexer().peekTok().getString().starts_with_insensitive("sr")) {
@@ -385,6 +398,8 @@ class PARISCAsmParser : public MCTargetAsmParser {
         getParser().Lex(); // eat integer
         getParser().Lex(); // eat ','
         SR = (int)V;
+        if (Bare)
+          *Bare = true;
         return true;
       }
     }
@@ -487,6 +502,7 @@ public:
                   const MCInstrInfo &MII)
       : MCTargetAsmParser(STI, MII), Parser(P) {
     setAvailableFeatures(STI.getFeatureBits());
+    PA20 = isWide() || STI.hasFeature(PARISC::FeaturePA20);
     // PA-RISC writes its field selectors with a trailing quote (LT'sym), which
     // would otherwise be lexed as the start of a character literal.  GNU as
     // makes the same trade: hppa assembly has no character constants.
@@ -538,11 +554,19 @@ private:
   bool getImmOrMemOff(const OperandVector &Ops, unsigned Idx, const MCExpr *&E);
   // An immediate alone: GNU as refuses 8(%r3) where it wants a number.
   bool getImmOp(const OperandVector &Ops, unsigned Idx, const MCExpr *&E);
+  bool isWide() const {
+    return getSTI().getTargetTriple().getArch() == Triple::hppa64;
+  }
+  // A long load or store at off(sr,base): the 14-bit displacement form with
+  // the space register in [15:14].
+  bool buildLongMemSR(MCInst &Inst, unsigned Opc, unsigned OpcSR, MCRegister R,
+                      const PARISCOperand &Mem, SMLoc IDLoc);
   bool getCtlOrSpaceRegOp(const OperandVector &Ops, unsigned Idx,
                           const MCExpr *&E);
   bool getMemBase(const OperandVector &Ops, unsigned Idx, MCRegister &Reg);
 
   void addImmOp(MCInst &Inst, const MCExpr *E);
+  bool applyCacheHint(MCInst &Inst, SMLoc IDLoc);
 };
 
 } // end anonymous namespace
@@ -587,10 +611,11 @@ bool PARISCAsmParser::matchGPRByName(StringRef Name, MCRegister &Reg) {
 
   // Named aliases.
   Reg = StringSwitch<MCRegister>(Name)
-            .Case("rp", PARISC::R2)    // return pointer
-            .Case("sp", PARISC::R30)   // stack pointer
-            .Case("dp", PARISC::R27)   // data pointer / GOT
-            .Case("mrp", PARISC::R31)  // millicode return pointer
+            .Case("rp", PARISC::R2)  // return pointer
+            .Case("sp", PARISC::R30) // stack pointer
+            .Case("dp", PARISC::R27) // data pointer / GOT
+            // Millicode return pointer: the 64-bit runtime links through %r2.
+            .Case("mrp", isWide() ? PARISC::R2 : PARISC::R31)
             .Case("ret0", PARISC::R28) // integer return value
             .Case("ret1", PARISC::R29) // 2nd return word
             .Case("arg0", PARISC::R26) // 1st argument
@@ -691,6 +716,32 @@ void PARISCAsmParser::addImmOp(MCInst &Inst, const MCExpr *E) {
 // The encoder keeps only as many bits as a field holds, so a value too big for
 // it would silently become another one.  Check every immediate against its
 // operand's field, the way GNU as does.
+// Put the cache hint in bits 11:10 of a short or indexed load or store's
+// sub-opcode operand.  A load takes ",sl" (2), ldcw/ldcd ",co" (1), and a store
+// ",bc" (1) or ",sl" (2).
+bool PARISCAsmParser::applyCacheHint(MCInst &Inst, SMLoc IDLoc) {
+  unsigned Opc = Inst.getOpcode();
+  if (Opc != PARISC::LOAD_SHORT && Opc != PARISC::STORE_SHORT &&
+      Opc != PARISC::LOAD_INDEXED)
+    return Error(IDLoc, "a cache hint needs the short or indexed form, with a "
+                        "displacement that fits in five bits");
+  MCOperand &Ext = Inst.getOperand(Inst.getNumOperands() - 1);
+  bool Store = Opc == PARISC::STORE_SHORT;
+  unsigned Ext4 = (Ext.getImm() >> 6) & 0xf;
+  bool LoadClear = !Store && (Ext4 == 5 || Ext4 == 7);
+  unsigned Hint = 0;
+  if (Store)
+    Hint = CacheHint == "bc" ? 1 : CacheHint == "sl" ? 2 : 0;
+  else if (LoadClear)
+    Hint = CacheHint == "co" ? 1 : 0;
+  else
+    Hint = CacheHint == "sl" ? 2 : 0;
+  if (!Hint)
+    return Error(IDLoc, Twine("this instruction does not take ,") + CacheHint);
+  Ext.setImm(Ext.getImm() | (Hint << 10));
+  return false;
+}
+
 
 // Map a field selector, plus the magic TLS or PIC symbol that may follow the
 // symbol it selects from, to the relocation the expression carries.  Returns 0
@@ -1017,7 +1068,8 @@ ParseStatus PARISCAsmParser::parseOperand(OperandVector &Operands) {
     getParser().Lex(); // eat '('
     // Optional space register: offset(%srN,%base) / offset(spacealias,%base).
     int SR = -1;
-    if (tryParseMemSpace(SR)) {
+    bool Bare = false;
+    if (tryParseMemSpace(SR, &Bare)) {
       MCRegister Base;
       if (!parseMemBase(Base))
         return Error(getLexer().getLoc(), "expected base register");
@@ -1026,7 +1078,7 @@ ParseStatus PARISCAsmParser::parseOperand(OperandVector &Operands) {
       SMLoc End = getLexer().getTok().getEndLoc();
       getParser().Lex(); // eat ')'
       Operands.push_back(
-          PARISCOperand::createMemSR((unsigned)SR, Base, E, S, End));
+          PARISCOperand::createMemSR((unsigned)SR, Base, E, S, End, Bare));
       return ParseStatus::Success;
     }
     MCRegister Base;
@@ -1088,6 +1140,7 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
   DepZero = false;
   MovbCond = -1;
   MovbNullify = false;
+  CacheHint = StringRef();
 
   // fstd/fldd/fstw/fldw are the (short-displacement) spelling of the
   // fstds/fldds/fstws/fldws forms the parser already handles.
@@ -1397,6 +1450,25 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
   if (Bvb)
     MnemonicBuf.insert(MnemonicBuf.begin() + 1, 'v');
 
+  // ",o" orders the access.  It is ",ma" by a displacement of 0, which GNU as
+  // writes for it and objdump prints it for, so it is taken as that; the
+  // displacement is checked once the operands are in.
+  bool Ordered = false;
+  if (getLexer().is(AsmToken::Comma) &&
+      getLexer().peekTok().is(AsmToken::Identifier) &&
+      getLexer().peekTok().getString() == "o" &&
+      StringSwitch<bool>(MnemonicBuf)
+          .Cases({"ldb", "ldh", "ldw", "ldd", "ldwa", "ldda", "stb", "sth",
+                  "stw", "std", "stwa", "stda", "fldws", "fldds", "fstws",
+                  "fstds"},
+                 true)
+          .Default(false)) {
+    getParser().Lex(); // eat ','
+    getParser().Lex(); // eat 'o'
+    MnemonicBuf += ",ma";
+    Ordered = true;
+  }
+
   // PA-RISC uses "b,n", "bv,n", "comb,<COND>" as mnemonics.
   // The lexer stops identifier parsing at ',', so we extend the mnemonic here.
   if (getLexer().is(AsmToken::Comma)) {
@@ -1488,9 +1560,15 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       MnemonicBuf += ",";
       MnemonicBuf += Mod;
     }
-    // Short/absolute stores "...,ma"/"...,mb" base modify.
+    // Short/absolute loads and stores "...,ma"/"...,mb" base modify.
     else if ((MnemonicBuf == "stbs" || MnemonicBuf == "sths" ||
-              MnemonicBuf == "stws" || MnemonicBuf == "stwas") &&
+              MnemonicBuf == "stws" || MnemonicBuf == "stwas" ||
+              MnemonicBuf == "stwa" || MnemonicBuf == "ldbs" ||
+              MnemonicBuf == "ldhs" || MnemonicBuf == "ldws" ||
+              MnemonicBuf == "ldwas" || MnemonicBuf == "ldwa" ||
+              MnemonicBuf == "ldcw" || MnemonicBuf == "ldcws" ||
+              MnemonicBuf == "ldda" || MnemonicBuf == "ldcd" ||
+              MnemonicBuf == "stda") &&
              NextKind == AsmToken::Identifier &&
              (NextStr == "ma" || NextStr == "mb")) {
       getParser().Lex(); // eat ','
@@ -1522,6 +1600,8 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
     else if ((MnemonicBuf == "ldwx" || MnemonicBuf == "ldbx" ||
               MnemonicBuf == "lddx" || MnemonicBuf == "ldhx" ||
               MnemonicBuf == "ldwax") &&
+              MnemonicBuf == "ldwa" || MnemonicBuf == "ldcw" ||
+              MnemonicBuf == "ldda" || MnemonicBuf == "ldcd" ||
              NextKind == AsmToken::Identifier &&
              (NextStr == "s" || NextStr == "m")) {
       getParser().Lex(); // eat ','
@@ -1530,13 +1610,24 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       MnemonicBuf += ",";
       MnemonicBuf += Mod;
     }
-    // "ldw,s" / "ldb,s" / "ldh,s" are the indexed shifted loads (ldwx,s etc.).
+    // "ldw,s" / "ldb,m" / "ldd,sm" are the indexed loads (ldwx,s etc.),
+    // which PA 2.0 spells without the x and GNU as prints that way.
     else if ((MnemonicBuf == "ldw" || MnemonicBuf == "ldb" ||
               MnemonicBuf == "ldh" || MnemonicBuf == "ldd") &&
-             NextKind == AsmToken::Identifier && NextStr == "s") {
+             NextKind == AsmToken::Identifier &&
+             (NextStr == "s" || NextStr == "m" || NextStr == "sm")) {
       getParser().Lex(); // eat ','
-      getParser().Lex(); // eat 's'
-      MnemonicBuf += "x,s";
+      std::string Mod = getLexer().getTok().getString().str();
+      getParser().Lex(); // eat the completer
+      if (Mod == "s" && getLexer().is(AsmToken::Comma) &&
+          getLexer().peekTok().is(AsmToken::Identifier) &&
+          getLexer().peekTok().getString() == "m") {
+        getParser().Lex(); // eat ','
+        getParser().Lex(); // eat 'm'
+        Mod = "sm";
+      }
+      MnemonicBuf += "x,";
+      MnemonicBuf += Mod;
     }
     // Cache/TLB flush "...,m" modify completer (fdc,m / fic,m / pdc,m / ...
     // and pdtlb,m / pitlb,m / pdtlbe,m / pitlbe,m).
@@ -1554,11 +1645,20 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       MnemonicBuf += Mod;
     }
     // "ldcw,co": coherent load-and-clear-word.
-    else if (MnemonicBuf == "ldcw" && NextKind == AsmToken::Identifier &&
-             NextStr == "co") {
+    else if ((MnemonicBuf == "ldcw" || MnemonicBuf == "ldcws") &&
+             NextKind == AsmToken::Identifier && NextStr == "co") {
       getParser().Lex(); // eat ','
       getParser().Lex(); // eat 'co'
       MnemonicBuf = "ldcw,co";
+    }
+    // "probe,r" / "probei,w" and so on: PA2.0's spellings of prober/probewi.
+    else if ((MnemonicBuf == "probe" || MnemonicBuf == "probei") &&
+             NextKind == AsmToken::Identifier &&
+             (NextStr == "r" || NextStr == "w")) {
+      getParser().Lex(); // eat ','
+      std::string Kind = getLexer().getTok().getString().str();
+      getParser().Lex(); // eat 'r'/'w'
+      MnemonicBuf = "probe" + Kind + (MnemonicBuf == "probei" ? "i" : "");
     }
     // "rfi,r": return from interruption, restore.
     else if (MnemonicBuf == "rfi" && NextKind == AsmToken::Identifier &&
@@ -1686,6 +1786,34 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
     }
   }
 
+  // A cache hint follows the other completers of a short or indexed load or
+  // store.  Only those forms have the field, so the hint takes a plain
+  // ldw/stw and their kin to the short form, as GNU as does.
+  if (getLexer().is(AsmToken::Comma) &&
+      getLexer().peekTok().is(AsmToken::Identifier)) {
+    StringRef Hint = getLexer().peekTok().getString();
+    StringRef Base = StringRef(MnemonicBuf).split(',').first;
+    bool Mem =
+        StringSwitch<bool>(Base)
+            .Cases({"ldb", "ldh", "ldw", "ldd", "ldbs", "ldhs", "ldws", "ldwa",
+                    "ldwas", "ldcw", "ldcws", "ldda", "ldcd"},
+                   true)
+            .Cases({"ldbx", "ldhx", "ldwx", "lddx", "ldwax", "ldcwx"}, true)
+            .Cases({"stb", "sth", "stw", "std", "stbs", "sths", "stws", "stwa",
+                    "stwas", "stda"},
+                   true)
+            .Cases({"stby", "stbys", "stdby", "stdbys"}, true)
+            .Default(false);
+    if (Mem && (Hint == "sl" || Hint == "bc" || Hint == "co")) {
+      getParser().Lex(); // eat ','
+      getParser().Lex(); // eat the hint
+      CacheHint = Hint == "sl" ? "sl" : Hint == "bc" ? "bc" : "co";
+      if (Base == "ldw" || Base == "ldh" || Base == "ldb" || Base == "stw" ||
+          Base == "sth" || Base == "stb")
+        MnemonicBuf.insert(MnemonicBuf.begin() + Base.size(), 's');
+    }
+  }
+
   // With no completer at all, a compare-and-branch never branches.
   if (BranchCond < 0 && (MnemonicBuf == "comb" || MnemonicBuf == "cmpb" ||
                          MnemonicBuf == "cmpib" || MnemonicBuf == "comib" ||
@@ -1717,6 +1845,19 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
 
   if (getLexer().isNot(AsmToken::EndOfStatement))
     return Error(getLexer().getLoc(), "unexpected token in operand list");
+
+  if (Ordered) {
+    for (auto &O : drop_begin(Operands)) {
+      auto &Op = static_cast<PARISCOperand &>(*O);
+      const MCExpr *Off = Op.isMem()     ? Op.getMemOff()
+                          : Op.isMemSR() ? Op.getMemSROff()
+                                         : nullptr;
+      int64_t D;
+      if (Op.isMemIndex() || (Off && !(Off->evaluateAsAbsolute(D) && D == 0)))
+        return Error(Op.getStartLoc(), "the ,o completer takes a "
+                                       "displacement of 0");
+    }
+  }
   return false;
 }
 
@@ -1789,6 +1930,26 @@ bool PARISCAsmParser::getCtlOrSpaceRegOp(const OperandVector &Ops, unsigned Idx,
   return true;
 }
 
+bool PARISCAsmParser::buildLongMemSR(MCInst &Inst, unsigned Opc, unsigned OpcSR,
+                                     MCRegister R, const PARISCOperand &Mem,
+                                     SMLoc IDLoc) {
+  unsigned SR = Mem.getMemSRNum();
+  if (SR > 3)
+    return Error(IDLoc, "a long displacement takes only %sr0-%sr3");
+  // PA 2.0W gives [15:14] to the displacement: the space is the base's.
+  if (SR && isWide())
+    return Error(IDLoc, "a long displacement takes no space register in "
+                        "wide mode");
+  // %sr0 is the field's zero, which is the form without a space register.
+  Inst.setOpcode(SR ? OpcSR : Opc);
+  Inst.addOperand(MCOperand::createReg(R));
+  if (SR)
+    Inst.addOperand(MCOperand::createImm(SR));
+  Inst.addOperand(MCOperand::createReg(Mem.getMemSRBase()));
+  addImmOp(Inst, Mem.getMemSROff());
+  return false;
+}
+
 bool PARISCAsmParser::getMemBase(const OperandVector &Ops, unsigned Idx,
                                  MCRegister &Reg) {
   if (Idx >= Ops.size())
@@ -1837,6 +1998,8 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   StringRef Mnemonic = static_cast<PARISCOperand &>(*Operands[0]).getToken();
 
   auto emit = [&](MCInst &I) {
+    if (!CacheHint.empty() && applyCacheHint(I, IDLoc))
+      return true;
     I.setLoc(IDLoc);
     Out.emitInstruction(I, getSTI());
     return false;
@@ -1851,6 +2014,16 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   } while (0)
 
   MCInst Inst;
+
+  // Without a completer the same spellings take a register index too.
+  std::string IndexedName;
+  if ((Mnemonic == "ldb" || Mnemonic == "ldh" || Mnemonic == "ldw" ||
+       Mnemonic == "ldd") &&
+      Operands.size() > 1 &&
+      static_cast<PARISCOperand &>(*Operands[1]).isMemIndex()) {
+    IndexedName = (Mnemonic + "x").str();
+    Mnemonic = IndexedName;
+  }
 
   // The carry, borrow and trap completers each name a sub-opcode of their own;
   // the carry and borrow spellings beginning with d are those over a
@@ -1968,9 +2141,118 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
+  // ---- ld{b,h,w},ma/,mb off(base),t  and  st{b,h,w},ma/,mb rs,off(base) ----
+  {
+    StringRef B = Mnemonic;
+    bool Post = B.consume_back(",ma");
+    bool Pre = B.consume_back(",mb");
+    if (Post || Pre) {
+      bool IsLoad = B.starts_with("ld");
+      bool IsStore = B.starts_with("st");
+      unsigned Sz = StringSwitch<unsigned>(B.drop_front(2))
+                        .Case("w", 2)
+                        .Case("h", 1)
+                        .Case("b", 0)
+                        .Case("d", 3)
+                        .Default(0xff);
+      if ((IsLoad || IsStore) && Sz != 0xffu) {
+        uint32_t A = Pre ? (1u << 13) : 0u;
+        NEED(2);
+        // A word displacement that doesn't fit the 5-bit short form uses the
+        // 14-bit ldwm/stwm encoding, as GNU as does, when its sign says the
+        // same as the completer (>= 0 for ,ma, < 0 for ,mb), and PA 2.0's
+        // form, which reads the sign the other way, when it does not.
+        const MCExpr *WOff =
+            static_cast<PARISCOperand &>(*Operands[IsLoad ? 1 : 2]).isMem()
+                ? static_cast<PARISCOperand &>(*Operands[IsLoad ? 1 : 2])
+                      .getMemOff()
+                : nullptr;
+        auto *WCE = WOff ? dyn_cast<MCConstantExpr>(WOff) : nullptr;
+        bool NeedsLong =
+            Sz == 2 && WCE && (WCE->getValue() < -16 || WCE->getValue() > 15);
+        if (NeedsLong) {
+          bool SignSays = Pre == (WCE->getValue() < 0);
+          if (IsLoad) {
+            MCRegister BASE, T;
+            if (!getMemBase(Operands, 1, BASE) || !getRegOp(Operands, 2, T))
+              return err("expected: ldw,ma off(base), t");
+            Inst.setOpcode(SignSays ? PARISC::LDWM : PARISC::LDW_M20);
+            Inst.addOperand(MCOperand::createReg(T));
+            Inst.addOperand(MCOperand::createReg(BASE));
+            Inst.addOperand(MCOperand::createImm(WCE->getValue()));
+          } else {
+            MCRegister RS, BASE;
+            if (!getRegOp(Operands, 1, RS) || !getMemBase(Operands, 2, BASE))
+              return err("expected: stw,ma rs, off(base)");
+            Inst.setOpcode(SignSays ? PARISC::STWM : PARISC::STW_M20);
+            Inst.addOperand(MCOperand::createReg(RS));
+            Inst.addOperand(MCOperand::createReg(BASE));
+            Inst.addOperand(MCOperand::createImm(WCE->getValue()));
+          }
+          return emit(Inst);
+        }
+        if (IsLoad) {
+          const MCExpr *OFF;
+          MCRegister BASE, T;
+          if (!getImmOrMemOff(Operands, 1, OFF) ||
+              !getMemBase(Operands, 1, BASE) || !getRegOp(Operands, 2, T))
+            return err("expected: load,ma off(base), t");
+          // Without an explicit space register the dedicated per-size record
+          // applies; it carries a mnemonic, so the result can be printed and
+          // disassembled.  The generic carrier only handles the (sr,b) forms.
+          if (memSpaceOf(Operands, 1) < 0 && CacheHint.empty()) {
+            static const unsigned LoadM[4][2] = {
+                {PARISC::LDB_MA, PARISC::LDB_MB},
+                {PARISC::LDH_MA, PARISC::LDH_MB},
+                {PARISC::LDW_MA, PARISC::LDW_MB},
+                {PARISC::LDD_MA, PARISC::LDD_MB}};
+            Inst.setOpcode(LoadM[Sz][A ? 1 : 0]);
+            Inst.addOperand(MCOperand::createReg(T));
+            Inst.addOperand(MCOperand::createReg(BASE));
+            addImmOp(Inst, OFF);
+            return emit(Inst);
+          }
+          Inst.setOpcode(PARISC::LOAD_SHORT);
+          Inst.addOperand(MCOperand::createReg(T));
+          Inst.addOperand(MCOperand::createImm(memSpaceOf(Operands, 1)));
+          Inst.addOperand(MCOperand::createReg(BASE));
+          addImmOp(Inst, OFF);
+          Inst.addOperand(MCOperand::createImm((Sz << 6) | (1u << 5) | A));
+        } else {
+          MCRegister RS, BASE;
+          const MCExpr *OFF;
+          if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, OFF) ||
+              !getMemBase(Operands, 2, BASE))
+            return err("expected: store,ma rs, off(base)");
+          if (memSpaceOf(Operands, 2) < 0 && CacheHint.empty()) {
+            static const unsigned StoreM[4][2] = {
+                {PARISC::STB_MA, PARISC::STB_MB},
+                {PARISC::STH_MA, PARISC::STH_MB},
+                {PARISC::STW_MA, PARISC::STW_MB},
+                {PARISC::STD_MA, PARISC::STD_MB}};
+            Inst.setOpcode(StoreM[Sz][A ? 1 : 0]);
+            Inst.addOperand(MCOperand::createReg(RS));
+            Inst.addOperand(MCOperand::createReg(BASE));
+            addImmOp(Inst, OFF);
+            return emit(Inst);
+          }
+          Inst.setOpcode(PARISC::STORE_SHORT);
+          Inst.addOperand(MCOperand::createReg(RS));
+          Inst.addOperand(MCOperand::createImm(memSpaceOf(Operands, 2)));
+          Inst.addOperand(MCOperand::createReg(BASE));
+          addImmOp(Inst, OFF);
+          Inst.addOperand(MCOperand::createImm((1u << 12) | (1u << 9) |
+                                               (Sz << 6) | (1u << 5) | A));
+        }
+        return emit(Inst);
+      }
+    }
+  }
 
   // ---- ldcw[,co] d(b), t  (load and clear word) ---------------------------
-  if (Mnemonic == "ldcw" || Mnemonic == "ldcw,co") {
+  if ((Mnemonic == "ldcw" || Mnemonic == "ldcws" || Mnemonic == "ldcw,co") &&
+      !(Operands.size() > 1 &&
+        static_cast<PARISCOperand &>(*Operands[1]).isMemIndex())) {
     NEED(2);
     const MCExpr *OFF;
     MCRegister BASE, T;
@@ -2164,6 +2446,56 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
+  // ---- stwm rs,d(b) / ldwm d(b),t (long-displacement base modify) ---------
+  // Their own spellings take a 14-bit displacement even in wide mode, and a
+  // space register in narrow mode.
+  if (Mnemonic == "stwm" || Mnemonic == "ldwm") {
+    auto &MOp =
+        static_cast<PARISCOperand &>(*Operands[Mnemonic == "stwm" ? 2 : 1]);
+    int64_t D;
+    const MCExpr *E = MOp.isMemSR() ? MOp.getMemSROff()
+                      : MOp.isMem() ? MOp.getMemOff()
+                                    : nullptr;
+    if (E && E->evaluateAsAbsolute(D) && !isInt<14>(D))
+      return Error(IDLoc,
+                   "immediate must be an integer in the range [-8192, 8191]");
+    MCRegister R;
+    if (MOp.isMemSR() && Operands.size() == 3 &&
+        getRegOp(Operands, Mnemonic == "stwm" ? 1 : 2, R))
+      return Mnemonic == "stwm"
+                 ? buildLongMemSR(Inst, PARISC::STWM, PARISC::STWM_SR, R, MOp,
+                                  IDLoc) ||
+                       emit(Inst)
+                 : buildLongMemSR(Inst, PARISC::LDWM, PARISC::LDWM_SR, R, MOp,
+                                  IDLoc) ||
+                       emit(Inst);
+  }
+  if (Mnemonic == "stwm") {
+    NEED(2);
+    MCRegister RS, BASE;
+    const MCExpr *OFF;
+    if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, OFF) ||
+        !getMemBase(Operands, 2, BASE))
+      return err("expected: stwm rs, d(b)");
+    Inst.setOpcode(PARISC::STWM);
+    Inst.addOperand(MCOperand::createReg(RS));
+    Inst.addOperand(MCOperand::createReg(BASE));
+    addImmOp(Inst, OFF);
+    return emit(Inst);
+  }
+  if (Mnemonic == "ldwm") {
+    NEED(2);
+    const MCExpr *OFF;
+    MCRegister BASE, T;
+    if (!getImmOrMemOff(Operands, 1, OFF) || !getMemBase(Operands, 1, BASE) ||
+        !getRegOp(Operands, 2, T))
+      return err("expected: ldwm d(b), t");
+    Inst.setOpcode(PARISC::LDWM);
+    Inst.addOperand(MCOperand::createReg(T));
+    Inst.addOperand(MCOperand::createReg(BASE));
+    addImmOp(Inst, OFF);
+    return emit(Inst);
+  }
 
   // ---- shrpw r1, r2, %sar, t (variable shift) -----------------------------
   if (Mnemonic == "vshd") {
@@ -2220,7 +2552,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       SR = (int)Op.getMemSRNum();
       BASE = Op.getMemSRBase();
     } else if (Op.isMemIndex()) {
-      SR = Op.getMemIdxSR() < 0 ? 0 : Op.getMemIdxSR();
+      SR = Op.getMemIdxSR();
       BASE = Op.getMemIdxBase();
     } else {
       return err("expected: probe (sr,base), priv, t");
@@ -2581,9 +2913,233 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
+  // ---- ldi imm, rd  (load immediate = ldo imm(%r0), rd) -------------------
+  if (Mnemonic == "ldi") {
+    NEED(2);
+    const MCExpr *IMM;
+    MCRegister RD;
+    if (!getImmOp(Operands, 1, IMM) || !getRegOp(Operands, 2, RD))
+      return err("expected: ldi imm, rd");
+    Inst.setOpcode(PARISC::LDO);
+    Inst.addOperand(MCOperand::createReg(RD));
+    Inst.addOperand(MCOperand::createReg(PARISC::R0));
+    addImmOp(Inst, IMM);
+    return emit(Inst);
+  }
 
+  // ---- ldo imm(rb), rd  or  ldo R%sym(rb), rd  ----------------------------
+  if (Mnemonic == "ldo") {
+    NEED(2);
+    const MCExpr *OFF;
+    MCRegister RB, RD;
+    // ldo computes an address and names no space.
+    if (static_cast<PARISCOperand &>(*Operands[1]).isMemSR())
+      return err("ldo takes no space register");
+    if (!getImmOrMemOff(Operands, 1, OFF) || !getMemBase(Operands, 1, RB) ||
+        !getRegOp(Operands, 2, RD))
+      return err("expected: ldo off(rb), rd");
+    Inst.setOpcode(PARISC::LDO);
+    Inst.addOperand(MCOperand::createReg(RD));
+    Inst.addOperand(MCOperand::createReg(RB));
+    addImmOp(Inst, OFF);
+    return emit(Inst);
+  }
 
-    unsigned Size = (Mnemonic == "stw") ? 2u : (Mnemonic == "sth") ? 1u : 0u;
+  // ---- short loads: ldbs/ldhs/ldws/ldwa[s] [,ma/,mb] off(sr,b), rd ---------
+  // The absolute loads and ldcd have no long form, so ldwa is ldwas.
+  {
+    StringRef B = Mnemonic;
+    bool Post = B.consume_back(",ma");
+    bool Pre = !Post && B.consume_back(",mb");
+    unsigned Size = StringSwitch<unsigned>(B)
+                        .Case("ldbs", 0)
+                        .Case("ldhs", 1)
+                        .Case("ldws", 2)
+                        .Case("ldwa", 6)
+                        .Case("ldwas", 6)
+                        .Case("ldcw", 7)
+                        .Case("ldcws", 7)
+                        .Case("ldda", 4)
+                        .Case("ldcd", 5)
+                        .Default(0xff);
+    bool Indexed = Operands.size() > 1 &&
+                   static_cast<PARISCOperand &>(*Operands[1]).isMemIndex();
+    if (Size != 0xff && !Indexed &&
+        (Post || Pre || Size == 4 || Size == 5 || Size == 6)) {
+      NEED(2);
+      auto &MOp = static_cast<PARISCOperand &>(*Operands[1]);
+      MCRegister RD;
+      if ((!MOp.isMem() && !MOp.isMemSR()) || !getRegOp(Operands, 2, RD))
+        return err("expected: load off(base), rd");
+      if (MOp.isMemSR() && (Size == 4 || Size == 6))
+        return err("an absolute load takes no space register");
+      Inst.setOpcode(PARISC::LOAD_SHORT);
+      Inst.addOperand(MCOperand::createReg(RD));
+      Inst.addOperand(
+          MCOperand::createImm(MOp.isMemSR() ? (int)MOp.getMemSRNum() : -1));
+      Inst.addOperand(MCOperand::createReg(MOp.isMemSR() ? MOp.getMemSRBase()
+                                                         : MOp.getMemBase()));
+      addImmOp(Inst, MOp.isMemSR() ? MOp.getMemSROff() : MOp.getMemOff());
+      Inst.addOperand(MCOperand::createImm((1u << 12) | (Size << 6) |
+                                           ((Post || Pre) ? (1u << 5) : 0u) |
+                                           (Pre ? (1u << 13) : 0u)));
+      return emit(Inst);
+    }
+  }
+
+  // ---- loads: ldw/ldh/ldb/ldd off(base), rd  ------------------------------
+  // ldbs/ldhs/ldws are the explicit short-form spellings of ldb/ldh/ldw.
+  if (Mnemonic == "ldw" || Mnemonic == "ldh" || Mnemonic == "ldb" ||
+      Mnemonic == "ldd" || Mnemonic == "ldws" || Mnemonic == "ldhs" ||
+      Mnemonic == "ldbs") {
+    NEED(2);
+    unsigned Ext4 = (Mnemonic == "ldw" || Mnemonic == "ldws")   ? 2u
+                    : (Mnemonic == "ldh" || Mnemonic == "ldhs") ? 1u
+                    : (Mnemonic == "ldd")                       ? 3u
+                                                                : 0u;
+    // Space-register form off(sr,base): the opcode-0x03 short form when the
+    // displacement fits in five bits, as GNU as picks, and the long form with
+    // the space register in [15:14] when it does not or the space is a bare
+    // number.
+    auto &MOp = static_cast<PARISCOperand &>(*Operands[1]);
+    if (MOp.isMemSR()) {
+      MCRegister RD;
+      if (!getRegOp(Operands, 2, RD))
+        return err("expected: load off(sr,base), rd");
+      int64_t D;
+      if (!Mnemonic.ends_with("s") &&
+          (MOp.isMemSRBare() ||
+           !(MOp.getMemSROff()->evaluateAsAbsolute(D) && isInt<5>(D)))) {
+        auto [Opc, OpcSR] =
+            Mnemonic == "ldw"   ? std::pair(PARISC::LDW, PARISC::LDW_SR)
+            : Mnemonic == "ldh" ? std::pair(PARISC::LDH, PARISC::LDH_SR)
+            : Mnemonic == "ldb" ? std::pair(PARISC::LDB, PARISC::LDB_SR)
+                                : std::pair(PARISC::LDD, PARISC::LDD_SR);
+        return buildLongMemSR(Inst, Opc, OpcSR, RD, MOp, IDLoc) || emit(Inst);
+      }
+      Inst.setOpcode(PARISC::LOAD_SHORT);
+      Inst.addOperand(MCOperand::createReg(RD));
+      Inst.addOperand(MCOperand::createImm(MOp.getMemSRNum()));
+      Inst.addOperand(MCOperand::createReg(MOp.getMemSRBase()));
+      addImmOp(Inst, MOp.getMemSROff());
+      Inst.addOperand(MCOperand::createImm(Ext4 << 6));
+      return emit(Inst);
+    }
+    const MCExpr *OFF;
+    MCRegister BASE, RD;
+    if (!getImmOrMemOff(Operands, 1, OFF) || !getMemBase(Operands, 1, BASE) ||
+        !getRegOp(Operands, 2, RD))
+      return err("expected: load off(base), rd");
+    // A load takes the short form whenever its displacement is a constant
+    // that fits, which is what GNU as writes; the long forms below reach
+    // further and take a symbol.
+    int64_t DispVal;
+    bool SmallDisp = OFF->evaluateAsAbsolute(DispVal) && isInt<5>(DispVal);
+    if (SmallDisp) {
+      Inst.setOpcode(PARISC::LOAD_SHORT);
+      Inst.addOperand(MCOperand::createReg(RD));
+      Inst.addOperand(MCOperand::createImm(-1));
+      Inst.addOperand(MCOperand::createReg(BASE));
+      addImmOp(Inst, OFF);
+      Inst.addOperand(MCOperand::createImm((1u << 12) | (Ext4 << 6)));
+      return emit(Inst);
+    }
+    if (Mnemonic == "ldd") {
+      Inst.setOpcode(PARISC::LDD);
+      Inst.addOperand(MCOperand::createReg(RD));
+      Inst.addOperand(MCOperand::createReg(BASE));
+      addImmOp(Inst, OFF);
+      return emit(Inst);
+    }
+    // The explicit short spellings emit the opcode-0x03 form even without a
+    // space register.
+    if (Mnemonic.ends_with("s")) {
+      Inst.setOpcode(PARISC::LOAD_SHORT);
+      Inst.addOperand(MCOperand::createReg(RD));
+      Inst.addOperand(MCOperand::createImm(-1));
+      Inst.addOperand(MCOperand::createReg(BASE));
+      addImmOp(Inst, OFF);
+      Inst.addOperand(MCOperand::createImm(Ext4 << 6));
+      return emit(Inst);
+    }
+    unsigned Op = (Mnemonic == "ldw")   ? PARISC::LDW
+                  : (Mnemonic == "ldh") ? PARISC::LDH
+                                        : PARISC::LDB;
+    Inst.setOpcode(Op);
+    Inst.addOperand(MCOperand::createReg(RD));
+    Inst.addOperand(MCOperand::createReg(BASE));
+    addImmOp(Inst, OFF);
+    return emit(Inst);
+  }
+
+  // ---- stores: stw/sth/stb/std rs, off(base)  -----------------------------
+  if (Mnemonic == "stw" || Mnemonic == "sth" || Mnemonic == "stb" ||
+      Mnemonic == "std") {
+    NEED(2);
+    unsigned Size = (Mnemonic == "stw")   ? 2u
+                    : (Mnemonic == "sth") ? 1u
+                    : (Mnemonic == "std") ? 3u
+                                          : 0u;
+    MCRegister RS;
+    if (!getRegOp(Operands, 1, RS))
+      return err("expected: store rs, off(base)");
+    // Space-register form off(sr,base): the short form or the long, as for
+    // the loads.
+    auto &MOp = static_cast<PARISCOperand &>(*Operands[2]);
+    int64_t D;
+    if (MOp.isMemSR() &&
+        (MOp.isMemSRBare() ||
+         !(MOp.getMemSROff()->evaluateAsAbsolute(D) && isInt<5>(D)))) {
+      auto [Opc, OpcSR] =
+          Mnemonic == "stw"   ? std::pair(PARISC::STW, PARISC::STW_SR)
+          : Mnemonic == "sth" ? std::pair(PARISC::STH, PARISC::STH_SR)
+          : Mnemonic == "stb" ? std::pair(PARISC::STB, PARISC::STB_SR)
+                              : std::pair(PARISC::STD, PARISC::STD_SR);
+      return buildLongMemSR(Inst, Opc, OpcSR, RS, MOp, IDLoc) || emit(Inst);
+    }
+    if (MOp.isMemSR()) {
+      Inst.setOpcode(PARISC::STORE_SHORT);
+      Inst.addOperand(MCOperand::createReg(RS));
+      Inst.addOperand(MCOperand::createImm(MOp.getMemSRNum()));
+      Inst.addOperand(MCOperand::createReg(MOp.getMemSRBase()));
+      addImmOp(Inst, MOp.getMemSROff());
+      Inst.addOperand(
+          MCOperand::createImm((1u << 12) | (1u << 9) | (Size << 6)));
+      return emit(Inst);
+    }
+    const MCExpr *OFF;
+    MCRegister BASE;
+    if (!getImmOrMemOff(Operands, 2, OFF) || !getMemBase(Operands, 2, BASE))
+      return err("expected: store rs, off(base)");
+    // The short form whenever the displacement is a constant that fits, as
+    // for the loads.
+    int64_t DispVal;
+    if (OFF->evaluateAsAbsolute(DispVal) && isInt<5>(DispVal)) {
+      Inst.setOpcode(PARISC::STORE_SHORT);
+      Inst.addOperand(MCOperand::createReg(RS));
+      Inst.addOperand(MCOperand::createImm(-1));
+      Inst.addOperand(MCOperand::createReg(BASE));
+      addImmOp(Inst, OFF);
+      Inst.addOperand(
+          MCOperand::createImm((1u << 12) | (1u << 9) | (Size << 6)));
+      return emit(Inst);
+    }
+    if (Mnemonic == "std") {
+      Inst.setOpcode(PARISC::STD);
+      Inst.addOperand(MCOperand::createReg(RS));
+      Inst.addOperand(MCOperand::createReg(BASE));
+      addImmOp(Inst, OFF);
+      return emit(Inst);
+    }
+    unsigned Op = (Mnemonic == "stw")   ? PARISC::STW
+                  : (Mnemonic == "sth") ? PARISC::STH
+                                        : PARISC::STB;
+    Inst.setOpcode(Op);
+    Inst.addOperand(MCOperand::createReg(RS));
+    Inst.addOperand(MCOperand::createReg(BASE));
+    addImmOp(Inst, OFF);
+    return emit(Inst);
+  }
 
   // ---- store bytes: stby/stbys ,e/,b [,m] rs, off(base) -------------------
   {
@@ -2615,7 +3171,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     }
   }
 
-  // ---- short/absolute stores: stbs/sths/stws/stwas [,ma/,mb] rs, off(b) ----
+  // ---- short/absolute stores: stbs/sths/stws/stwas/stda [,ma/,mb] rs, off(b)
   {
     StringRef Base = Mnemonic;
     bool Post = Base.consume_back(",ma");
@@ -2627,8 +3183,11 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       Size = 1;
     } else if (Base == "stws") {
       Size = 2;
-    } else if (Base == "stwas") {
+    } else if (Base == "stwas" || Base == "stwa") {
       Size = 2;
+      Abs = 1;
+    } else if (Base == "stda") {
+      Size = 3;
       Abs = 1;
     }
     if (Size != 0xff) {
@@ -2640,6 +3199,8 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       auto &MOp = static_cast<PARISCOperand &>(*Operands[2]);
       if (!MOp.isMem() && !MOp.isMemSR())
         return err("expected: off(base) address");
+      if (MOp.isMemSR() && Abs)
+        return err("an absolute store takes no space register");
       int S = MOp.isMemSR() ? (int)MOp.getMemSRNum() : -1;
       MCRegister BASE = MOp.isMemSR() ? MOp.getMemSRBase() : MOp.getMemBase();
       uint32_t Ext = (1u << 12) | (1u << 9) | (Abs << 8) | (Size << 6) |
@@ -2687,10 +3248,15 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   }
 
   // ---- indexed loads: ldwx/ldbx/ldhx/ldwax [,s/,m] x(b), rt -----------------
+  // PA 2.0 spells the absolute and load-and-clear ones without the x.
   {
     StringRef Base = Mnemonic;
     bool Shift = Base.consume_back(",s");
     bool Modify = Base.consume_back(",m");
+    if (Base == "ldcw,co") {
+      Base = "ldcw";
+      CacheHint = "co";
+    }
     unsigned Ext4 = 0xff;
     if (Base == "ldbx")
       Ext4 = 0;
@@ -2700,8 +3266,14 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       Ext4 = 2;
     else if (Base == "lddx")
       Ext4 = 3;
-    else if (Base == "ldwax")
+    else if (Base == "ldda")
+      Ext4 = 4;
+    else if (Base == "ldcd")
+      Ext4 = 5;
+    else if (Base == "ldwax" || Base == "ldwa")
       Ext4 = 6;
+    else if (Base == "ldcwx" || Base == "ldcw")
+      Ext4 = 7;
     if (Ext4 != 0xff) {
       NEED(2);
       // The index is either a register (`ldwx %r3(%r5),t`) or a bare `0`
@@ -2726,6 +3298,8 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       MCRegister RT;
       if (!getRegOp(Operands, 2, RT))
         return err("expected: indexed load x(base), rt");
+      if (MSR >= 0 && (Ext4 == 4 || Ext4 == 6))
+        return err("an absolute load takes no space register");
       uint32_t Ext =
           (Ext4 << 6) | (Shift ? (1u << 13) : 0u) | (Modify ? (1u << 5) : 0u);
       Inst.setOpcode(PARISC::LOAD_INDEXED);
@@ -3173,7 +3747,26 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
-      return err("expected: fstws,ma %%frNL, off(%%base)");
+  // ---- fstws,ma freg, off(base) -- FP single store + post-increment ---------
+  if (Mnemonic == "fstws,ma") {
+    NEED(2);
+    MCRegister RS, BASE;
+    const MCExpr *OFF;
+    if (!getRegOp(Operands, 1, RS) || !getImmOrMemOff(Operands, 2, OFF) ||
+        !getMemBase(Operands, 2, BASE))
+      return err("expected: fstws,ma %frNL, off(%base)");
+    Inst.setOpcode(PARISC::FSTWS);
+    Inst.addOperand(MCOperand::createReg(RS));
+    Inst.addOperand(MCOperand::createReg(BASE));
+    Inst.addOperand(MCOperand::createImm(0));
+    emit(Inst);
+    MCInst Ldo;
+    Ldo.setOpcode(PARISC::LDO);
+    Ldo.addOperand(MCOperand::createReg(BASE));
+    Ldo.addOperand(MCOperand::createReg(BASE));
+    addImmOp(Ldo, OFF);
+    return emit(Ldo);
+  }
 
   // ---- fldws off(base), freg -- FP single load (no base modify) -------------
   if (Mnemonic == "fldws") {
@@ -3190,7 +3783,26 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
-      return err("expected: fldws,ma off(%%base), %%frNL");
+  // ---- fldws,ma off(base), freg -- FP single load + post-increment ----------
+  if (Mnemonic == "fldws,ma") {
+    NEED(2);
+    const MCExpr *OFF;
+    MCRegister BASE, RD;
+    if (!getImmOrMemOff(Operands, 1, OFF) || !getMemBase(Operands, 1, BASE) ||
+        !getRegOp(Operands, 2, RD))
+      return err("expected: fldws,ma off(%base), %frNL");
+    Inst.setOpcode(PARISC::FLDWS);
+    Inst.addOperand(MCOperand::createReg(RD));
+    Inst.addOperand(MCOperand::createReg(BASE));
+    Inst.addOperand(MCOperand::createImm(0));
+    emit(Inst);
+    MCInst Ldo;
+    Ldo.setOpcode(PARISC::LDO);
+    Ldo.addOperand(MCOperand::createReg(BASE));
+    Ldo.addOperand(MCOperand::createReg(BASE));
+    addImmOp(Ldo, OFF);
+    return emit(Ldo);
+  }
 
   // ---- b,n target  --------------------------------------------------------
   if (Mnemonic == "b,n" || Mnemonic == "b") {
