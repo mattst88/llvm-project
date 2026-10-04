@@ -7743,6 +7743,15 @@ LegalizerHelper::narrowScalarExt(MachineInstr &MI, unsigned TypeIdx,
   if (DstTy.isVector())
     return UnableToLegalize;
 
+  // Extend a source narrower than a part to a whole part first, so the result
+  // is put together from parts rather than from pieces of the source's width;
+  // a bit's pieces would need a merge of s1 values.
+  LLT SrcTy = MRI.getType(SrcReg);
+  if (SrcTy.isScalar() && NarrowTy.isScalar() &&
+      SrcTy.getSizeInBits() < NarrowTy.getSizeInBits())
+    SrcReg =
+        MIRBuilder.buildInstr(MI.getOpcode(), {NarrowTy}, {SrcReg}).getReg(0);
+
   SmallVector<Register, 8> Parts;
   LLT GCDTy = extractGCDType(Parts, DstTy, NarrowTy, SrcReg);
   LLT LCMTy = buildLCMMergePieces(DstTy, NarrowTy, GCDTy, Parts, MI.getOpcode());
