@@ -214,6 +214,11 @@ unsigned ELFHeader::GetRelocationJumpSlotType() const {
   case EM_LOONGARCH:
     slot = R_LARCH_JUMP_SLOT;
     break;
+  case EM_PARISC:
+    // PA-RISC has no jump slot as such: a PLT entry is the function
+    // descriptor itself, and this is the relocation that fills it in.
+    slot = R_PARISC_IPLT;
+    break;
   }
 
   return slot;

@@ -2846,6 +2846,13 @@ GetPltEntrySizeAndOffset(const ELFSectionHeader *rel_hdr,
                     (num_relocations + 1) * plt_hdr->sh_addralign;
     else
       plt_entsize = plt_hdr->sh_size / (num_relocations + 1);
+
+    // The guess above leaves room for a reserved 0th entry.  A target that has
+    // none -- PA-RISC's entries are plain function descriptors, with no
+    // resolver stub ahead of them -- makes it come out too small, and zero
+    // once the section holds only as many entries as there are relocations.
+    if (plt_entsize == 0 && num_relocations)
+      plt_entsize = plt_hdr->sh_size / num_relocations;
   }
 
   elf_xword plt_offset = plt_hdr->sh_size - num_relocations * plt_entsize;
