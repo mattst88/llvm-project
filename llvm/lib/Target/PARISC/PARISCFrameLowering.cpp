@@ -13,6 +13,7 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/Target/TargetMachine.h"
@@ -116,10 +117,18 @@ PARISCFrameLowering::PARISCFrameLowering(const PARISCSubtarget &STI)
 // eliminateFrameIndex, since PEI inserts the prologue before it replaces frame
 // indices) must read MFI.getStackSize() instead of calling this again.
 uint64_t
-PARISCFrameLowering::computeFinalStackSize(const MachineFrameInfo &MFI) const {
+PARISCFrameLowering::computeFinalStackSize(const MachineFunction &MF) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
   uint64_t StackSize = MFI.getStackSize();
+  // A leaf's locals run up to its stack pointer.  With a transfer slot at
+  // -16(%sp) as well, keep them below it.
   if (!MFI.hasCalls())
-    return alignTo(StackSize, getStackAlign());
+    return alignTo(
+        StackSize &&
+                MF.getInfo<PARISCMachineFunctionInfo>()->getTransferSlotFI()
+            ? StackSize + 16
+            : StackSize,
+        getStackAlign());
   // PEI has already rounded the locals up to the stack alignment, and added
   // the largest call frame, which the reservation below covers again.  Start
   // from the objects' extent instead, so that a function with a few words of
@@ -157,6 +166,118 @@ PARISCFrameLowering::getCallScratchSize(const MachineFrameInfo &MFI) const {
   return STI.isWide() ? 112 + alignTo(MaxCFSize, (uint64_t)16) : 48 + MaxCFSize;
 }
 
+// Move the transfer slots whose accesses allow it to -16(%sp), where gcc keeps
+// them: in the frame marker a callee would use, which is free until the next
+// call.  A slot qualifies when every reference is a load or store, all of them
+// in one block starting with a store, with no call, inline asm or change to
+// the stack pointer among them, and no other moved slot's among them either.
+// A leaf with nothing else on the stack then needs no frame, as gcc's does.
+// Narrow only: the wide ABI keeps the return pointer at -16.  And not with a
+// dynamic allocation, whose block can run up to the stack pointer.
+static void collapseTransferSlots(MachineFunction &MF) {
+  auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+  if (MF.getSubtarget<PARISCSubtarget>().isWide() || MFI.hasVarSizedObjects() ||
+      FuncInfo->getTransferFIs().empty())
+    return;
+
+  struct Range {
+    const MachineBasicBlock *MBB = nullptr;
+    unsigned First = 0, Last = 0;
+    bool OK = true;
+  };
+  SmallDenseMap<int, Range, 8> Ranges;
+  for (int FI : FuncInfo->getTransferFIs())
+    if (!MFI.isDeadObjectIndex(FI))
+      Ranges[FI];
+  DenseMap<const MachineBasicBlock *, SmallVector<unsigned, 4>> Barriers;
+  for (const MachineBasicBlock &MBB : MF) {
+    unsigned Idx = 0;
+    for (const MachineInstr &MI : MBB) {
+      ++Idx;
+      if (MI.isCall() || MI.isInlineAsm() ||
+          MI.modifiesRegister(PARISC::R30, TRI))
+        Barriers[&MBB].push_back(Idx);
+      for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I) {
+        const MachineOperand &MO = MI.getOperand(I);
+        if (!MO.isFI())
+          continue;
+        auto It = Ranges.find(MO.getIndex());
+        if (It == Ranges.end())
+          continue;
+        Range &R = It->second;
+        bool Access = (MI.mayLoad() || MI.mayStore()) && !MI.isCall() &&
+                      I + 1 != E && MI.getOperand(I + 1).isImm();
+        if (!Access || (R.MBB && R.MBB != &MBB) || (!R.MBB && !MI.mayStore()))
+          R.OK = false;
+        if (!R.MBB) {
+          R.MBB = &MBB;
+          R.First = Idx;
+        }
+        R.Last = Idx;
+      }
+    }
+  }
+
+  SmallVector<std::pair<int, Range>, 8> Cands;
+  for (auto &[FI, R] : Ranges)
+    if (R.OK && R.MBB)
+      Cands.push_back({FI, R});
+  llvm::sort(Cands, [](const auto &A, const auto &B) {
+    if (A.second.MBB != B.second.MBB)
+      return A.second.MBB->getNumber() < B.second.MBB->getNumber();
+    return A.second.First < B.second.First;
+  });
+  SmallDenseMap<int, int, 8> Moved;
+  const MachineBasicBlock *PrevMBB = nullptr;
+  unsigned PrevLast = 0;
+  for (auto &[FI, R] : Cands) {
+    if (R.MBB == PrevMBB && R.First <= PrevLast)
+      continue;
+    if (llvm::any_of(Barriers.lookup(R.MBB),
+                     [&](unsigned B) { return B > R.First && B < R.Last; }))
+      continue;
+    Moved[FI] = 0;
+    PrevMBB = R.MBB;
+    PrevLast = R.Last;
+  }
+  if (Moved.empty())
+    return;
+
+  int SlotFI = MFI.CreateFixedObject(8, -16, /*IsImmutable=*/false);
+  FuncInfo->setTransferSlotFI(SlotFI);
+  for (MachineBasicBlock &MBB : MF) {
+    for (MachineInstr &MI : MBB) {
+      bool Changed = false;
+      for (MachineOperand &MO : MI.operands()) {
+        if (MO.isFI() && Moved.count(MO.getIndex())) {
+          MO.setIndex(SlotFI);
+          Changed = true;
+        }
+      }
+      if (!Changed)
+        continue;
+      // The slots now share one location, so each access has to say so, or
+      // the scheduler and the delay-slot filler would reorder them.
+      SmallVector<MachineMemOperand *, 1> MMOs;
+      for (MachineMemOperand *MMO : MI.memoperands()) {
+        auto *PSV = dyn_cast_if_present<FixedStackPseudoSourceValue>(
+            MMO->getPseudoValue());
+        if (PSV && Moved.count(PSV->getFrameIndex()))
+          MMO = MF.getMachineMemOperand(
+              MMO,
+              MachinePointerInfo::getFixedStack(MF, SlotFI, MMO->getOffset()),
+              MMO->getMemoryType());
+        MMOs.push_back(MMO);
+      }
+      MI.setMemRefs(MF, MMOs);
+    }
+  }
+  for (auto &[FI, Unused] : Moved)
+    MFI.RemoveStackObject(FI);
+}
+
 // Called by PEI before it finalizes frame object offsets.  Allocate the R3
 // (frame pointer) save slot here so it gets a proper offset that cannot collide
 // with callee-saved register slots (which are already in the frame at this
@@ -165,6 +286,7 @@ void PARISCFrameLowering::processFunctionBeforeFrameFinalized(
     MachineFunction &MF, RegScavenger *RS) const {
   auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
   MachineFrameInfo &MFI = MF.getFrameInfo();
+  collapseTransferSlots(MF);
   // R3 is 64-bit in wide mode, so its save slot must be 8 bytes.
   unsigned Sz = MF.getSubtarget<PARISCSubtarget>().isWide() ? 8 : 4;
   if (hasFP(MF)) {
@@ -298,7 +420,7 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
   bool Wide = MF.getSubtarget<PARISCSubtarget>().isWide();
   unsigned StOpc = Wide ? PARISC::STD : PARISC::STW;
 
-  uint64_t StackSize = computeFinalStackSize(MFI);
+  uint64_t StackSize = computeFinalStackSize(MF);
   MFI.setStackSize(StackSize);
 
   // %r2's save addresses the incoming stack pointer; allocate after it.

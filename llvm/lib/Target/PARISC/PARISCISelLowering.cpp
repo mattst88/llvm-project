@@ -842,6 +842,40 @@ SDValue PARISCTargetLowering::LowerFPBR_CC(SDValue Op,
   return DAG.getNode(ISD::BRCOND, DL, MVT::Other, Chain, FPCmp, Dest);
 }
 
+// Narrow, a word \p V as an f32 without a trip through a general register,
+// as gcc takes it: the integer bits of a conversion from floating point, the
+// f32 of a bitcast, or the word a plain load reads, loaded as an f32 instead.
+// A volatile load is read once, so only when nothing else wants its word.
+// Null otherwise.  The legalizer visits users first, so a conversion or
+// bitcast is seen before it is lowered.
+static SDValue wordAsF32(SDValue V, SelectionDAG &DAG) {
+  if (DAG.getSubtarget<PARISCSubtarget>().isWide())
+    return SDValue();
+  if (V.getOpcode() == ISD::FP_TO_SINT && V.getValueType() == MVT::i32 &&
+      (V.getOperand(0).getValueType() == MVT::f32 ||
+       V.getOperand(0).getValueType() == MVT::f64)) {
+    SDValue X = V.getOperand(0);
+    return DAG.getNode(X.getValueType() == MVT::f32 ? PARISCISD::FP_TO_SINT32
+                                                    : PARISCISD::FP_TO_SINT64,
+                       SDLoc(V), MVT::f32, X);
+  }
+  if (V.getOpcode() == ISD::BITCAST &&
+      V.getOperand(0).getValueType() == MVT::f32)
+    return V.getOperand(0);
+  auto *LD = dyn_cast<LoadSDNode>(V);
+  if (!LD || V.getResNo() != 0 || (LD->isVolatile() && !V.hasOneUse()) ||
+      !LD->isUnindexed() || LD->getExtensionType() != ISD::NON_EXTLOAD ||
+      LD->getMemoryVT() != MVT::i32 || LD->getAlign() < Align(4))
+    return SDValue();
+  SDValue F = DAG.getLoad(MVT::f32, SDLoc(LD), LD->getChain(), LD->getBasePtr(),
+                          LD->getMemOperand());
+  if (LD->isVolatile())
+    DAG.ReplaceAllUsesOfValueWith(SDValue(LD, 1), F.getValue(1));
+  else
+    DAG.makeEquivalentMemoryOrdering(LD, F);
+  return F;
+}
+
 // Lower SINT_TO_FP via a memory round-trip (no GR->FR move instruction):
 //   stw  i32, FI     ; store integer bits to stack
 //   fldws FI, FPReg  ; load bits as f32 in FP register
@@ -854,9 +888,15 @@ SDValue PARISCTargetLowering::LowerSINT_TO_FP(SDValue Op,
   EVT VT = Op.getValueType(); // f32 or f64
   bool Wide = IntVT == MVT::i64;
 
+  if (SDValue F = Wide ? SDValue() : wordAsF32(IntVal, DAG))
+    return DAG.getNode(VT == MVT::f32 ? PARISCISD::SINT_TO_FP32
+                                      : PARISCISD::SINT_TO_FP64,
+                       DL, VT, F);
+
   MachineFunction &MF = DAG.getMachineFunction();
   unsigned Size = Wide ? 8 : 4;
   int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size), false);
+  MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
   // Store the integer to the stack slot.
@@ -922,6 +962,7 @@ SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
   MachineFunction &MF = DAG.getMachineFunction();
   unsigned Size = Wide ? 8 : 4;
   int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size), false);
+  MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
   // Convert (truncating) the FP value to integer bits held in an FP register:
@@ -957,27 +998,48 @@ SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
 // before emitting a BITCAST; Custom fails that check).
 // i32 a * b -> low 32 bits of the FP unit's xmpyu (fixed-point unsigned
 // multiply), avoiding the $$mulI millicode call.  Both operands are moved into
-// FP-register low halves (i32 -> f32 bitcast, a memory round-trip), multiplied,
-// and the 64-bit product's low word is reloaded -- or, for MULHU, its high
-// word.
+// FP-register low halves (a memory round-trip), multiplied, and the 64-bit
+// product's low word is reloaded -- or, for MULHU, its high word.  Narrow, the
+// operands pass through the words of the product's own slot, which a multiply
+// with nothing else on the stack can then keep at -16(%sp) without a frame.
 SDValue PARISCTargetLowering::LowerMUL(SDValue Op, SelectionDAG &DAG) const {
   SDLoc DL(Op);
   MachineFunction &MF = DAG.getMachineFunction();
-  SDValue FA = DAG.getNode(ISD::BITCAST, DL, MVT::f32, Op.getOperand(0));
-  SDValue FB = DAG.getNode(ISD::BITCAST, DL, MVT::f32, Op.getOperand(1));
-  SDValue Prod = DAG.getNode(PARISCISD::XMPYU, DL, MVT::f64, FA, FB);
   int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
+  MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
   MVT PtrVT = getPointerTy(DAG.getDataLayout());
   SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
-  SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, Prod, FIPtr,
-                               MachinePointerInfo::getFixedStack(MF, FI));
   // Big-endian: the high word is at offset 0, so the low word is at +4.
+  SDValue LoPtr =
+      DAG.getNode(ISD::ADD, DL, PtrVT, FIPtr, DAG.getConstant(4, DL, PtrVT));
+  SDValue FA, FB, Chain = DAG.getEntryNode();
+  if (Subtarget.isWide()) {
+    FA = DAG.getNode(ISD::BITCAST, DL, MVT::f32, Op.getOperand(0));
+    FB = DAG.getNode(ISD::BITCAST, DL, MVT::f32, Op.getOperand(1));
+  } else {
+    SmallVector<SDValue, 2> Loads;
+    auto ToFP = [&](SDValue V, SDValue Ptr, unsigned Off) {
+      if (SDValue F = wordAsF32(V, DAG))
+        return F;
+      SDValue St = DAG.getStore(Chain, DL, V, Ptr,
+                                MachinePointerInfo::getFixedStack(MF, FI, Off));
+      SDValue Ld = DAG.getLoad(MVT::f32, DL, St, Ptr,
+                               MachinePointerInfo::getFixedStack(MF, FI, Off));
+      Loads.push_back(Ld.getValue(1));
+      return Ld;
+    };
+    FA = ToFP(Op.getOperand(0), FIPtr, 0);
+    FB = ToFP(Op.getOperand(1), LoPtr, 4);
+    if (!Loads.empty())
+      Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Loads);
+  }
+  SDValue Prod = DAG.getNode(PARISCISD::XMPYU, DL, MVT::f64, FA, FB);
+  SDValue Store = DAG.getStore(Chain, DL, Prod, FIPtr,
+                               MachinePointerInfo::getFixedStack(MF, FI));
   SDValue Hi = DAG.getLoad(MVT::i32, DL, Store, FIPtr,
                            MachinePointerInfo::getFixedStack(MF, FI));
   if (Op.getOpcode() == ISD::MULHU)
     return Hi;
-  SDValue LoPtr =
-      DAG.getNode(ISD::ADD, DL, PtrVT, FIPtr, DAG.getConstant(4, DL, PtrVT));
   SDValue Lo = DAG.getLoad(MVT::i32, DL, Store, LoPtr,
                            MachinePointerInfo::getFixedStack(MF, FI, 4));
   if (Op.getOpcode() == ISD::UMUL_LOHI)
@@ -1051,10 +1113,13 @@ SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
           (SrcVT == MVT::i64 && DstVT == MVT::f64) ||
           (SrcVT == MVT::f64 && DstVT == MVT::i64)) &&
          "unexpected BITCAST types on PA-RISC");
+  if (SDValue F = SrcVT == MVT::i32 ? wordAsF32(Src, DAG) : SDValue())
+    return F;
 
   MachineFunction &MF = DAG.getMachineFunction();
   unsigned Size = SrcVT.getStoreSize();
   int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size), false);
+  MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
   SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, Src, FIPtr,
@@ -1079,6 +1144,7 @@ SDValue PARISCTargetLowering::LowerConstantFP(SDValue Op,
   MVT PtrVT = getPointerTy(DAG.getDataLayout());
   if (VT == MVT::f32) {
     int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
+    MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
     SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
     uint32_t Bits = CFP->getValueAPF().bitcastToAPInt().getLimitedValue();
     SDValue Store = DAG.getStore(DAG.getEntryNode(), DL,
@@ -1090,6 +1156,7 @@ SDValue PARISCTargetLowering::LowerConstantFP(SDValue Op,
 
   // f64: big-endian, high 32 bits at lower address.
   int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
+  MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
   SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
   APInt Bits = CFP->getValueAPF().bitcastToAPInt();
   uint32_t Hi = Bits.extractBits(32, 32).getLimitedValue();

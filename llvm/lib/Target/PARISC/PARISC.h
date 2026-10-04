@@ -65,7 +65,12 @@ class PARISCMachineFunctionInfo : public MachineFunctionInfo {
   // where the argument block sits.
   Register ArgPointerVReg;
   int64_t VarArgsApOffset = 0;
+  // Stack slots that only carry a value between a general and a
+  // floating-point register, and the slot at -16(%sp) that those whose
+  // accesses allow it share once registers are allocated (see
+  // PARISCFrameLowering::processFunctionBeforeFrameFinalized), if any.
   SmallVector<int, 4> TransferFIs;
+  std::optional<int> TransferSlotFI;
   // Whether llvm.get.dynamic.area.offset was lowered, leaving a DYNALLOC_ADDR
   // to expand even if the function has no variable-sized objects.
   bool HasDynAllocAddr = false;
@@ -97,9 +102,12 @@ public:
 
   int64_t getVarArgsApOffset() const { return VarArgsApOffset; }
   void setVarArgsApOffset(int64_t Off) { VarArgsApOffset = Off; }
+
   void addTransferFI(int FI) { TransferFIs.push_back(FI); }
   bool isTransferFI(int FI) const { return is_contained(TransferFIs, FI); }
   ArrayRef<int> getTransferFIs() const { return TransferFIs; }
+  std::optional<int> getTransferSlotFI() const { return TransferSlotFI; }
+  void setTransferSlotFI(int FI) { TransferSlotFI = FI; }
   bool hasDynAllocAddr() const { return HasDynAllocAddr; }
   void setHasDynAllocAddr() { HasDynAllocAddr = true; }
 };

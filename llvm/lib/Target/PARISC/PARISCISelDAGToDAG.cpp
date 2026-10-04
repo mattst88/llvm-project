@@ -10,6 +10,7 @@
 #include "PARISCISelLowering.h"
 #include "PARISCSubtarget.h"
 #include "PARISCTargetMachine.h"
+#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/Support/Debug.h"
@@ -36,6 +37,7 @@ public:
 
   void Select(SDNode *Node) override;
   void PreprocessISelDAG() override;
+  void chainTransferSlots();
   bool clrOperands(SDValue A, SDValue B, ISD::CondCode CC, const SDLoc &DL,
                    SDValue &AOp, SDValue &BOp, SDValue &CondOp, bool &ImmA);
   bool selectCompareClear(SDNode *Node);
@@ -212,11 +214,114 @@ static std::pair<unsigned, unsigned> getFCMPOpcodes(ISD::CondCode CC) {
   }
 }
 
+// Narrow, a slot that only moves a value between register files can share
+// -16(%sp) with the others when their accesses do not overlap (see
+// collapseTransferSlots).  Each hangs off the entry chain, so the scheduler
+// interleaves them, and only one gets there.  Chain each slot's first stores
+// after the previous slot's loads, as gcc's one slot orders them, unless that
+// would make a cycle.
+void PARISCDAGToDAGISel::chainTransferSlots() {
+  auto *FuncInfo = MF->getInfo<PARISCMachineFunctionInfo>();
+  if (Subtarget->isWide() || FuncInfo->getTransferFIs().empty())
+    return;
+  struct Slot {
+    SmallVector<SDNode *, 4> Nodes;
+    SmallVector<StoreSDNode *, 2> Entries;
+    SmallVector<SDValue, 4> Exits;
+  };
+  MapVector<int, Slot> Slots;
+  for (SDNode &N : CurDAG->allnodes()) {
+    auto *M = dyn_cast<LSBaseSDNode>(&N);
+    if (!M || !M->isUnindexed())
+      continue;
+    SDValue Ptr = M->getBasePtr();
+    if (CurDAG->isBaseWithConstantOffset(Ptr))
+      Ptr = Ptr.getOperand(0);
+    auto *FIN = dyn_cast<FrameIndexSDNode>(Ptr);
+    if (FIN && FuncInfo->isTransferFI(FIN->getIndex()))
+      Slots[FIN->getIndex()].Nodes.push_back(&N);
+  }
+  if (Slots.size() < 2)
+    return;
+
+  // A slot is entered by the stores whose chain comes from outside it, and
+  // left by its loads.
+  SmallVector<Slot *, 8> Order;
+  for (auto &[FI, S] : Slots) {
+    auto In = [&](SDValue C) { return is_contained(S.Nodes, C.getNode()); };
+    for (SDNode *N : S.Nodes) {
+      if (auto *St = dyn_cast<StoreSDNode>(N)) {
+        SDValue C = St->getChain();
+        if (!In(C) &&
+            !(C.getOpcode() == ISD::TokenFactor && all_of(C->op_values(), In)))
+          S.Entries.push_back(St);
+      } else {
+        S.Exits.push_back(SDValue(N, 1));
+      }
+    }
+    if (!S.Entries.empty() && !S.Exits.empty())
+      Order.push_back(&S);
+  }
+  CurDAG->AssignTopologicalOrder();
+  auto First = [](const Slot *S) {
+    int Id = INT_MAX;
+    for (StoreSDNode *St : S->Entries)
+      Id = std::min(Id, St->getNodeId());
+    return Id;
+  };
+  llvm::stable_sort(
+      Order, [&](const Slot *A, const Slot *B) { return First(A) < First(B); });
+
+  // Whether a node in \p To precedes one in \p From.  The scheduler makes one
+  // unit of a glued sequence, so an edge into any of its nodes is an edge into
+  // all of them: an add-with-carry whose low half feeds one slot and whose
+  // high half waits on a later one is a cycle there, though not in the DAG.
+  auto Precedes = [](ArrayRef<StoreSDNode *> To, ArrayRef<SDValue> From) {
+    SmallPtrSet<const SDNode *, 32> Visited;
+    SmallVector<const SDNode *, 16> Worklist;
+    for (SDValue V : From)
+      Worklist.push_back(V.getNode());
+    unsigned Steps = 0;
+    while (!Worklist.empty()) {
+      const SDNode *N = Worklist.pop_back_val();
+      if (!Visited.insert(N).second)
+        continue;
+      if (is_contained(To, N) || ++Steps > 8192)
+        return true;
+      for (SDValue Op : N->op_values())
+        Worklist.push_back(Op.getNode());
+      if (const SDNode *G = N->getGluedUser())
+        Worklist.push_back(G);
+    }
+    return false;
+  };
+
+  for (unsigned I = 1; I < Order.size(); ++I) {
+    Slot &Prev = *Order[I - 1];
+    if (Precedes(Order[I]->Entries, Prev.Exits))
+      continue;
+    SDValue After =
+        Prev.Exits.size() == 1
+            ? Prev.Exits[0]
+            : CurDAG->getNode(ISD::TokenFactor, SDLoc(Prev.Nodes[0]),
+                              MVT::Other, Prev.Exits);
+    for (StoreSDNode *St : Order[I]->Entries) {
+      SmallVector<SDValue, 4> Ops(St->ops());
+      Ops[0] = CurDAG->getNode(ISD::TokenFactor, SDLoc(St), MVT::Other, Ops[0],
+                               After);
+      SDNode *New = CurDAG->UpdateNodeOperands(St, Ops);
+      assert(New == St && "a transfer store was CSEd");
+      (void)New;
+    }
+  }
+}
+
 // The combiner turns a table index, (x >> C) & M scaled by the element size
 // 1 << S, into (x >> (C - S)) & (M << S), which selectAddrIndexed cannot fold:
 // that took an and with a materialized mask where gcc takes an extru and the
 // load's ,s.  Now that nothing combines, turn it back.
 void PARISCDAGToDAGISel::PreprocessISelDAG() {
+  chainTransferSlots();
   bool Changed = false;
   for (SDNode &N : llvm::make_early_inc_range(CurDAG->allnodes())) {
     auto *LD = dyn_cast<LoadSDNode>(&N);

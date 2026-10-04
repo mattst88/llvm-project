@@ -137,7 +137,12 @@ bool PARISCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   Register BaseReg;
   int64_t Offset;
 
-  if (TFI->hasFP(MF)) {
+  if (FI == MF.getInfo<PARISCMachineFunctionInfo>()->getTransferSlotFI()) {
+    // The transfer slot is in the frame marker below the current stack
+    // pointer, wherever the frame puts everything else.
+    BaseReg = PARISC::R30;
+    Offset = -16 + MI.getOperand(FIOperandNum + 1).getImm() + SPAdj;
+  } else if (TFI->hasFP(MF)) {
     // Frame pointer (R3) = incoming SP. Objects are at R3 + FIOffset.
     BaseReg = PARISC::R3;
     Offset = FIOffset + MI.getOperand(FIOperandNum + 1).getImm() + SPAdj;

@@ -30,7 +30,7 @@ private:
 public:
   // Returns the final stack size after accounting for CalleeScratchSize.
   // Both emitPrologue and eliminateFrameIndex must use this to stay in sync.
-  uint64_t computeFinalStackSize(const MachineFrameInfo &MFI) const;
+  uint64_t computeFinalStackSize(const MachineFunction &MF) const;
 
   // The outgoing-call area computeFinalStackSize reserves at the top of the
   // frame: the frame marker, the argument words and the stack arguments of
