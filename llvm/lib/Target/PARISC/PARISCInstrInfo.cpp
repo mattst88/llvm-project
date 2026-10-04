@@ -593,6 +593,8 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   case PARISC::LOAD_FUNC_PLABEL:
   case PARISC::LOAD_FUNC_PLABEL64:
     return 12; // addil; ldw/ldd; ldw/ldd
+  case PARISC::PARISC_FENCE:
+    return 12; // ldo; dep/depd; ldcw/ldcw,co
   case PARISC::LOAD_DATA_GOT:
   case PARISC::LOAD_DATA_GOT64:
     return 8; // addil; ldw/ldd

@@ -222,6 +222,7 @@ private:
                           SelectionDAG &DAG) const override;
   SDValue LowerDYNAMIC_STACKALLOC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerGET_DYNAMIC_AREA_OFFSET(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerATOMIC_LOAD(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerJumpTable(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerBlockAddress(SDValue Op, SelectionDAG &DAG) const;
@@ -323,6 +324,19 @@ public:
                                        const Constant *) const override;
   Register getExceptionSelectorRegister(ExceptionHandling,
                                         const Constant *) const override;
+
+  // Atomics, as gcc does them: see the constructor.
+  bool shouldInsertFencesForAtomic(const Instruction *I) const override {
+    return isa<LoadInst>(I);
+  }
+  Instruction *emitLeadingFence(IRBuilderBase &Builder, Instruction *Inst,
+                                AtomicOrdering Ord) const override;
+  AtomicExpansionKind
+  shouldExpandAtomicStoreInIR(StoreInst *SI) const override {
+    return AtomicExpansionKind::Expand;
+  }
+  AtomicExpansionKind
+  shouldExpandAtomicRMWInIR(const AtomicRMWInst *RMW) const override;
 
   const PARISCSubtarget &Subtarget;
 };

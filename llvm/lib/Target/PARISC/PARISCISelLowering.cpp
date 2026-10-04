@@ -22,6 +22,7 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/IR/GlobalValue.h"
+#include "llvm/IR/IRBuilder.h"
 #include "llvm/Support/Alignment.h"
 #include "llvm/Support/ErrorHandling.h"
 
@@ -382,6 +383,23 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setOperationAction(ISD::SRL_PARTS, VT, Expand);
   }
 
+  // Atomics as gcc does them, so the two interoperate on the same object.
+  // PA-RISC's only atomic read-modify-write is ldcw, so an aligned load of up
+  // to a doubleword is a plain load, between ldcw fences as its ordering asks,
+  // while a store, an exchange, a read-modify-write or a compare-and-swap is a
+  // call to libgcc's __sync routine of its size.  Those go through the kernel's
+  // light-weight syscall, whose lock a plain store would bypass, and are full
+  // barriers.
+  setMaxAtomicSizeInBitsSupported(64);
+  for (MVT VT : {MVT::i32, MVT::i64}) {
+    setOperationAction(ISD::ATOMIC_LOAD, VT, Custom);
+    for (unsigned Op :
+         {ISD::ATOMIC_SWAP, ISD::ATOMIC_CMP_SWAP, ISD::ATOMIC_LOAD_ADD,
+          ISD::ATOMIC_LOAD_SUB, ISD::ATOMIC_LOAD_AND, ISD::ATOMIC_LOAD_OR,
+          ISD::ATOMIC_LOAD_XOR, ISD::ATOMIC_LOAD_NAND})
+      setOperationAction(Op, VT, Expand);
+  }
+
   // i1 is stored as a byte; promote loads rather than trying to emit a 1-bit
   // load instruction that doesn't exist.
   for (MVT VT : {MVT::i32, MVT::i16, MVT::i8}) {
@@ -678,6 +696,8 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerDYNAMIC_STACKALLOC(Op, DAG);
   case ISD::GET_DYNAMIC_AREA_OFFSET:
     return LowerGET_DYNAMIC_AREA_OFFSET(Op, DAG);
+  case ISD::ATOMIC_LOAD:
+    return LowerATOMIC_LOAD(Op, DAG);
   default:
     report_fatal_error("unimplemented PARISC LowerOperation opcode " +
                        Twine(Op.getOpcode()));
@@ -2419,6 +2439,74 @@ void PARISCTargetLowering::ReplaceNodeResults(SDNode *N,
     Results.push_back(Chain);
     return;
   }
+  case ISD::ATOMIC_LOAD: {
+    SDValue Load = LowerATOMIC_LOAD(SDValue(N, 0), DAG);
+    Results.push_back(Load);
+    Results.push_back(Load.getValue(1));
+    return;
+  }
+  }
+}
+
+// An atomic load is a plain one, which the fences AtomicExpand puts around it
+// order; its memory operand keeps it atomic, so nothing splits or merges it.
+// A doubleword on narrow is one fldd, whose value goes through a transfer slot
+// to the general registers, as gcc does.
+SDValue PARISCTargetLowering::LowerATOMIC_LOAD(SDValue Op,
+                                               SelectionDAG &DAG) const {
+  auto *AN = cast<AtomicSDNode>(Op);
+  SDLoc DL(Op);
+  EVT VT = Op.getValueType();
+  if (VT == MVT::i64 && !Subtarget.isWide()) {
+    SDValue F = DAG.getLoad(MVT::f64, DL, AN->getChain(), AN->getBasePtr(),
+                            AN->getMemOperand());
+    MachineFunction &MF = DAG.getMachineFunction();
+    int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
+    MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
+    MVT PtrVT = getPointerTy(DAG.getDataLayout());
+    SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
+    MachinePointerInfo PI = MachinePointerInfo::getFixedStack(MF, FI);
+    SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, F, FIPtr, PI);
+    // Big-endian: the high word is at offset 0.
+    SDValue Hi = DAG.getLoad(MVT::i32, DL, Store, FIPtr, PI);
+    SDValue Lo = DAG.getLoad(
+        MVT::i32, DL, Store,
+        DAG.getNode(ISD::ADD, DL, PtrVT, FIPtr, DAG.getConstant(4, DL, PtrVT)),
+        PI.getWithOffset(4));
+    return DAG.getMergeValues(
+        {DAG.getNode(ISD::BUILD_PAIR, DL, VT, Lo, Hi), F.getValue(1)}, DL);
+  }
+  return DAG.getExtLoad(AN->getExtensionType(), DL, VT, AN->getChain(),
+                        AN->getBasePtr(), AN->getMemoryVT(),
+                        AN->getMemOperand());
+}
+
+// A sequentially consistent load has a fence before it as well as the
+// acquire fence after it that the default gives it.
+Instruction *PARISCTargetLowering::emitLeadingFence(IRBuilderBase &Builder,
+                                                    Instruction *Inst,
+                                                    AtomicOrdering Ord) const {
+  if (isa<LoadInst>(Inst) && Ord == AtomicOrdering::SequentiallyConsistent)
+    return Builder.CreateFence(Ord);
+  return TargetLowering::emitLeadingFence(Builder, Inst, Ord);
+}
+
+// libgcc has a __sync routine for each of these; the others are a
+// compare-and-swap loop.
+TargetLowering::AtomicExpansionKind
+PARISCTargetLowering::shouldExpandAtomicRMWInIR(
+    const AtomicRMWInst *RMW) const {
+  switch (RMW->getOperation()) {
+  case AtomicRMWInst::Xchg:
+  case AtomicRMWInst::Add:
+  case AtomicRMWInst::Sub:
+  case AtomicRMWInst::And:
+  case AtomicRMWInst::Or:
+  case AtomicRMWInst::Xor:
+  case AtomicRMWInst::Nand:
+    return AtomicExpansionKind::None;
+  default:
+    return AtomicExpansionKind::CmpXChg;
   }
 }
 

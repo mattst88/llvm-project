@@ -134,10 +134,16 @@ public:
     return getTM<PARISCTargetMachine>();
   }
 
+  void addIRPasses() override;
   bool addInstSelector() override;
   void addPreEmitPass() override;
 };
 } // end anonymous namespace
+
+void PARISCPassConfig::addIRPasses() {
+  addPass(createAtomicExpandLegacyPass());
+  TargetPassConfig::addIRPasses();
+}
 
 bool PARISCPassConfig::addInstSelector() {
   addPass(createPARISCISelDag(getPARISCTargetMachine(), getOptLevel()));

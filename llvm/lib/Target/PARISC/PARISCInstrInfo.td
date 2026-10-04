@@ -3023,6 +3023,13 @@ class LoadClearWord<bit co, string asm>
 def LDCW    : LoadClearWord<0, "ldcw">;
 def LDCW_CO : LoadClearWord<1, "ldcw,co">;
 
+// A fence, as gcc makes one: ldcw of the doubleword-aligned word just above
+// the stack pointer, which orders every access before it against every one
+// after.  %r1 holds the address and receives the word.
+let isCodeGenOnly = 1, isPseudo = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, Defs = [R1], Uses = [R30] in
+def PARISC_FENCE : PARISCInst<(outs), (ins), "", []>;
+
 // Word load/store with base modify (,ma = post, ,mb = pre) -- 0x03 short form.
 def LDW_MA : LoadWordShortM<0, "ldw,ma">;
 def LDW_MB : LoadWordShortM<1, "ldw,mb">;

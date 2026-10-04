@@ -672,6 +672,16 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   SDLoc DL(Node);
 
   switch (Opc) {
+  // A fence against other threads is ldcw, which one within this thread need
+  // not be.
+  case ISD::ATOMIC_FENCE:
+    if (Node->getConstantOperandVal(2) == SyncScope::SingleThread)
+      CurDAG->SelectNodeTo(Node, TargetOpcode::MEMBARRIER, MVT::Other,
+                           Node->getOperand(0));
+    else
+      CurDAG->SelectNodeTo(Node, PARISC::PARISC_FENCE, MVT::Other,
+                           Node->getOperand(0));
+    return;
   // -----------------------------------------------------------------------
   // Standalone FrameIndex: compute stack-slot address via LDO 0(FI).
   // eliminateFrameIndex will rewrite FI -> SP and adjust the immediate.

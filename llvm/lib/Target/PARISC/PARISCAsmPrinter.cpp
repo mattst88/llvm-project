@@ -24,6 +24,7 @@
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCInstBuilder.h"
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
@@ -460,6 +461,25 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   // A branchless setcc, or x op (c ? y : 0): a compare-and-clear
   // nullifying the ldi of the true value, or the op, when the condition fails.
   switch (MI->getOpcode()) {
+  case PARISC::PARISC_FENCE: {
+    // ldo 15(%sp),%r1; dep[d] %r0,31|63,3,%r1; ldcw[,co] 0(%r1),%r1
+    bool Wide = MF->getSubtarget<PARISCSubtarget>().isWide();
+    emitMC(MCInstBuilder(PARISC::LDO)
+               .addReg(PARISC::R1)
+               .addReg(PARISC::R30)
+               .addImm(15));
+    emitMC(MCInstBuilder(Wide ? PARISC::DEPD64 : PARISC::DEP)
+               .addReg(PARISC::R1)
+               .addReg(PARISC::R1)
+               .addReg(PARISC::R0)
+               .addImm(Wide ? 63 : 31)
+               .addImm(3));
+    emitMC(MCInstBuilder(Wide ? PARISC::LDCW_CO : PARISC::LDCW)
+               .addReg(PARISC::R1)
+               .addReg(PARISC::R1)
+               .addImm(0));
+    return;
+  }
   case PARISC::PARISC_CLR_SETI:
   case PARISC::PARISC_ICLR_SETI:
   case PARISC::PARISC_CLR_ALU:
