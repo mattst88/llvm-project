@@ -1,0 +1,36 @@
+## Check that lldb reads PA-RISC registers out of an NT_PRSTATUS note.  The
+## note's register block is struct user_regs_struct: gr[32], sr[8], iaoq[2],
+## iasq[2], sar, ...  %sar sits after iasq, so reading it at the wrong offset
+## yields a space register instead.
+##
+## EI_OSABI is deliberately left at ELFOSABI_NONE, as qemu-user's core dumps
+## leave it; every note here is owned by "CORE", so nothing else names the OS.
+
+# RUN: yaml2obj %s -o %t
+# RUN: %lldb -c %t -o "register read --all" | FileCheck %s
+
+# CHECK: General Purpose Registers:
+# CHECK: r2 = 0x00010abc
+# CHECK: r26 = 0x00000001
+# CHECK: r30 = 0xfaf00100
+# CHECK: sar = 0x0000002a
+# CHECK: pc = 0x000105f4
+
+--- !ELF
+FileHeader:
+  Class:        ELFCLASS32
+  Data:         ELFDATA2MSB
+  Type:         ET_CORE
+  Machine:      EM_PARISC
+ProgramHeaders:
+  - Type:       PT_NOTE
+    FirstSec:   .note
+    LastSec:    .note
+Sections:
+  - Name:       .note
+    Type:       SHT_NOTE
+    Notes:
+      - Name:   CORE
+        Desc:   0000000b0000000000000000000b00000000000000000000000004d200000001000004d2000004d20000000000000000000000000000000000000000000000000000000000000000dead0000dead000100010abcdead0003dead0004dead0005dead0006dead0007dead0008dead0009dead000adead000bdead000cdead000ddead000edead000fdead0010dead0011dead0012dead0013dead0014dead0015dead0016dead0017dead0018dead001900000001dead001bdead001cdead001dfaf00100dead001f0000000000000000000000000000000000000000000000000000000000000000000105f4000105f800000063000000630000002a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+        Type:   NT_PRSTATUS
+...

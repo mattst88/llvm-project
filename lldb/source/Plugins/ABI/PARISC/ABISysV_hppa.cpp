@@ -179,6 +179,11 @@ UnwindPlanSP ABISysV_hppa::CreateDefaultUnwindPlan() {
   // twenty bytes below the frame's own stack pointer.  Because the stack grows
   // upwards, the caller's stack pointer is *below* this frame's.
   row.GetCFAValue().SetIsRegisterPlusOffset(dwarf_r3, 0);
+  row.SetOffset(0);
+  // A default plan describes nothing beyond what is set here, so anything not
+  // named must be reported as undefined rather than as unchanged; the unwinder
+  // asserts on a default plan that leaves this unset.
+  row.SetUnspecifiedRegistersAreUndefined(true);
   row.SetRegisterLocationToAtCFAPlusOffset(dwarf_pc, k_rp_frame_marker_offset,
                                            true);
   row.SetRegisterLocationToIsCFAPlusOffset(dwarf_r30, 0, true);
