@@ -252,6 +252,7 @@ private:
   SDValue LowerUINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerBITCAST(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerMUL(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerMUL64(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantFP(SDValue Op, SelectionDAG &DAG) const;
 
 public:

@@ -289,9 +289,10 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setOperationAction(ISD::JumpTable, MVT::i64, Custom);
     setOperationAction(ISD::ConstantPool, MVT::i64, Custom);
 
-    // i64 multiply/divide/remainder go through libcalls for now (__muldi3,
-    // __divdi3, ...); an inline xmpyu multiply is a later optimization.
-    setOperationAction(ISD::MUL, MVT::i64, LibCall);
+    // i64 multiply is xmpyu of the low words plus the cross products (see
+    // LowerMUL64), as gcc does it; divide/remainder go through libcalls
+    // (__divdi3, ...).
+    setOperationAction(ISD::MUL, MVT::i64, Custom);
     setOperationAction(ISD::SDIV, MVT::i64, LibCall);
     setOperationAction(ISD::UDIV, MVT::i64, LibCall);
     setOperationAction(ISD::SREM, MVT::i64, LibCall);
@@ -347,10 +348,11 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // i32 multiply uses the FP unit's xmpyu (see LowerMUL) rather than the
   // $$mulI millicode call.
   setOperationAction(ISD::MUL, MVT::i32, Custom);
-  setOperationAction(ISD::MULHS, MVT::i32, Expand);
-  setOperationAction(ISD::MULHU, MVT::i32, Expand);
-  setOperationAction(ISD::SMUL_LOHI, MVT::i32, Expand);
-  setOperationAction(ISD::UMUL_LOHI, MVT::i32, Expand);
+  // The high word of the same product, which is what a divide by a constant
+  // becomes, as gcc does it; the signed one is corrected from the unsigned.
+  // Both words of one product make a doubleword multiply.
+  setOperationAction({ISD::MULHU, ISD::MULHS, ISD::UMUL_LOHI, ISD::SMUL_LOHI},
+                     MVT::i32, Custom);
 
   // No byte-swap instruction, but shd, dep and shd reverse a word's bytes.
   setOperationAction(ISD::BSWAP, MVT::i32, Legal);
@@ -586,7 +588,35 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
   case ISD::BITCAST:
     return LowerBITCAST(Op, DAG);
   case ISD::MUL:
+    if (Op.getValueType() == MVT::i64)
+      return LowerMUL64(Op, DAG);
     return LowerMUL(Op, DAG);
+  case ISD::MULHU:
+  case ISD::UMUL_LOHI:
+    return LowerMUL(Op, DAG);
+  case ISD::MULHS:
+  case ISD::SMUL_LOHI: {
+    // The signed high word is the unsigned one less each operand that the
+    // other's sign bit counted as 2^32 times too much:
+    // mulhs(a, b) = mulhu(a, b) - (a < 0 ? b : 0) - (b < 0 ? a : 0).
+    SDLoc DL(Op);
+    SDValue A = Op.getOperand(0), B = Op.getOperand(1);
+    bool LoHi = Op.getOpcode() == ISD::SMUL_LOHI;
+    SDValue U = LoHi ? DAG.getNode(ISD::UMUL_LOHI, DL,
+                                   DAG.getVTList(MVT::i32, MVT::i32), A, B)
+                     : DAG.getNode(ISD::MULHU, DL, MVT::i32, A, B);
+    SDValue Hi = U.getValue(LoHi ? 1 : 0);
+    SDValue C31 = DAG.getConstant(31, DL, MVT::i32);
+    SDValue FixA = DAG.getNode(ISD::AND, DL, MVT::i32,
+                               DAG.getNode(ISD::SRA, DL, MVT::i32, A, C31), B);
+    SDValue FixB = DAG.getNode(ISD::AND, DL, MVT::i32,
+                               DAG.getNode(ISD::SRA, DL, MVT::i32, B, C31), A);
+    Hi = DAG.getNode(ISD::SUB, DL, MVT::i32, Hi, FixA);
+    Hi = DAG.getNode(ISD::SUB, DL, MVT::i32, Hi, FixB);
+    if (LoHi)
+      return DAG.getMergeValues({U.getValue(0), Hi}, DL);
+    return Hi;
+  }
   case ISD::ConstantFP:
     return LowerConstantFP(Op, DAG);
   case ISD::VASTART:
@@ -928,7 +958,8 @@ SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
 // i32 a * b -> low 32 bits of the FP unit's xmpyu (fixed-point unsigned
 // multiply), avoiding the $$mulI millicode call.  Both operands are moved into
 // FP-register low halves (i32 -> f32 bitcast, a memory round-trip), multiplied,
-// and the 64-bit product's low word is reloaded.
+// and the 64-bit product's low word is reloaded -- or, for MULHU, its high
+// word.
 SDValue PARISCTargetLowering::LowerMUL(SDValue Op, SelectionDAG &DAG) const {
   SDLoc DL(Op);
   MachineFunction &MF = DAG.getMachineFunction();
@@ -941,10 +972,67 @@ SDValue PARISCTargetLowering::LowerMUL(SDValue Op, SelectionDAG &DAG) const {
   SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, Prod, FIPtr,
                                MachinePointerInfo::getFixedStack(MF, FI));
   // Big-endian: the high word is at offset 0, so the low word is at +4.
+  SDValue Hi = DAG.getLoad(MVT::i32, DL, Store, FIPtr,
+                           MachinePointerInfo::getFixedStack(MF, FI));
+  if (Op.getOpcode() == ISD::MULHU)
+    return Hi;
   SDValue LoPtr =
       DAG.getNode(ISD::ADD, DL, PtrVT, FIPtr, DAG.getConstant(4, DL, PtrVT));
-  return DAG.getLoad(MVT::i32, DL, Store, LoPtr,
-                     MachinePointerInfo::getFixedStack(MF, FI, 4));
+  SDValue Lo = DAG.getLoad(MVT::i32, DL, Store, LoPtr,
+                           MachinePointerInfo::getFixedStack(MF, FI, 4));
+  if (Op.getOpcode() == ISD::UMUL_LOHI)
+    return DAG.getMergeValues({Lo, Hi}, DL);
+  return Lo;
+}
+
+// A doubleword product is xmpyu's product of the low words, plus the low
+// words of the two cross products in the high word.  A word sign-extended
+// needs no cross product: its high word is 0 or -1, so the cross product is
+// 0 or minus the other low word.
+SDValue PARISCTargetLowering::LowerMUL64(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue A = Op.getOperand(0), B = Op.getOperand(1);
+  SDValue C32 = DAG.getConstant(32, DL, MVT::i64);
+  auto Lo = [&](SDValue V) {
+    return DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, V);
+  };
+  auto Hi = [&](SDValue V) {
+    return Lo(DAG.getNode(ISD::SRL, DL, MVT::i64, V, C32));
+  };
+  SDValue FA = DAG.getNode(ISD::BITCAST, DL, MVT::f32, Lo(A));
+  SDValue FB = DAG.getNode(ISD::BITCAST, DL, MVT::f32, Lo(B));
+  SDValue Prod =
+      DAG.getNode(ISD::BITCAST, DL, MVT::i64,
+                  DAG.getNode(PARISCISD::XMPYU, DL, MVT::f64, FA, FB));
+
+  // V's high word times W's low word, which a sign-extended V's high word
+  // makes the negation of the selected low word; the negations are summed
+  // and subtracted once.
+  SDValue Add, Sub;
+  auto Cross = [&](SDValue V, SDValue W) {
+    if (DAG.MaskedValueIsZero(V, APInt::getHighBitsSet(64, 32)))
+      return;
+    bool Neg = DAG.ComputeNumSignBits(V) > 32;
+    SDValue T =
+        Neg ? DAG.getNode(ISD::AND, DL, MVT::i32,
+                          DAG.getNode(ISD::SRA, DL, MVT::i32, Lo(V),
+                                      DAG.getConstant(31, DL, MVT::i32)),
+                          Lo(W))
+            : DAG.getNode(ISD::MUL, DL, MVT::i32, Hi(V), Lo(W));
+    SDValue &Sum = Neg ? Sub : Add;
+    Sum = Sum ? DAG.getNode(ISD::ADD, DL, MVT::i32, Sum, T) : T;
+  };
+  Cross(A, B);
+  Cross(B, A);
+  auto Up = [&](SDValue V) {
+    return DAG.getNode(ISD::SHL, DL, MVT::i64,
+                       DAG.getNode(ISD::ANY_EXTEND, DL, MVT::i64, V), C32);
+  };
+  if (Add)
+    Prod = DAG.getNode(ISD::ADD, DL, MVT::i64, Prod, Up(Add));
+  if (Sub)
+    Prod = DAG.getNode(ISD::SUB, DL, MVT::i64, Prod, Up(Sub));
+  return Prod;
 }
 
 SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
