@@ -477,6 +477,30 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
   }
 
   // -----------------------------------------------------------------------
+  // Direct tail call: PARISCISD::TAIL_CALL -> PARISC::TAIL_CALL_DIRECT
+  // -----------------------------------------------------------------------
+  case PARISCISD::TAIL_CALL: {
+    SDValue Chain = Node->getOperand(0);
+    SDValue Callee = Node->getOperand(1);
+    unsigned NumOps = Node->getNumOperands();
+    bool HasGlue = Node->getOperand(NumOps - 1).getValueType() == MVT::Glue;
+    unsigned EndIdx = HasGlue ? NumOps - 1 : NumOps;
+
+    SmallVector<SDValue, 8> Ops;
+    Ops.push_back(Callee);
+    for (unsigned i = 2; i < EndIdx; ++i)
+      Ops.push_back(Node->getOperand(i));
+    Ops.push_back(Chain);
+    if (HasGlue)
+      Ops.push_back(Node->getOperand(NumOps - 1));
+
+    SDNode *TC =
+        CurDAG->getMachineNode(PARISC::TAIL_CALL_DIRECT, DL, MVT::Other, Ops);
+    ReplaceNode(Node, TC);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
   // Conditional branch: ISD::BR_CC -> PARISC::COMB_*
   // -----------------------------------------------------------------------
   case ISD::BR_CC: {

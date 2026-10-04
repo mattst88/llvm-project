@@ -389,6 +389,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     // Any remaining pseudo that slips through just becomes a NOP.
     return;
   }
+
   MCInst TmpInst;
   lowerMachineInstrToMCInst(MI, TmpInst);
   OutStreamer->emitInstruction(TmpInst, getSubtargetInfo());

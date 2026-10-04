@@ -347,6 +347,8 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::LO";
   case PARISCISD::SELECT_CC:
     return "PARISCISD::SELECT_CC";
+  case PARISCISD::TAIL_CALL:
+    return "PARISCISD::TAIL_CALL";
   case PARISCISD::PLABEL_ADDR:
     return "PARISCISD::PLABEL_ADDR";
   case PARISCISD::GOT_ADDR:
@@ -1360,9 +1362,18 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   MachineFunction &MF = DAG.getMachineFunction();
 
-  // PA-RISC tail calls not yet implemented; force regular call so LLVM does
-  // not suppress the return instruction.
-  CLI.IsTailCall = false;
+  // PA-RISC millicode functions ($$mulI, $$divI, etc.) use bl target,%r31 and
+  // return in r29 (ret1) rather than the standard r28 (ret0).
+  bool IsMillicode = false;
+  if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee))
+    IsMillicode = StringRef(E->getSymbol()).starts_with("$$");
+
+  // Tail calls are eligible for direct (non-millicode, non-vararg) calls only.
+  // bl target,%r0 discards the link; the callee reuses our RP (r2) to return
+  // directly to our caller.
+  bool IsTailCall =
+      CLI.IsTailCall && !IsVarArg && !IsMillicode &&
+      (isa<GlobalAddressSDNode>(Callee) || isa<ExternalSymbolSDNode>(Callee));
 
   // For variadic calls, PA-RISC requires all non-fixed FP arguments to be
   // passed via integer registers -- the callee reads them from the GR argument
@@ -1431,6 +1442,31 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     AdjOutVals.assign(OutVals.begin(), OutVals.end());
   }
 
+  // A byval argument travels as a pointer to a copy the caller makes, which
+  // is how the ABI passes a large aggregate: the callee owns the copy and may
+  // write to it, so the caller's own object must never be the one passed.
+  // The copy lives in this frame, so a call that needs one cannot be a tail
+  // call.
+  for (unsigned I = 0, E = AdjOuts.size(); I != E; ++I) {
+    const ISD::ArgFlagsTy &Flags = AdjOuts[I].Flags;
+    if (!Flags.isByVal())
+      continue;
+    unsigned Size = Flags.getByValSize();
+    Align Alignment = Flags.getNonZeroByValAlign();
+    int FI = MF.getFrameInfo().CreateStackObject(Size, Alignment, false);
+    SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
+    Chain = DAG.getMemcpy(Chain, DL, FIPtr, AdjOutVals[I],
+                          DAG.getConstant(Size, DL, MVT::i32), Alignment,
+                          Alignment, /*isVol=*/false, /*AlwaysInline=*/false,
+                          /*CI=*/nullptr, std::nullopt,
+                          MachinePointerInfo::getFixedStack(MF, FI),
+                          MachinePointerInfo());
+    // The calling convention ignores the byval flag, so the pointer to the
+    // copy is assigned like any other pointer argument.
+    AdjOutVals[I] = FIPtr;
+    IsTailCall = false;
+  }
+
   // Analyze call arguments.
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
@@ -1446,8 +1482,25 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     }
   }
 
+  // Veto tail calls that need stack argument slots; the current SP is shared
+  // with the caller's frame and we cannot safely overwrite it.
+  if (IsTailCall) {
+    for (const CCValAssign &VA : ArgLocs)
+      if (VA.isMemLoc()) {
+        IsTailCall = false;
+        break;
+      }
+  }
+  // A musttail call is a guarantee; keeping it as an ordinary call would grow
+  // the stack where the program relies on it staying flat.
+  if (!IsTailCall && CLI.CB && CLI.CB->isMustTailCall())
+    report_fatal_error("failed to perform tail call elimination on a call "
+                       "site marked musttail");
+  CLI.IsTailCall = IsTailCall;
+
   unsigned NumBytes = CCInfo.getStackSize();
-  Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
+  if (!IsTailCall)
+    Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
 
   // Copy arguments to registers / stack slots.
   SmallVector<std::pair<Register, SDValue>, 4> RegsToPass;
@@ -1490,13 +1543,6 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     InFlag = Chain.getValue(1);
   }
 
-  // Detect millicode callee before wrapping. PA-RISC millicode functions
-  // ($$mulI, $$divI, etc.) use bl target,%r31 and return the result in
-  // r29 (ret1) rather than the standard r28 (ret0).
-  bool IsMillicode = false;
-  if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee))
-    IsMillicode = StringRef(E->getSymbol()).starts_with("$$");
-
   // Wrap the callee as a target node so it survives legalization.
   bool IsIndirectCall = false;
   if (auto *G = dyn_cast<GlobalAddressSDNode>(Callee))
@@ -1526,11 +1572,16 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   if (IsIndirectCall)
     Ops.push_back(DAG.getRegister(PARISC::R22, MVT::i32));
 
+  const auto *TRI = Subtarget.getRegisterInfo();
   Ops.push_back(DAG.getRegisterMask(
-      MF.getSubtarget().getRegisterInfo()->getCallPreservedMask(MF, CallConv)));
+      IsTailCall ? TRI->getTailCallPreservedMask()
+                 : TRI->getCallPreservedMask(MF, CallConv)));
 
   if (InFlag.getNode())
     Ops.push_back(InFlag);
+
+  if (IsTailCall)
+    return DAG.getNode(PARISCISD::TAIL_CALL, DL, MVT::Other, Ops);
 
   SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
   Chain = DAG.getNode(PARISCISD::CALL, DL, NodeTys, Ops);

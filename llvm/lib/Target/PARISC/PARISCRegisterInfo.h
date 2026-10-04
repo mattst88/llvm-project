@@ -27,6 +27,9 @@ public:
   const MCPhysReg *getCalleeSavedRegs(const MachineFunction *MF) const override;
   const uint32_t *getCallPreservedMask(const MachineFunction &MF,
                                        CallingConv::ID) const override;
+  // A tail branch leaves %r2 holding our caller's return address for the
+  // callee to use, so unlike a call it does not clobber it.
+  const uint32_t *getTailCallPreservedMask() const;
   BitVector getReservedRegs(const MachineFunction &MF) const override;
 
   // GPRC64 (i64, 8-byte spill) is a stricter subclass of GPRC, so TableGen's

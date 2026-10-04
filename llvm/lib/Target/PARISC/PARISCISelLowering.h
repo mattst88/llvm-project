@@ -36,6 +36,9 @@ enum NodeType : unsigned {
   // Operands: LHS, RHS, TrueVal, FalseVal, CondCode
   SELECT_CC,
 
+  // Direct tail call: bl target, %r0 (r0=zero; discards link, reuses caller RP)
+  TAIL_CALL,
+
   // Function-pointer plabel: load the plabel slot address from the GOT.
   // Expands to ADDIL LT'.LPL_N(%r19) + LDW RT'.LPL_N(%r1) where .LPL_N is
   // a .data.rel.ro.local word holding P%function (R_PARISC_PLABEL32).

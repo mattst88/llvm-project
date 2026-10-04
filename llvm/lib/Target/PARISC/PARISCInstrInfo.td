@@ -381,6 +381,11 @@ def PARISCcall : SDNode<"PARISCISD::CALL", SDT_PARISCCall,
 def PARISCHi : SDNode<"PARISCISD::HI", SDTIntUnaryOp>;
 def PARISCLo : SDNode<"PARISCISD::LO", SDTIntBinOp>;
 
+// PARISCISD::TAIL_CALL
+def SDT_PARISCTailCall : SDTypeProfile<0, -1, [SDTCisPtrTy<0>]>;
+def PARISCtailcall : SDNode<"PARISCISD::TAIL_CALL", SDT_PARISCTailCall,
+    [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+
 // PARISCISD::TLSTP -- read thread pointer from %cr27.
 def SDT_PARISC_TLSTP : SDTypeProfile<1, 0, [SDTCisVT<0, i32>]>;
 // xmpyu: two f32 operands (each an integer in the FP register's low half) ->
@@ -1203,6 +1208,7 @@ let isCodeGenOnly = 1 in def TAIL_CALL_DIRECT : PARISCInst<(outs), (ins calltarg
   let Inst{12-2}  = target{12-2};
   let Inst{0}     = target{0};
 }
+
 // Branch External Long: be,l off(%srN,%base),%sr0,%r31
 // Used for system calls. Links return address into %r31.
 // be/be,l absolute 17-bit word target: the encoder returns off>>2 and the
