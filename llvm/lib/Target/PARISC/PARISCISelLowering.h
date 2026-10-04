@@ -145,6 +145,14 @@ public:
   bool isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
                                   EVT VT) const override;
 
+  // A multiply goes through memory to xmpyu, so a shift and an add or
+  // subtract always beat it.  A legal type's is left to PerformDAGCombine,
+  // whose shladd chains the combiner's forms miss: 48x is ((x << 1) + x) << 4,
+  // not (x << 5) + (x << 4).  A register pair takes the combiner's, but for
+  // -3 * 2^M, which PerformDAGCombine makes x - (x << 2), with no negate.
+  bool decomposeMulByConstant(LLVMContext &Context, EVT VT,
+                              SDValue C) const override;
+
   bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AddrSpace,
                                       Align Alignment,
                                       MachineMemOperand::Flags Flags,
@@ -164,6 +172,8 @@ public:
   }
 
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+
+  SDValue PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const override;
 
   MachineBasicBlock *
   EmitInstrWithCustomInserter(MachineInstr &MI,

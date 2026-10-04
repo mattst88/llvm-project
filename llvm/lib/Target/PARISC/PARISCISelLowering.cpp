@@ -9,6 +9,7 @@
 #include "PARISCISelLowering.h"
 #include "PARISC.h"
 #include "PARISCInstrInfo.h"
+#include "PARISCMulSynthesis.h"
 #include "PARISCSubtarget.h"
 #include "PARISCTargetMachine.h"
 #include "llvm/ADT/StringRef.h"
@@ -348,6 +349,8 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // i32 multiply uses the FP unit's xmpyu (see LowerMUL) rather than the
   // $$mulI millicode call.
   setOperationAction(ISD::MUL, MVT::i32, Custom);
+  // A multiply by a constant is shifts and adds, when few enough.
+  setTargetDAGCombine(ISD::MUL);
   // The high word of the same product, which is what a divide by a constant
   // becomes, as gcc does it; the signed one is corrected from the unsigned.
   // Both words of one product make a doubleword multiply.
@@ -539,6 +542,54 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::DYNALLOC_ADDR";
   }
   return nullptr;
+}
+
+// -3 * 2^M in a register pair: see decomposeMulByConstant.
+static bool isPairNeg3(const APInt &C) {
+  return C.isNegative() && C.abs().lshr(C.countr_zero()) == 3;
+}
+
+bool PARISCTargetLowering::decomposeMulByConstant(LLVMContext &Context, EVT VT,
+                                                  SDValue C) const {
+  return VT.isScalarInteger() && !isTypeLegal(VT) &&
+         !isPairNeg3(cast<ConstantSDNode>(C)->getAPIntValue());
+}
+
+SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
+                                                DAGCombinerInfo &DCI) const {
+  if (N->getOpcode() != ISD::MUL)
+    return SDValue();
+  // The combiner has already made shifts of a multiply by 2^N.
+  SelectionDAG &DAG = DCI.DAG;
+  EVT VT = N->getValueType(0);
+  auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
+  if (!C || !VT.isScalarInteger())
+    return SDValue();
+  SDLoc DL(N);
+  auto Shl = [&](SDValue T, unsigned Sh) {
+    return DAG.getNode(ISD::SHL, DL, VT, T,
+                       DAG.getShiftAmountConstant(Sh, VT, DL));
+  };
+  auto Sub = [&](SDValue A, SDValue B) {
+    return DAG.getNode(ISD::SUB, DL, VT, A, B);
+  };
+  if (!isTypeLegal(VT)) {
+    const APInt &CV = C->getAPIntValue();
+    if (!isPairNeg3(CV))
+      return SDValue();
+    SDValue X = N->getOperand(0);
+    SDValue P = Sub(X, Shl(X, 2));
+    return CV.countr_zero() ? Shl(P, CV.countr_zero()) : P;
+  }
+  unsigned Bits = VT.getSizeInBits();
+  PARISCMulSynthesis Synth(Bits);
+  if (Synth.cost(C->getZExtValue()) > PARISCMulSynthesis::maxCost(Bits))
+    return SDValue();
+
+  return Synth.build<SDValue>(
+      N->getOperand(0), Shl,
+      [&](SDValue A, SDValue B) { return DAG.getNode(ISD::ADD, DL, VT, A, B); },
+      Sub, [&](SDValue A) { return Sub(DAG.getConstant(0, DL, VT), A); });
 }
 
 SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
