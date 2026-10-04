@@ -24,6 +24,7 @@ add_llvm_component_library(LLVMJITLink
   ELFLinkGraphBuilder.cpp
   ELF_aarch32.cpp
   ELF_aarch64.cpp
+  ELF_parisc.cpp
   ELF_hexagon.cpp
   ELF_loongarch.cpp
   ELF_ppc64.cpp

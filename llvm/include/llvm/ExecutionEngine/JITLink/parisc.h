@@ -15,6 +15,7 @@
 
 #include "llvm/BinaryFormat/PARISC.h"
 #include "llvm/ExecutionEngine/JITLink/JITLink.h"
+#include "llvm/ExecutionEngine/JITLink/TableManager.h"
 
 namespace llvm::jitlink::parisc {
 
@@ -219,6 +220,72 @@ inline Block &createPointerJumpStubBlock(LinkGraph &G, Section &StubSection,
   B.addEdge(Dir14R, 4, PointerSymbol, 0);
   return B;
 }
+
+/// Global Offset Table Builder.
+///
+/// PA-RISC addresses a GOT entry as a signed 14-bit displacement from the data
+/// pointer, so the whole table has to sit within a +/-8KB window of it.  That
+/// is far tighter than most targets; an object needing more entries than fit
+/// will report the overflow from applyFixup rather than silently truncating.
+class GOTTableManager : public TableManager<GOTTableManager> {
+public:
+  static StringRef getSectionName() { return "$__GOT"; }
+
+  bool visitEdge(LinkGraph &G, Block *B, Edge &E) {
+    Edge::Kind KindToSet;
+    switch (E.getKind()) {
+    case RequestGOTAndTransformToGOTOffset21L:
+      KindToSet = GOTOffset21L;
+      break;
+    case RequestGOTAndTransformToGOTOffset14R:
+      KindToSet = GOTOffset14R;
+      break;
+    default:
+      return false;
+    }
+    E.setKind(KindToSet);
+    E.setTarget(getEntryForTarget(G, E.getTarget()));
+    return true;
+  }
+
+  Symbol &createEntry(LinkGraph &G, Symbol &Target) {
+    return createAnonymousPointer(G, getGOTSection(G), &Target);
+  }
+
+private:
+  Section &getGOTSection(LinkGraph &G) {
+    if (!GOTSection)
+      GOTSection = &G.createSection(getSectionName(), orc::MemProt::Read);
+    return *GOTSection;
+  }
+
+  Section *GOTSection = nullptr;
+};
+
+/// PA-RISC stub builder.
+class StubTableManager : public TableManager<StubTableManager> {
+public:
+  static StringRef getSectionName() { return "$__STUBS"; }
+
+  bool visitEdge(LinkGraph &G, Block *B, Edge &E) { return false; }
+
+  Symbol &createEntry(LinkGraph &G, Symbol &Target) {
+    auto &StubContentBlock =
+        createPointerJumpStubBlock(G, getStubsSection(G), Target);
+    return G.addAnonymousSymbol(StubContentBlock, 0, StubEntrySize, true,
+                                false);
+  }
+
+private:
+  Section &getStubsSection(LinkGraph &G) {
+    if (!StubsSection)
+      StubsSection = &G.createSection(getSectionName(),
+                                      orc::MemProt::Read | orc::MemProt::Exec);
+    return *StubsSection;
+  }
+
+  Section *StubsSection = nullptr;
+};
 
 } // namespace llvm::jitlink::parisc
 

@@ -17,6 +17,7 @@
 #include "llvm/ExecutionEngine/JITLink/ELF_aarch64.h"
 #include "llvm/ExecutionEngine/JITLink/ELF_hexagon.h"
 #include "llvm/ExecutionEngine/JITLink/ELF_loongarch.h"
+#include "llvm/ExecutionEngine/JITLink/ELF_parisc.h"
 #include "llvm/ExecutionEngine/JITLink/ELF_ppc64.h"
 #include "llvm/ExecutionEngine/JITLink/ELF_riscv.h"
 #include "llvm/ExecutionEngine/JITLink/ELF_systemz.h"
@@ -105,6 +106,8 @@ createLinkGraphFromELFObject(MemoryBufferRef ObjectBuffer,
   }
   case ELF::EM_LOONGARCH:
     return createLinkGraphFromELFObject_loongarch(ObjectBuffer, std::move(SSP));
+  case ELF::EM_PARISC:
+    return createLinkGraphFromELFObject_parisc(ObjectBuffer, std::move(SSP));
   case ELF::EM_RISCV:
     return createLinkGraphFromELFObject_riscv(ObjectBuffer, std::move(SSP));
   case ELF::EM_S390:
@@ -137,6 +140,10 @@ void link_ELF(std::unique_ptr<LinkGraph> G,
     return;
   case Triple::hexagon:
     link_ELF_hexagon(std::move(G), std::move(Ctx));
+    return;
+  case Triple::hppa:
+  case Triple::hppa64:
+    link_ELF_parisc(std::move(G), std::move(Ctx));
     return;
   case Triple::loongarch32:
   case Triple::loongarch64:
