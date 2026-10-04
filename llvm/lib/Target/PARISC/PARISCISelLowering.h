@@ -118,7 +118,20 @@ private:
                           SelectionDAG &DAG) const override;
   SDValue LowerDYNAMIC_STACKALLOC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerGET_DYNAMIC_AREA_OFFSET(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerJumpTable(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerBlockAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantPool(SDValue Op, SelectionDAG &DAG) const;
+
+public:
+  unsigned getJumpTableEncoding() const override;
+
+  // Jump-table entries are absolute target addresses (EK_BlockAddress), so the
+  // generic BR_JT expansion must use the loaded entry directly and must not add
+  // the table base -- even in PIC, where the default would treat entries as
+  // base-relative and send every switch to a bogus address.
+  bool isJumpTableRelative() const override { return false; }
+
+private:
   SDValue LowerRETURNADDR(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerFRAMEADDR(SDValue Op, SelectionDAG &DAG) const;
 
@@ -129,6 +142,7 @@ private:
   SDValue LowerSINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerFP_TO_SINT(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerBITCAST(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerMUL(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantFP(SDValue Op, SelectionDAG &DAG) const;
 
   const PARISCSubtarget &Subtarget;

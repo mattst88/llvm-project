@@ -101,6 +101,45 @@ bool PARISCAsmPrinter::lowerOperand(const MachineOperand &MO,
     MCOp = MCOperand::createExpr(
         MCSymbolRefExpr::create(MO.getMBB()->getSymbol(), Ctx));
     return true;
+  case MachineOperand::MO_JumpTableIndex: {
+    MCSymbol *Sym = GetJTISymbol(MO.getIndex());
+    const MCExpr *Expr = MCSymbolRefExpr::create(Sym, Ctx);
+    if (unsigned TF = MO.getTargetFlags()) {
+      uint16_t Spec =
+          (TF == PARISCMO::MO_HI) ? ELF::R_PARISC_DIR21L : ELF::R_PARISC_DIR14R;
+      Expr = MCSpecifierExpr::create(Expr, Spec, Ctx);
+    }
+    MCOp = MCOperand::createExpr(Expr);
+    return true;
+  }
+  case MachineOperand::MO_ConstantPoolIndex: {
+    MCSymbol *Sym = GetCPISymbol(MO.getIndex());
+    const MCExpr *Expr = MCSymbolRefExpr::create(Sym, Ctx);
+    if (MO.getOffset())
+      Expr = MCBinaryExpr::createAdd(
+          Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
+    if (unsigned TF = MO.getTargetFlags()) {
+      uint16_t Spec =
+          (TF == PARISCMO::MO_HI) ? ELF::R_PARISC_DIR21L : ELF::R_PARISC_DIR14R;
+      Expr = MCSpecifierExpr::create(Expr, Spec, Ctx);
+    }
+    MCOp = MCOperand::createExpr(Expr);
+    return true;
+  }
+  case MachineOperand::MO_BlockAddress: {
+    MCSymbol *Sym = GetBlockAddressSymbol(MO.getBlockAddress());
+    const MCExpr *Expr = MCSymbolRefExpr::create(Sym, Ctx);
+    if (MO.getOffset())
+      Expr = MCBinaryExpr::createAdd(
+          Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
+    if (unsigned TF = MO.getTargetFlags()) {
+      uint16_t Spec =
+          (TF == PARISCMO::MO_HI) ? ELF::R_PARISC_DIR21L : ELF::R_PARISC_DIR14R;
+      Expr = MCSpecifierExpr::create(Expr, Spec, Ctx);
+    }
+    MCOp = MCOperand::createExpr(Expr);
+    return true;
+  }
   default:
     return false;
   }

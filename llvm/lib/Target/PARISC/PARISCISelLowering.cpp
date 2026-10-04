@@ -17,6 +17,7 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/IR/GlobalValue.h"
@@ -140,9 +141,12 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setStackPointerRegisterToSaveRestore(PARISC::R30);
   setBooleanContents(ZeroOrOneBooleanContent);
 
-  // Custom-lower global and external symbol references.
+  // Custom-lower global, external symbol, and jump table references.
   setOperationAction(ISD::GlobalAddress, MVT::i32, Custom);
+  setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Custom);
   setOperationAction(ISD::ExternalSymbol, MVT::i32, Custom);
+  setOperationAction(ISD::JumpTable, MVT::i32, Custom);
+  setOperationAction(ISD::BlockAddress, MVT::i32, Custom);
   setOperationAction(ISD::ConstantPool, MVT::i32, Custom);
   setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
   setOperationAction(ISD::FRAMEADDR, MVT::i32, Custom);
@@ -167,6 +171,10 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // BR_CC is handled in PARISCISelDAGToDAG::Select.
   setOperationAction(ISD::BR_CC, MVT::i32, Legal);
   setOperationAction(ISD::BRCOND, MVT::Other, Legal);
+  // Jump tables use absolute target addresses (EK_BlockAddress, see
+  // getJumpTableEncoding).  The generic BR_JT expansion loads the entry and
+  // branches through it via BRIND -> bv, so BR_JT only needs to be Expand.
+  setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   // Expand stack save/restore to CopyFromReg/CopyToReg of SP.
   setOperationAction(ISD::STACKSAVE, MVT::Other, Expand);
   setOperationAction(ISD::STACKRESTORE, MVT::Other, Expand);
@@ -364,6 +372,12 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerGlobalAddress(Op, DAG);
   case ISD::ExternalSymbol:
     return LowerExternalSymbol(Op, DAG);
+  case ISD::GlobalTLSAddress:
+    return LowerGlobalAddress(Op, DAG);
+  case ISD::JumpTable:
+    return LowerJumpTable(Op, DAG);
+  case ISD::BlockAddress:
+    return LowerBlockAddress(Op, DAG);
   case ISD::ConstantPool:
     return LowerConstantPool(Op, DAG);
   case ISD::RETURNADDR:
@@ -388,6 +402,8 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerFP_TO_SINT(Op, DAG);
   case ISD::BITCAST:
     return LowerBITCAST(Op, DAG);
+  case ISD::MUL:
+    return LowerMUL(Op, DAG);
   case ISD::ConstantFP:
     return LowerConstantFP(Op, DAG);
   case ISD::VASTART:
@@ -582,6 +598,27 @@ SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
 // back into BITCAST nodes (ForwardStoreValueToDirectLoad requires both
 // isOperationLegal(BITCAST, LDMemType) and isOperationLegal(BITCAST, STMemType)
 // before emitting a BITCAST; Custom fails that check).
+// i32 a * b -> low 32 bits of the FP unit's xmpyu (fixed-point unsigned
+// multiply), avoiding the $$mulI millicode call.  Both operands are moved into
+// FP-register low halves (i32 -> f32 bitcast, a memory round-trip), multiplied,
+// and the 64-bit product's low word is reloaded.
+SDValue PARISCTargetLowering::LowerMUL(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  SDValue FA = DAG.getNode(ISD::BITCAST, DL, MVT::f32, Op.getOperand(0));
+  SDValue FB = DAG.getNode(ISD::BITCAST, DL, MVT::f32, Op.getOperand(1));
+  SDValue Prod = DAG.getNode(PARISCISD::XMPYU, DL, MVT::f64, FA, FB);
+  int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
+  SDValue FIPtr = DAG.getFrameIndex(FI, MVT::i32);
+  SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, Prod, FIPtr,
+                               MachinePointerInfo::getFixedStack(MF, FI));
+  // Big-endian: the high word is at offset 0, so the low word is at +4.
+  SDValue LoPtr = DAG.getNode(ISD::ADD, DL, MVT::i32, FIPtr,
+                              DAG.getConstant(4, DL, MVT::i32));
+  return DAG.getLoad(MVT::i32, DL, Store, LoPtr,
+                     MachinePointerInfo::getFixedStack(MF, FI, 4));
+}
+
 SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
                                            SelectionDAG &DAG) const {
   SDLoc DL(Op);
@@ -833,6 +870,39 @@ SDValue PARISCTargetLowering::LowerFRAMEADDR(SDValue Op,
   // LiveIntervals tracks only the definitions of a reserved register, never
   // its uses.
   return DAG.getCopyFromReg(DAG.getEntryNode(), DL, FrameReg, VT);
+}
+
+SDValue PARISCTargetLowering::LowerBlockAddress(SDValue Op,
+                                                SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  auto *BAN = cast<BlockAddressSDNode>(Op);
+  const BlockAddress *BA = BAN->getBlockAddress();
+  int64_t Offset = BAN->getOffset();
+  // Block addresses live in the current function's text; materialize the
+  // absolute address with ldil L%/ldo R% (DIR21L/DIR14R), same as jump tables.
+  SDValue Hi = DAG.getTargetBlockAddress(BA, MVT::i32, Offset, PARISCMO::MO_HI);
+  SDValue Lo = DAG.getTargetBlockAddress(BA, MVT::i32, Offset, PARISCMO::MO_LO);
+  SDValue R = DAG.getNode(PARISCISD::HI, DL, MVT::i32, Hi);
+  return DAG.getNode(PARISCISD::LO, DL, MVT::i32, R, Lo);
+}
+
+unsigned PARISCTargetLowering::getJumpTableEncoding() const {
+  // Emit jump tables as absolute target addresses (R_PARISC_DIR32).  This
+  // matches the static relocation model used for the kernel and avoids the
+  // implicit bias of PC-relative table entries.
+  return MachineJumpTableInfo::EK_BlockAddress;
+}
+
+SDValue PARISCTargetLowering::LowerJumpTable(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  auto *JTN = cast<JumpTableSDNode>(Op);
+  SDValue JTHi =
+      DAG.getTargetJumpTable(JTN->getIndex(), MVT::i32, PARISCMO::MO_HI);
+  SDValue JTLo =
+      DAG.getTargetJumpTable(JTN->getIndex(), MVT::i32, PARISCMO::MO_LO);
+  SDValue Hi = DAG.getNode(PARISCISD::HI, DL, MVT::i32, JTHi);
+  return DAG.getNode(PARISCISD::LO, DL, MVT::i32, Hi, JTLo);
 }
 
 SDValue PARISCTargetLowering::LowerConstantPool(SDValue Op,

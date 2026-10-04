@@ -3043,6 +3043,10 @@ def : Pat<(PARISCHi tglobaladdr:$addr),   (LDIL tglobaladdr:$addr)>;
 def : Pat<(PARISCLo GPRC:$hi, tglobaladdr:$addr), (LDO GPRC:$hi, tglobaladdr:$addr)>;
 def : Pat<(PARISCHi texternalsym:$addr),  (LDIL texternalsym:$addr)>;
 def : Pat<(PARISCLo GPRC:$hi, texternalsym:$addr), (LDO GPRC:$hi, texternalsym:$addr)>;
+def : Pat<(PARISCHi tjumptable:$addr),   (LDIL tjumptable:$addr)>;
+def : Pat<(PARISCLo GPRC:$hi, tjumptable:$addr), (LDO GPRC:$hi, tjumptable:$addr)>;
+def : Pat<(PARISCHi tblockaddress:$addr),   (LDIL tblockaddress:$addr)>;
+def : Pat<(PARISCLo GPRC:$hi, tblockaddress:$addr), (LDO GPRC:$hi, tblockaddress:$addr)>;
 def : Pat<(PARISCHi tconstpool:$addr),   (LDIL tconstpool:$addr)>;
 def : Pat<(PARISCLo GPRC:$hi, tconstpool:$addr), (LDO GPRC:$hi, tconstpool:$addr)>;
 
