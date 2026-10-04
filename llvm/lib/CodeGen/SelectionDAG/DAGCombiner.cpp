@@ -31235,6 +31235,10 @@ SDValue DAGCombiner::foldSelectOfBinops(SDNode *N) {
       (N1.getResNo() != N2.getResNo()))
     return SDValue();
 
+  // A binop with a third operand, such as ADDE's carry in, would lose it.
+  if (N1.getNumOperands() != 2 || N2.getNumOperands() != 2)
+    return SDValue();
+
   // The use checks are intentionally on SDNode because we may be dealing
   // with opcodes that produce more than one SDValue.
   if (!N1->hasOneUse() || !N2->hasOneUse())
