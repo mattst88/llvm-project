@@ -13,6 +13,7 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
 
@@ -218,6 +219,23 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
 
   // Grow the stack upward; use ADDIL+LDO for frames too large for LDO alone.
   emitSPAdjust(MBB, MBBI, TII, DL, (int64_t)StackSize);
+  // Set frame pointer: R3 = incoming SP = current R30 - StackSize.
+  if (hasFP(MF)) {
+    if (isInt<14>(-(int64_t)StackSize)) {
+      BuildMI(MBB, MBBI, DL, TII.get(PARISC::LDO), PARISC::R3)
+          .addReg(PARISC::R30)
+          .addImm(-(int64_t)StackSize);
+    } else {
+      auto [FPHi, FPLo] = splitPARISC(-(int64_t)StackSize);
+      BuildMI(MBB, MBBI, DL, TII.get(PARISC::ADDIL))
+          .addImm(FPHi)
+          .addReg(PARISC::R30);
+      BuildMI(MBB, MBBI, DL, TII.get(PARISC::LDO), PARISC::R3)
+          .addReg(PARISC::R1)
+          .addImm(FPLo);
+    }
+  }
+
 }
 
 void PARISCFrameLowering::emitEpilogue(MachineFunction &MF,
@@ -244,5 +262,12 @@ MachineBasicBlock::iterator PARISCFrameLowering::eliminateCallFramePseudoInstr(
 }
 
 bool PARISCFrameLowering::hasFPImpl(const MachineFunction &MF) const {
-  return MF.getFrameInfo().hasVarSizedObjects();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  // A function whose frame address is taken needs a real frame pointer to
+  // hand out: getFrameRegister() answers with the stack pointer when there is
+  // none, and the stack pointer moves.  __builtin_frame_address and the
+  // setjmp lowering that stores the frame address in the jump buffer are the
+  // callers that care.
+  return MFI.hasVarSizedObjects() || MFI.isFrameAddressTaken() ||
+         MF.disableFramePointerElim();
 }

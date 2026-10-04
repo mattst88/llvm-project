@@ -62,34 +62,42 @@ bool PARISCRegisterInfo::hasReservedSpillSlot(const MachineFunction &MF,
 
 BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
+  // Reserve through markSuperRegs, not BitVector::set: a register unit counts
+  // as reserved only when every super-register of its roots is reserved too,
+  // and the GPRs pair up into GR64 tuples.  %r3 in particular is the sub_hi of
+  // %r3:%r4, so setting the bit for %r3 alone left its register unit
+  // unreserved, LiveIntervals extended that unit to uses, and the frame
+  // pointer -- which nothing defines before the prologue is inserted -- ended
+  // up with a live segment terminating at a coalesced-away copy.
   // r0 is always zero.
-  Reserved.set(PARISC::R0);
+  markSuperRegs(Reserved, PARISC::R0);
   // r1 is used by ADDIL (immediate scratch).
-  Reserved.set(PARISC::R1);
+  markSuperRegs(Reserved, PARISC::R1);
   // r2 is the return pointer.
-  Reserved.set(PARISC::R2);
+  markSuperRegs(Reserved, PARISC::R2);
   // r27 is the data pointer (GOT pointer).
-  Reserved.set(PARISC::R27);
+  markSuperRegs(Reserved, PARISC::R27);
   // r30 is the stack pointer.
-  Reserved.set(PARISC::R30);
+  markSuperRegs(Reserved, PARISC::R30);
   // r31 is the millicode return pointer.
-  Reserved.set(PARISC::R31);
+  markSuperRegs(Reserved, PARISC::R31);
   // fr0 is the floating-point status register and fr1-fr3 are the floating-
   // point exception registers; none of them hold data.  Reserve all four (and
   // their 32-bit halves) so the allocator never uses them.  This also
   // keeps them out of debug info, which matters because -- following GCC --
   // they are the only registers with no DWARF number.
   for (MCRegister Reg : {PARISC::FR0, PARISC::FR1, PARISC::FR2, PARISC::FR3})
-    Reserved.set(Reg);
+    markSuperRegs(Reserved, Reg);
   for (MCRegister Reg :
        {PARISC::FR0L, PARISC::FR1L, PARISC::FR2L, PARISC::FR3L})
-    Reserved.set(Reg);
+    markSuperRegs(Reserved, Reg);
   for (MCRegister Reg :
        {PARISC::FR0R, PARISC::FR1R, PARISC::FR2R, PARISC::FR3R})
     markSuperRegs(Reserved, Reg);
   const TargetFrameLowering *TFI = MF.getSubtarget().getFrameLowering();
   if (TFI->hasFP(MF))
-    Reserved.set(PARISC::R3);
+    markSuperRegs(Reserved, PARISC::R3);
+  assert(checkAllSuperRegsMarked(Reserved));
   return Reserved;
 }
 
@@ -107,14 +115,77 @@ bool PARISCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   // Frame object offset from the incoming SP (bottom of frame for
   // StackGrowsUp).
   int64_t FIOffset = MFI.getObjectOffset(FI);
-  // After prologue, SP = incoming_SP + StackSize.
-  // To access object at incoming_SP + FIOffset from current SP:
-  //   addr = current_SP + (FIOffset - StackSize)
-  int64_t Offset = FIOffset - (int64_t)MFI.getStackSize() +
-                   MI.getOperand(FIOperandNum + 1).getImm() + SPAdj;
 
-  MI.getOperand(FIOperandNum).ChangeToRegister(PARISC::R30, false);
-  MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
+  const TargetFrameLowering *TFI = MF.getSubtarget().getFrameLowering();
+  Register BaseReg;
+  int64_t Offset;
+
+  if (TFI->hasFP(MF)) {
+    // Frame pointer (R3) = incoming SP. Objects are at R3 + FIOffset.
+    BaseReg = PARISC::R3;
+    Offset = FIOffset + MI.getOperand(FIOperandNum + 1).getImm() + SPAdj;
+  } else {
+    // SP (R30) = incoming_SP + FinalStackSize. Objects at R30 + (FIOffset -
+    // FinalStackSize). emitPrologue has already stored the final size,
+    // including the ABI callee-scratch reservation, with MFI.setStackSize():
+    // PEI inserts the prologue before it replaces frame indices.  Recomputing
+    // it here would add that reservation a second time and push every
+    // SP-relative access the reservation's size below the frame, into the
+    // caller's argument words.
+    uint64_t FinalStackSize = MFI.getStackSize();
+    BaseReg = PARISC::R30;
+    Offset = FIOffset - (int64_t)FinalStackSize +
+             MI.getOperand(FIOperandNum + 1).getImm() + SPAdj;
+  }
+
+  // PA-RISC FP load/store instructions (FLDWS/FSTWS/FLDDS/FSTDS) use a 5-bit
+  // signed displacement, not the 14-bit form used by integer LDW/STW.
+  bool IsFPMemInstr =
+      (MI.getOpcode() == PARISC::FLDWS || MI.getOpcode() == PARISC::FSTWS ||
+       MI.getOpcode() == PARISC::FLDDS || MI.getOpcode() == PARISC::FSTDS);
+
+  if (!IsFPMemInstr && isInt<14>(Offset)) {
+    MI.getOperand(FIOperandNum).ChangeToRegister(BaseReg, false);
+    MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
+  } else if (IsFPMemInstr && isInt<5>(Offset)) {
+    MI.getOperand(FIOperandNum).ChangeToRegister(BaseReg, false);
+    MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
+  } else {
+    MachineBasicBlock &MBB = *MI.getParent();
+    DebugLoc DL = MI.getDebugLoc();
+
+    if (isInt<14>(Offset)) {
+      // FP instruction with offset in 14-bit range but outside simm5.
+      // Materialize the address into R1: ldo Offset(BaseReg), R1
+      BuildMI(MBB, II, DL, TII.get(PARISC::LDO), PARISC::R1)
+          .addReg(BaseReg)
+          .addImm(Offset);
+      MI.getOperand(FIOperandNum).ChangeToRegister(PARISC::R1, false);
+      MI.getOperand(FIOperandNum + 1).ChangeToImmediate(0);
+    } else {
+      // Large offset: split into ADDIL (Hi*2048 into R1) + Lo remainder.
+      int64_t Lo = Offset % 2048;
+      if (Lo < -1024)
+        Lo += 2048;
+      else if (Lo >= 1024)
+        Lo -= 2048;
+      int64_t Hi = (Offset - Lo) / 2048;
+
+      BuildMI(MBB, II, DL, TII.get(PARISC::ADDIL)).addImm(Hi).addReg(BaseReg);
+
+      if (IsFPMemInstr && !isInt<5>(Lo)) {
+        // Lo still doesn't fit in simm5: fold into R1 with another ldo.
+        BuildMI(MBB, II, DL, TII.get(PARISC::LDO), PARISC::R1)
+            .addReg(PARISC::R1)
+            .addImm(Lo);
+        MI.getOperand(FIOperandNum).ChangeToRegister(PARISC::R1, false);
+        MI.getOperand(FIOperandNum + 1).ChangeToImmediate(0);
+      } else {
+        MI.getOperand(FIOperandNum).ChangeToRegister(PARISC::R1, false);
+        MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Lo);
+      }
+    }
+  }
   return false;
 }
 

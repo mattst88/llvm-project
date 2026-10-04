@@ -144,6 +144,8 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::GlobalAddress, MVT::i32, Custom);
   setOperationAction(ISD::ExternalSymbol, MVT::i32, Custom);
   setOperationAction(ISD::ConstantPool, MVT::i32, Custom);
+  setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
+  setOperationAction(ISD::FRAMEADDR, MVT::i32, Custom);
 
   // i64 arithmetic is split into i32 pairs; the carry/borrow link uses ADDC
   // and ADDE.  Mark them Legal so that the legalizer does not try to expand
@@ -364,6 +366,10 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerExternalSymbol(Op, DAG);
   case ISD::ConstantPool:
     return LowerConstantPool(Op, DAG);
+  case ISD::RETURNADDR:
+    return LowerRETURNADDR(Op, DAG);
+  case ISD::FRAMEADDR:
+    return LowerFRAMEADDR(Op, DAG);
   case ISD::SETCC:
     if (Op.getOperand(0).getValueType().isFloatingPoint())
       return LowerFPSETCC(Op, DAG);
@@ -393,7 +399,8 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
   case ISD::GET_DYNAMIC_AREA_OFFSET:
     return LowerGET_DYNAMIC_AREA_OFFSET(Op, DAG);
   default:
-    llvm_unreachable("unimplemented PARISC LowerOperation");
+    report_fatal_error("unimplemented PARISC LowerOperation opcode " +
+                       Twine(Op.getOpcode()));
   }
 }
 
@@ -792,6 +799,40 @@ SDValue PARISCTargetLowering::LowerGlobalAddress(SDValue Op,
       DAG.getTargetGlobalAddress(GV, DL, MVT::i32, Offset, PARISCMO::MO_LO);
   SDValue Hi = DAG.getNode(PARISCISD::HI, DL, MVT::i32, GAHi);
   return DAG.getNode(PARISCISD::LO, DL, MVT::i32, Hi, GALo);
+}
+
+SDValue PARISCTargetLowering::LowerRETURNADDR(SDValue Op,
+                                              SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MF.getFrameInfo().setReturnAddressIsTaken(true);
+  SDLoc DL(Op);
+  EVT VT = Op.getValueType();
+  // Only depth 0 is supported (no frame-pointer chain walking).  The return
+  // pointer arrives in %r2 (RP); make it live-in and copy it at entry so the
+  // value is captured before %r2 is reused in non-leaf functions.
+  unsigned Depth = Op.getConstantOperandVal(0);
+  if (Depth != 0)
+    return DAG.getConstant(0, DL, VT);
+  Register RA = MF.addLiveIn(PARISC::R2, &PARISC::GPRCRegClass);
+  return DAG.getCopyFromReg(DAG.getEntryNode(), DL, RA, VT);
+}
+
+SDValue PARISCTargetLowering::LowerFRAMEADDR(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MF.getFrameInfo().setFrameAddressIsTaken(true);
+  SDLoc DL(Op);
+  EVT VT = Op.getValueType();
+  // Return the current frame's base (R3 when a frame pointer is present,
+  // otherwise the stack pointer R30).  Frame walking for depth > 0 is not
+  // supported.
+  Register FrameReg = Subtarget.getRegisterInfo()->getFrameRegister(MF);
+  // Nothing defines the frame register until the prologue is inserted, well
+  // after register allocation.  That is fine without declaring it live-in:
+  // taking the frame address forces hasFP(), so the register is reserved, and
+  // LiveIntervals tracks only the definitions of a reserved register, never
+  // its uses.
+  return DAG.getCopyFromReg(DAG.getEntryNode(), DL, FrameReg, VT);
 }
 
 SDValue PARISCTargetLowering::LowerConstantPool(SDValue Op,

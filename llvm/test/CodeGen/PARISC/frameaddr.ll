@@ -1,0 +1,37 @@
+; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s
+
+; Taking the frame address forces a frame pointer, so the answer is %r3 and
+; not the stack pointer.  It has to be: getFrameRegister() hands out %r30 when
+; there is no frame pointer, and %r30 moves, so a leaf function would have
+; returned something that stops being the frame's base the moment the frame
+; grows.  The kernel's lkdtm module does this to find its own return address.
+;
+; Nothing defines %r3 until the prologue is inserted, long after register
+; allocation.  That is fine because hasFP() is now true here, which reserves
+; the register, and LiveIntervals tracks only the definitions of a reserved
+; register and never its uses.  It only works if the whole register unit is
+; reserved, %r3's GR64 pair included -- see getReservedRegs.
+
+define ptr @frame_address() nounwind {
+; CHECK-LABEL: frame_address:
+; CHECK: copy %r3, %r28
+entry:
+  %0 = tail call ptr @llvm.frameaddress.p0(i32 0)
+  ret ptr %0
+}
+
+; And the same when the address is only used to load through, which is how the
+; return address is read.
+define ptr @return_slot() nounwind {
+; CHECK-LABEL: return_slot:
+; CHECK: ldw 8(%r3), %r28
+; A wide pointer is eight bytes, so the third one is at 16; at align 4 it is
+; read as two words.
+entry:
+  %0 = tail call ptr @llvm.frameaddress.p0(i32 0)
+  %slot = getelementptr inbounds ptr, ptr %0, i32 2
+  %1 = load ptr, ptr %slot, align 4
+  ret ptr %1
+}
+
+declare ptr @llvm.frameaddress.p0(i32)
