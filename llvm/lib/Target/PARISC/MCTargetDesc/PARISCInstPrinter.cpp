@@ -372,6 +372,11 @@ void PARISCInstPrinter::printBbCond(const MCInst *MI, int OpNum,
 void PARISCInstPrinter::printCacheOp(const MCInst *MI, int OpNum,
                                      raw_ostream &O) {
   uint64_t Ext = MI->getOperand(OpNum).getImm();
+  // gfw's sub-opcode has the ",l" bit set; it is not a local fdc.
+  if ((Ext & ~0x20u) == 0x1680) {
+    O << "gfw";
+    return;
+  }
   // ",l" purges this processor's own translation only, one bit above the
   // sub-opcode, and is written after the mnemonic.
   const bool Local = (Ext >> 10) & 1;
@@ -380,6 +385,7 @@ void PARISCInstPrinter::printCacheOp(const MCInst *MI, int OpNum,
     O << "fdc";
     break;
   case 0x0280:
+  case 0x13c0:
     O << "fic";
     break;
   case 0x1380:
@@ -402,6 +408,9 @@ void PARISCInstPrinter::printCacheOp(const MCInst *MI, int OpNum,
     break;
   case 0x0240:
     O << "pitlbe";
+    break;
+  case 0x1a80:
+    O << "gfr";
     break;
   default:
     O << "<unknown-cache-op>";

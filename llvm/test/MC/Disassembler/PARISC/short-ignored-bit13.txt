@@ -1,0 +1,38 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s | FileCheck %s
+
+# A short load or store's bit 13 (a) says whether a base modify comes before
+# or after the access, so without bit 5 (m) the processor ignores it: each
+# word here is its bit-13-clear twin.  objdump prints them so too, and qemu
+# decodes a without m as no modify.
+
+# CHECK: ldw 4(%r3), %r5
+0x0c 0x68 0x30 0x85
+# CHECK: stw %r8, -14(%r3)
+0x0c 0x68 0x32 0x85
+# CHECK: fldw 8(%r3), %fr5L
+0x24 0x70 0x30 0x05
+# CHECK: fldw,sl 8(%r3), %fr5L
+0x24 0x70 0x38 0x05
+# CHECK: fldw 8(%sr1,%r3), %fr5L
+0x24 0x70 0x70 0x05
+# CHECK: fstw %fr5R, 8(%r3)
+0x24 0x70 0x32 0x45
+# CHECK: fldd 8(%r3), %fr5
+0x2c 0x70 0x30 0x05
+# CHECK: fstd %fr5, 8(%r3)
+0x2c 0x70 0x32 0x05
+# CHECK: fstd,bc %fr5, 8(%r3)
+0x2c 0x70 0x36 0x05
+# CHECK: fstqs %fr4, 5(%r3)
+0x3c 0x6a 0x32 0x04
+# CHECK: cldw,2 8(%r3), %r5
+0x24 0x70 0x30 0x85
+# CHECK: cstd,1 %r5, 8(%r3)
+0x2c 0x70 0x32 0x45
+
+# stby and stdby are the exception: there bit 13 is ,e rather than ,b.
+# CHECK: stby,b %r8, -14(%r3)
+0x0c 0x68 0x13 0x05
+# CHECK: stby,e %r8, -14(%r3)
+0x0c 0x68 0x33 0x05

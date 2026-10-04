@@ -1895,6 +1895,22 @@ class LpaOp<bit m, string asmstr>
   let Inst{5}     = m;          // ,m: modify the base by the index
   let Inst{4-0}   = t;
 }
+def LPA   : LpaOp<0, "lpa">;
+let SchedRW = [WriteALU] in
+def LPA_M : LpaOp<1, "lpa,m">;
+
+// ldsid (s,b), t -- load space identifier.  The space field is two bits.
+let SchedRW = [WriteALU] in
+def LDSID : PARISCInst<(outs GPRC:$t), (ins spacesel2:$s, GPRC:$b),
+    "ldsid\t($s$b), $t", []> {
+  bits<5> t; bits<2> s; bits<5> b;
+  let Inst{31-26} = 0b000000;
+  let Inst{25-21} = b;
+  let Inst{20-16} = 0;
+  let Inst{15-14} = s;
+  let Inst{13-5}  = 0x085;
+  let Inst{4-0}   = t;
+}
 
 // stwm/ldwm -- store/load word with base modify, 14-bit displacement.
 // stwm: opcode 0x1b, b[25:21], rs[20:16]; ldwm: opcode 0x13, b[25:21], t[20:16].
@@ -2580,6 +2596,15 @@ def SYNC  : PARISCInst<(outs), (ins), "sync", []> { let Inst = 0x00000400; }
 // brackets its idle loop with them.
 def PMDIS : PARISCInst<(outs), (ins), "pmdis", []> { let Inst = 0x30000280; }
 def PMENB : PARISCInst<(outs), (ins), "pmenb", []> { let Inst = 0x30000680; }
+let SchedRW = [WriteALU] in {
+// pmdis,n: disable power management without nullifying.  (GNU as's
+// spelling; the bit is the coprocessor operations' ,n.)
+def PMDIS_N : PARISCInst<(outs), (ins), "pmdis,n", []> {
+  let Inst = 0x300002a0;
+}
+// fid: the floating-point unit's identify, coprocessor zero's zero word.
+def FID : PARISCInst<(outs), (ins), "fid", []> { let Inst = 0x30000000; }
+}
 def BREAK : PARISCInst<(outs), (ins i32imm:$i5, i32imm:$i13),
     "break\t$i5,$i13", []> {
   bits<5>  i5;
@@ -2588,6 +2613,78 @@ def BREAK : PARISCInst<(outs), (ins i32imm:$i5, i32imm:$i13),
   let Inst{25-13} = i13;
   let Inst{12-5}  = 0b00000000;
   let Inst{4-0}   = i5;
+}
+// The special function unit operations, opcode 0x04: the unit in bits 8-6,
+// the form in bits 10-9, and an operation the unit defines, split around the
+// registers each form names.
+class SpecialOp<bits<2> form, dag outs, dag ins, string asm>
+    : PARISCInst<outs, ins, asm, []> {
+  bits<3> sfu;
+  bits<1> n;
+  let Inst{31-26} = 0b000100;
+  let Inst{10-9}  = form;
+  let Inst{8-6}   = sfu;
+  let Inst{5}     = n;
+}
+let SchedRW = [WriteALU], hasSideEffects = 1 in {
+def SPOP0 : SpecialOp<0, (outs), (ins i32imm:$sfu, i32imm:$sop, nullifyflag:$n),
+                      "spop0,$sfu,$sop$n"> {
+  bits<20> sop;
+  let Inst{25-11} = sop{19-5};
+  let Inst{4-0}   = sop{4-0};
+}
+def SPOP1 : SpecialOp<1, (outs GPRC:$t),
+                      (ins i32imm:$sfu, i32imm:$sop, nullifyflag:$n),
+                      "spop1,$sfu,$sop$n\t$t"> {
+  bits<5> t;
+  bits<15> sop;
+  let Inst{25-11} = sop;
+  let Inst{4-0}   = t;
+}
+def SPOP2 : SpecialOp<2, (outs),
+                      (ins GPRC:$b, i32imm:$sfu, i32imm:$sop, nullifyflag:$n),
+                      "spop2,$sfu,$sop$n\t$b"> {
+  bits<5> b;
+  bits<15> sop;
+  let Inst{25-21} = b;
+  let Inst{20-11} = sop{14-5};
+  let Inst{4-0}   = sop{4-0};
+}
+def SPOP3 : SpecialOp<3, (outs),
+                      (ins GPRC:$x, GPRC:$b, i32imm:$sfu, i32imm:$sop,
+                           nullifyflag:$n),
+                      "spop3,$sfu,$sop$n\t$x, $b"> {
+  bits<5> x;
+  bits<5> b;
+  bits<10> sop;
+  let Inst{25-21} = b;
+  let Inst{20-16} = x;
+  let Inst{15-11} = sop{9-5};
+  let Inst{4-0}   = sop{4-0};
+}
+// copr: a coprocessor operation, opcode 0x0c.  Units 0 and 1 are the FP
+// coprocessor's, whose records decode them; the disassembler decodes the
+// other units' words as this.
+let isCodeGenOnly = 1 in
+def COPR : PARISCInst<(outs), (ins i32imm:$uid, i32imm:$sop, nullifyflag:$n),
+                      "copr,$uid,$sop$n", []> {
+  bits<3> uid;
+  bits<22> sop;
+  bits<1> n;
+  let Inst{31-26} = 0b001100;
+  let Inst{25-9}  = sop{21-5};
+  let Inst{8-6}   = uid;
+  let Inst{5}     = n;
+  let Inst{4-0}   = sop{4-0};
+}
+}
+// diag: the implementation-dependent diagnose operation, opcode 0x05 with its
+// other 26 bits for the processor to interpret.
+let SchedRW = [WriteALU], hasSideEffects = 1 in
+def DIAG : PARISCInst<(outs), (ins i32imm:$i26), "diag\t$i26", []> {
+  bits<26> i26;
+  let Inst{31-26} = 0b000101;
+  let Inst{25-0}  = i26;
 }
 def RFI   : PARISCInst<(outs), (ins), "rfi", []> {
   let Inst = 0x00000c00; let isTerminator = 1; let isBarrier = 1;
@@ -3223,6 +3320,62 @@ def FSTWX_H : FPIdxHint<9, 1, "fstwx", (outs),
 def FSTDX_H : FPIdxHint<11, 1, "fstdx", (outs),
                         (ins FPR64:$fr, GPRC:$x, spacesel2:$s, GPRC:$b),
                         "$fr, $x($s$b)">;
+// The coprocessor loads and stores, cldw, cldd, cstw and cstd: the FP forms'
+// words with the unit in bits 8-6 and a register number in bits 4-0, which
+// GNU as writes as a general register.  Units 0 and 1 are the FP
+// coprocessor's, so a word form's units 0 and 1 and a doubleword form's unit
+// 0 are fldw and fldd; the disassembler decodes the other units' words as
+// these.
+class CopShort<bits<6> opc, bit store, string mnem, dag outs, dag iops,
+               string ops>
+    : PARISCInst<outs, !con(iops, (ins fpmodify:$m)),
+                 mnem # ",$uid$m\t" # ops, []> {
+  bits<5> t; bits<3> uid; bits<2> s; bits<5> b; bits<5> off; bits<4> m;
+  let SchedRW = !if(store, [WriteFPStore], [WriteFPLoad]);
+  let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = off;
+  let Inst{15-14} = s; let Inst{13} = m{0}; let Inst{12} = 1;
+  let Inst{11-10} = m{3-2}; let Inst{9} = store; let Inst{8-6} = uid;
+  let Inst{5} = m{1}; let Inst{4-0} = t;
+  let mayLoad = !not(store); let mayStore = store; let hasSideEffects = 1;
+}
+class CopIdx<bits<6> opc, bit store, string mnem, dag outs, dag iops,
+             string ops>
+    : PARISCInst<outs, !con(iops, (ins fpidxmodify:$m)),
+                 mnem # ",$uid$m\t" # ops, []> {
+  bits<5> t; bits<3> uid; bits<5> x; bits<2> s; bits<5> b; bits<4> m;
+  let SchedRW = !if(store, [WriteFPStore], [WriteFPLoad]);
+  let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = x;
+  let Inst{15-14} = s; let Inst{13} = m{0}; let Inst{12} = 0;
+  let Inst{11-10} = m{3-2}; let Inst{9} = store; let Inst{8-6} = uid;
+  let Inst{5} = m{1}; let Inst{4-0} = t;
+  let mayLoad = !not(store); let mayStore = store; let hasSideEffects = 1;
+}
+def CLDWS : CopShort<9, 0, "cldw", (outs GPRC:$t),
+                     (ins i32imm:$uid, spacesel2:$s, GPRC:$b, imm5:$off),
+                     "$off($s$b), $t">;
+def CLDDS : CopShort<11, 0, "cldd", (outs GPRC:$t),
+                     (ins i32imm:$uid, spacesel2:$s, GPRC:$b, imm5:$off),
+                     "$off($s$b), $t">;
+def CSTWS : CopShort<9, 1, "cstw", (outs),
+                     (ins GPRC:$t, i32imm:$uid, spacesel2:$s, GPRC:$b,
+                          imm5:$off),
+                     "$t, $off($s$b)">;
+def CSTDS : CopShort<11, 1, "cstd", (outs),
+                     (ins GPRC:$t, i32imm:$uid, spacesel2:$s, GPRC:$b,
+                          imm5:$off),
+                     "$t, $off($s$b)">;
+def CLDWX : CopIdx<9, 0, "cldw", (outs GPRC:$t),
+                   (ins i32imm:$uid, GPRC:$x, spacesel2:$s, GPRC:$b),
+                   "$x($s$b), $t">;
+def CLDDX : CopIdx<11, 0, "cldd", (outs GPRC:$t),
+                   (ins i32imm:$uid, GPRC:$x, spacesel2:$s, GPRC:$b),
+                   "$x($s$b), $t">;
+def CSTWX : CopIdx<9, 1, "cstw", (outs),
+                   (ins GPRC:$t, i32imm:$uid, GPRC:$x, spacesel2:$s, GPRC:$b),
+                   "$t, $x($s$b)">;
+def CSTDX : CopIdx<11, 1, "cstd", (outs),
+                   (ins GPRC:$t, i32imm:$uid, GPRC:$x, spacesel2:$s, GPRC:$b),
+                   "$t, $x($s$b)">;
 // PA 1.x's quad stores, opcode 0x0f, which the kernel emulates.  There are no
 // quad loads, and the stores take no cache hint.
 let Inst{11-10} = 0 in {

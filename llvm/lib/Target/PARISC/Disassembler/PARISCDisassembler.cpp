@@ -413,11 +413,13 @@ static DecodeStatus decodeShortMemory(MCInst &MI, uint32_t Insn) {
 }
 
 // The space number as the two carriers below hold it: the field is scrambled
-// the same way the three-bit selector is, and a zero field is the form written
-// without a space register, which is how GNU as prints it back.
-static int64_t decodeSpaceOrNone(unsigned Field) {
+// the same way the three-bit selector is.  On the data side a zero field is
+// the form written without a space register, which is how GNU as prints it
+// back; the instruction side's three bits name %sr0 there, which a form
+// without one does not mean.
+static int64_t decodeSpaceOrNone(unsigned Field, uint32_t Ext) {
   if (Field == 0)
-    return -1;
+    return (Ext & 0x1000) ? -1 : 0;
   return ((Field & 1) << 2) | (Field >> 1);
 }
 
@@ -526,11 +528,10 @@ static DecodeStatus decodeSystemOp(MCInst &MI, uint32_t Insn) {
   case 0x1240: // pdtlbe
   case 0x0240: // pitlbe
   // The same purges written ",l", which PA2.0 added: purge this processor's
-  // own translation only.  The bit sits above the sub-opcode.
+  // own translation only.  The bit sits above the sub-opcode.  The entry
+  // purges have no ",l".
   case 0x1600: // pdtlb,l
   case 0x0600: // pitlb,l
-  case 0x1640: // pdtlbe,l
-  case 0x0640: // pitlbe,l
     // The data-side operations have a 2-bit space field, and bit 13 set is
     // PA2.0's displacement form of fdc, or nothing.
     if ((Ext & 0x1000) && (Insn & 0x2000)) {
@@ -543,9 +544,41 @@ static DecodeStatus decodeSystemOp(MCInst &MI, uint32_t Insn) {
       MI.addOperand(MCOperand::createReg(GPRDecoderTable[B]));
       return MCDisassembler::Success;
     }
+    // GNU as wants the target field clear.
+    if (Insn & 0x1f)
+      return MCDisassembler::Fail;
     MI.setOpcode(PARISC::CACHE_OP);
     MI.addOperand(MCOperand::createReg(GPRDecoderTable[Mid])); // index
-    MI.addOperand(MCOperand::createImm(decodeSpaceOrNone((Insn >> 13) & 7)));
+    MI.addOperand(
+        MCOperand::createImm(decodeSpaceOrNone((Insn >> 13) & 7, Ext)));
+    MI.addOperand(MCOperand::createReg(GPRDecoderTable[B]));
+    MI.addOperand(MCOperand::createImm(Ext));
+    MI.addOperand(MCOperand::createImm((Insn >> 5) & 1)); // base modify
+    return MCDisassembler::Success;
+
+  // PA2.0's flushes for the cache's own use, gfw and gfr.  GNU as wants bit 13
+  // and the target field clear.
+  case 0x1680: // gfw
+  case 0x1a80: // gfr
+    if (Insn & 0x201f)
+      return MCDisassembler::Fail;
+    MI.setOpcode(PARISC::CACHE_OP);
+    MI.addOperand(MCOperand::createReg(GPRDecoderTable[Mid])); // index
+    MI.addOperand(
+        MCOperand::createImm(decodeSpaceOrNone((Insn >> 13) & 7, Ext)));
+    MI.addOperand(MCOperand::createReg(GPRDecoderTable[B]));
+    MI.addOperand(MCOperand::createImm(Ext));
+    MI.addOperand(MCOperand::createImm((Insn >> 5) & 1)); // base modify
+    return MCDisassembler::Success;
+
+  // PA2.0's fic x(b), in the space the base selects.  GNU as reads bit 13 as
+  // nothing and wants the space and target fields clear.
+  case 0x13c0:
+    if (Insn & 0xc01f)
+      return MCDisassembler::Fail;
+    MI.setOpcode(PARISC::CACHE_OP);
+    MI.addOperand(MCOperand::createReg(GPRDecoderTable[Mid])); // index
+    MI.addOperand(MCOperand::createImm(-1));
     MI.addOperand(MCOperand::createReg(GPRDecoderTable[B]));
     MI.addOperand(MCOperand::createImm(Ext));
     MI.addOperand(MCOperand::createImm((Insn >> 5) & 1)); // base modify
@@ -556,9 +589,14 @@ static DecodeStatus decodeSystemOp(MCInst &MI, uint32_t Insn) {
   case 0x1000: // idtlbp
   case 0x0040: // iitlba
   case 0x0000: // iitlbp
+    // GNU as wants bits 5-0 clear, and on the data side, where the space field
+    // is two bits, bit 13.
+    if ((Insn & 0x3f) || ((Ext & 0x1000) && (Insn & 0x2000)))
+      return MCDisassembler::Fail;
     MI.setOpcode(PARISC::TLB_INSERT);
     MI.addOperand(MCOperand::createReg(GPRDecoderTable[Mid]));
-    MI.addOperand(MCOperand::createImm(decodeSpaceOrNone((Insn >> 13) & 7)));
+    MI.addOperand(
+        MCOperand::createImm(decodeSpaceOrNone((Insn >> 13) & 7, Ext)));
     MI.addOperand(MCOperand::createReg(GPRDecoderTable[B]));
     MI.addOperand(MCOperand::createImm(Insn & 0x1fff));
     return MCDisassembler::Success;
@@ -566,6 +604,9 @@ static DecodeStatus decodeSystemOp(MCInst &MI, uint32_t Insn) {
   // TLB insert, tag.
   case 0x1800: // idtlbt
   case 0x0800: // iitlbt
+    // No space field, and GNU as wants it and bits 5-0 clear.
+    if (Insn & 0xe03f)
+      return MCDisassembler::Fail;
     MI.setOpcode(PARISC::TLB_INSERT_T);
     MI.addOperand(MCOperand::createReg(GPRDecoderTable[Mid])); // pte
     MI.addOperand(MCOperand::createReg(GPRDecoderTable[B]));   // protection
@@ -575,6 +616,9 @@ static DecodeStatus decodeSystemOp(MCInst &MI, uint32_t Insn) {
   // Probe access, read and write.
   case 0x1180:
   case 0x11c0: {
+    // Bit 5 is reserved.
+    if (Insn & 0x20)
+      return MCDisassembler::Fail;
     const bool Immediate = (Insn >> 13) & 1;
     MI.setOpcode(Immediate ? PARISC::PROBE_I : PARISC::PROBE_R);
     MI.addOperand(MCOperand::createReg(GPRDecoderTable[Insn & 0x1f]));
@@ -829,6 +873,51 @@ PARISCDisassembler::getInstruction(MCInst &MI, uint64_t &Size,
   // nothing else claims their encodings, so they can wait for the tables.
   if (Result == MCDisassembler::Fail && (Insn >> 26) == 0x01)
     return decodeSystemOp(MI, Insn);
+  // A coprocessor operation for a unit other than the FP coprocessor's 0 and
+  // 1.  Unit 2's pmdis and pmenb have records.
+  if (Result == MCDisassembler::Fail && (Insn >> 26) == 0x0c &&
+      ((Insn >> 6) & 7) >= 2) {
+    MI.setOpcode(PARISC::COPR);
+    MI.addOperand(MCOperand::createImm((Insn >> 6) & 7));
+    MI.addOperand(
+        MCOperand::createImm((Insn >> 9) << 5 & 0x3fffe0 | (Insn & 0x1f)));
+    MI.addOperand(MCOperand::createImm((Insn >> 5) & 1));
+    return MCDisassembler::Success;
+  }
+  // A coprocessor load or store for a unit that is not the FP coprocessor's:
+  // 2-7 for a word, 1-7 for a doubleword.  The FP forms above claim units 0
+  // and 1, and refuse only the hints and completers refused here too.
+  if (Result == MCDisassembler::Fail &&
+      ((Insn >> 26) == 0x09 || (Insn >> 26) == 0x0b)) {
+    bool Word = (Insn >> 26) == 0x09;
+    unsigned Uid = (Insn >> 6) & 7;
+    bool Store = (Insn >> 9) & 1;
+    bool Short = (Insn >> 12) & 1;
+    bool Modify = (Insn >> 5) & 1;
+    unsigned Bit13 = (Insn >> 13) & 1;
+    unsigned Hint = (Insn >> 10) & 3;
+    unsigned Space = (Insn >> 14) & 3;
+    bool HintOK = Hint == 0 || Hint == 2 || (Hint == 1 && Store);
+    if (HintOK) {
+      static const unsigned Opc[2][2][2] = {
+          {{PARISC::CLDDX, PARISC::CSTDX}, {PARISC::CLDWX, PARISC::CSTWX}},
+          {{PARISC::CLDDS, PARISC::CSTDS}, {PARISC::CLDWS, PARISC::CSTWS}}};
+      MI.setOpcode(Opc[Short][Word][Store]);
+      MI.addOperand(MCOperand::createReg(GPRDecoderTable[Insn & 0x1f]));
+      MI.addOperand(MCOperand::createImm(Uid));
+      if (!Short)
+        MI.addOperand(
+            MCOperand::createReg(GPRDecoderTable[(Insn >> 16) & 0x1f]));
+      MI.addOperand(MCOperand::createImm(Space ? (int64_t)Space : -1));
+      MI.addOperand(MCOperand::createReg(GPRDecoderTable[(Insn >> 21) & 0x1f]));
+      if (Short)
+        MI.addOperand(MCOperand::createImm(lowSignExt((Insn >> 16) & 0x1f, 5)));
+      MI.addOperand(MCOperand::createImm(
+          (Short ? (Modify ? 2 | Bit13 : 0) : Bit13 | Modify << 1) | Hint
+                                                                         << 2));
+      return MCDisassembler::Success;
+    }
+  }
   if (Result == MCDisassembler::Fail && (Insn >> 26) == 0x34)
     return decodeExtractCond(MI, Insn);
   // The base-modify forms of the short loads and stores are ordinary

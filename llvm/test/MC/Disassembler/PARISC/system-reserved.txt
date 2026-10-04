@@ -1,0 +1,74 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s 2>/dev/null \
+# RUN:   | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s 2>/dev/null \
+# RUN:   | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s 2>&1 \
+# RUN:   >/dev/null | FileCheck %s --check-prefix=ERR
+
+# The cache, TLB and probe operations in opcode 0x01, and the fields GNU as's
+# masks hold clear: a target field the operation has no use for, bit 13 where
+# the data side's space field is two bits, the tag inserts' missing space
+# field and bit 5 of a probe.  There is no pdtlbe,l or pitlbe,l.
+
+# CHECK: fdc %r27(%sr2,%r7)
+0x04 0xfb 0x92 0x80
+# CHECK: pitlb %r3(%sr1,%r28)
+0x07 0x83 0x42 0x00
+# CHECK: pdtlb,l %r3(%sr1,%r28)
+0x07 0x83 0x56 0x00
+# CHECK: pitlb,l %r3(%sr1,%r28)
+0x07 0x83 0x46 0x00
+# CHECK: fic,m %r1(%r28)
+0x07 0x81 0x13 0xe0
+# CHECK: idtlba %r6, (%sr1,%r18)
+0x06 0x46 0x50 0x40
+# CHECK: iitlbp %r20, (%sr6,%r2)
+0x04 0x54 0xa0 0x00
+# CHECK: idtlbt %r14, %r27
+0x07 0x6e 0x18 0x00
+# CHECK: probew (%sr3,%r27), %r14, %r20
+0x07 0x6e 0xd1 0xd4
+# CHECK: lpa %r9(%r12), %r24
+0x05 0x89 0x13 0x58
+# CHECK: lci %r14(%r30), %r28
+0x07 0xce 0x13 0x1c
+
+# fdc, a target bit.
+0x04 0xfb 0x92 0x81
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# pitlb, a target bit.
+0x07 0x83 0x42 0x01
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# fic x(b), a target bit.
+0x07 0x81 0x13 0xe1
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# pdtlbe with the ,l bit.
+0x07 0x83 0x56 0x40
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# pitlbe with the ,l bit.
+0x04 0x62 0x86 0x40
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# idtlba, a reserved low bit.
+0x06 0x46 0x50 0x41
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# idtlba, bit 13 in a two-bit space.
+0x06 0x46 0x70 0x40
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# iitlbp, bit 5.
+0x04 0x54 0xa0 0x20
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# idtlbt, bit 13.
+0x07 0x6e 0x38 0x00
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# idtlbt, a reserved low bit.
+0x07 0x6e 0x18 0x01
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# probew, bit 5.
+0x07 0x6e 0xd1 0xf4
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# lpa, bit 13.
+0x05 0x89 0x33 0x58
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+# lci, bit 13.
+0x07 0xce 0x33 0x1c
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding

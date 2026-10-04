@@ -1028,6 +1028,19 @@ bool PARISCAsmParser::validateImmediates(const MCInst &Inst, SMLoc IDLoc) {
                                 Twine(Lo) + ", " + Twine(Hi) + "]");
       continue;
     }
+    // The field would keep the low two bits and name another register.
+    case PARISCOp::OPERAND_SPACE2:
+      if (MO.getImm() > 3)
+        return Error(IDLoc, "this form takes only %sr0-%sr3");
+      continue;
+    // lci and lpa are data-side only; the flushes and TLB inserts say which
+    // side in bit 12 of the sub-opcode after the base register.
+    case PARISCOp::OPERAND_CACHE_SP:
+      if (MO.getImm() > 3 &&
+          (Inst.getOpcode() == PARISC::LCI || Inst.getOpcode() == PARISC::LPA ||
+           (Inst.getOperand(I + 2).getImm() & (1 << 12))))
+        return Error(IDLoc, "the data-side forms take only %sr0-%sr3");
+      continue;
     default:
       continue;
     }
@@ -1779,6 +1792,21 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
         return Error(getLexer().getLoc(), "expected completer after ','");
     }
   }
+  // The coprocessor loads' and stores' completers are one token each, the
+  // unit a number, and the address after them may start with one.
+  if (is_contained({"cldw", "cldd", "cstw", "cstd", "cldwx", "clddx", "cstwx",
+                    "cstdx", "cldws", "cldds", "cstws", "cstds"},
+                   StringRef(MnemonicBuf))) {
+    while (getLexer().is(AsmToken::Comma)) {
+      getParser().Lex(); // eat ','
+      if (!getLexer().is(AsmToken::Integer) &&
+          !getLexer().is(AsmToken::Identifier))
+        return Error(getLexer().getLoc(), "expected completer after ','");
+      MnemonicBuf += ',';
+      MnemonicBuf += getLexer().getTok().getString().lower();
+      getParser().Lex();
+    }
+  }
 
   // ",o" orders the access.  It is ",ma" by a displacement of 0, which GNU as
   // writes for it and objdump prints it for, so it is taken as that; the
@@ -1975,12 +2003,13 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       MnemonicBuf += Mod;
     }
     // Cache/TLB flush "...,m" modify completer (fdc,m / fic,m / pdc,m / ...
-    // and pdtlb,m / pitlb,m / pdtlbe,m / pitlbe,m).
+    // and pdtlb,m / pitlb,m / pdtlbe,m / pitlbe,m), lpa,m, gfw,m and gfr,m.
     else if ((MnemonicBuf == "fdc" || MnemonicBuf == "fic" ||
               MnemonicBuf == "pdc" || MnemonicBuf == "fdce" ||
               MnemonicBuf == "fice" || MnemonicBuf == "pdtlb" ||
               MnemonicBuf == "pitlb" || MnemonicBuf == "pdtlbe" ||
-              MnemonicBuf == "pitlbe") &&
+              MnemonicBuf == "pitlbe" || MnemonicBuf == "lpa" ||
+              MnemonicBuf == "gfw" || MnemonicBuf == "gfr") &&
              NextKind == AsmToken::Identifier &&
              (NextStr == "m" || NextStr == "l")) {
       getParser().Lex(); // eat ','
@@ -1988,6 +2017,14 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       getParser().Lex(); // eat the completer
       MnemonicBuf += ",";
       MnemonicBuf += Mod;
+      // The TLB purges take ",l,m" too.
+      if (Mod == "l" && getLexer().is(AsmToken::Comma) &&
+          getLexer().peekTok().is(AsmToken::Identifier) &&
+          getLexer().peekTok().getString() == "m") {
+        getParser().Lex(); // eat ','
+        getParser().Lex(); // eat 'm'
+        MnemonicBuf += ",m";
+      }
     }
     // "ldcw,co": coherent load-and-clear-word.
     else if ((MnemonicBuf == "ldcw" || MnemonicBuf == "ldcws") &&
@@ -2011,6 +2048,11 @@ bool PARISCAsmParser::parseInstruction(ParseInstructionInfo &Info,
       getParser().Lex(); // eat ','
       getParser().Lex(); // eat 'r'
       MnemonicBuf = "rfi,r";
+    } else if (MnemonicBuf == "pmdis" && NextKind == AsmToken::Identifier &&
+               NextStr == "n") {
+      getParser().Lex(); // eat ','
+      getParser().Lex(); // eat 'n'
+      MnemonicBuf = "pmdis,n";
     } else if (MnemonicBuf == "bve" && NextKind == AsmToken::Identifier &&
                (NextStr == "n" || NextStr == "l")) {
       getParser().Lex(); // eat ','
@@ -2698,6 +2740,8 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                        .Case("pdc", 0x1380)
                        .Case("fdce", 0x12c0)
                        .Case("fice", 0x02c0)
+                       .Case("gfw", 0x1680)
+                       .Case("gfr", 0x1a80)
                        .Default(0xffffffff);
     if (Ext != 0xffffffff) {
       NEED(1);
@@ -2724,6 +2768,10 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
       int MSR;
       if (!getIndexedAddress(Op, X, MSR, MBase))
         return err("expected: register-indexed address x(base)");
+      // fic's three-bit space field names %sr0 when it is zero, so without a
+      // space register it is PA2.0's form, which takes the base's space.
+      if (Base == "fic" && MSR < 0)
+        Ext = 0x13c0;
       Inst.setOpcode(PARISC::CACHE_OP);
       Inst.addOperand(MCOperand::createReg(X));
       Inst.addOperand(MCOperand::createImm(MSR));
@@ -2811,7 +2859,7 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   }
 
   // ---- lci x(b), t (load coherence index) ---------------------------------
-  if (Mnemonic == "lci" || Mnemonic == "lpa") {
+  if (Mnemonic == "lci" || Mnemonic == "lpa" || Mnemonic == "lpa,m") {
     NEED(2);
     auto &MOp = static_cast<PARISCOperand &>(*Operands[1]);
     MCRegister X, MBase;
@@ -2821,11 +2869,38 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     MCRegister T;
     if (!getRegOp(Operands, 2, T))
       return err("expected: lci x(base), t");
-    Inst.setOpcode(PARISC::LCI);
+    Inst.setOpcode(Mnemonic == "lci"   ? PARISC::LCI
+                   : Mnemonic == "lpa" ? PARISC::LPA
+                                       : PARISC::LPA_M);
     Inst.addOperand(MCOperand::createReg(T));
     Inst.addOperand(MCOperand::createReg(X));
     Inst.addOperand(MCOperand::createImm(MSR));
     Inst.addOperand(MCOperand::createReg(MBase));
+    return emit(Inst);
+  }
+
+  // ---- ldsid (s,b), t -----------------------------------------------------
+  if (Mnemonic == "ldsid") {
+    NEED(2);
+    auto &Op = static_cast<PARISCOperand &>(*Operands[1]);
+    int SR;
+    MCRegister Base;
+    if (Op.isMemSR()) {
+      SR = (int)Op.getMemSRNum();
+      Base = Op.getMemSRBase();
+    } else if (Op.isMemIndex() && Op.getMemIdxIndex() == PARISC::R0) {
+      SR = Op.getMemIdxSR();
+      Base = Op.getMemIdxBase();
+    } else {
+      return err("expected: ldsid (sr,base), t");
+    }
+    MCRegister T;
+    if (!getRegOp(Operands, 2, T))
+      return err("expected: ldsid (sr,base), t");
+    Inst.setOpcode(PARISC::LDSID);
+    Inst.addOperand(MCOperand::createReg(T));
+    Inst.addOperand(MCOperand::createImm(SR));
+    Inst.addOperand(MCOperand::createReg(Base));
     return emit(Inst);
   }
 
@@ -3028,6 +3103,8 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                        .Default(0xffffffff);
     if (Ext != 0xffffffff) {
       NEED(1);
+      if (PLocal && (Ext & 0x40))
+        return err("the entry purges take no ,l");
       // The address is either the register-indexed form `%rX(sr,b)` or the
       // displacement form `0(sr,b)`; both share the opcode-0x01 encoding with
       // the index (r0 for the displacement form) in [20:16].
@@ -3071,6 +3148,166 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     Inst.setOpcode(PARISC::BREAK);
     Inst.addOperand(MCOperand::createImm(C5->getValue()));
     Inst.addOperand(MCOperand::createImm(C13->getValue()));
+    return emit(Inst);
+  }
+  // cldw, cldd, cstw and cstd: a coprocessor load or store, the unit a
+  // completer as copr's is.  An index register makes the indexed form, which
+  // takes ,s ,m or ,sm, and a displacement the short one, which takes ,ma or
+  // ,mb; a cache hint may follow.  The x and s spellings take only their own
+  // form, and x reads a number as a register, as fldwx does.
+  {
+    SmallVector<StringRef, 4> Parts;
+    StringRef(Mnemonic).split(Parts, ',');
+    StringRef Name = Parts[0];
+    char Form = 0;
+    if (Name.size() == 5) {
+      Form = Name.back();
+      Name = Name.drop_back();
+    }
+    int Kind = StringSwitch<int>(Name)
+                   .Case("cldw", 0)
+                   .Case("cldd", 1)
+                   .Case("cstw", 2)
+                   .Case("cstd", 3)
+                   .Default(-1);
+    if (Kind >= 0 && (Form == 0 || Form == 'x' || Form == 's')) {
+      bool Store = Kind >= 2;
+      StringRef Usage = Store ? "expected: cstw,uid[,cmplt][,bc|,sl] r, addr"
+                              : "expected: cldw,uid[,cmplt][,sl] addr, r";
+      uint64_t Uid;
+      if (Parts.size() < 2 || Parts[1].getAsInteger(0, Uid))
+        return err(Usage);
+      if (Uid > 7)
+        return err("unit must be in the range [0, 7]");
+      unsigned I = 2;
+      int IdxM = -1, ShortM = -1;
+      if (I < Parts.size()) {
+        IdxM = StringSwitch<int>(Parts[I])
+                   .Case("s", 1)
+                   .Case("m", 2)
+                   .Case("sm", 3)
+                   .Default(-1);
+        ShortM =
+            StringSwitch<int>(Parts[I]).Case("ma", 2).Case("mb", 3).Default(-1);
+        if (IdxM >= 0 || ShortM >= 0)
+          ++I;
+      }
+      unsigned Hint = 0;
+      if (I < Parts.size()) {
+        Hint = StringSwitch<unsigned>(Parts[I])
+                   .Case("sl", 2)
+                   .Case("bc", Store ? 1 : 0)
+                   .Default(0);
+        if (Hint)
+          ++I;
+      }
+      if (I != Parts.size())
+        return err(Usage);
+      NEED(2);
+      unsigned MemIdx = Store ? 2 : 1;
+      auto &MOp = static_cast<PARISCOperand &>(*Operands[MemIdx]);
+      MCRegister R;
+      if (!getRegOp(Operands, Store ? 1 : 2, R))
+        return err(Usage);
+      bool Indexed = Form == 'x' || IdxM >= 0 ||
+                     (Form == 0 && ShortM < 0 && MOp.isMemIndex());
+      static const unsigned Opc[2][4] = {
+          {PARISC::CLDWS, PARISC::CLDDS, PARISC::CSTWS, PARISC::CSTDS},
+          {PARISC::CLDWX, PARISC::CLDDX, PARISC::CSTWX, PARISC::CSTDX}};
+      Inst.setOpcode(Opc[Indexed][Kind]);
+      Inst.addOperand(MCOperand::createReg(R));
+      Inst.addOperand(MCOperand::createImm(Uid));
+      int SR;
+      if (Indexed) {
+        MCRegister X, Base;
+        if (Form == 's' || ShortM >= 0 || (Form != 'x' && !MOp.isMemIndex()) ||
+            !getIndexedAddress(MOp, X, SR, Base))
+          return err("expected: register-indexed address x(base)");
+        Inst.addOperand(MCOperand::createReg(X));
+        Inst.addOperand(MCOperand::createImm(SR));
+        Inst.addOperand(MCOperand::createReg(Base));
+        Inst.addOperand(
+            MCOperand::createImm((IdxM >= 0 ? IdxM : 0) | Hint << 2));
+      } else {
+        const MCExpr *Off;
+        MCRegister Base;
+        int64_t D;
+        if (Form == 'x' || MOp.isMemIndex() ||
+            !getImmOrMemOff(Operands, MemIdx, Off) ||
+            !getMemBase(Operands, MemIdx, Base))
+          return err(Usage);
+        if (!Off->evaluateAsAbsolute(D) || !isInt<5>(D))
+          return Error(MOp.getStartLoc(),
+                       "displacement must be in the range [-16, 15]");
+        SR = memSpaceOf(Operands, MemIdx);
+        Inst.addOperand(MCOperand::createImm(SR));
+        Inst.addOperand(MCOperand::createReg(Base));
+        Inst.addOperand(MCOperand::createImm(D));
+        Inst.addOperand(
+            MCOperand::createImm((ShortM >= 0 ? ShortM : 0) | Hint << 2));
+      }
+      if (SR > 3)
+        return Error(MOp.getStartLoc(),
+                     "space register must be %sr0, %sr1, %sr2 or %sr3");
+      return emit(Inst);
+    }
+  }
+  // spop0-3 and copr: the unit and the operation are completers, written in
+  // any base, and ",n" may follow.
+  SmallVector<StringRef, 4> Parts;
+  StringRef(Mnemonic).split(Parts, ',');
+  int Form = StringSwitch<int>(Parts[0])
+                 .Case("spop0", 0)
+                 .Case("spop1", 1)
+                 .Case("spop2", 2)
+                 .Case("spop3", 3)
+                 .Case("copr", 4)
+                 .Default(-1);
+  if (Form >= 0) {
+    static const char *const Usage[] = {
+        "expected: spop0,sfu,sop[,n]", "expected: spop1,sfu,sop[,n] t",
+        "expected: spop2,sfu,sop[,n] b", "expected: spop3,sfu,sop[,n] x, b",
+        "expected: copr,uid,sop[,n]"};
+    static const unsigned OpBits[] = {20, 15, 15, 10, 22};
+    static const unsigned Regs[] = {0, 1, 1, 2, 0};
+    static const unsigned Opc[] = {PARISC::SPOP0, PARISC::SPOP1, PARISC::SPOP2,
+                                   PARISC::SPOP3, PARISC::COPR};
+    bool Nullify = Parts.size() == 4 && Parts[3] == "n";
+    uint64_t Unit, Op;
+    if ((Parts.size() != 3 && !Nullify) || Parts[1].getAsInteger(0, Unit) ||
+        Parts[2].getAsInteger(0, Op) || Operands.size() != Regs[Form] + 1)
+      return err(Usage[Form]);
+    if (Unit > 7)
+      return err("unit must be in the range [0, 7]");
+    if (!isUIntN(OpBits[Form], Op))
+      return Error(IDLoc, "operation must be in the range [0, " +
+                              Twine(maskTrailingOnes<uint64_t>(OpBits[Form])) +
+                              "]");
+    Inst.setOpcode(Opc[Form]);
+    for (unsigned I = 1; I <= Regs[Form]; ++I) {
+      MCRegister R;
+      if (!getRegOp(Operands, I, R))
+        return err(Usage[Form]);
+      Inst.addOperand(MCOperand::createReg(R));
+    }
+    Inst.addOperand(MCOperand::createImm(Unit));
+    Inst.addOperand(MCOperand::createImm(Op));
+    Inst.addOperand(MCOperand::createImm(Nullify));
+    return emit(Inst);
+  }
+  if (Mnemonic == "diag") {
+    NEED(1);
+    const MCExpr *I;
+    if (!getImmOp(Operands, 1, I))
+      return err("expected: diag im26");
+    auto *CE = dyn_cast<MCConstantExpr>(I);
+    if (!CE)
+      return err("diag operand must be a constant");
+    if (!isUInt<26>(CE->getValue()))
+      return Error(Operands[1]->getStartLoc(),
+                   "immediate must be an integer in the range [0, 67108863]");
+    Inst.setOpcode(PARISC::DIAG);
+    Inst.addOperand(MCOperand::createImm(CE->getValue()));
     return emit(Inst);
   }
   if (Mnemonic == "rsm" || Mnemonic == "ssm") {
@@ -3131,8 +3368,13 @@ bool PARISCAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
     return emit(Inst);
   }
 
-  if (Mnemonic == "pmdis" || Mnemonic == "pmenb") {
-    Inst.setOpcode(Mnemonic == "pmdis" ? PARISC::PMDIS : PARISC::PMENB);
+  if (Mnemonic == "pmdis" || Mnemonic == "pmdis,n" || Mnemonic == "pmenb" ||
+      Mnemonic == "fid") {
+    Inst.setOpcode(StringSwitch<unsigned>(Mnemonic)
+                       .Case("pmdis", PARISC::PMDIS)
+                       .Case("pmdis,n", PARISC::PMDIS_N)
+                       .Case("pmenb", PARISC::PMENB)
+                       .Default(PARISC::FID));
     return emit(Inst);
   }
   if (Mnemonic == "mfia") {

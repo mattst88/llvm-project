@@ -1,0 +1,24 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s 2>/dev/null | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s 2>/dev/null | FileCheck %s
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s 2>&1 >/dev/null \
+# RUN:   | FileCheck %s --check-prefix=ERR
+
+# Opcode 0x0c is copr for units 2-7.  Units 0 and 1 are the FP coprocessor's,
+# so a word for them that is no FP instruction is refused, where objdump
+# prints copr,0 or copr,1; unit 2's pmdis and pmenb keep their names.
+
+0x30 0x00 0x07 0x13
+# CHECK: copr,4,115
+0x33 0xff 0xff 0xff
+# CHECK-NEXT: copr,7,4194303,n
+0x30 0x00 0x00 0x8a
+# CHECK-NEXT: copr,2,10
+0x30 0x00 0x02 0x80
+# CHECK-NEXT: pmdis
+0x30 0x00 0x06 0x80
+# CHECK-NEXT: pmenb
+
+0x30 0x00 0x00 0x45
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x31 0x00 0x00 0x00
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding

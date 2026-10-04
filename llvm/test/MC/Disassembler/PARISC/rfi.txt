@@ -1,0 +1,23 @@
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s 2>/dev/null | FileCheck %s
+# RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --disassemble %s 2>/dev/null | FileCheck %s
+# RUN: llvm-mc -triple=hppa-unknown-linux-gnu --disassemble %s 2>&1 >/dev/null \
+# RUN:   | FileCheck %s --check-prefix=ERR
+
+# rfi and rfi,r are system-control ext8 0x60 and 0x65 (bits 12-5).  GNU as
+# assembles both, and rfir as rfi,r.  objdump prints any word 0x00000c00 with
+# ext8 0x61-0x67 as rfi, because the table entry that parses ,r masks out the
+# low three bits of ext8; those values are unassigned, so they are refused.
+
+0x00 0x00 0x0c 0x00
+# CHECK: rfi
+0x00 0x00 0x0c 0xa0
+# CHECK-NEXT: rfi,r
+
+0x00 0x00 0x0c 0x20
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x00 0x00 0x0c 0x80
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x00 0x00 0x0c 0xc0
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding
+0x00 0x00 0x0c 0xe0
+# ERR: [[@LINE-1]]:1: warning: invalid instruction encoding

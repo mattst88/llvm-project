@@ -1,5 +1,7 @@
 // RUN: llvm-mc -triple=hppa-unknown-linux-gnu --show-encoding %s | FileCheck %s
 // RUN: llvm-mc -triple=hppa64-unknown-linux-gnu --show-encoding %s | FileCheck %s
+// RUN: not llvm-mc -triple=hppa-unknown-linux-gnu --defsym ERR=1 %s -o /dev/null 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=ERR
 
 // The short loads with base modify (ldbs/ldhs/ldws ,ma/,mb), the absolute
 // loads (ldwa, ldwas, ldwax, ldda), ldcws, ldcwx and ldcd, stwa and stda, and
@@ -105,10 +107,16 @@
 	ldcw,co %r5(%r3),%r4
 
 .ifdef ERR
+// ERR: [[@LINE+1]]:2: error: immediate must be an integer in the range [-16, 15]
 	ldws,ma 16(%r3),%r4
+// ERR: [[@LINE+1]]:2: error: immediate must be an integer in the range [-16, 15]
 	ldwa -17(%r3),%r4
+// ERR: [[@LINE+1]]:2: error: this form takes only %sr0-%sr3
 	ldws,mb 4(%sr4,%r3),%r4
+// ERR: [[@LINE+1]]:2: error: an absolute load takes no space register
 	ldda 8(%sr1,%r3),%r4
+// ERR: [[@LINE+1]]:2: error: an absolute load takes no space register
 	ldwa %r5(%sr1,%r3),%r4
+// ERR: [[@LINE+1]]:2: error: an absolute store takes no space register
 	stda %r4,8(%sr1,%r3)
 .endif
