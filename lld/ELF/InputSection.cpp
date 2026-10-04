@@ -784,6 +784,11 @@ static int64_t getTlsTpOffset(Ctx &ctx, const Symbol &s) {
     // to allow a signed 16-bit offset to reach 0x1000 of TCB/thread-library
     // data and 0xf000 of the program's TLS segment.
     return s.getVA(ctx, 0) + (tls->p_vaddr & (tls->p_align - 1)) - 0x7000;
+  case EM_PARISC:
+    // Variant 1 with a two-pointer tcbhead at TP, which the dynamic loader
+    // rounds up to the segment's alignment before the first block; see
+    // elf32-hppa.c's tpoff().
+    return s.getVA(ctx, 0) + alignTo(2 * ctx.arg.wordsize, tls->p_align);
   case EM_LOONGARCH:
   case EM_RISCV:
     // For TLSDESC=>IE, R_RISCV_TLSDESC_{LOAD_LO12,ADD_LO12_I,CALL} reference
@@ -844,6 +849,11 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
     return r.sym->getVA(ctx, a) - ctx.in.gotPlt->getVA();
   case R_GOTPLT:
     return r.sym->getGotVA(ctx) + a - ctx.in.gotPlt->getVA();
+  case RE_PARISC_TLSGD_DLT:
+    return ctx.in.got->getGlobalDynAddr(*r.sym) + a -
+           ctx.sym.pariscGlobal->getVA(ctx);
+  case RE_PARISC_TLSLD_DLT:
+    return ctx.in.got->getTlsIndexVA() + a - ctx.sym.pariscGlobal->getVA(ctx);
   case RE_PARISC_DLT:
     // The DLT is PA-RISC's GOT, and every reference into it is measured from
     // %dp rather than from the section's own base.  $global$ is what %dp

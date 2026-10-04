@@ -14,6 +14,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/BinaryFormat/PARISC.h"
+#include "InputFiles.h"
+#include "RelocScan.h"
 #include "Symbols.h"
 #include "SyntheticSections.h"
 #include "Target.h"
@@ -31,6 +33,10 @@ public:
   Parisc(Ctx &);
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
+  int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
+  template <class ELFT, class RelTy>
+  void scanSectionImpl(InputSectionBase &, Relocs<RelTy>, unsigned shard);
+  void scanSection(InputSectionBase &, unsigned shard) override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
   void write14(uint8_t *loc, const Relocation &rel, int64_t v,
@@ -51,6 +57,9 @@ Parisc::Parisc(Ctx &ctx) : TargetInfo(ctx) {
   pltRel = R_PARISC_IPLT;
   relativeRel = R_PARISC_DIR32;
   symbolicRel = R_PARISC_DIR32;
+  tlsModuleIndexRel = R_PARISC_TLS_DTPMOD32;
+  tlsOffsetRel = R_PARISC_TLS_DTPOFF32;
+  tlsGotRel = R_PARISC_TPREL32;
 
   // A PA-RISC PLT entry is a plain function descriptor -- a pair of words
   // holding the target address and the data pointer -- rather than code.  The
@@ -98,7 +107,17 @@ RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
     return R_TPREL;
   case R_PARISC_LTOFF_TP21L:
   case R_PARISC_LTOFF_TP14R:
+  case R_PARISC_LTOFF_TP14F:
     return RE_PARISC_DLT;
+  case R_PARISC_TLS_GD21L:
+  case R_PARISC_TLS_GD14R:
+    return RE_PARISC_TLSGD_DLT;
+  case R_PARISC_TLS_LDM21L:
+  case R_PARISC_TLS_LDM14R:
+    return RE_PARISC_TLSLD_DLT;
+  case R_PARISC_TLS_LDO21L:
+  case R_PARISC_TLS_LDO14R:
+    return R_DTPREL;
   case R_PARISC_PLABEL32:
   case R_PARISC_PLABEL21L:
   case R_PARISC_PLABEL14R:
@@ -110,6 +129,96 @@ RelExpr Parisc::getRelExpr(RelType type, const Symbol &s,
              << ") against symbol " << &s;
     return R_NONE;
   }
+}
+
+// Only the relocations that name a whole word of data can carry an addend the
+// linker has to read back; the rest live inside an instruction.
+int64_t Parisc::getImplicitAddend(const uint8_t *buf, RelType type) const {
+  switch (type) {
+  case R_PARISC_NONE:
+    return 0;
+  case R_PARISC_DIR32:
+  case R_PARISC_PLABEL32:
+  case R_PARISC_SEGREL32:
+  case R_PARISC_TPREL32:
+  case R_PARISC_TLS_DTPMOD32:
+  case R_PARISC_TLS_DTPOFF32:
+    return static_cast<int32_t>(read32be(buf));
+  case R_PARISC_DIR64:
+  case R_PARISC_FPTR64:
+  case R_PARISC_TPREL64:
+  case R_PARISC_TLS_DTPMOD64:
+  case R_PARISC_TLS_DTPOFF64:
+    return read64be(buf);
+  default:
+    InternalErr(ctx, buf) << "cannot read addend for relocation " << type;
+    return 0;
+  }
+}
+
+template <class ELFT, class RelTy>
+void Parisc::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+                             unsigned shard) {
+  RelocScan rs(ctx, &sec, shard);
+  sec.relocations.reserve(rels.size());
+  for (auto it = rels.begin(); it != rels.end(); ++it) {
+    const RelTy &rel = *it;
+    uint32_t symIdx = rel.getSymbol(false);
+    Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
+    uint64_t offset = rel.r_offset;
+    RelType type = rel.getType(false);
+    if (sym.isUndefined() && symIdx != 0 &&
+        rs.maybeReportUndefined(cast<Undefined>(sym), offset))
+      continue;
+    int64_t addend = rs.getAddend<ELFT>(rel, type);
+    RelExpr expr;
+    switch (type) {
+    // Local exec is the only mode that names the offset directly.
+    case R_PARISC_TPREL21L:
+    case R_PARISC_TPREL14R:
+      if (rs.checkTlsLe(offset, sym, type))
+        continue;
+      expr = R_TPREL;
+      break;
+
+    // Every other mode goes through the DLT.  None of them is relaxed to a
+    // cheaper one: the compiler emits no marker relocation on the
+    // __tls_get_addr call that general and local dynamic make, so there is no
+    // way to rewrite the sequence, and initial exec loads its offset with a
+    // ldw that local exec would have to turn into a ldo.
+    case R_PARISC_LTOFF_TP21L:
+    case R_PARISC_LTOFF_TP14R:
+    case R_PARISC_LTOFF_TP14F:
+      rs.handleTlsIe</*enableIeToLe=*/false>(RE_PARISC_DLT, type, offset,
+                                             addend, sym);
+      continue;
+    case R_PARISC_TLS_GD21L:
+    case R_PARISC_TLS_GD14R:
+      rs.handleTlsGd(RE_PARISC_TLSGD_DLT, R_NONE, R_NONE, type, offset, addend,
+                     sym);
+      continue;
+    case R_PARISC_TLS_LDM21L:
+    case R_PARISC_TLS_LDM14R:
+      // Like handleTlsLd, but without its optimization to local exec, which
+      // would leave the call to __tls_get_addr behind.
+      ctx.needsTlsLd.store(true, std::memory_order_relaxed);
+      sec.addReloc({RE_PARISC_TLSLD_DLT, type, offset, addend, &sym});
+      continue;
+    case R_PARISC_TLS_LDO21L:
+    case R_PARISC_TLS_LDO14R:
+      expr = R_DTPREL;
+      break;
+
+    default:
+      expr = getRelExpr(type, sym, sec.content().data() + offset);
+      break;
+    }
+    rs.process(expr, type, offset, sym, addend);
+  }
+}
+
+void Parisc::scanSection(InputSectionBase &sec, unsigned shard) {
+  elf::scanSection1<Parisc, ELF32BE>(*this, sec, shard);
 }
 
 // A 14-bit displacement, in the format GNU ld picks from the major opcode
@@ -147,7 +256,18 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     checkUInt(ctx, loc, val, 32, rel);
     write32be(loc, val);
     break;
+  // A thread-local slot the linker fills in itself: the module index, the
+  // offset within that module's block, or the thread-pointer offset.  Each is
+  // a plain word, and a module-relative offset may be negative.
+  case R_PARISC_TPREL32:
+  case R_PARISC_TLS_DTPMOD32:
+  case R_PARISC_TLS_DTPOFF32:
+    write32be(loc, val);
+    break;
   case R_PARISC_DIR64:
+  case R_PARISC_TPREL64:
+  case R_PARISC_TLS_DTPMOD64:
+  case R_PARISC_TLS_DTPOFF64:
     write64be(loc, val);
     break;
   case R_PARISC_PCREL32:
@@ -169,11 +289,23 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_PARISC_DLTIND21L:
   case R_PARISC_PLABEL21L:
   case R_PARISC_TPREL21L:
-  case R_PARISC_LTOFF_TP21L: {
+  case R_PARISC_LTOFF_TP21L:
+  case R_PARISC_TLS_GD21L:
+  case R_PARISC_TLS_LDM21L:
+  case R_PARISC_TLS_LDO21L: {
     // The high 21 bits, rounded so that the following 14-bit low part is a
     // signed offset from it.
     uint32_t high = static_cast<uint32_t>((val + 0x400) >> 11) & 0x1fffff;
     write32be(loc, (read32be(loc) & ~0x001fffff) | PARISC::assemble21(high));
+    // Twenty-one bits above the split plus eleven below reach thirty-two, and
+    // no further: a wide-ABI address above 4GB has nowhere to go and used to
+    // be truncated in silence, leaving a program that quietly read the wrong
+    // place.  The absolute selectors name an address, the rest an offset that
+    // may be negative.
+    if (rel.type == R_PARISC_DIR21L || rel.type == R_PARISC_PLABEL21L)
+      checkUInt(ctx, loc, val, 32, rel);
+    else
+      checkInt(ctx, loc, static_cast<int64_t>(val), 32, rel);
     break;
   }
   case R_PARISC_DIR14R:
@@ -181,14 +313,17 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_PARISC_PLABEL14R:
   case R_PARISC_TPREL14R:
   case R_PARISC_LTOFF_TP14R:
+  case R_PARISC_TLS_GD14R:
+  case R_PARISC_TLS_LDM14R:
+  case R_PARISC_TLS_LDO14R:
     write32be(loc,
               (read32be(loc) & ~0x00003fff) |
                   PARISC::lowSignUnext(static_cast<int32_t>(val) & 0x3fff, 14));
     break;
   case R_PARISC_DIR14F:
   case R_PARISC_DLTIND14F:
-    checkInt(ctx, loc, static_cast<int64_t>(val), 14, rel);
-    write32be(loc, (read32be(loc) & ~0x00003fff) | (val & 0x3fff));
+  case R_PARISC_LTOFF_TP14F:
+    write14(loc, rel, static_cast<int64_t>(val), /*whole=*/true);
     break;
   case R_PARISC_PCREL12F: {
     int64_t v = static_cast<int64_t>(val) - 8;
