@@ -78,6 +78,18 @@ StringRef LinkerScript::getOutputSectionName(const InputSectionBase *s) const {
   if (s->name == "COMMON")
     return ".bss";
 
+  // GCC for PA-RISC writes .ctors and .dtors, but its crtbegin.o and crtend.o
+  // have no __CTOR_LIST__ and nothing walks the sections: GNU ld is expected
+  // to place them in .init_array and .fini_array. sortInitFini() gives
+  // .ctors.N the priority 65535-N. As in GNU ld, the entries of a section
+  // keep their order.
+  if (ctx.arg.emachine == EM_PARISC) {
+    if (isSectionPrefix(".ctors", s->name))
+      return ".init_array";
+    if (isSectionPrefix(".dtors", s->name))
+      return ".fini_array";
+  }
+
   if (hasSectionsCommand)
     return s->name;
 

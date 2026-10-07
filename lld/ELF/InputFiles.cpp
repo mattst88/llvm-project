@@ -1200,6 +1200,17 @@ InputSectionBase *ObjFile<ELFT>::createInputSection(uint32_t idx,
   // loaded table as every other object's, which GNU ld relocates them into.
   if (ctx.arg.emachine == EM_PARISC && name == ".PARISC.unwind")
     isec->flags |= SHF_ALLOC;
+  // GCC for PA-RISC writes constructors to .ctors while its startup files run
+  // only .init_array, and relies on the linker to move the one into the other.
+  // LinkerScript::getOutputSectionName does the move; give the sections the
+  // type of their destination.
+  if (ctx.arg.emachine == EM_PARISC && !ctx.arg.relocatable &&
+      !ctx.script->hasSectionsCommand && sec.sh_type == SHT_PROGBITS) {
+    if (name == ".ctors" || name.starts_with(".ctors."))
+      isec->type = SHT_INIT_ARRAY;
+    else if (name == ".dtors" || name.starts_with(".dtors."))
+      isec->type = SHT_FINI_ARRAY;
+  }
   return isec;
 }
 
