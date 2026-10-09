@@ -132,6 +132,7 @@
 #define KMP_ARCH_VE 0
 #define KMP_ARCH_S390X 0
 #define KMP_ARCH_SPARC 0
+#define KMP_ARCH_HPPA 0
 
 #if KMP_OS_WINDOWS
 #if defined(_M_ARM64EC) || defined(__arm64ec__)
@@ -209,6 +210,9 @@
 #elif defined __sparc || defined __sparc__
 #undef KMP_ARCH_SPARC
 #define KMP_ARCH_SPARC 1
+#elif defined __hppa__ && !defined __LP64__
+#undef KMP_ARCH_HPPA
+#define KMP_ARCH_HPPA 1
 #endif
 #endif
 
@@ -288,7 +292,7 @@
 /* Specify 32 bit architectures here */
 #define KMP_32_BIT_ARCH                                                        \
   (KMP_ARCH_X86 || KMP_ARCH_ARM || KMP_ARCH_MIPS || KMP_ARCH_WASM32 ||         \
-   KMP_ARCH_PPC || KMP_ARCH_AARCH64_32 || KMP_ARCH_SPARC32)
+   KMP_ARCH_PPC || KMP_ARCH_AARCH64_32 || KMP_ARCH_SPARC32 || KMP_ARCH_HPPA)
 
 // Platforms which support Intel(R) Many Integrated Core Architecture
 #define KMP_MIC_SUPPORTED                                                      \
@@ -300,7 +304,7 @@
               KMP_ARCH_RISCV64 + KMP_ARCH_LOONGARCH64 + KMP_ARCH_VE +          \
               KMP_ARCH_S390X + KMP_ARCH_WASM32 + KMP_ARCH_WASM64 +             \
               KMP_ARCH_PPC + KMP_ARCH_AARCH64_32 + KMP_ARCH_SPARC +            \
-              KMP_ARCH_ARM64EC)
+              KMP_ARCH_ARM64EC + KMP_ARCH_HPPA)
 #error Unknown or unsupported architecture
 #endif
 

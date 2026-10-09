@@ -68,6 +68,8 @@ function(libomp_get_architecture return_arch)
       #error ARCHITECTURE=sparcv9
     #elif defined(__sparc)
       #error ARCHITECTURE=sparc
+    #elif defined(__hppa__) && !defined(__LP64__)
+      #error ARCHITECTURE=hppa
     #else
       #error ARCHITECTURE=UnknownArchitecture
     #endif

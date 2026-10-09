@@ -349,6 +349,15 @@ static void print_ids(int level) {
   printf("%" PRIu64 ": current_address=%p or %p\n",                            \
          ompt_get_thread_data()->value, ((char *)addr) - 12,                   \
          (char *)addr - 20)
+#elif KMP_ARCH_HPPA
+// On PA-RISC the NOP instruction is 4 bytes long and a call returns past its
+// delay slot.  Clang restores the linkage table pointer after the call, in
+// one instruction (4 bytes) or two (8 bytes), and for non-void runtime
+// functions it stores or tests the result (another 4 or 8 bytes).
+#define print_possible_return_addresses(addr)                                  \
+  printf("%" PRIu64 ": current_address=%p or %p or %p or %p\n",                \
+         ompt_get_thread_data()->value, ((char *)addr) - 8,                    \
+         ((char *)addr) - 12, ((char *)addr) - 16, ((char *)addr) - 20)
 #else
 #error Unsupported target architecture, cannot determine address offset!
 #endif

@@ -2471,7 +2471,138 @@ __kmp_invoke_microtask:
 
 #endif /* KMP_ARCH_S390X */
 
-#if KMP_ARCH_ARM || KMP_ARCH_MIPS || KMP_ARCH_PPC || KMP_ARCH_AARCH64_32 || KMP_ARCH_SPARC32
+#if KMP_ARCH_HPPA
+
+//------------------------------------------------------------------------
+//
+// typedef void (*microtask_t)(int *gtid, int *tid, ...);
+//
+// int __kmp_invoke_microtask(microtask_t pkfn, int gtid, int tid, int argc,
+//                            void *p_argv[]
+// #if OMPT_SUPPORT
+//                            ,
+//                            void **exit_frame_ptr
+// #endif
+//                            ) {
+// #if OMPT_SUPPORT
+//   *exit_frame_ptr = OMPT_GET_FRAME_ADDRESS(0);
+// #endif
+//
+//   (*pkfn)(&gtid, &tid, argv[0], ...);
+//
+// #if OMPT_SUPPORT
+//   *exit_frame_ptr = 0;
+// #endif
+//
+//   return 1;
+// }
+//
+// Parameters:
+//   r26:       pkfn
+//   r25:       gtid
+//   r24:       tid
+//   r23:       argc
+//   -52(sp):   p_argv
+//   -56(sp):   exit_frame_ptr
+//
+// The stack grows upward.  The first four arguments of a call are in r26,
+// r25, r24 and r23, and argument n beyond them is at -36-4*n from the
+// caller's stack pointer.  r3 is the frame pointer and holds the stack
+// pointer the function was entered with; the frame above it is:
+//
+//   0(r3):     saved r3
+//   4(r3):     saved r4
+//   8(r3):     gtid
+//   12(r3):    tid
+//   ...        the stack arguments of pkfn, in a multiple of 64 bytes
+//   -32(sp):   frame marker
+//
+// pkfn may be the address of a function or, with bit 30 set, of its function
+// descriptor, so the call goes through $$dyncall as a compiled one does.
+//
+// Temp. registers:
+//   r1:        count of stack arguments, and scratch
+//   r20:       p_argv
+//   r21:       address of the next stack argument
+//   r22:       pkfn
+//   r29:       address of the next element of p_argv
+//   r31:       the element
+//
+// return:      r28 (always 1/TRUE)
+//
+
+	.text
+	.align	4
+	.globl	__kmp_invoke_microtask
+	.type	__kmp_invoke_microtask,@function
+__kmp_invoke_microtask:
+	.cfi_startproc
+	stw	%r2,-20(%r30)
+	copy	%r3,%r1
+	copy	%r30,%r3
+	stwm	%r1,64(%r30)
+	.cfi_def_cfa 3,0
+	.cfi_offset 2,-20
+	.cfi_offset 3,0
+	stw	%r4,4(%r3)
+	.cfi_offset 4,4
+
+	stw	%r25,8(%r3)
+	stw	%r24,12(%r3)
+	copy	%r26,%r22
+	ldw	-52(%r3),%r20
+
+#if OMPT_SUPPORT
+	ldw	-56(%r3),%r4
+	stw	%r3,0(%r4)
+#endif
+
+	// Two elements of p_argv go in registers.  Make room for the rest and
+	// copy them.
+	ldo	-2(%r23),%r1
+	comib,>=,n	0,%r1,.L_kmp_regs
+	zdep	%r1,29,30,%r21
+	ldo	63(%r21),%r21
+	depi	0,31,6,%r21
+	add	%r30,%r21,%r30
+	ldo	-48(%r30),%r21
+	ldo	8(%r20),%r29
+.L_kmp_copy:
+	ldws,ma	4(%r29),%r31
+	addib,>	-1,%r1,.L_kmp_copy
+	stws,mb	%r31,-4(%r21)
+
+.L_kmp_regs:
+	ldo	8(%r3),%r26
+	ldo	12(%r3),%r25
+	comib,>=,n	0,%r23,.L_kmp_call
+	ldw	0(%r20),%r24
+	comib,>=,n	1,%r23,.L_kmp_call
+	ldw	4(%r20),%r23
+
+.L_kmp_call:
+	bl	$$dyncall,%r31
+	copy	%r31,%r2
+
+#if OMPT_SUPPORT
+	stw	%r0,0(%r4)
+#endif
+
+	ldi	1,%r28
+	ldw	-20(%r3),%r2
+	ldw	4(%r3),%r4
+	ldo	64(%r3),%r30
+	bv	%r0(%r2)
+	ldwm	-64(%r30),%r3
+.Lfunc_end0:
+	.size	__kmp_invoke_microtask, .Lfunc_end0-__kmp_invoke_microtask
+	.cfi_endproc
+
+// -- End  __kmp_invoke_microtask
+
+#endif /* KMP_ARCH_HPPA */
+
+#if KMP_ARCH_ARM || KMP_ARCH_MIPS || KMP_ARCH_PPC || KMP_ARCH_AARCH64_32 || KMP_ARCH_SPARC32 || KMP_ARCH_HPPA
 #ifndef KMP_PREFIX_UNDERSCORE
 # define KMP_PREFIX_UNDERSCORE(x) x
 #endif
@@ -2486,7 +2617,7 @@ KMP_PREFIX_UNDERSCORE(__kmp_unnamed_critical_addr):
     .type KMP_PREFIX_UNDERSCORE(__kmp_unnamed_critical_addr),%object
     .size KMP_PREFIX_UNDERSCORE(__kmp_unnamed_critical_addr),4
 #endif
-#endif /* KMP_ARCH_ARM || KMP_ARCH_MIPS || KMP_ARCH_AARCH64_32 || KMP_ARCH_SPARC32 */
+#endif /* KMP_ARCH_ARM || KMP_ARCH_MIPS || KMP_ARCH_AARCH64_32 || KMP_ARCH_SPARC32 || KMP_ARCH_HPPA */
 
 #if KMP_ARCH_PPC64 || KMP_ARCH_AARCH64 || KMP_ARCH_MIPS64 ||                   \
     KMP_ARCH_RISCV64 || KMP_ARCH_LOONGARCH64 || KMP_ARCH_VE ||                 \

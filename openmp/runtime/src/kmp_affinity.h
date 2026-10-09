@@ -322,6 +322,17 @@ public:
 #elif __NR_sched_getaffinity != 260
 #error Wrong code for getaffinity system call.
 #endif /* __NR_sched_getaffinity */
+#elif KMP_ARCH_HPPA
+#ifndef __NR_sched_setaffinity
+#define __NR_sched_setaffinity 211
+#elif __NR_sched_setaffinity != 211
+#error Wrong code for setaffinity system call.
+#endif /* __NR_sched_setaffinity */
+#ifndef __NR_sched_getaffinity
+#define __NR_sched_getaffinity 212
+#elif __NR_sched_getaffinity != 212
+#error Wrong code for getaffinity system call.
+#endif /* __NR_sched_getaffinity */
 #else
 #error Unknown or unsupported architecture
 #endif /* KMP_ARCH_* */
