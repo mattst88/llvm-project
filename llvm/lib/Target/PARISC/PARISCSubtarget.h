@@ -73,6 +73,9 @@ public:
   /// (gcc -mlong-calls) rather than the stubbable PCREL22F b,l form.
   bool hasLongCalls() const { return HasLongCalls; }
 
+  /// True when no floating-point register may be used (gcc -mdisable-fpregs).
+  bool useSoftFloat() const { return UseSoftFloat; }
+
   /// True for the 64-bit wide PA-RISC target (hppa64 / PA2.0 wide).
   bool isWide() const { return IsWide; }
 

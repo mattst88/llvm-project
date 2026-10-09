@@ -22,3 +22,12 @@ def FeaturePA20 : SubtargetFeature<"pa20", "HasPA20", "true",
 // -mlong-calls and modules without it.
 def FeatureLongCalls : SubtargetFeature<"long-calls", "HasLongCalls", "true",
     "Use absolute long calls instead of PCREL22F b,l">;
+
+// Matches gcc's -mdisable-fpregs and -msoft-float, which are one option.  No
+// floating-point register is used for anything: floating-point values live in
+// general registers and are passed there like integers of their size,
+// floating-point arithmetic is done by libgcc, and a multiply is the $$mulI
+// millicode routine instead of xmpyu.  The Linux kernel and palo are built
+// this way, since neither saves the floating-point registers.
+def FeatureSoftFloat : SubtargetFeature<"soft-float", "UseSoftFloat", "true",
+    "Use no floating-point register">;

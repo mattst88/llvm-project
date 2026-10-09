@@ -124,6 +124,10 @@ bool PARISCTargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
       HasPA20 = true;
     else if (Feature == "-pa20")
       HasPA20 = false;
+    else if (Feature == "+soft-float")
+      SoftFloat = true;
+    else if (Feature == "-soft-float")
+      SoftFloat = false;
   }
   return true;
 }
@@ -132,6 +136,7 @@ bool PARISCTargetInfo::hasFeature(StringRef Feature) const {
   return llvm::StringSwitch<bool>(Feature)
       .Case("hppa", true)
       .Case("pa20", HasPA20)
+      .Case("soft-float", SoftFloat)
       .Default(false);
 }
 
@@ -161,6 +166,10 @@ void PARISCTargetInfo::getTargetDefines(const LangOptions &Opts,
     Builder.defineMacro("_HPPA_1_1");
     Builder.defineMacro("_PA_RISC1_1");
   }
+
+  // GCC's -mdisable-fpregs and -msoft-float.
+  if (SoftFloat)
+    Builder.defineMacro("__SOFTFP__");
 
   // libgcc has a __sync compare-and-swap of each size.
   Builder.defineMacro("__GCC_HAVE_SYNC_COMPARE_AND_SWAP_1");

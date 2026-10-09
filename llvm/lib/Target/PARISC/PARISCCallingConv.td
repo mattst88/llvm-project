@@ -106,5 +106,10 @@ def CSR_PARISC : CalleeSavedRegs<(add R2, R3, R4, R5, R6, R7, R8, R9, R10,
 // the preserved set seen by the caller).
 def CSR_PARISC_Call : CalleeSavedRegs<(sub CSR_PARISC, R2)>;
 
+// What a function built to use no floating-point register saves: it has
+// nowhere to have changed FR12-FR21, and code that must not touch them (a
+// kernel's, which does not save them on entry) must not save them either.
+def CSR_PARISC_SoftFloat : CalleeSavedRegs<(add R2, (sequence "R%u", 3, 18))>;
+
 // Preserves nothing; used for the setjmp clobber-all setup marker.
 def CSR_PARISC_NoRegs : CalleeSavedRegs<(add)>;

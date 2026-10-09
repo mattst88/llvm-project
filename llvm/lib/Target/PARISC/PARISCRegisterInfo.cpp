@@ -39,6 +39,8 @@ PARISCRegisterInfo::getMinimalPhysRegClass(MCRegister Reg) const {
 
 const MCPhysReg *
 PARISCRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
+  if (MF->getSubtarget<PARISCSubtarget>().useSoftFloat())
+    return CSR_PARISC_SoftFloat_SaveList;
   return CSR_PARISC_SaveList;
 }
 

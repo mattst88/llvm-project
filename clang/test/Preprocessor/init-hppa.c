@@ -64,3 +64,15 @@
 // HPPA64-DAG: #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_2 1
 // HPPA64-DAG: #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_4 1
 // HPPA64-DAG: #define __GCC_HAVE_SYNC_COMPARE_AND_SWAP_8 1
+
+// RUN: %clang_cc1 -E -dM -ffreestanding -triple=hppa-unknown-linux-gnu \
+// RUN:   -target-feature +soft-float < /dev/null \
+// RUN:   | FileCheck -match-full-lines -check-prefix SOFT %s
+// RUN: %clang_cc1 -E -dM -ffreestanding -triple=hppa64-unknown-linux-gnu \
+// RUN:   -target-feature +soft-float < /dev/null \
+// RUN:   | FileCheck -match-full-lines -check-prefix SOFT %s
+// SOFT: #define __SOFTFP__ 1
+//
+// RUN: %clang_cc1 -E -dM -ffreestanding -triple=hppa-unknown-linux-gnu < /dev/null \
+// RUN:   | FileCheck -check-prefix HARD %s
+// HARD-NOT: __SOFTFP__

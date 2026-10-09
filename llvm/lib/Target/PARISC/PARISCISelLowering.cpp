@@ -24,6 +24,7 @@
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/Support/Alignment.h"
+#include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
@@ -220,7 +221,7 @@ bool RetCC_Wide(unsigned ValNo, MVT ValVT, MVT LocVT,
 
 bool PARISCTargetLowering::isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
                                                       EVT VT) const {
-  if (!Subtarget.hasPA20Insns())
+  if (!Subtarget.hasPA20Insns() || Subtarget.useSoftFloat())
     return false;
   VT = VT.getScalarType();
   return VT == MVT::f32 || VT == MVT::f64;
@@ -278,21 +279,27 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     // (fcnvxf,dbl,* / fcnvfxt,*,dbl).  Unsigned forms are expanded generically
     // (u32 zero-extends into the signed i64 path; u64 uses the library/round
     // correction sequence).
-    setOperationAction(ISD::SINT_TO_FP, MVT::i64, Custom);
-    setOperationAction(ISD::FP_TO_SINT, MVT::i64, Custom);
+    if (!Subtarget.useSoftFloat()) {
+      setOperationAction(ISD::SINT_TO_FP, MVT::i64, Custom);
+      setOperationAction(ISD::FP_TO_SINT, MVT::i64, Custom);
+    }
     // PA-RISC fcnv is signed-only.  u64->fp is custom-lowered to one signed
     // fcnvxf plus an odd/even correction (see LowerUINT_TO_FP) -- much smaller
     // than the generic magic-double-constant expansion, which is costly here
     // because every constant must round-trip through memory (no GR<->FR move).
     // fp->u64 keeps the generic expansion (fcnvfxt + a 2^63 bias compare).
-    setOperationAction(ISD::UINT_TO_FP, MVT::i64, Custom);
-    setOperationAction(ISD::FP_TO_UINT, MVT::i64, Expand);
+    if (!Subtarget.useSoftFloat()) {
+      setOperationAction(ISD::UINT_TO_FP, MVT::i64, Custom);
+      setOperationAction(ISD::FP_TO_UINT, MVT::i64, Expand);
+    }
 
     // Like i32<->f32, an i64<->f64 BITCAST goes through memory (no GR<->FR
     // move); Custom so LowerBITCAST emits fstds/fldds and the combiner does
     // not fold our conversion store+load pairs back into a BITCAST.
-    setOperationAction(ISD::BITCAST, MVT::i64, Custom);
-    setOperationAction(ISD::BITCAST, MVT::f64, Custom);
+    if (!Subtarget.useSoftFloat()) {
+      setOperationAction(ISD::BITCAST, MVT::i64, Custom);
+      setOperationAction(ISD::BITCAST, MVT::f64, Custom);
+    }
 
     // No bit-count hardware for i64; expand like the i32 forms.
     setOperationAction(ISD::CTLZ, MVT::i64, Expand);
@@ -315,8 +322,9 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
 
     // i64 multiply is xmpyu of the low words plus the cross products (see
     // LowerMUL64), as gcc does it; divide/remainder go through libcalls
-    // (__divdi3, ...).
-    setOperationAction(ISD::MUL, MVT::i64, Custom);
+    // (__divdi3, ...).  Without xmpyu the multiply is one too (__muldi3).
+    setOperationAction(ISD::MUL, MVT::i64,
+                       Subtarget.useSoftFloat() ? LibCall : Custom);
     setOperationAction(ISD::SDIV, MVT::i64, LibCall);
     setOperationAction(ISD::UDIV, MVT::i64, LibCall);
     setOperationAction(ISD::SREM, MVT::i64, LibCall);
@@ -379,6 +387,16 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // Both words of one product make a doubleword multiply.
   setOperationAction({ISD::MULHU, ISD::MULHS, ISD::UMUL_LOHI, ISD::SMUL_LOHI},
                      MVT::i32, Custom);
+  // xmpyu works in the floating-point registers.  Without them a word
+  // multiply is the $$mulI millicode routine (the MILLI_MUL pseudo), which
+  // has no high word, so a doubleword multiply is __muldi3, as for gcc.
+  if (Subtarget.useSoftFloat()) {
+    setOperationAction(ISD::MUL, MVT::i32, Legal);
+    setOperationAction({ISD::MULHU, ISD::MULHS, ISD::UMUL_LOHI, ISD::SMUL_LOHI},
+                       MVT::i32, Expand);
+    if (!Subtarget.isWide())
+      setOperationAction(ISD::MUL, MVT::i64, LibCall);
+  }
 
   // No byte-swap instruction, but shd, dep and shd reverse a word's bytes.
   setOperationAction(ISD::BSWAP, MVT::i32, Legal);
@@ -428,6 +446,14 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setLoadExtAction(ISD::SEXTLOAD, VT, MVT::i1, Promote);
     setLoadExtAction(ISD::ZEXTLOAD, VT, MVT::i1, Promote);
     setLoadExtAction(ISD::EXTLOAD, VT, MVT::i1, Promote);
+  }
+
+  // Without floating-point registers f32 and f64 are not legal types: the
+  // type legalizer softens them to the integers of their size, which then go
+  // where integers go, and their operations to libgcc's routines.
+  if (Subtarget.useSoftFloat()) {
+    computeRegisterProperties(STI.getRegisterInfo());
+    return;
   }
 
   // Register FP types: f32 in FPR32, f64 in FPR64.
@@ -1447,11 +1473,13 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   // A word divide or remainder: the operands go to %r26 and %r25, the
   // millicode routine runs, and the result comes back in %r29.
   if (Opc == PARISC::MILLI_SDIV || Opc == PARISC::MILLI_UDIV ||
-      Opc == PARISC::MILLI_SREM || Opc == PARISC::MILLI_UREM) {
+      Opc == PARISC::MILLI_SREM || Opc == PARISC::MILLI_UREM ||
+      Opc == PARISC::MILLI_MUL) {
     const char *Routine = Opc == PARISC::MILLI_SDIV   ? "$$divI"
                           : Opc == PARISC::MILLI_UDIV ? "$$divU"
                           : Opc == PARISC::MILLI_SREM ? "$$remI"
-                                                      : "$$remU";
+                          : Opc == PARISC::MILLI_UREM ? "$$remU"
+                                                      : "$$mulI";
     BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), PARISC::R26)
         .add(MI.getOperand(1));
     BuildMI(*BB, MI, DL, TII.get(TargetOpcode::COPY), PARISC::R25)
@@ -1920,6 +1948,8 @@ PARISCTargetLowering::getRegForInlineAsmConstraint(
     // 'f' is an FP register: a 32-bit value in the left half, as GCC puts a
     // single-precision one, and anything else in the whole register.
     case 'f':
+      if (Subtarget.useSoftFloat())
+        break;
       if (Is32)
         return {0U, &PARISC::FPR32RegClass};
       return {0U, &PARISC::FPR64RegClass};
@@ -2483,6 +2513,27 @@ SDValue PARISCTargetLowering::LowerATOMIC_LOAD(SDValue Op,
   auto *AN = cast<AtomicSDNode>(Op);
   SDLoc DL(Op);
   EVT VT = Op.getValueType();
+  if (VT == MVT::i64 && !Subtarget.isWide() && Subtarget.useSoftFloat()) {
+    // No fldd: nothing reads both words at once, so this is libatomic's, as
+    // it is for gcc.
+    TargetLowering::ArgListTy Args;
+    Type *PtrTy = PointerType::getUnqual(*DAG.getContext());
+    Type *IntTy = Type::getInt32Ty(*DAG.getContext());
+    Args.emplace_back(AN->getBasePtr(), PtrTy);
+    Args.emplace_back(
+        DAG.getConstant((unsigned)toCABI(AN->getSuccessOrdering()), DL,
+                        MVT::i32),
+        IntTy);
+    TargetLowering::CallLoweringInfo CLI(DAG);
+    CLI.setDebugLoc(DL)
+        .setChain(AN->getChain())
+        .setLibCallee(CallingConv::C, Type::getInt64Ty(*DAG.getContext()),
+                      DAG.getExternalSymbol("__atomic_load_8",
+                                            getPointerTy(DAG.getDataLayout())),
+                      std::move(Args));
+    std::pair<SDValue, SDValue> Res = LowerCallTo(CLI);
+    return DAG.getMergeValues({Res.first, Res.second}, DL);
+  }
   if (VT == MVT::i64 && !Subtarget.isWide()) {
     SDValue F = DAG.getLoad(MVT::f64, DL, AN->getChain(), AN->getBasePtr(),
                             AN->getMemOperand());
@@ -2642,7 +2693,8 @@ bool PARISCTargetLowering::isLegalAddressingMode(const DataLayout &DL,
   unsigned RegBytes = Subtarget.isWide() ? 8 : 4;
   uint64_t Bytes =
       Ty && Ty->isSized() ? DL.getTypeStoreSize(Ty).getFixedValue() : 0;
-  bool FP = Ty && Ty->isFloatingPointTy() && Bytes <= 8;
+  bool FP =
+      Ty && Ty->isFloatingPointTy() && Bytes <= 8 && !Subtarget.useSoftFloat();
   bool Split = !FP && Bytes > RegBytes;
 
   if (AM.Scale == 0) {

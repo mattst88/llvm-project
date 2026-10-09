@@ -76,4 +76,19 @@ void parisc::getPARISCTargetFeatures(const Driver &D,
     else
       Features.push_back("-long-calls");
   }
+
+  // -mdisable-fpregs and -msoft-float are one option to GCC: no floating-point
+  // register is used, for floating-point values or for anything else.  It is
+  // how code that runs without the floating-point registers saved, a kernel
+  // or a boot loader, is built.
+  if (const Arg *A = Args.getLastArg(
+          options::OPT_mdisable_fpregs, options::OPT_mno_disable_fpregs,
+          options::OPT_msoft_float, options::OPT_mno_soft_float,
+          options::OPT_mhard_float)) {
+    if (A->getOption().matches(options::OPT_mdisable_fpregs) ||
+        A->getOption().matches(options::OPT_msoft_float))
+      Features.push_back("+soft-float");
+    else
+      Features.push_back("-soft-float");
+  }
 }

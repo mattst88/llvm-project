@@ -746,6 +746,7 @@ def COPY_I32 : PARISCInst<(outs GPRC:$dst), (ins GPRC:$src),
 def IsWide  : Predicate<"Subtarget->isWide()">;
 def NotWide : Predicate<"!Subtarget->isWide()">;
 def HasPA20Insns : Predicate<"Subtarget->hasPA20Insns()">;
+def UseSoftFloat : Predicate<"Subtarget->useSoftFloat()">;
 
 let isReturn = 1, isBarrier = 1, isTerminator = 1, Uses = [R2] in {
 def RET : PARISCInst<(outs), (ins), "bv,n\t%r0(%r2)", [(retglue)]> {
@@ -1213,6 +1214,11 @@ def MILLI_SDIV : MilliDiv<sdiv>;
 def MILLI_UDIV : MilliDiv<udiv>;
 def MILLI_SREM : MilliDiv<srem>;
 def MILLI_UREM : MilliDiv<urem>;
+// $$mulI takes its operands and returns its product in the same registers,
+// and is how a word is multiplied when xmpyu, which works in the
+// floating-point registers, is not to be used.
+let Predicates = [UseSoftFloat] in
+def MILLI_MUL : MilliDiv<mul>;
 }
 
 // bl target,link and bl,n -- the 17-bit branch and link to any register, as

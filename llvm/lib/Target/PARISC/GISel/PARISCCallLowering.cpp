@@ -338,6 +338,11 @@ bool PARISCCallLowering::lowerFormalArguments(
   const DataLayout &DL = F.getDataLayout();
   const bool IsWide = MF.getSubtarget<PARISCSubtarget>().isWide();
 
+  // The legalizer and selector assume the floating-point registers; without
+  // them the function is SelectionDAG's.
+  if (MF.getSubtarget<PARISCSubtarget>().useSoftFloat())
+    return false;
+
   SmallVector<ArgInfo, 8> SplitArgs;
   unsigned Idx = 0;
   for (const auto &Arg : F.args()) {

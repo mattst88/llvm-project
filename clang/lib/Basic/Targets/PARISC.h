@@ -23,6 +23,7 @@ class LLVM_LIBRARY_VISIBILITY PARISCTargetInfo : public TargetInfo {
 
   std::string CPU;
   bool HasPA20 = false;
+  bool SoftFloat = false;
 
 public:
   PARISCTargetInfo(const llvm::Triple &Triple, const TargetOptions &)
@@ -117,6 +118,9 @@ public:
     // Basic inline-asm constraint support; expand later.
     switch (*Name) {
     case 'f': // an FP register
+      if (SoftFloat)
+        return false;
+      [[fallthrough]];
     case 'r':
     // 'q' is GCC's shift-amount-register (%sar) constraint; it appears only in
     // scheduling-hint asms, so a general register is an acceptable stand-in.

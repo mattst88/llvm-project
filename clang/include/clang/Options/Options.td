@@ -5601,6 +5601,11 @@ def march_EQ : Joined<["-"], "march=">, Group<m_Group>,
 def mschedule_EQ : Joined<["-"], "mschedule=">, Group<m_Group>,
   Flags<[TargetSpecific]>,
   HelpText<"Processor to schedule for (PA-RISC; GCC's spelling of -mcpu=)">;
+def mdisable_fpregs : Flag<["-"], "mdisable-fpregs">, Group<m_Group>,
+  Flags<[TargetSpecific]>,
+  HelpText<"Use no floating-point register (PA-RISC; the same as -msoft-float)">;
+def mno_disable_fpregs : Flag<["-"], "mno-disable-fpregs">, Group<m_Group>,
+  Flags<[TargetSpecific]>;
 def mzos_target_EQ : Joined<["-"], "mzos-target=">, Group<m_Group>, Visibility<[ClangOption, CC1Option]>, HelpText<"Set the z/OS release of the runtime environment">;
 def masm_EQ : Joined<["-"], "masm=">, Group<m_Group>, Visibility<[ClangOption, FlangOption]>;
 def inline_asm_EQ : Joined<["-"], "inline-asm=">, Group<m_Group>,
