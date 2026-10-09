@@ -279,9 +279,10 @@ static void collapseTransferSlots(MachineFunction &MF) {
 }
 
 // Called by PEI before it finalizes frame object offsets.  Allocate the R3
-// (frame pointer) save slot here so it gets a proper offset that cannot collide
-// with callee-saved register slots (which are already in the frame at this
-// point).
+// (frame pointer) save slot here, as a fixed object at the frame's base: PEI
+// then places the callee-saved register slots and the locals above it.  That
+// is where gcc keeps the caller's frame pointer, so the frames form one chain
+// whichever compiler built them, and __builtin_frame_address can walk it.
 void PARISCFrameLowering::processFunctionBeforeFrameFinalized(
     MachineFunction &MF, RegScavenger *RS) const {
   auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
@@ -290,7 +291,7 @@ void PARISCFrameLowering::processFunctionBeforeFrameFinalized(
   // R3 is 64-bit in wide mode, so its save slot must be 8 bytes.
   unsigned Sz = MF.getSubtarget<PARISCSubtarget>().isWide() ? 8 : 4;
   if (hasFP(MF)) {
-    int FI = MFI.CreateStackObject(Sz, Align(Sz), false);
+    int FI = MFI.CreateFixedObject(Sz, 0, /*IsImmutable=*/false);
     FuncInfo->setFPSaveFI(FI);
   }
 

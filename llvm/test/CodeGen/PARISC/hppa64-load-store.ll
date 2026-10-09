@@ -28,13 +28,13 @@ define i64 @frame(i64 %a) "frame-pointer"="all" {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -64
-; CHECK-NEXT:    std %r3, -56(%r30)
-; CHECK-NEXT:    .cfi_offset 3, 8
+; CHECK-NEXT:    std %r3, -64(%r30)
+; CHECK-NEXT:    .cfi_offset 3, 0
 ; CHECK-NEXT:    ldo -64(%r30), %r3
 ; CHECK-NEXT:    .cfi_def_cfa 3, 0
-; CHECK-NEXT:    std %r26, 0(%r3)
-; CHECK-NEXT:    ldd 0(%r3), %r28
-; CHECK-NEXT:    ldd -56(%r30), %r3
+; CHECK-NEXT:    std %r26, 8(%r3)
+; CHECK-NEXT:    ldd 8(%r3), %r28
+; CHECK-NEXT:    ldd -64(%r30), %r3
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
   %p = alloca i64

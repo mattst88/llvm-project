@@ -13,15 +13,15 @@ define i32 @with_fp(i32 %a) nounwind {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    ldo 64(%r30), %r30
-; CHECK-NEXT:    stw %r3, -60(%r30)
+; CHECK-NEXT:    stw %r3, -64(%r30)
 ; CHECK-NEXT:    ldo -64(%r30), %r3
-; CHECK-NEXT:    stw %r4, 0(%r3)
+; CHECK-NEXT:    stw %r4, 4(%r3)
 ; CHECK-NEXT:    bl callee, %r2
 ; CHECK-NEXT:    copy %r26, %r4
 ; CHECK-NEXT:    copy %r4, %r28
-; CHECK-NEXT:    ldw 0(%r3), %r4
+; CHECK-NEXT:    ldw 4(%r3), %r4
 ; CHECK-NEXT:    ldw -20(%r3), %r2
-; CHECK-NEXT:    ldw -60(%r30), %r3
+; CHECK-NEXT:    ldw -64(%r30), %r3
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -42,16 +42,16 @@ define i32 @with_fp(i32 %a) nounwind {
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 128(%r30), %r30
-; WIDE-NEXT:    std %r3, -120(%r30)
+; WIDE-NEXT:    std %r3, -128(%r30)
 ; WIDE-NEXT:    ldo -128(%r30), %r3
-; WIDE-NEXT:    std %r4, 0(%r3)
+; WIDE-NEXT:    std %r4, 8(%r3)
 ; WIDE-NEXT:    copy %r26, %r4
 ; WIDE-NEXT:    b,l callee, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    copy %r4, %r28
-; WIDE-NEXT:    ldd 0(%r3), %r4
+; WIDE-NEXT:    ldd 8(%r3), %r4
 ; WIDE-NEXT:    ldd -16(%r3), %r2
-; WIDE-NEXT:    ldd -120(%r30), %r3
+; WIDE-NEXT:    ldd -128(%r30), %r3
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;

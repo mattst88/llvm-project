@@ -1686,16 +1686,21 @@ SDValue PARISCTargetLowering::LowerFRAMEADDR(SDValue Op,
   MF.getFrameInfo().setFrameAddressIsTaken(true);
   SDLoc DL(Op);
   EVT VT = Op.getValueType();
-  // Return the current frame's base (R3 when a frame pointer is present,
-  // otherwise the stack pointer R30).  Frame walking for depth > 0 is not
-  // supported.
+  // The frame's base is R3: taking the frame address forces a frame pointer.
+  // Each frame keeps its caller's R3 in the word (doubleword in the wide ABI)
+  // at its own base, which is gcc's layout too, so an outer frame is one load
+  // per level away.
   Register FrameReg = Subtarget.getRegisterInfo()->getFrameRegister(MF);
   // Nothing defines the frame register until the prologue is inserted, well
   // after register allocation.  That is fine without declaring it live-in:
   // taking the frame address forces hasFP(), so the register is reserved, and
   // LiveIntervals tracks only the definitions of a reserved register, never
   // its uses.
-  return DAG.getCopyFromReg(DAG.getEntryNode(), DL, FrameReg, VT);
+  SDValue FrameAddr = DAG.getCopyFromReg(DAG.getEntryNode(), DL, FrameReg, VT);
+  for (unsigned Depth = Op.getConstantOperandVal(0); Depth; --Depth)
+    FrameAddr = DAG.getLoad(VT, DL, DAG.getEntryNode(), FrameAddr,
+                            MachinePointerInfo());
+  return FrameAddr;
 }
 
 SDValue PARISCTargetLowering::LowerEH_SJLJ_SETJMP(SDValue Op,
