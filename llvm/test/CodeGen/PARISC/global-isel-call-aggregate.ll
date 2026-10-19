@@ -96,9 +96,9 @@ define i64 @straddle([2 x i64] %s) {
 ; WIDE-NEXT:    std %r26, -64(%r30)
 ; WIDE-NEXT:    ldo -64(%r30), %r29
 ; WIDE-NEXT:    std %r25, -56(%r30)
-; WIDE-NEXT:    copy %r28, %r25
-; WIDE-NEXT:    b,l st, %r2
 ; WIDE-NEXT:    copy %r19, %r26
+; WIDE-NEXT:    b,l st, %r2
+; WIDE-NEXT:    copy %r28, %r25
 ; WIDE-NEXT:    ldd -144(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
@@ -132,9 +132,8 @@ define i64 @ret2() {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
-; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    b,l rs, %r2
-; WIDE-NEXT:    nop
+; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    add,l %r28, %r29, %r28
 ; WIDE-NEXT:    ldd -144(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)
@@ -208,9 +207,9 @@ define i32 @retpair(i32 %x) {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
-; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    b,l rp, %r2
 ; WIDE-NEXT:    extrd,s %r26, 63, 32, %r26
+; WIDE-NEXT:    b,l rp, %r2
+; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    sub %r28, %r29, %r28
 ; WIDE-NEXT:    ldd -144(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)

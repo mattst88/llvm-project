@@ -126,9 +126,8 @@ define double @fmad(double %a, double %b, double %c) {
 ; PA11-NEXT:    ldo -120(%r30), %r20
 ; PA11-NEXT:    fldds 0(%r20), %fr4
 ; PA11-NEXT:    ldo -56(%r30), %r20
-; PA11-NEXT:    fstds %fr4, 0(%r20)
 ; PA11-NEXT:    bl fma, %r2
-; PA11-NEXT:    nop
+; PA11-NEXT:    fstds %fr4, 0(%r20)
 ; PA11-NEXT:    ldw -84(%r30), %r2
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30
@@ -191,9 +190,8 @@ define double @nfmad(double %a, double %b, double %c) {
 ; PA11-NEXT:    stb %r21, -64(%r30)
 ; PA11-NEXT:    fldds 0(%r20), %fr5
 ; PA11-NEXT:    ldo -56(%r30), %r20
-; PA11-NEXT:    fstds %fr4, 0(%r20)
 ; PA11-NEXT:    bl fma, %r2
-; PA11-NEXT:    nop
+; PA11-NEXT:    fstds %fr4, 0(%r20)
 ; PA11-NEXT:    ldw -84(%r30), %r2
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30

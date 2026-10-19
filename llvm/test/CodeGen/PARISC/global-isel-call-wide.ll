@@ -133,9 +133,8 @@ define float @call_fmany(float %x) {
 ; GISEL-NEXT:    fcpy,sgl %fr4L, %fr8L
 ; GISEL-NEXT:    fcpy,sgl %fr4L, %fr9L
 ; GISEL-NEXT:    fcpy,sgl %fr4L, %fr10L
-; GISEL-NEXT:    fcpy,sgl %fr4L, %fr11L
 ; GISEL-NEXT:    b,l fmany, %r2
-; GISEL-NEXT:    nop
+; GISEL-NEXT:    fcpy,sgl %fr4L, %fr11L
 ; GISEL-NEXT:    ldd -208(%r30), %r2
 ; GISEL-NEXT:    bve (%r2)
 ; GISEL-NEXT:    ldo -192(%r30), %r30
@@ -157,9 +156,8 @@ define float @call_fmany(float %x) {
 ; DAG-NEXT:    fcpy,sgl %fr4L, %fr8L
 ; DAG-NEXT:    fcpy,sgl %fr4L, %fr9L
 ; DAG-NEXT:    fcpy,sgl %fr4L, %fr10L
-; DAG-NEXT:    fcpy,sgl %fr4L, %fr11L
 ; DAG-NEXT:    b,l fmany, %r2
-; DAG-NEXT:    nop
+; DAG-NEXT:    fcpy,sgl %fr4L, %fr11L
 ; DAG-NEXT:    ldd -208(%r30), %r2
 ; DAG-NEXT:    bve (%r2)
 ; DAG-NEXT:    ldo -192(%r30), %r30

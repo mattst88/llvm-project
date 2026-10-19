@@ -19,9 +19,8 @@ define fp128 @add(fp128 %x, fp128 %y) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -16
-; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    b,l __addtf3, %r2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
@@ -94,9 +93,8 @@ define i1 @lt(fp128 %x, fp128 %y) {
 ; NARROW-NEXT:    stw %r20, -64(%r30)
 ; NARROW-NEXT:    stw %r21, -60(%r30)
 ; NARROW-NEXT:    stw %r22, -56(%r30)
-; NARROW-NEXT:    stw %r28, -52(%r30)
 ; NARROW-NEXT:    bl __lttf2, %r2
-; NARROW-NEXT:    nop
+; NARROW-NEXT:    stw %r28, -52(%r30)
 ; NARROW-NEXT:    comb,<,n %r28, %r0, .LBB1_3
 ; NARROW-NEXT:    copy %r0, %r28
 ; NARROW-NEXT:  ; %bb.1:
@@ -146,9 +144,8 @@ define i128 @d2i(double %a) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -16
-; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    b,l __fixdfti, %r2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
@@ -187,9 +184,8 @@ define i128 @f2u(float %a) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -16
-; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    b,l __fixunssfti, %r2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
@@ -340,9 +336,9 @@ define fp128 @i2q(i32 %a) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -16
-; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    b,l __floatsitf, %r2
 ; CHECK-NEXT:    extrd,s %r26, 63, 32, %r26
+; CHECK-NEXT:    b,l __floatsitf, %r2
+; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
@@ -381,9 +377,8 @@ define fp128 @u2q(i64 %a) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -16
-; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    b,l __floatunditf, %r2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
@@ -422,9 +417,8 @@ define fp128 @ext(double %a) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -16
-; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    b,l __extenddftf2, %r2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
@@ -510,9 +504,8 @@ define fp128 @dv(fp128 %a, fp128 %b) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -16
-; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    b,l __divtf3, %r2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
@@ -585,9 +578,8 @@ define i1 @une(fp128 %a, fp128 %b) {
 ; NARROW-NEXT:    stw %r20, -64(%r30)
 ; NARROW-NEXT:    stw %r21, -60(%r30)
 ; NARROW-NEXT:    stw %r22, -56(%r30)
-; NARROW-NEXT:    stw %r28, -52(%r30)
 ; NARROW-NEXT:    bl __netf2, %r2
-; NARROW-NEXT:    nop
+; NARROW-NEXT:    stw %r28, -52(%r30)
 ; NARROW-NEXT:    comb,<>,n %r28, %r0, .LBB15_3
 ; NARROW-NEXT:    copy %r0, %r28
 ; NARROW-NEXT:  ; %bb.1:

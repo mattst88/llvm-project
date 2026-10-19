@@ -181,9 +181,8 @@ define i32 @call_ret_v2i32_e1() {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
-; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    b,l src, %r2
-; WIDE-NEXT:    nop
+; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    copy %r29, %r28
 ; WIDE-NEXT:    ldd -144(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)

@@ -249,6 +249,17 @@ PARISCDelaySlotFiller::findCandidate(MachineBasicBlock &MBB,
     llvm::erase(SlotDefs, PARISC::R30);
     SlotUses.push_back(PARISC::R30);
   }
+  // The other implicit defs the call lowering adds are the callee's results,
+  // which it writes after the slot has run; the slot may still read a value
+  // from those registers, as an argument copied out of a previous call's
+  // result does.  The defs the instruction itself declares are what the
+  // branch or its expansion writes, the link register among them, and stay.
+  if (Slot->isCall())
+    for (const MachineOperand &MO : Slot->operands())
+      if (MO.isReg() && MO.getReg() && MO.isDef() && MO.isImplicit() &&
+          MO.getReg() != PARISC::R30 &&
+          !is_contained(Slot->getDesc().implicit_defs(), MO.getReg()))
+        llvm::erase(SlotDefs, MO.getReg());
 
   // Registers defined/used by the instructions between the candidate and the
   // slot; a candidate may not conflict with any of them.
