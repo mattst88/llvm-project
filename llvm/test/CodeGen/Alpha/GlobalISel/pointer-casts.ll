@@ -23,8 +23,8 @@ define i8 @ptrtoint8(ptr %p) {
 
 define i128 @ptrtoint128(ptr %p) {
 ; CHECK-LABEL: ptrtoint128:
-; CHECK:      stq $17, 0($0)
-; CHECK-NEXT: stq $31, 8($0)
+; CHECK:      stq $17, 0($16)
+; CHECK-NEXT: stq $31, 8($16)
   %v = ptrtoint ptr %p to i128
   ret i128 %v
 }

@@ -72,4 +72,5 @@ def AlphaInstPrinter : AsmWriter {
 def Alpha : Target {
   let InstructionSet = AlphaInstrInfo;
   let AssemblyWriters = [AlphaInstPrinter];
+  let AllowRegisterRenaming = 1;
 }

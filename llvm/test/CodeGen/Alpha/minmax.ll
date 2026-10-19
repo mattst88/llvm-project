@@ -1,7 +1,7 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s | FileCheck %s
 
 ; CHECK-LABEL: smax:
-; CHECK:      cmplt $0, $16, $1
+; CHECK:      cmplt $17, $16, $1
 ; CHECK-NEXT: cmovne $1, $16, $0
 ; CHECK-NEXT: ret
 define i64 @smax(i64 %a, i64 %b) {
@@ -10,7 +10,7 @@ define i64 @smax(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL: smin:
-; CHECK:      cmplt $16, $0, $1
+; CHECK:      cmplt $16, $17, $1
 ; CHECK-NEXT: cmovne $1, $16, $0
 ; CHECK-NEXT: ret
 define i64 @smin(i64 %a, i64 %b) {
@@ -19,7 +19,7 @@ define i64 @smin(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL: umax:
-; CHECK:      cmpult $0, $16, $1
+; CHECK:      cmpult $17, $16, $1
 ; CHECK-NEXT: cmovne $1, $16, $0
 ; CHECK-NEXT: ret
 define i64 @umax(i64 %a, i64 %b) {
@@ -28,7 +28,7 @@ define i64 @umax(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL: umin:
-; CHECK:      cmpult $16, $0, $1
+; CHECK:      cmpult $16, $17, $1
 ; CHECK-NEXT: cmovne $1, $16, $0
 ; CHECK-NEXT: ret
 define i64 @umin(i64 %a, i64 %b) {

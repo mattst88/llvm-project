@@ -25,8 +25,8 @@ define void @fill(ptr sret(%struct.big) %ret, i64 %x) {
 ; buffer: %x arrives in $17, not $16.
 ; CHECK-LABEL: mk:
 ; CHECK:       bis $31, $16, $0
-; CHECK-DAG:   stq $17, 0($0)
-; CHECK-DAG:   stq $18, 8($0)
+; CHECK-DAG:   stq $17, 0($16)
+; CHECK-DAG:   stq $18, 8($16)
 define %struct.big @mk(i64 %x, i64 %y) {
   %r0 = insertvalue %struct.big poison, i64 %x, 0
   %r1 = insertvalue %struct.big %r0, i64 %y, 1
@@ -37,8 +37,8 @@ define %struct.big @mk(i64 %x, i64 %y) {
 ; CHECK-LABEL: wide:
 ; CHECK:       bis $31, $16, $0
 ; CHECK:       cmpult
-; CHECK-DAG:   stq ${{[0-9]+}}, 0($0)
-; CHECK-DAG:   stq ${{[0-9]+}}, 8($0)
+; CHECK-DAG:   stq ${{[0-9]+}}, 0($16)
+; CHECK-DAG:   stq ${{[0-9]+}}, 8($16)
 define i128 @wide(i128 %x, i128 %y) {
   %r = add i128 %x, %y
   ret i128 %r

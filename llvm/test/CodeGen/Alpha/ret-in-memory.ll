@@ -6,8 +6,8 @@
 
 ; CHECK-LABEL: ret_i128:
 ; CHECK-DAG: bis $31, $16, $0
-; CHECK-DAG: stq $17, 0($0)
-; CHECK-DAG: stq $18, 8($0)
+; CHECK-DAG: stq $17, 0($16)
+; CHECK-DAG: stq $18, 8($16)
 define i128 @ret_i128(i128 %x) {
   ret i128 %x
 }

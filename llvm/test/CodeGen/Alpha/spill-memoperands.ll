@@ -10,8 +10,8 @@
 declare void @clobber()
 
 ; CHECK-LABEL: name: spill_fp
-; CHECK-DAG: STT killed $f{{[0-9]+}}, %stack.[[A:[0-9]+]], 0 :: (store (s64) into %stack.[[A]])
-; CHECK-DAG: $f{{[0-9]+}} = LDT %stack.[[A]], 0 :: (load (s64) from %stack.[[A]])
+; CHECK-DAG: STT killed renamable $f{{[0-9]+}}, %stack.[[A:[0-9]+]], 0 :: (store (s64) into %stack.[[A]])
+; CHECK-DAG: renamable $f{{[0-9]+}} = LDT %stack.[[A]], 0 :: (load (s64) from %stack.[[A]])
 define void @spill_fp(ptr %p) {
   %a = load volatile double, ptr %p
   %b = load volatile double, ptr %p
@@ -42,8 +42,8 @@ define void @spill_fp(ptr %p) {
 }
 
 ; CHECK-LABEL: name: spill_gpr
-; CHECK-DAG: STQ killed $r{{[0-9]+}}, %stack.[[B:[0-9]+]], 0 :: (store (s64) into %stack.[[B]])
-; CHECK-DAG: $r{{[0-9]+}} = LDQ %stack.[[B]], 0 :: (load (s64) from %stack.[[B]])
+; CHECK-DAG: STQ killed renamable $r{{[0-9]+}}, %stack.[[B:[0-9]+]], 0 :: (store (s64) into %stack.[[B]])
+; CHECK-DAG: renamable $r{{[0-9]+}} = LDQ %stack.[[B]], 0 :: (load (s64) from %stack.[[B]])
 define void @spill_gpr(ptr %p) {
   %a = load volatile i64, ptr %p
   %b = load volatile i64, ptr %p

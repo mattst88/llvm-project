@@ -126,11 +126,11 @@ define i64 @bswap_abs(i64 %x) {
 
 ; Both are a compare feeding a cmovne, signed for smax and unsigned for umin.
 ; CHECK-LABEL: minmax:
-; CHECK:      bis $31, $17, [[B:\$[0-9]+]]
-; CHECK-NEXT: cmplt [[B]], $16, [[C:\$[0-9]+]]
-; CHECK-NEXT: bis $31, [[B]], [[M:\$[0-9]+]]
+; CHECK:      bis $31, $17, $0
+; CHECK-NEXT: cmplt $17, $16, [[C:\$[0-9]+]]
+; CHECK-NEXT: bis $31, $17, [[M:\$[0-9]+]]
 ; CHECK-NEXT: cmovne [[C]], $16, [[M]]
-; CHECK-NEXT: cmpult [[M]], [[B]], [[C2:\$[0-9]+]]
+; CHECK-NEXT: cmpult [[M]], $17, [[C2:\$[0-9]+]]
 ; CHECK-NEXT: cmovne [[C2]], [[M]], $0
 ; CHECK-NEXT: ret
 define i64 @minmax(i64 %a, i64 %b) {
