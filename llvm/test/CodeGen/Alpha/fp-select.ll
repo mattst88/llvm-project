@@ -33,7 +33,7 @@ define double @seli(i64 %c, double %t, double %f) {
 ; wherever the operand is not tied.
 define float @sel_zero_false(float %a) {
 ; CHECK-LABEL: sel_zero_false:
-; CHECK:      cmptun $f0, $f0, $f1
+; CHECK:      cmptun $f16, $f16, $f1
 ; CHECK-NEXT: fcmovne $f1, $f31, $f0
   %cmp = fcmp uno float %a, %a
   %r = select i1 %cmp, float 0.0, float %a
@@ -44,7 +44,7 @@ define float @sel_zero_false(float %a) {
 ; rather than the tied one.
 define double @sel_zero_true(double %a, double %b) {
 ; CHECK-LABEL: sel_zero_true:
-; CHECK:      cmpteq $f0, $f17, $f1
+; CHECK:      cmpteq $f16, $f17, $f1
 ; CHECK-NEXT: fcmovne $f1, $f31, $f0
   %cmp = fcmp oeq double %a, %b
   %r = select i1 %cmp, double 0.0, double %a

@@ -9,7 +9,7 @@
 
 ; CHECK-LABEL: far:
 ; CHECK:      ldgp $29, 0($27)
-; CHECK:      bne $0, .LBB0_1
+; CHECK:      bne $16, .LBB0_1
 ; CHECK:      ldah $28, .LBB0_2($29){{.*}}!gprelhigh
 ; CHECK-NEXT: lda $28, .LBB0_2($28){{.*}}!gprellow
 ; CHECK-NEXT: jmp $31, ($28), 0
