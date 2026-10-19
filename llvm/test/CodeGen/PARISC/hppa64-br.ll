@@ -31,7 +31,7 @@ define i64 @loop(i64 %n) {
 ; CHECK-NEXT:  .LBB1_1: ; %l
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    copy %r20, %r28
-; CHECK-NEXT:    add,l %r28, %r19, %r20
+; CHECK-NEXT:    add,l %r20, %r19, %r20
 ; CHECK-NEXT:    ldo 1(%r19), %r19
 ; CHECK-NEXT:    cmpb,*< %r19, %r26, .LBB1_1
 ; CHECK-NEXT:    nop

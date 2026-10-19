@@ -344,7 +344,7 @@ define i32 @v_many(i32 %a, double %d, i64 %l) {
 ; N-SDAG-NEXT:    stw %r22, -108(%r30)
 ; N-SDAG-NEXT:    ldw -160(%r30), %r22
 ; N-SDAG-NEXT:    stw %r22, -112(%r30)
-; N-SDAG-NEXT:    stw %r25, -100(%r30)
+; N-SDAG-NEXT:    stw %r26, -100(%r30)
 ; N-SDAG-NEXT:    ldw -164(%r30), %r22
 ; N-SDAG-NEXT:    stw %r22, -92(%r30)
 ; N-SDAG-NEXT:    ldw -168(%r30), %r22
@@ -355,7 +355,7 @@ define i32 @v_many(i32 %a, double %d, i64 %l) {
 ; N-SDAG-NEXT:    stw %r22, -76(%r30)
 ; N-SDAG-NEXT:    ldw -176(%r30), %r22
 ; N-SDAG-NEXT:    stw %r22, -80(%r30)
-; N-SDAG-NEXT:    stw %r25, -68(%r30)
+; N-SDAG-NEXT:    stw %r26, -68(%r30)
 ; N-SDAG-NEXT:    ldw -180(%r30), %r22
 ; N-SDAG-NEXT:    stw %r22, -60(%r30)
 ; N-SDAG-NEXT:    ldw -184(%r30), %r22

@@ -48,4 +48,5 @@ def : ProcessorModel<"pa8700",   PARISCP8000Model, [FeaturePA20]>;
 
 def PARISC : Target {
   let InstructionSet = PARISCInstrInfo;
+  let AllowRegisterRenaming = 1;
 }

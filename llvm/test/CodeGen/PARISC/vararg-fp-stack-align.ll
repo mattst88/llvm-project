@@ -107,7 +107,7 @@ define void @call_mixed(double %a, double %b, i32 %i, double %c, i32 %j) {
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    fcpy,dbl %fr5, %fr6
 ; WIDE-NEXT:    fstd %fr4, -176(%r30)
-; WIDE-NEXT:    fstd %fr6, -184(%r30)
+; WIDE-NEXT:    fstd %fr5, -184(%r30)
 ; WIDE-NEXT:    fstd %fr7, -192(%r30)
 ; WIDE-NEXT:    extrd,s %r24, 63, 32, %r23
 ; WIDE-NEXT:    ldd -176(%r30), %r25

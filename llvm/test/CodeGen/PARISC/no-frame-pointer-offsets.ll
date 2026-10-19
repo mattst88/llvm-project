@@ -77,7 +77,7 @@ define i32 @spills_without_fp(i32 %a, i32 %b, i32 %c) "frame-pointer"="none" {
 ; WIDE-NEXT:    copy %r25, %r4
 ; WIDE-NEXT:    copy %r26, %r5
 ; WIDE-NEXT:    copy %r27, %r7
-; WIDE-NEXT:    extrd,s %r5, 63, 32, %r25
+; WIDE-NEXT:    extrd,s %r26, 63, 32, %r25
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    ldo -216(%r30), %r6
 ; WIDE-NEXT:    b,l use, %r2
