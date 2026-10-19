@@ -1,6 +1,10 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefix=WIDE
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s --check-prefix=WIDE-GISEL
 
 ; Taking the frame address forces a frame pointer, so the answer is %r3 and
 ; not the stack pointer.  It has to be: getFrameRegister() hands out %r30 when
@@ -34,6 +38,9 @@ define ptr @return_slot() nounwind {
 ; WIDE-LABEL: return_slot:
 ; WIDE-DAG: ldw 16(%r3), [[HI:%r[0-9]+]]
 ; WIDE-DAG: ldw 20(%r3), [[LO:%r[0-9]+]]
+; WIDE-GISEL-LABEL: return_slot:
+; WIDE-GISEL-DAG: ldw 16(%r3), [[HI:%r[0-9]+]]
+; WIDE-GISEL-DAG: ldw 20(%r3), [[LO:%r[0-9]+]]
 entry:
   %0 = tail call ptr @llvm.frameaddress.p0(i32 0)
   %slot = getelementptr inbounds ptr, ptr %0, i32 2
@@ -56,6 +63,10 @@ define ptr @caller_frame() nounwind {
 ; WIDE: std %r3, -64(%r30)
 ; WIDE-NEXT: ldo -64(%r30), %r3
 ; WIDE-NEXT: ldd 0(%r3), %r28
+; WIDE-GISEL-LABEL: caller_frame:
+; WIDE-GISEL: std %r3, -64(%r30)
+; WIDE-GISEL-NEXT: ldo -64(%r30), %r3
+; WIDE-GISEL-NEXT: ldd 0(%r3), %r28
 entry:
   %0 = tail call ptr @llvm.frameaddress.p0(i32 1)
   ret ptr %0
@@ -68,6 +79,9 @@ define ptr @grandcaller_frame() nounwind {
 ; WIDE-LABEL: grandcaller_frame:
 ; WIDE: ldd 0(%r3), [[F1:%r[0-9]+]]
 ; WIDE: ldd 0([[F1]]), %r28
+; WIDE-GISEL-LABEL: grandcaller_frame:
+; WIDE-GISEL: ldd 0(%r3), [[F1:%r[0-9]+]]
+; WIDE-GISEL: ldd 0([[F1]]), %r28
 entry:
   %0 = tail call ptr @llvm.frameaddress.p0(i32 2)
   ret ptr %0

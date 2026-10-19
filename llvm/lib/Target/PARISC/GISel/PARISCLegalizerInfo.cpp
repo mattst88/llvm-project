@@ -1469,13 +1469,22 @@ bool PARISCLegalizerInfo::legalizeIntrinsic(LegalizerHelper &Helper,
   }
   case Intrinsic::frameaddress: {
     // The frame register itself: taking its address forces a frame pointer,
-    // which is reserved, so it needs no live-in.  An outer frame is left to
-    // the other path.
-    if (MI.getOperand(2).getImm() != 0)
-      return false;
+    // which is reserved, so it needs no live-in.  Each frame keeps its
+    // caller's frame register at its own base, so an outer frame is one load
+    // per level away, as in LowerFRAMEADDR.
+    MachineRegisterInfo &MRI = *MIRBuilder.getMRI();
+    Register Dst = MI.getOperand(0).getReg();
+    LLT PtrTy = MRI.getType(Dst);
     MF.getFrameInfo().setFrameAddressIsTaken(true);
-    MIRBuilder.buildCopy(MI.getOperand(0).getReg(),
-                         ST.getRegisterInfo()->getFrameRegister(MF));
+    int64_t Depth = MI.getOperand(2).getImm();
+    Register Addr = Depth ? MRI.createGenericVirtualRegister(PtrTy) : Dst;
+    MIRBuilder.buildCopy(Addr, ST.getRegisterInfo()->getFrameRegister(MF));
+    for (; Depth; --Depth) {
+      Register Next = Depth == 1 ? Dst : MRI.createGenericVirtualRegister(PtrTy);
+      MIRBuilder.buildLoad(Next, Addr, MachinePointerInfo(),
+                           Align(PtrTy.getSizeInBytes()));
+      Addr = Next;
+    }
     MI.eraseFromParent();
     return true;
   }
