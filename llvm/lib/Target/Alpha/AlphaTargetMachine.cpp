@@ -22,6 +22,7 @@
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Passes/PassBuilder.h"
 
 using namespace llvm;
 
@@ -159,6 +160,17 @@ AlphaTargetMachine::getSubtargetImpl(const Function &F) const {
 TargetTransformInfo
 AlphaTargetMachine::getTargetTransformInfo(const Function &F) const {
   return TargetTransformInfo(std::make_unique<AlphaTTIImpl>(this, F));
+}
+
+void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
+#define GET_PASS_REGISTRY "AlphaPassRegistry.def"
+#include "llvm/Passes/TargetPassRegistry.inc"
+
+  // Align local arrays before the vectorizer weighs their loads and stores.
+  PB.registerVectorizerStartEPCallback(
+      [](FunctionPassManager &FPM, OptimizationLevel) {
+        FPM.addPass(AlphaAlignLocalArraysPass());
+      });
 }
 
 namespace {

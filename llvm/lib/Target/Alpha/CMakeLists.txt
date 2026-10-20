@@ -22,6 +22,7 @@ llvm_tablegen(AlphaGenPostLegalizeGICombiner.inc -gen-global-isel-combiner
 add_public_tablegen_target(AlphaCommonTableGen)
 
 add_llvm_target(AlphaCodeGen
+  AlphaAlignLocalArrays.cpp
   AlphaAsmPrinter.cpp
   AlphaExpandAtomicPseudo.cpp
   AlphaFrameLowering.cpp
@@ -58,6 +59,7 @@ add_llvm_target(AlphaCodeGen
   Core
   GlobalISel
   MC
+  Passes
   SelectionDAG
   Support
   Target

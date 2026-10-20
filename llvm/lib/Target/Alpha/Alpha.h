@@ -15,6 +15,7 @@
 #define LLVM_LIB_TARGET_ALPHA_ALPHA_H
 
 #include "MCTargetDesc/AlphaMCTargetDesc.h"
+#include "llvm/IR/PassManager.h"
 #include "llvm/Support/CodeGen.h"
 
 namespace llvm {
@@ -55,6 +56,11 @@ MachineMemOperand *getAlphaPrefetchMemOperand(MachineFunction &MF,
 
 FunctionPass *createAlphaOptSExt();
 void initializeAlphaOptSExtPass(PassRegistry &);
+class AlphaAlignLocalArraysPass
+    : public OptionalPassInfoMixin<AlphaAlignLocalArraysPass> {
+public:
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
 FunctionPass *createAlphaGuardFPTraps();
 void initializeAlphaGuardFPTrapsPass(PassRegistry &);
 FunctionPass *createAlphaSplitEarlyReturn();
