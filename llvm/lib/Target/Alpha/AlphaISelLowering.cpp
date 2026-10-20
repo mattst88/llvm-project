@@ -243,6 +243,13 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
 
   setTargetDAGCombine({ISD::MUL, ISD::AND});
 
+  // The 21264 fetches an aligned octaword of four instructions a cycle, so a
+  // loop or function that starts part-way into one wastes fetch slots on
+  // every entry.  Align both to 16 bytes, as GCC does.
+  setMinFunctionAlignment(Align(4));
+  setPrefFunctionAlignment(Align(16));
+  setPrefLoopAlignment(Align(16));
+
   // f128 (X_floating) operations are intercepted before type legalization and
   // replaced with calls to the Alpha OTS runtime (_OtsAddX, _OtsCvtXQ, ...).
   for (auto Op : {ISD::FSQRT,
