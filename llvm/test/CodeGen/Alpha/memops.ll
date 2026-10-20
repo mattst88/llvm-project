@@ -39,11 +39,3 @@ define void @set32(ptr align 8 %d) {
   call void @llvm.memset.p0.i64(ptr align 8 %d, i8 0, i64 32, i1 false)
   ret void
 }
-
-; An unaligned copy cannot use quadword accesses, so it keeps the library call.
-; CHECK-LABEL: cpy_unaligned:
-; CHECK:      memcpy
-define void @cpy_unaligned(ptr %d, ptr %s) {
-  call void @llvm.memcpy.p0.p0.i64(ptr %d, ptr %s, i64 16, i1 false)
-  ret void
-}

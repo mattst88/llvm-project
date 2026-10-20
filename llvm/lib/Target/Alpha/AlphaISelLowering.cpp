@@ -2446,6 +2446,30 @@ SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   return DAG.getNode(AlphaISD::BR_NE, DL, MVT::Other, Chain, Cond, Dest);
 }
 
+EVT AlphaTargetLowering::getOptimalMemOpType(LLVMContext &, const MemOp &Op,
+                                             const AttributeList &) const {
+  // The generic choice is the widest type both alignments allow, and with
+  // either side byte-aligned that is a byte: a copy of more than eight bytes,
+  // such as zstd's 16-byte wildcopy, then becomes a library call.  A
+  // misaligned load is two ldq_u and an extract from each (five
+  // instructions), and a misaligned quadword store reads, merges and writes
+  // back the two quadwords it straddles (ten).  Per eight bytes that beats
+  // byte copies, and word copies into an aligned destination or with no word
+  // instructions; into a longword-aligned destination, longwords beat
+  // quadwords.  The library checks the alignment at run time, and static
+  // alignment is often pessimistic, so a copy of more than 32 bytes keeps the
+  // call.  A destination that can still be realigned, and a source that is a
+  // constant, have no load to pay for: the generic choice handles them.
+  if (!Op.isMemcpyOrMemmove() || Op.isMemcpyStrSrc() || !Op.isFixedDstAlign() ||
+      Op.size() < 8 || Op.size() > 32)
+    return MVT::Other;
+  Align Dst = Op.getDstAlign(), Lo = std::min(Dst, Op.getSrcAlign());
+  if (Lo >= Align(4) ||
+      (Lo == Align(2) && Subtarget.hasBWX() && Dst < Align(8)))
+    return MVT::Other;
+  return Dst == Align(4) ? MVT::i32 : MVT::i64;
+}
+
 LLT AlphaTargetLowering::getOptimalMemOpLLT(const MemOp &Op,
                                             const AttributeList &) const {
   // With no fixed destination alignment there is nothing to be careful about:

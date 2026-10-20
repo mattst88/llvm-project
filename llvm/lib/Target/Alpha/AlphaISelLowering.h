@@ -207,6 +207,11 @@ public:
                                           unsigned Uid,
                                           MCContext &Ctx) const override;
 
+  // The type an inline memcpy/memmove expansion uses, on the SelectionDAG
+  // path, when the alignment does not allow a quadword.
+  EVT getOptimalMemOpType(LLVMContext &Context, const MemOp &Op,
+                          const AttributeList &FuncAttributes) const override;
+
   // The type an inline memcpy/memset expansion uses, on the GlobalISel path.
   // There is no unaligned load or store, so it is the destination alignment,
   // capped at a quadword.  The SelectionDAG path derives the same answer from
