@@ -242,7 +242,7 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   for (auto Ext : {ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD})
     setLoadExtAction(Ext, MVT::i64, MVT::i1, Promote);
 
-  setTargetDAGCombine({ISD::MUL, ISD::AND, ISD::INTRINSIC_WO_CHAIN});
+  setTargetDAGCombine({ISD::MUL, ISD::AND, ISD::ADD, ISD::INTRINSIC_WO_CHAIN});
 
   // The 21264 fetches an aligned octaword of four instructions a cycle, so a
   // loop or function that starts part-way into one wastes fetch slots on
@@ -538,6 +538,56 @@ static SDValue combineUStorePair(SDNode *N, SelectionDAG &DAG) {
   return SDValue();
 }
 
+// (add (gprel sym), C) where nothing else wants sym's address: put the offset
+// back into the relocation, (gprel sym+C), which a load or store then folds
+// whole into its !gprellow displacement.  LowerGlobalAddress split it out so
+// that several offsets into one object could share the address.
+//
+// (add (add (gprel sym), C), X) that only loads and stores use as their
+// address: add X first, (add (add (gprel sym), X), C), so C goes into the
+// displacement.  The generic reassociation does this only when the inner add
+// has no other use, and in AES each table's base is indexed sixteen times.
+static SDValue combineGPRelOffset(SDNode *N, SelectionDAG &DAG) {
+  SDValue Lo = N->getOperand(0);
+  auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
+  if (!C) {
+    for (unsigned I = 0; I != 2; ++I) {
+      SDValue Inner = N->getOperand(I), X = N->getOperand(1 - I);
+      if (Inner.getOpcode() != ISD::ADD ||
+          Inner.getOperand(0).getOpcode() != AlphaISD::GPREL_LO ||
+          !isa<ConstantSDNode>(Inner.getOperand(1)))
+        continue;
+      if (!all_of(N->users(), [N](SDNode *U) {
+            auto *M = dyn_cast<MemSDNode>(U);
+            return M && M->getBasePtr().getNode() == N &&
+                   (!isa<StoreSDNode>(M) ||
+                    cast<StoreSDNode>(M)->getValue().getNode() != N);
+          }))
+        return SDValue();
+      SDLoc DL(N);
+      SDValue Sum =
+          DAG.getNode(ISD::ADD, DL, MVT::i64, Inner.getOperand(0), X);
+      return DAG.getNode(ISD::ADD, DL, MVT::i64, Sum, Inner.getOperand(1));
+    }
+    return SDValue();
+  }
+  if (Lo.getOpcode() != AlphaISD::GPREL_LO || !Lo.hasOneUse())
+    return SDValue();
+  SDValue Hi = Lo.getOperand(1);
+  auto *GA = dyn_cast<GlobalAddressSDNode>(Lo.getOperand(0));
+  if (!GA || Hi.getOpcode() != AlphaISD::GPREL_HI || !Hi.hasOneUse())
+    return SDValue();
+  int64_t Offset = GA->getOffset() + C->getSExtValue();
+  if (!isInt<32>(Offset))
+    return SDValue();
+  SDLoc DL(N);
+  SDValue TGA = DAG.getTargetGlobalAddress(GA->getGlobal(), DL, MVT::i64,
+                                           Offset, GA->getTargetFlags());
+  SDValue NewHi = DAG.getNode(AlphaISD::GPREL_HI, DL, MVT::i64, TGA,
+                              Hi.getOperand(1));
+  return DAG.getNode(AlphaISD::GPREL_LO, DL, MVT::i64, TGA, NewHi);
+}
+
 SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
                                                DAGCombinerInfo &DCI) const {
   // Intercept f128 ops before type legalization (SoftenFloat cannot handle the
@@ -653,6 +703,8 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
     break;
   case ISD::AND:
     return combineAndOfZExtLoad(N, DCI);
+  case ISD::ADD:
+    return combineGPRelOffset(N, DCI.DAG);
   case ISD::INTRINSIC_WO_CHAIN:
     return combineByteOpAddress(N, DCI);
   case AlphaISD::USTORE:
@@ -2420,8 +2472,23 @@ SDValue AlphaTargetLowering::LowerGlobalAddress(SDValue Op,
   // picks, so it is reached through the GOT -- gcc does exactly this, emitting
   // `.sbss' placement together with an `!literal' load for a
   // default-visibility global built -fPIC -msmall-data.
-  if (isAlphaGprelAddressable(*N->getGlobal()))
-    return getGPRelAddress(DAG, DL, TGA);
+  if (isAlphaGprelAddressable(*N->getGlobal())) {
+    // Leave a small offset out of the relocation and add it to the symbol's
+    // address, so that every offset into one object shares one ldah/lda:
+    // AES's four 1KB lookup tables are one array, and folding each table's
+    // offset into its own !gprelhigh/!gprellow pair spent two instructions and
+    // a register on every table base, where gcc forms the array's address once
+    // and puts 1024, 2048 and 3072 in the load displacements.  An address
+    // that turns out to be the only use of its symbol's has the offset folded
+    // back by combineGPRelOffset.
+    int64_t Offset = N->getOffset();
+    if (Offset == 0 || !isInt<16>(Offset))
+      return getGPRelAddress(DAG, DL, TGA);
+    SDValue Base = getGPRelAddress(
+        DAG, DL, DAG.getTargetGlobalAddress(N->getGlobal(), DL, MVT::i64));
+    return DAG.getNode(ISD::ADD, DL, MVT::i64, Base,
+                       DAG.getConstant(Offset, DL, MVT::i64));
+  }
   if (isAlphaGOTPooled(*N->getGlobal(), Subtarget)) {
     SDValue Entry = DAG.getTargetGlobalAddress(
         getAlphaGOTPoolEntry(*N->getGlobal()), DL, MVT::i64);
