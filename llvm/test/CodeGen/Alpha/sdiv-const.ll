@@ -35,7 +35,8 @@ define i64 @sdivvar(i64 %x, i64 %y) {
 ; multiply by the magic value plus 2^32 and one shift: the product of a
 ; longword and a 32-bit value cannot overflow a quadword.
 ; CHECK-LABEL: sdiv255_32:
-; CHECK:         mulq $1, $0, $0
+; CHECK:         zapnot $1, 15, $1
+; CHECK-NEXT:    mulq $0, $1, $0
 ; CHECK-DAG:     srl $0, 63, $1
 ; CHECK-DAG:     sra $0, 39, $0
 ; CHECK-NEXT:    addq $0, $1, $0

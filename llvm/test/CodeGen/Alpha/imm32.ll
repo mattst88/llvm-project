@@ -52,11 +52,10 @@ define i64 @near_int32_max() {
   ret i64 2147483643
 }
 
-; INT32_MAX = 0x7fffffff, likewise.
+; INT32_MAX = 0x7fffffff is cheaper as the complement of 0xffffffff80000000.
 ; CHECK-LABEL: int32_max:
-; CHECK:       ldah $0, 16384($31)
-; CHECK-NEXT:  ldah $0, 16384($0)
-; CHECK-NEXT:  lda $0, -1($0)
+; CHECK:       ldah $0, -32768($31)
+; CHECK-NEXT:  ornot $31, $0, $0
 ; CHECK-NEXT:  ret
 define i64 @int32_max() {
   ret i64 2147483647

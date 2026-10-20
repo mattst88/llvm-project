@@ -26,13 +26,21 @@ define i64 @wide32() {
 }
 
 ; A high half that does not fit ldah's signed field takes two of them, each
-; carrying half of it: 0x8000 is written as 16384 twice, and the low half is
-; then -1.
+; carrying half of it: 0x7fff8001 is 0x8000 << 16 less 0x7fff, and the 0x8000
+; is written as 16384 twice.
 ; CHECK-LABEL: high_bit:
 ; CHECK:      ldah $0, 16384($31)
 ; CHECK-NEXT: ldah $0, 16384($0)
-; CHECK-NEXT: lda $0, -1($0)
+; CHECK-NEXT: lda $0, -32767($0)
 define i64 @high_bit() {
+  ret i64 2147450881
+}
+
+; Unless a shorter form exists: 0x7fffffff is the complement of 0x80000000.
+; CHECK-LABEL: int32_max:
+; CHECK:      ldah $0, -32768($31)
+; CHECK-NEXT: ornot $31, $0, $0
+define i64 @int32_max() {
   ret i64 2147483647
 }
 

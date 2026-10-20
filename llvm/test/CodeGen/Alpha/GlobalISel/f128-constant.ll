@@ -3,13 +3,15 @@
 
 ; An fp128 constant is built as the 128-bit integer with its bits, which splits
 ; into two quadword constants like any other.  It had no rule and fell back.
+; The high half of 1.0 is 0x3fff << 48, which is built rather than loaded; the
+; halves of the one in @add are not, and come from the constant pool.
 
 define fp128 @one() {
 ; CHECK-LABEL: one:
 ; CHECK:      bis $31, $31, $1
 ; CHECK-NEXT: stq $1, 0($0)
-; CHECK-NEXT: ldah $1, .LCPI0_0($29)
-; CHECK-NEXT: ldq $1, .LCPI0_0($1)
+; CHECK-NEXT: lda $1, 16383($31)
+; CHECK-NEXT: sll $1, 48, $1
 ; CHECK-NEXT: stq $1, 8($0)
   ret fp128 0xL00000000000000003FFF000000000000
 }
