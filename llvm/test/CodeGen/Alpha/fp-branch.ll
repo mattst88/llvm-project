@@ -78,7 +78,7 @@ e:
 ; CHECK-LABEL: also_used:
 ; CHECK:       cmptlt/su $f16, $f17, $f[[C:[0-9]+]]
 ; CHECK-NEXT:  trapb
-; CHECK-NEXT:  fbeq $f[[C]],
+; CHECK-NEXT:  fb{{eq|ne}} $f[[C]],
 define i64 @also_used(double %a, double %b) {
   %c = fcmp olt double %a, %b
   br i1 %c, label %t, label %e

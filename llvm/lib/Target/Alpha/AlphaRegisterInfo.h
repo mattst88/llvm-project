@@ -31,6 +31,17 @@ public:
   bool isCallerPreservedPhysReg(MCRegister PhysReg,
                                 const MachineFunction &MF) const override;
 
+  // The first use of a callee-saved register costs a store in the prologue
+  // and a load in the epilogue, each run once per call.  Without this the
+  // allocator takes one for a value live across a call on a cold path, and
+  // every call pays for it.
+  unsigned getCSRFirstUseCost(const MachineFunction &MF) const override {
+    return 2;
+  }
+  unsigned getCSRCostScale(const MachineFunction &MF) const override {
+    return 100;
+  }
+
   bool eliminateFrameIndex(MachineBasicBlock::iterator MI, int SPAdj,
                            unsigned FIOperandNum,
                            RegScavenger *RS = nullptr) const override;
