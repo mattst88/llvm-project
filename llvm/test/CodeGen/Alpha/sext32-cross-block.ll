@@ -30,6 +30,27 @@ exit:
   ret i64 %acc.next
 }
 
+; A 32-bit add whose value leaves its block is exported sign-extended, so it
+; is selected as addl rather than addq, and the xor of it with another
+; sign-extended value after the PHI needs no extension.
+; CHECK-LABEL: xor_phi:
+; CHECK-NOT:   addl {{\$[0-9]+}}, $31,
+; CHECK:       ret
+define i64 @xor_phi(ptr %p, ptr %q, i1 %c) {
+entry:
+  %x = load i32, ptr %p
+  %y = load i32, ptr %q
+  br i1 %c, label %a, label %b
+a:
+  %s = add i32 %x, 1
+  br label %b
+b:
+  %m = phi i32 [ %x, %entry ], [ %s, %a ]
+  %t = xor i32 %m, %y
+  %e = sext i32 %t to i64
+  ret i64 %e
+}
+
 ; A 64-bit sum is not sign-extended from 32 bits, so its extension stays.
 ; CHECK-LABEL: wide_sum:
 ; CHECK:       addq
