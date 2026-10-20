@@ -47,6 +47,8 @@ bool isAlphaIncomingArgAreaWritable(const Function &F);
 
 FunctionPass *createAlphaOptSExt();
 void initializeAlphaOptSExtPass(PassRegistry &);
+FunctionPass *createAlphaHoistPHIUses();
+void initializeAlphaHoistPHIUsesPass(PassRegistry &);
 FunctionPass *createAlphaLowerSWAR();
 class AlphaAlignLocalArraysPass
     : public OptionalPassInfoMixin<AlphaAlignLocalArraysPass> {

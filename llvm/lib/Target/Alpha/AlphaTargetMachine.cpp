@@ -32,6 +32,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeGlobalISel(PR);
   initializeAlphaOptSExtPass(PR);
+  initializeAlphaHoistPHIUsesPass(PR);
   initializeAlphaLowerSWARPass(PR);
   initializeAlphaSplitEarlyReturnPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
@@ -173,6 +174,9 @@ void AlphaPassConfig::addMachineSSAOptimization() {
   // Remove the sign extensions of 32-bit values that the DAG, built a block at
   // a time, could not see were already sign-extended.
   addPass(createAlphaOptSExt());
+  // Let a loop counter and its next value share a register; this has to see
+  // the extensions the pass above removed.
+  addPass(createAlphaHoistPHIUses());
 }
 
 void AlphaPassConfig::addPreRegAlloc() {

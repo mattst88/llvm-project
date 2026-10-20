@@ -25,6 +25,7 @@ add_llvm_target(AlphaCodeGen
   AlphaAsmPrinter.cpp
   AlphaExpandAtomicPseudo.cpp
   AlphaFrameLowering.cpp
+  AlphaHoistPHIUses.cpp
   AlphaInstrInfo.cpp
   AlphaISelDAGToDAG.cpp
   AlphaISelLowering.cpp
