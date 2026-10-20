@@ -345,6 +345,8 @@ public:
     return FromTy == MVT::i32 && ToTy == MVT::i64;
   }
 
+  ISD::NodeType getPreferredExtendForValue(const Instruction *I) const override;
+
   SDValue LowerFormalArguments(SDValue Chain, CallingConv::ID CallConv,
                                bool IsVarArg,
                                const SmallVectorImpl<ISD::InputArg> &Ins,

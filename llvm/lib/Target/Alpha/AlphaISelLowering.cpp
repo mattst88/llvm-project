@@ -2304,6 +2304,27 @@ SDValue AlphaTargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
   return DAG.getMergeValues({NewSP, Chain}, DL);
 }
 
+ISD::NodeType
+AlphaTargetLowering::getPreferredExtendForValue(const Instruction *I) const {
+  // A 32-bit load, add, subtract or multiply is selected as ldl, addl, subl or
+  // mull, which sign-extend their result for free.  Export such a value
+  // sign-extended, so that the blocks that use it know it is, rather than
+  // extending it again in each of them.
+  if (I->getType()->isIntegerTy(32)) {
+    if (isa<LoadInst>(I))
+      return ISD::SIGN_EXTEND;
+    switch (I->getOpcode()) {
+    case Instruction::Add:
+    case Instruction::Sub:
+    case Instruction::Mul:
+      return ISD::SIGN_EXTEND;
+    default:
+      break;
+    }
+  }
+  return TargetLowering::getPreferredExtendForValue(I);
+}
+
 SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   SDValue Chain = Op.getOperand(0);
   ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(1))->get();
