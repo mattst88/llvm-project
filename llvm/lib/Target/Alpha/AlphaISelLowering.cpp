@@ -399,6 +399,57 @@ static SDValue combineAndOfZExtLoad(SDNode *N,
 // single scaled add/subtract (s4subq/s4addq/s8addq), and the remaining multiply
 // is decomposed in turn, so the whole product costs a few dependent ALU ops
 // instead of the high-latency multiplier.
+// An and with a constant is a single instruction when the constant fits the
+// 8-bit literal (and), when its complement does (bic), or when every byte of it
+// is all ones or all zeros (zapnot); anything else is loaded from the constant
+// pool first.  The generic code clears every bit of the mask that is not
+// demanded, which can turn one of the cheap forms into an expensive one: the
+// zero extension in (x & 0xffffffff) >> 3 becomes x & 0xfffffff8, which no
+// instruction takes.  Pick the undemanded bits so the mask stays cheap instead.
+bool AlphaTargetLowering::targetShrinkDemandedConstant(
+    SDValue Op, const APInt &DemandedBits, const APInt &DemandedElts,
+    TargetLoweringOpt &TLO) const {
+  if (Op.getOpcode() != ISD::AND || Op.getValueType() != MVT::i64)
+    return false;
+  auto *C = dyn_cast<ConstantSDNode>(Op.getOperand(1));
+  if (!C || C->isOpaque())
+    return false;
+
+  // The mask must keep every demanded bit it keeps now and may keep any bit
+  // that is not demanded.
+  uint64_t Mask = C->getZExtValue();
+  uint64_t Demanded = DemandedBits.getZExtValue();
+  uint64_t Shrunk = Mask & Demanded;
+  uint64_t Expanded = Mask | ~Demanded;
+  // The generic code makes the literal form, and an and with zero is folded.
+  if (isUInt<8>(Shrunk))
+    return false;
+
+  auto UseMask = [&](uint64_t NewMask) {
+    if (NewMask == Mask)
+      return true;
+    SDLoc DL(Op);
+    SDValue NewOp = TLO.DAG.getNode(ISD::AND, DL, MVT::i64, Op.getOperand(0),
+                                    TLO.DAG.getConstant(NewMask, DL, MVT::i64));
+    return TLO.CombineTo(Op, NewOp);
+  };
+
+  // bic: every bit above the low byte kept.
+  uint64_t Bic = Shrunk | ~uint64_t(0xff);
+  if ((Bic & ~Expanded) == 0)
+    return UseMask(Bic);
+
+  // zapnot: whole bytes, each kept if any demanded bit in it is.
+  uint64_t Zap = 0;
+  for (unsigned I = 0; I != 64; I += 8)
+    if ((Shrunk >> I) & 0xff)
+      Zap |= uint64_t(0xff) << I;
+  if ((Zap & ~Expanded) == 0)
+    return UseMask(Zap);
+
+  return false;
+}
+
 SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
                                                DAGCombinerInfo &DCI) const {
   // Intercept f128 ops before type legalization (SoftenFloat cannot handle the
