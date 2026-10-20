@@ -56,11 +56,13 @@ MachineMemOperand *getAlphaPrefetchMemOperand(MachineFunction &MF,
 
 FunctionPass *createAlphaOptSExt();
 void initializeAlphaOptSExtPass(PassRegistry &);
+FunctionPass *createAlphaLowerSWAR();
 class AlphaAlignLocalArraysPass
     : public OptionalPassInfoMixin<AlphaAlignLocalArraysPass> {
 public:
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
+void initializeAlphaLowerSWARPass(PassRegistry &);
 FunctionPass *createAlphaGuardFPTraps();
 void initializeAlphaGuardFPTrapsPass(PassRegistry &);
 FunctionPass *createAlphaSplitEarlyReturn();

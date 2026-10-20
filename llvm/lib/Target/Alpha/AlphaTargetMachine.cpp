@@ -35,6 +35,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaAsmPrinterPass(PR);
   initializeAlphaDAGToDAGISelLegacyPass(PR);
   initializeAlphaOptSExtPass(PR);
+  initializeAlphaLowerSWARPass(PR);
   initializeAlphaSplitEarlyReturnPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaZeroUndefFPPass(PR);
@@ -210,6 +211,9 @@ void AlphaPassConfig::addIRPasses() {
   // guard, where a zero divisor cannot trap.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createAlphaGuardFPTraps());
+  // Turn the vectors the SLP vectorizer was offered back into longwords.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAlphaLowerSWAR());
   // Let shrink-wrapping keep an early return out of the frame.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createAlphaSplitEarlyReturn());

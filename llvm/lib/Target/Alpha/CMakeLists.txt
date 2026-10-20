@@ -32,6 +32,7 @@ add_llvm_target(AlphaCodeGen
   AlphaISelLowering.cpp
   AlphaOptSExt.cpp
   AlphaRegisterInfo.cpp
+  AlphaLowerSWAR.cpp
   AlphaSelectionDAGInfo.cpp
   AlphaSoftwareCompletion.cpp
   AlphaSplitEarlyReturn.cpp
@@ -60,6 +61,7 @@ add_llvm_target(AlphaCodeGen
   GlobalISel
   MC
   Passes
+  Scalar
   SelectionDAG
   Support
   Target
