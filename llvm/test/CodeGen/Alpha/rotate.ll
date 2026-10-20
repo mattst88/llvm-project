@@ -29,12 +29,14 @@ define i64 @rotr_const(i64 %x) {
 }
 
 ; A variable count is masked to 63 on both sides, and the second amount is the
-; negation of the first.  Alpha's shifts already take their count modulo 64, but
-; the negation has to be masked or a count of zero shifts by 64 rather than 0.
+; negation of the first.  Alpha's shifts take their count modulo 64, so neither
+; mask needs an instruction: a count of zero shifts by 64 - 0, which is 0.
 ; CHECK-LABEL: rotl_var:
-; CHECK-DAG:  and $17, 63,
-; CHECK-DAG:  subq {{\$[0-9]+}}, $17,
-; CHECK:      bis
+; CHECK-NOT:  and
+; CHECK:      subq $31, $17, [[N:\$[0-9]+]]
+; CHECK-NEXT: sll $16, $17, [[L:\$[0-9]+]]
+; CHECK-NEXT: srl $16, [[N]], [[R:\$[0-9]+]]
+; CHECK-NEXT: bis [[L]], [[R]], $0
 ; CHECK-NEXT: ret
 define i64 @rotl_var(i64 %x, i64 %n) {
   %r = call i64 @llvm.fshl.i64(i64 %x, i64 %x, i64 %n)
@@ -42,9 +44,11 @@ define i64 @rotl_var(i64 %x, i64 %n) {
 }
 
 ; CHECK-LABEL: rotr_var:
-; CHECK-DAG:  and $17, 63,
-; CHECK-DAG:  subq {{\$[0-9]+}}, $17,
-; CHECK:      bis
+; CHECK-NOT:  and
+; CHECK:      subq $31, $17, [[N:\$[0-9]+]]
+; CHECK-NEXT: srl $16, $17, [[R:\$[0-9]+]]
+; CHECK-NEXT: sll $16, [[N]], [[L:\$[0-9]+]]
+; CHECK-NEXT: bis
 ; CHECK-NEXT: ret
 define i64 @rotr_var(i64 %x, i64 %n) {
   %r = call i64 @llvm.fshr.i64(i64 %x, i64 %x, i64 %n)

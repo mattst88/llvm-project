@@ -2510,6 +2510,10 @@ AlphaTargetLowering::getPreferredExtendForValue(const Instruction *I) const {
       break;
     }
   }
+  // A byte or word load is ldbu or ldwu (or an ext[bw]l), which zero-extend.
+  if (isa<LoadInst>(I) &&
+      (I->getType()->isIntegerTy(8) || I->getType()->isIntegerTy(16)))
+    return ISD::ZERO_EXTEND;
   return TargetLowering::getPreferredExtendForValue(I);
 }
 

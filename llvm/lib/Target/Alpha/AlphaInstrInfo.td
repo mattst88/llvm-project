@@ -945,6 +945,13 @@ def LDAHm : MForm<0x09, (outs GPRC:$Ra), (ins memri:$addr), "ldah $Ra, $addr",
 
 } // hasSideEffects = 0, mayLoad = 0, mayStore = 0
 
+// The hardware masks the shift amount itself, so a mask that keeps its low 6
+// bits, as `x >> (n & 63)' does to stay defined in C, is free.
+def shamtMask : PatLeaf<(imm), [{ return (N->getZExtValue() & 63) == 63; }]>;
+def : Pat<(shl GPRC:$x, (and GPRC:$n, shamtMask)), (SLL GPRC:$x, GPRC:$n)>;
+def : Pat<(srl GPRC:$x, (and GPRC:$n, shamtMask)), (SRL GPRC:$x, GPRC:$n)>;
+def : Pat<(sra GPRC:$x, (and GPRC:$n, shamtMask)), (SRA GPRC:$x, GPRC:$n)>;
+
 // Under -mieee the widening goes through cvtst/s, which is completed in
 // software; without it the register move above is used instead.  The /s form
 // is its own mnemonic rather than a qualifier on cvtst -- cvtst's function
