@@ -1434,9 +1434,16 @@ def JMPt : MbrForm<0b00, (outs), (ins GPRC:$Ra, parenGPR:$Rb, jsrtarget:$sym),
 // be marked as the literal's only use and a linker that can reach the routine
 // with a branch turns the pair into a bsr.  No hint, for the reason JSRdl has
 // none.
+//
+// Not marked as a call: the MachineScheduler ends its region at every call,
+// and nothing about this one needs that.  It touches no stack and no memory
+// but its own GOT entry, and its registers are all named below, so code that
+// does not involve them can be scheduled across it.  mst computes two random
+// numbers and a remainder of the first; the remainder's millicode call came
+// after the second multiply chain and could not overlap it.
 // Size is 4 (ldq) + 4 (jsr).
-let isCall = 1, Uses = [R24, R25, R29],
-    Defs = [R23, R24, R25, R27, R28], isCodeGenOnly = 1, isPseudo = 1,
+let Uses = [R24, R25, R29], Defs = [R23, R24, R25, R27, R28],
+    mayLoad = 1, hasSideEffects = 1, isCodeGenOnly = 1, isPseudo = 1,
     Size = 8 in
 def DIVCALL : AlphaInst<(outs), (ins calltarget:$sym),
                         "ldq $$27, $sym($$29)\t\t!literal\n\tjsr $$23, ($$27)",
