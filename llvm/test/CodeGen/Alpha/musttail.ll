@@ -44,9 +44,9 @@ define i64 @good(i64 %x) {
 ; CHECK-NEXT: ldah $29, 0($27) !gpdisp![[#SEQ:]]
 ; CHECK-NEXT: unop
 ; CHECK-NEXT: lda $29, 0($29) !gpdisp![[#SEQ]]
-; CHECK:      ldq $17, 0(
-; CHECK:      bis $31, $16, $27
-; CHECK-NEXT: jmp $31, ($27), 0
+; CHECK-DAG:  ldq $17, 0(
+; CHECK-DAG:  bis $31, $16, $27
+; CHECK:      jmp $31, ($27), 0
 @g = global i64 0
 define dso_local i64 @indirect(ptr %fp, i64 %x) {
   %v = load i64, ptr @g

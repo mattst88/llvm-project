@@ -12,8 +12,8 @@ declare i64 @f(i64, i64)
 ; CHECK:       ldq $27, f($29){{.*}}!literal
 ; CHECK:       jsr $26, ($27)
 ; CHECK:       ldgp $29, 0($26)
-; CHECK:       addq $0, 1, $0
-; CHECK:       ldq $26, {{[0-9]+}}($30)
+; CHECK-DAG:   addq $0, 1, $0
+; CHECK-DAG:   ldq $26, {{[0-9]+}}($30)
 ; CHECK:       ret
 define i64 @call_add(i64 %a, i64 %b) {
   %r = call i64 @f(i64 %a, i64 %b)

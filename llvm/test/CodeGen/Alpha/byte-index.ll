@@ -7,8 +7,8 @@
 
 ; (x >> 6) & 0x3fc
 ; CHECK-LABEL: b1:
-; CHECK:       extbl $16, 1, $0
-; CHECK-NEXT:  ldq $1, T($29)
+; CHECK:       ldq $1, T($29)
+; CHECK-NEXT:  extbl $16, 1, $0
 ; CHECK-NEXT:  s4addq $0, $1, $0
 ; CHECK-NEXT:  ldl $0, 0($0)
 @T = external global [1024 x i32]
@@ -24,8 +24,8 @@ define i32 @b1(i32 %x) {
 
 ; (x & 0xff000000) >> 22
 ; CHECK-LABEL: b3:
-; CHECK:       extbl $16, 3, $0
-; CHECK-NEXT:  ldq $1, T($29)
+; CHECK:       ldq $1, T($29)
+; CHECK-NEXT:  extbl $16, 3, $0
 ; CHECK-NEXT:  s4addq $0, $1, $0
 define i32 @b3(i32 %x) {
   %s = lshr i32 %x, 24

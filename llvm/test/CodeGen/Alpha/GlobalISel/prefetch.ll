@@ -10,13 +10,13 @@
 
 define void @hints(ptr %p) {
 ; CHECK-LABEL: hints:
-; CHECK:      ldl $31, 0($16)
+; CHECK:      ldah $0, 1($31)
+; CHECK-NEXT: ldl $31, 0($16)
+; CHECK-NEXT: addq $16, $0, $0
 ; CHECK-NEXT: lds $f31, 0($16)
 ; CHECK-NEXT: ldq $31, 0($16)
 ; CHECK-NEXT: ldt $f31, 0($16)
 ; CHECK-NEXT: ldl $31, 256($16)
-; CHECK-NEXT: ldah $0, 1($31)
-; CHECK-NEXT: addq $16, $0, $0
 ; CHECK-NEXT: lds $f31, 0($0)
 ; CHECK-NEXT: ret
   call void @llvm.prefetch.p0(ptr %p, i32 0, i32 3, i32 1)

@@ -10,26 +10,36 @@
 ; RUN:   | FileCheck %s --check-prefix=BWX
 
 ; -mtune picks the scheduling model without changing which instructions may be
-; emitted.  The in-order 21064 and 21164 issue the load early, to cover its
-; latency behind the arithmetic; the out-of-order 21264 has no reason to and
-; leaves it where the dependences put it.
+; emitted.  The in-order 21064 and 21164 hoist the third load above the first
+; multiply, which would otherwise stall the pipe for the load latency; the
+; out-of-order 21264 starts the long multiply as soon as its operands arrive
+; and lets the hardware cover the load.
 
 ; EV4-LABEL: sched:
-; EV4:       mult $f16, $f17, $f0
-; EV4-NEXT:  ldt $f1, 0($19)
-; EV4-NEXT:  addt $f0, $f18, $f0
+; EV4:       ldq $1, 16($16)
+; EV4-NEXT:  ldq $2, 0($16)
+; EV4-NEXT:  mulq $1, $0, $1
 
 ; EV6-LABEL: sched:
-; EV6:       mult $f16, $f17, $f0
-; EV6-NEXT:  addt $f0, $f18, $f0
-; EV6-NEXT:  ldt $f1, 0($19)
-define double @sched(double %a, double %b, double %c, ptr %p) {
-  %m = fmul double %a, %b
-  %l = load double, ptr %p
-  %d = fadd double %m, %c
-  %e = fadd double %d, %l
-  %g = fmul double %e, %a
-  ret double %g
+; EV6:       ldq $1, 16($16)
+; EV6-NEXT:  mulq $1, $0, $1
+; EV6-NEXT:  ldq $2, 0($16)
+define i64 @sched(ptr %a, i64 %k) {
+  %a1p = getelementptr i64, ptr %a, i64 1
+  %a2p = getelementptr i64, ptr %a, i64 2
+  %a3p = getelementptr i64, ptr %a, i64 3
+  %a0 = load i64, ptr %a
+  %a1 = load i64, ptr %a1p
+  %a2 = load i64, ptr %a2p
+  %a3 = load i64, ptr %a3p
+  %m0 = mul i64 %a0, %k
+  %m1 = xor i64 %a1, %k
+  %m2 = mul i64 %a2, %a3
+  %m3 = add i64 %a3, %k
+  %s0 = add i64 %m0, %m1
+  %s1 = add i64 %m2, %m3
+  %s = add i64 %s0, %s1
+  ret i64 %s
 }
 
 ; Which instructions exist is -mcpu's business alone.  Tuning for a processor

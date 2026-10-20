@@ -395,6 +395,10 @@ def Alpha21264Model : SchedMachineModel {
   // about 11 cycles -- which is the figure if-conversion decisions want.
   let MispredictPenalty = 11;
   let CompleteModel = 1;
+  // Out of order, but the integer queue holds only 20 instructions, so a
+  // chain of dependent loads can fill it while an independent chain waits to
+  // be mapped.  Interleave them after register allocation.
+  let PostRAScheduler = 1;
 }
 
 let SchedModel = Alpha21264Model in {

@@ -77,9 +77,9 @@ define void @vla(i64 %n) {
 ; CHECK:      .cfi_offset $15, -104
 ; CHECK:      stq $26, 144($15)
 ; CHECK-NEXT: bic $30, 127, $30
-; CHECK:      lda $0, 208($15)
-; CHECK:      lda $16, 128($30)
-; CHECK-NEXT: ldq $27, sink($29)
+; CHECK-DAG:  lda $0, 208($15)
+; CHECK-DAG:  lda $16, 128($30)
+; CHECK:      ldq $27, sink($29)
 define void @varargs(i64 %x, ...) {
   %a = alloca i8, align 128
   %l = alloca ptr

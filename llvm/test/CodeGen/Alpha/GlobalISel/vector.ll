@@ -7,7 +7,7 @@
 ; touching a vector fell back to that path whole.
 
 ; CHECK-LABEL: vadd:
-; CHECK-COUNT-8: ldl $
+; CHECK-COUNT-4: ldl ${{[0-9]+}}, {{[0-9]+}}($16)
 ; CHECK-COUNT-4: addq $
 ; CHECK-COUNT-4: stl $
 define void @vadd(ptr %p, ptr %q) {
@@ -19,7 +19,7 @@ define void @vadd(ptr %p, ptr %q) {
 }
 
 ; CHECK-LABEL: vfadd:
-; CHECK-COUNT-4: ldt $f
+; CHECK-COUNT-2: ldt $f{{[0-9]+}}, {{[0-9]+}}($16)
 ; CHECK-COUNT-2: addt $f
 ; CHECK-COUNT-2: stt $f
 define void @vfadd(ptr %p, ptr %q) {

@@ -69,6 +69,12 @@ public:
   AlphaSubtarget(const Triple &TT, StringRef CPU, StringRef TuneCPU,
                  StringRef FS, const TargetMachine &TM);
 
+  // Every model asks for post-RA scheduling; do it with the MachineScheduler,
+  // which reads the model, rather than the list scheduler.
+  bool enablePostRAMachineScheduler() const override {
+    return enablePostRAScheduler();
+  }
+
   const AlphaInstrInfo *getInstrInfo() const override { return &InstrInfo; }
   const AlphaRegisterInfo *getRegisterInfo() const override {
     return &InstrInfo.getRegisterInfo();

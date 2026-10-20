@@ -35,10 +35,11 @@ define i64 @forward(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g,
 ; CHECK:      ldq $27, ext9($29)
 ; CHECK-NEXT: jmp $31, ($27)
 ; GISEL-LABEL: swap:
-; GISEL:      ldq $[[G:[0-9]+]], 0(${{[0-9]+}})
-; GISEL:      ldq $[[I:[0-9]+]], 0(${{[0-9]+}})
-; GISEL:      stq $[[I]], 0(${{[0-9]+}})
-; GISEL:      stq $[[G]], 0(${{[0-9]+}})
+; GISEL-DAG:  ldq $[[G:[0-9]+]], 0(${{[0-9]+}})
+; GISEL-DAG:  ldq $[[I:[0-9]+]], 0(${{[0-9]+}})
+; GISEL-NOT:  stq
+; GISEL-DAG:  stq $[[I]], 0(${{[0-9]+}})
+; GISEL-DAG:  stq $[[G]], 0(${{[0-9]+}})
 ; GISEL:      jmp $31, ($27)
 define i64 @swap(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g,
                  i64 %h, i64 %i) {
@@ -54,18 +55,18 @@ define i64 @swap(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g,
 ; CHECK:      ldq $[[I:[0-9]+]], 80($30)
 ; CHECK:      jsr $26, ($27)
 ; CHECK:      addq $[[I]], $0, $[[SUM:[0-9]+]]
-; CHECK-NEXT: stq $[[SUM]], 80($30)
+; CHECK:      stq $[[SUM]], 80($30)
 ; CHECK:      lda $30, 64($30)
 ; CHECK:      ldq $27, ext9($29)
 ; CHECK-NEXT: jmp $31, ($27)
 ; GISEL-LABEL: framed:
 ; GISEL:      lda $30, -64($30)
 ; GISEL:      lda $0, 80($30)
-; GISEL-NEXT: ldq $[[I:[0-9]+]], 0($0)
+; GISEL:      ldq $[[I:[0-9]+]], 0($0)
 ; GISEL:      jsr $26, ($27)
 ; GISEL:      addq $[[I]], $0, $[[SUM:[0-9]+]]
 ; GISEL:      lda $[[P:[0-9]+]], 80($30)
-; GISEL-NEXT: stq $[[SUM]], 0($[[P]])
+; GISEL:      stq $[[SUM]], 0($[[P]])
 ; GISEL:      lda $30, 64($30)
 ; GISEL:      ldq $27, ext9($29)
 ; GISEL-NEXT: jmp $31, ($27)

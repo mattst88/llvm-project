@@ -10,13 +10,13 @@
 ; CHECK:       .LBB0_2:
 ; CHECK:       # =>  This Inner Loop Header: Depth=2
 ; CHECK-NEXT:  lds $f{{[0-9]+}}, 0($[[X:[0-9]+]])
-; CHECK-NEXT:  muls
 ; CHECK-NEXT:  lds $f{{[0-9]+}}, 0($[[Y:[0-9]+]])
+; CHECK-NEXT:  addq $[[X]], 4, $[[X]]
+; CHECK-NEXT:  lda $[[N:[0-9]+]], -1($[[N]])
+; CHECK-NEXT:  muls
 ; CHECK-NEXT:  adds
 ; CHECK-NEXT:  sts $f{{[0-9]+}}, 0($[[Y]])
-; CHECK-NEXT:  addq $[[X]], 4, $[[X]]
 ; CHECK-NEXT:  addq $[[Y]], 4, $[[Y]]
-; CHECK-NEXT:  lda $[[N:[0-9]+]], -1($[[N]])
 ; CHECK-NEXT:  bne $[[N]], .LBB0_2
 define void @axpy_cols(ptr %a, i64 %lda, i64 %k, i64 %m, i64 %n, float %t) {
 entry:

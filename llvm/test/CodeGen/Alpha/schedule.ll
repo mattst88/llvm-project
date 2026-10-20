@@ -1,6 +1,6 @@
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev4 -O2 < %s | FileCheck %s --check-prefixes=CHECK,INORDER
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev5 -O2 < %s | FileCheck %s --check-prefixes=CHECK,INORDER
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 -O2 < %s | FileCheck %s --check-prefixes=CHECK,EV6
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev4 -O2 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev5 -O2 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 -O2 < %s | FileCheck %s
 
 ; Each processor generation has its own scheduling model (21064/EV4,
 ; 21164/EV5, 21264/EV6), and the ordering is the whole point here, so these are
@@ -8,15 +8,14 @@
 ; scheduling model at all.
 ;
 ; The in-order generations issue a long-latency operation first and fill the
-; shadow behind it with the independent work.  The 21264 is out of order and
-; its multiply is much shorter, so it has no reason to hoist it.
+; shadow behind it with the independent work.  The 21264 is out of order, but
+; its post-RA MachineScheduler still starts the longest chain first so that
+; the integer queue does not fill with its dependents.
 
 ; CHECK-LABEL: imul_hide:
 ; CHECK:        %bb.0:
-; INORDER-NEXT: mulq
-; INORDER-NEXT: addq $19, $20,
-; EV6-NEXT:     addq $19, $20,
-; EV6-NEXT:     mulq
+; CHECK-NEXT:   mulq
+; CHECK-NEXT:   addq $19, $20,
 ; CHECK:        ret
 define i64 @imul_hide(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
   %m = mul i64 %a, %b
@@ -32,8 +31,8 @@ define i64 @imul_hide(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e) {
 ; unit, which is what that ordering would say.
 ; CHECK-LABEL: imul32_hide:
 ; CHECK:        %bb.0:
-; INORDER-NEXT: mull
-; INORDER-NEXT: addq
+; CHECK-NEXT:   mull
+; CHECK-NEXT:   addq
 ; CHECK:        ret
 define i64 @imul32_hide(i32 %a, i32 %b, i64 %x, i64 %y) {
   %m = mul i32 %a, %b
@@ -46,8 +45,8 @@ define i64 @imul32_hide(i32 %a, i32 %b, i64 %x, i64 %y) {
 
 ; CHECK-LABEL: fdiv_hide:
 ; CHECK:        %bb.0:
-; INORDER-NEXT: divt
-; INORDER-NEXT: addt
+; CHECK-NEXT:   divt
+; CHECK-NEXT:   addt
 ; CHECK:        ret
 define double @fdiv_hide(double %a, double %b, double %c, double %d) {
   %q = fdiv double %a, %b

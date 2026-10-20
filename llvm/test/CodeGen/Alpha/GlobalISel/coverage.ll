@@ -126,9 +126,9 @@ define i64 @bswap_abs(i64 %x) {
 
 ; Both are a compare feeding a cmovne, signed for smax and unsigned for umin.
 ; CHECK-LABEL: minmax:
-; CHECK:      bis $31, $17, $0
-; CHECK-NEXT: cmplt $17, $16, [[C:\$[0-9]+]]
+; CHECK:      cmplt $17, $16, [[C:\$[0-9]+]]
 ; CHECK-NEXT: bis $31, $17, [[M:\$[0-9]+]]
+; CHECK-NEXT: bis $31, $17, $0
 ; CHECK-NEXT: cmovne [[C]], $16, [[M]]
 ; CHECK-NEXT: cmpult [[M]], $17, [[C2:\$[0-9]+]]
 ; CHECK-NEXT: cmovne [[C2]], [[M]], $0
@@ -154,8 +154,8 @@ define i64 @overflow(i64 %a, i64 %b) {
 ; CHECK-LABEL: wide_i128:
 ; CHECK:      umulh $16, $17, [[H:\$[0-9]+]]
 ; CHECK-NEXT: mulq $16, 0, [[A:\$[0-9]+]]
-; CHECK-NEXT: mulq $31, $17, [[B:\$[0-9]+]]
 ; CHECK-NEXT: addq [[H]], [[A]], [[H]]
+; CHECK-NEXT: mulq $31, $17, [[B:\$[0-9]+]]
 ; CHECK-NEXT: addq [[H]], [[B]], $0
 ; CHECK-NEXT: ret
 define i64 @wide_i128(i64 %a, i64 %b) {

@@ -52,7 +52,7 @@ define i64 @sat_ui64(fp128 %a) {
 ; argument's address moves up to $17.
 ; CHECK-NOT:  __
 ; CHECK:      lda $17, {{[0-9]+}}($30)
-; CHECK-NEXT: ldq $27, __fixtfti($29)
+; CHECK:      ldq $27, __fixtfti($29)
 ; CHECK-NEXT: jsr $26, ($27), __fixtfti
 ; CHECK-NOT:  __
 ; CHECK-LABEL: sat_ui128:
@@ -63,7 +63,7 @@ define i128 @sat_si128(fp128 %a) {
 
 ; CHECK-NOT:  __
 ; CHECK:      lda $17, {{[0-9]+}}($30)
-; CHECK-NEXT: ldq $27, __fixunstfti($29)
+; CHECK:      ldq $27, __fixunstfti($29)
 ; CHECK-NEXT: jsr $26, ($27), __fixunstfti
 ; CHECK-NOT:  __
 ; CHECK-LABEL: slot_layout:
@@ -79,8 +79,8 @@ define i128 @sat_ui128(fp128 %a) {
 ; CHECK-DAG: ldq [[HI:\$[0-9]+]], 8($16)
 ; CHECK-DAG: stq [[LO]], [[#%u,OFF:]]($30){{$}}
 ; CHECK-DAG: stq [[HI]], [[#OFF+8]]($30){{$}}
-; CHECK:     lda $17, [[#OFF]]($30)
-; CHECK-NEXT: ldq $27, __fixunstfti($29)
+; CHECK-DAG: lda $17, [[#OFF]]($30)
+; CHECK:      ldq $27, __fixunstfti($29)
 ; CHECK-NEXT: jsr $26, ($27), __fixunstfti
 define void @slot_layout(ptr %p, ptr %o) {
   %a = load fp128, ptr %p
@@ -95,8 +95,8 @@ define void @slot_layout(ptr %p, ptr %o) {
 ; slot address, never a piece of the value.
 ; CHECK-LABEL: vec_oge:
 ; CHECK:      lda $16, {{[0-9]+}}($30)
-; CHECK-NEXT: lda $17, {{[0-9]+}}($30)
-; CHECK-NEXT: ldq $27, __getf2($29)
+; CHECK:      lda $17, {{[0-9]+}}($30)
+; CHECK:      ldq $27, __getf2($29)
 define <2 x i1> @vec_oge(ptr %p, ptr %q) {
   %a = load <2 x fp128>, ptr %p
   %b = load <2 x fp128>, ptr %q
@@ -106,8 +106,8 @@ define <2 x i1> @vec_oge(ptr %p, ptr %q) {
 
 ; CHECK-LABEL: vec_uno:
 ; CHECK:      lda $16, {{[0-9]+}}($30)
-; CHECK-NEXT: lda $17, {{[0-9]+}}($30)
-; CHECK-NEXT: ldq $27, __unordtf2($29)
+; CHECK:      lda $17, {{[0-9]+}}($30)
+; CHECK:      ldq $27, __unordtf2($29)
 define <2 x i1> @vec_uno(ptr %p, ptr %q) {
   %a = load <2 x fp128>, ptr %p
   %b = load <2 x fp128>, ptr %q
@@ -117,9 +117,9 @@ define <2 x i1> @vec_uno(ptr %p, ptr %q) {
 
 ; CHECK-LABEL: vec_fptosi:
 ; CHECK:      lda $16, {{[0-9]+}}($30)
-; CHECK-NEXT: ldq $27, __fixtfdi($29)
+; CHECK:      ldq $27, __fixtfdi($29)
 ; CHECK:      lda $16, {{[0-9]+}}($30)
-; CHECK-NEXT: ldq $27, __fixtfdi($29)
+; CHECK:      ldq $27, __fixtfdi($29)
 define void @vec_fptosi(ptr %o, ptr %p) {
   %a = load <2 x fp128>, ptr %p
   %c = fptosi <2 x fp128> %a to <2 x i64>

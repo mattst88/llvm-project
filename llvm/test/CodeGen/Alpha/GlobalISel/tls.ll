@@ -50,7 +50,7 @@ define i64 @local_dynamic() {
 ; CHECK:      jsr $26, ($27){{.*}}!lituse_tlsldm
 ; CHECK-NEXT: ldgp $29, 0($26)
 ; CHECK-NEXT: ldah $0, l($0){{.*}}!dtprelhi
-; CHECK-NEXT: ldq $0, l($0){{.*}}!dtprello
+; CHECK:      ldq $0, l($0){{.*}}!dtprello
   %p = call ptr @llvm.threadlocal.address.p0(ptr @l)
   %v = load i64, ptr %p
   ret i64 %v
@@ -66,7 +66,7 @@ define i64 @local_dynamic() {
 define void @local_dynamic_store32(i32 %x) {
 ; CHECK-LABEL: local_dynamic_store32:
 ; CHECK:      ldah [[HI:\$[0-9]+]], l32(${{[0-9]+}}){{.*}}!dtprelhi
-; CHECK-NEXT: stl {{\$[0-9]+}}, l32([[HI]]){{.*}}!dtprello
+; CHECK:      stl {{\$[0-9]+}}, l32([[HI]]){{.*}}!dtprello
   %p = call ptr @llvm.threadlocal.address.p0(ptr @l32)
   store i32 %x, ptr %p
   ret void

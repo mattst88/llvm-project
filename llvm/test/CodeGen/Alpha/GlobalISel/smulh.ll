@@ -15,7 +15,7 @@ define i1 @smulo64(i64 %a, i64 %b, ptr %p) {
 ; CHECK-DAG:  sra $17, 63, [[SB:\$[0-9]+]]
 ; CHECK-DAG:  and [[SB]], $16, [[TB:\$[0-9]+]]
 ; CHECK:      subq [[HI]], [[TA]], [[D:\$[0-9]+]]
-; CHECK-NEXT: subq [[D]], [[TB]], [[SH:\$[0-9]+]]
+; CHECK:      subq [[D]], [[TB]], [[SH:\$[0-9]+]]
 ; CHECK:      cmpeq [[SH]],
   %m = call {i64, i1} @llvm.smul.with.overflow.i64(i64 %a, i64 %b)
   %v = extractvalue {i64, i1} %m, 0
@@ -27,8 +27,8 @@ define i1 @smulo64(i64 %a, i64 %b, ptr %p) {
 ; A longword's high half is the top of the quadword product.
 define i1 @smulo32(i32 %a, i32 %b, ptr %p) {
 ; CHECK-LABEL: smulo32:
-; CHECK:      mulq
-; CHECK-NEXT: sra {{\$[0-9]+}}, 32,
+; CHECK:      mulq {{\$[0-9]+}}, {{\$[0-9]+}}, [[P:\$[0-9]+]]
+; CHECK:      sra [[P]], 32,
   %m = call {i32, i1} @llvm.smul.with.overflow.i32(i32 %a, i32 %b)
   %v = extractvalue {i32, i1} %m, 0
   store i32 %v, ptr %p

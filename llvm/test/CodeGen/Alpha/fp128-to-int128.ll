@@ -11,9 +11,9 @@
 
 define i128 @fptosi(fp128 %a) {
 ; CHECK-LABEL: fptosi:
-; CHECK:       stq $18, [[HI:[0-9]+]]($30)
-; CHECK-NEXT:  stq $17, [[LO:[0-9]+]]($30)
-; CHECK:       lda $17, [[LO]]($30)
+; CHECK-DAG:   stq $17, [[#OFF:]]($30)
+; CHECK-DAG:   stq $18, [[#OFF+8]]($30)
+; CHECK-DAG:   lda $17, [[#OFF]]($30)
 ; CHECK:       jsr $26, ($27), __fixtfti
   %r = fptosi fp128 %a to i128
   ret i128 %r

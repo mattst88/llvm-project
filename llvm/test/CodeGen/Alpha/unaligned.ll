@@ -8,10 +8,10 @@
 ; width would read a quadword past the end whenever the datum is aligned.
 
 ; CHECK-LABEL: load_q:
-; CHECK:      ldq_u [[LO:\$[0-9]+]], 0($16)
-; CHECK:      extql [[LO]], $16, [[LO]]
 ; CHECK:      addq $16, 7, [[HA:\$[0-9]+]]
+; CHECK-NEXT: ldq_u [[LO:\$[0-9]+]], 0($16)
 ; CHECK-NEXT: ldq_u [[HI:\$[0-9]+]], 0([[HA]])
+; CHECK-NEXT: extql [[LO]], $16, [[LO]]
 ; CHECK-NEXT: extqh [[HI]], $16, [[HI]]
 ; CHECK:      bis [[LO]], [[HI]], $0
 ; CHECK: ret
@@ -44,9 +44,10 @@ define void @store_q(ptr %p, i64 %v) {
 }
 
 ; CHECK-LABEL: load_l:
-; CHECK:      extll
 ; CHECK:      addq $16, 3, [[HA:\$[0-9]+]]
+; CHECK-NEXT: ldq_u [[LO:\$[0-9]+]], 0($16)
 ; CHECK-NEXT: ldq_u [[HI:\$[0-9]+]], 0([[HA]])
+; CHECK-NEXT: extll [[LO]], $16,
 ; CHECK-NEXT: extlh [[HI]], $16,
 define i32 @load_l(ptr %p) {
   %v = load i32, ptr %p, align 1
@@ -54,9 +55,10 @@ define i32 @load_l(ptr %p) {
 }
 
 ; CHECK-LABEL: load_w:
-; CHECK:      extwl
 ; CHECK:      addq $16, 1, [[HA:\$[0-9]+]]
+; CHECK-NEXT: ldq_u [[LO:\$[0-9]+]], 0($16)
 ; CHECK-NEXT: ldq_u [[HI:\$[0-9]+]], 0([[HA]])
+; CHECK-NEXT: extwl [[LO]], $16,
 ; CHECK-NEXT: extwh [[HI]], $16,
 define i16 @load_w(ptr %p) {
   %v = load i16, ptr %p, align 1

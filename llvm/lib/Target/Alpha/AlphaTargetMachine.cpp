@@ -111,7 +111,10 @@ namespace {
 class AlphaPassConfig : public TargetPassConfig {
 public:
   AlphaPassConfig(AlphaTargetMachine &TM, PassManagerBase &PM)
-      : TargetPassConfig(TM, PM) {}
+      : TargetPassConfig(TM, PM) {
+    if (TM.getOptLevel() != CodeGenOptLevel::None)
+      substitutePass(&PostRASchedulerID, &PostMachineSchedulerID);
+  }
 
   AlphaTargetMachine &getAlphaTargetMachine() const {
     return getTM<AlphaTargetMachine>();

@@ -136,8 +136,8 @@ define fp128 @ldexp_f128(fp128 %a, i32 %n) {
 ; CHECK-LABEL: lrint_f128:
 ; CHECK-DAG: stq $16, [[OFF:[0-9]+]]($30)
 ; CHECK-DAG: stq $17, {{[0-9]+}}($30)
-; CHECK:     lda $16, [[OFF]]($30)
-; CHECK-NEXT: ldq $27, lrintl($29)
+; CHECK-DAG: lda $16, [[OFF]]($30)
+; CHECK:     ldq $27, lrintl($29)
 ; CHECK-NEXT: jsr $26, ($27), lrintl
 define i64 @lrint_f128(fp128 %a) {
   %r = call i64 @llvm.lrint.i64.f128(fp128 %a)
@@ -146,7 +146,7 @@ define i64 @lrint_f128(fp128 %a) {
 
 ; CHECK-LABEL: llround_f128:
 ; CHECK:     lda $16, {{[0-9]+}}($30)
-; CHECK-NEXT: ldq $27, llroundl($29)
+; CHECK:     ldq $27, llroundl($29)
 define i64 @llround_f128(fp128 %a) {
   %r = call i64 @llvm.llround.i64.f128(fp128 %a)
   ret i64 %r
