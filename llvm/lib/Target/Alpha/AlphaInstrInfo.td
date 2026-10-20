@@ -1598,6 +1598,22 @@ def : Pat<(setcc GPRC:$a, immUExt8:$c, SETULE), (CMPULEi GPRC:$a, immUExt8:$c)>;
 def : Pat<(setcc GPRC:$a, 256, SETLT),  (CMPLEi  GPRC:$a, 255)>;
 def : Pat<(setcc GPRC:$a, 256, SETULT), (CMPULEi GPRC:$a, 255)>;
 
+// A select on a condition that needs an extra instruction as a 0/1 value (ne
+// inverts cmpeq; gt/ge against a literal would put the constant in a register
+// to swap the operands) selects on the inverse comparison with cmoveq instead.
+def : Pat<(select (i64 (setcc GPRC:$a, GPRC:$b, SETNE)), i64:$t, i64:$f),
+          (CMOVEQ GPRC:$f, (CMPEQ GPRC:$a, GPRC:$b), GPRC:$t)>;
+def : Pat<(select (i64 (setcc GPRC:$a, immUExt8:$c, SETNE)), i64:$t, i64:$f),
+          (CMOVEQ GPRC:$f, (CMPEQi GPRC:$a, immUExt8:$c), GPRC:$t)>;
+def : Pat<(select (i64 (setcc GPRC:$a, immUExt8:$c, SETGT)), i64:$t, i64:$f),
+          (CMOVEQ GPRC:$f, (CMPLEi GPRC:$a, immUExt8:$c), GPRC:$t)>;
+def : Pat<(select (i64 (setcc GPRC:$a, immUExt8:$c, SETGE)), i64:$t, i64:$f),
+          (CMOVEQ GPRC:$f, (CMPLTi GPRC:$a, immUExt8:$c), GPRC:$t)>;
+def : Pat<(select (i64 (setcc GPRC:$a, immUExt8:$c, SETUGT)), i64:$t, i64:$f),
+          (CMOVEQ GPRC:$f, (CMPULEi GPRC:$a, immUExt8:$c), GPRC:$t)>;
+def : Pat<(select (i64 (setcc GPRC:$a, immUExt8:$c, SETUGE)), i64:$t, i64:$f),
+          (CMOVEQ GPRC:$f, (CMPULTi GPRC:$a, immUExt8:$c), GPRC:$t)>;
+
 // x > 0 swaps its operands to cmplt 0, x, putting zero in the first (register)
 // position where the immediate form cannot hold it; use the zero register.
 // (x >= 0 and unsigned x > 0 are canonicalized to a sign-bit test and x != 0

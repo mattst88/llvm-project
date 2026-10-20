@@ -2357,6 +2357,21 @@ SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
       return DAG.getNode(Opc, DL, MVT::Other, Chain, LHS, Dest);
   }
 
+  // There is no cmpne, and `ne' against a register, or `gt'/`ge' against a
+  // constant that fits the literal field, would otherwise need an extra
+  // instruction (an xor to invert cmpeq, or a register to hold the swapped
+  // constant).  Compute the inverse comparison instead and branch if it is
+  // false.
+  auto *RC = dyn_cast<ConstantSDNode>(RHS);
+  bool SmallRHS = RC && isUInt<8>(RC->getZExtValue());
+  if (CC == ISD::SETNE ||
+      (SmallRHS && (CC == ISD::SETGT || CC == ISD::SETGE ||
+                    CC == ISD::SETUGT || CC == ISD::SETUGE))) {
+    SDValue Cond = DAG.getSetCC(DL, MVT::i64, LHS, RHS,
+                                ISD::getSetCCInverse(CC, MVT::i64));
+    return DAG.getNode(AlphaISD::BR_EQ, DL, MVT::Other, Chain, Cond, Dest);
+  }
+
   // Otherwise compute the 0/1 comparison result and branch if it is nonzero.
   // Emit the branch as a target node rather than ISD::BRCOND: a BRCOND of a
   // SETCC would be folded straight back into BR_CC and lowered again forever.
