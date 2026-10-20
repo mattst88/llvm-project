@@ -2324,6 +2324,16 @@ def : FBrNotPat<SETLT, vt, CMPTLT, (vt $x), (vt $y)>;
 def : FBrNotPat<SETLE, vt, CMPTLE, (vt $x), (vt $y)>;
 def : FBrNotPat<SETGT, vt, CMPTLT, (vt $y), (vt $x)>;
 def : FBrNotPat<SETGE, vt, CMPTLE, (vt $y), (vt $x)>;
+
+// cmptun is the unordered predicate itself, so ordered branches on the
+// opposite sense.  The other unordered conditions are expanded to inverted
+// ordered ones before they get here.
+def : FBrPat<SETUO, vt, CMPTUN, (vt $x), (vt $y)>;
+def : FBrNotPat<SETUO, vt, CMPTUN, (vt $x), (vt $y)>;
+def : Pat<(brcond (i64 (setcc vt:$x, vt:$y, SETO)), bb:$target),
+          (FBEQ (CMPTUN vt:$x, vt:$y), bb:$target)>;
+def : Pat<(brcond (i64 (xor (setcc vt:$x, vt:$y, SETO), 1)), bb:$target),
+          (FBNE (CMPTUN vt:$x, vt:$y), bb:$target)>;
 }
 
 def : Pat<(AlphaBrNE GPRC:$Ra, bb:$target), (BNE GPRC:$Ra, bb:$target)>;
