@@ -411,11 +411,11 @@ inline unsigned getOtsRoundModeArg(unsigned Mode) {
 } // namespace Alpha
 
 namespace Alpha {
-// What one of the direct-call pseudos -- a call, a tail call, or the call that
-// opens a dynamic TLS sequence -- expands to.  The assembly and the object
-// file each write the same three facts about it in their own notation, so a
-// divergence would be a wrong relocation on one path and not the other; they
-// read them from here instead.
+// What one of the direct-call pseudos -- a call, a tail call, a division
+// millicode call, or the call that opens a dynamic TLS sequence -- expands to.
+// The assembly and the object file each write the same three facts about it in
+// their own notation, so a divergence would be a wrong relocation on one path
+// and not the other; they read them from here instead.
 struct DirectCallInfo {
   // The R_ALPHA_LITUSE use type the call is marked with: 3 for a jsr, 4 and 5
   // for the two dynamic TLS descriptors.
@@ -425,6 +425,9 @@ struct DirectCallInfo {
   // A callee the linker cannot reach with a branch takes a branch-prediction
   // hint, which is the callee named a second time in the jump's displacement.
   bool WantsHint;
+  // A division millicode call, entered through $23 rather than $26.  The
+  // routine leaves $29 alone, so no ldgp follows it either.
+  bool IsMillicode = false;
 };
 
 // False for an opcode that is not one of the direct-call pseudos.

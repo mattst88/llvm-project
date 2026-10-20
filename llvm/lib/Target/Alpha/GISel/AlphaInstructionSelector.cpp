@@ -1292,10 +1292,7 @@ bool AlphaInstructionSelector::selectDivRem(MachineInstr &I,
 
   emit(I, TargetOpcode::COPY, Alpha::R24).addUse(LHS);
   emit(I, TargetOpcode::COPY, Alpha::R25).addUse(RHS);
-  Register Pv = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
-  emit(I, Alpha::LDQl, Pv).addExternalSymbol(Name);
-  emit(I, TargetOpcode::COPY, Alpha::R27).addUse(Pv);
-  emit(I, Alpha::DIVCALL);
+  emit(I, Alpha::DIVCALL).addExternalSymbol(Name);
   emit(I, TargetOpcode::COPY, Dst).addUse(Alpha::R27);
 
   I.eraseFromParent();

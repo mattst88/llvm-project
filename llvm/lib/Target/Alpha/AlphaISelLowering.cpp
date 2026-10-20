@@ -2018,14 +2018,11 @@ SDValue AlphaTargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
   Glue = Chain.getValue(1);
   Chain = DAG.getCopyToReg(Chain, DL, Alpha::R25, Op.getOperand(1), Glue);
   Glue = Chain.getValue(1);
-  SDValue Pv = DAG.getNode(AlphaISD::LITERAL, DL, MVT::i64,
-                           DAG.getTargetExternalSymbol(Name, MVT::i64));
-  Chain = DAG.getCopyToReg(Chain, DL, Alpha::R27, Pv, Glue);
-  Glue = Chain.getValue(1);
 
-  SDValue Ops[] = {Chain, DAG.getRegister(Alpha::R24, MVT::i64),
-                   DAG.getRegister(Alpha::R25, MVT::i64),
-                   DAG.getRegister(Alpha::R27, MVT::i64), Glue};
+  // The call loads the routine's address into $27 itself.
+  SDValue Ops[] = {Chain, DAG.getTargetExternalSymbol(Name, MVT::i64),
+                   DAG.getRegister(Alpha::R24, MVT::i64),
+                   DAG.getRegister(Alpha::R25, MVT::i64), Glue};
   Chain = DAG.getNode(AlphaISD::DIVCALL, DL, {MVT::Other, MVT::Glue}, Ops);
   Glue = Chain.getValue(1);
 

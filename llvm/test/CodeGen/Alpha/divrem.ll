@@ -1,14 +1,26 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -filetype=obj < %s \
+; RUN:   | llvm-objdump -dr - | FileCheck --check-prefix=OBJ %s
 
 ; Alpha has no integer division instruction; division and remainder call the
 ; millicode routines with the operands in $24/$25, entered through $23, result
-; in $27.
+; in $27.  The call loads the routine's address itself and is marked as the
+; load's use, as a direct call is, so that a linker that can reach the routine
+; with a branch turns the pair into a bsr.  There is no hint, which would stop
+; it, and no ldgp after, since the routine preserves $29.
+
+; OBJ-LABEL: <sdiv>:
+; OBJ:         ldq $27, 0($29)
+; OBJ-NEXT:    R_ALPHA_LITERAL __divq
+; OBJ-NEXT:    jsr $23, ($27)
+; OBJ-NEXT:    R_ALPHA_LITUSE *ABS*+0x3
+; OBJ-NEXT:    bis $31, $27, $0
 
 ; CHECK-LABEL: sdiv:
-; CHECK:       ldq $27, __divq($29){{.*}}!literal
-; CHECK:       bis $31, $16, $24
-; CHECK:       bis $31, $17, $25
-; CHECK:       jsr $23, ($27)
+; CHECK-DAG:   ldq $27, __divq($29){{.*}}!literal![[N:[0-9]+]]
+; CHECK-DAG:   bis $31, $16, $24
+; CHECK-DAG:   bis $31, $17, $25
+; CHECK:       jsr $23, ($27){{[[:space:]]+}}!lituse_jsr![[N]]{{$}}
 ; CHECK:       bis $31, $27, $0
 ; CHECK:       ret
 define i64 @sdiv(i64 %a, i64 %b) {
@@ -17,10 +29,10 @@ define i64 @sdiv(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL: udiv:
-; CHECK:       ldq $27, __divqu($29){{.*}}!literal
-; CHECK:       bis $31, $16, $24
-; CHECK:       bis $31, $17, $25
-; CHECK:       jsr $23, ($27)
+; CHECK-DAG:   ldq $27, __divqu($29){{.*}}!literal![[N:[0-9]+]]
+; CHECK-DAG:   bis $31, $16, $24
+; CHECK-DAG:   bis $31, $17, $25
+; CHECK:       jsr $23, ($27){{[[:space:]]+}}!lituse_jsr![[N]]{{$}}
 ; CHECK:       bis $31, $27, $0
 ; CHECK:       ret
 define i64 @udiv(i64 %a, i64 %b) {
@@ -29,10 +41,10 @@ define i64 @udiv(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL: srem:
-; CHECK:       ldq $27, __remq($29){{.*}}!literal
-; CHECK:       bis $31, $16, $24
-; CHECK:       bis $31, $17, $25
-; CHECK:       jsr $23, ($27)
+; CHECK-DAG:   ldq $27, __remq($29){{.*}}!literal![[N:[0-9]+]]
+; CHECK-DAG:   bis $31, $16, $24
+; CHECK-DAG:   bis $31, $17, $25
+; CHECK:       jsr $23, ($27){{[[:space:]]+}}!lituse_jsr![[N]]{{$}}
 ; CHECK:       bis $31, $27, $0
 ; CHECK:       ret
 define i64 @srem(i64 %a, i64 %b) {
@@ -41,10 +53,10 @@ define i64 @srem(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL: urem:
-; CHECK:       ldq $27, __remqu($29){{.*}}!literal
-; CHECK:       bis $31, $16, $24
-; CHECK:       bis $31, $17, $25
-; CHECK:       jsr $23, ($27)
+; CHECK-DAG:   ldq $27, __remqu($29){{.*}}!literal![[N:[0-9]+]]
+; CHECK-DAG:   bis $31, $16, $24
+; CHECK-DAG:   bis $31, $17, $25
+; CHECK:       jsr $23, ($27){{[[:space:]]+}}!lituse_jsr![[N]]{{$}}
 ; CHECK:       bis $31, $27, $0
 ; CHECK:       ret
 define i64 @urem(i64 %a, i64 %b) {

@@ -31,6 +31,7 @@ using namespace llvm;
 static constexpr uint32_t INSN_LDQ_PV = 0xa77d0000; // ldq $27, 0($29)
 static constexpr uint32_t INSN_JSR_PV = 0x6b5b4000; // jsr $26, ($27)
 static constexpr uint32_t INSN_JMP_PV = 0x6bfb0000; // jmp $31, ($27), 0
+static constexpr uint32_t INSN_JSR_MILLI = 0x6afb4000; // jsr $23, ($27)
 
 // The two halves of a procedure value formed gp-relative instead.
 static constexpr uint32_t INSN_LDAH_PV = 0x277d0000; // ldah $27, 0($29)
@@ -391,10 +392,12 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
   case Alpha::JSRtlsgd:
   case Alpha::JSRtlsldm:
   case Alpha::TCRETURNd:
-  case Alpha::TCRETURNdl: {
-    // A direct call, tail call, or the call to __tls_get_addr in a dynamic TLS
-    // sequence.  Each loads its own procedure value, so that a linker deleting
-    // that load knows it is deleting the only use of it.
+  case Alpha::TCRETURNdl:
+  case Alpha::DIVCALL: {
+    // A direct call, tail call, division millicode call, or the call to
+    // __tls_get_addr in a dynamic TLS sequence.  Each loads its own procedure
+    // value, so that a linker deleting that load knows it is deleting the only
+    // use of it.
     Alpha::DirectCallInfo Info;
     bool IsDirectCall = Alpha::getDirectCallInfo(MI.getOpcode(), Info);
     assert(IsDirectCall && "case list disagrees with getDirectCallInfo");
@@ -416,9 +419,12 @@ void AlphaMCCodeEmitter::encodeInstruction(const MCInst &MI,
     if (Info.WantsHint)
       Fixups.push_back(
           MCFixup::create(At, Callee, MCFixupKind(Alpha::fixup_alpha_hint)));
-    support::endian::write<uint32_t>(
-        CB, Info.IsTail ? INSN_JMP_PV : INSN_JSR_PV, llvm::endianness::little);
-    if (Info.IsTail)
+    support::endian::write<uint32_t>(CB,
+                                     Info.IsTail        ? INSN_JMP_PV
+                                     : Info.IsMillicode ? INSN_JSR_MILLI
+                                                        : INSN_JSR_PV,
+                                     llvm::endianness::little);
+    if (Info.IsTail || Info.IsMillicode)
       return;
     return emitLdgp(Alpha::R26, CB, Fixups, STI);
   }

@@ -112,8 +112,9 @@ def AlphaCallTlsldm : SDNode<"AlphaISD::CALL_TLSLDM", SDT_AlphaCallDirect,
 
 // A call to a division millicode routine (__divq and friends): operands in
 // $24/$25, result in $27, entered through $23.  It clobbers only a few
-// registers, so it is modeled separately from a normal call.
-def AlphaDivCall : SDNode<"AlphaISD::DIVCALL", SDTNone,
+// registers, so it is modeled separately from a normal call.  The operand is
+// the routine's symbol, which the call loads its address from.
+def AlphaDivCall : SDNode<"AlphaISD::DIVCALL", SDT_AlphaCallDirect,
                           [SDNPHasChain, SDNPOptInGlue, SDNPOutGlue,
                            SDNPVariadic]>;
 def AlphaOtsCall : SDNode<"AlphaISD::OTS_CALL", SDTNone,
@@ -1420,13 +1421,19 @@ def JMPt : MbrForm<0b00, (outs), (ins GPRC:$Ra, parenGPR:$Rb, jsrtarget:$sym),
 }
 
 // Division millicode call: enter __divq etc. through $23; the routine preserves
-// all but a handful of registers, so no ldgp reload is needed afterwards.
-let isCall = 1, Uses = [R24, R25, R27],
-    Defs = [R23, R24, R25, R27, R28], isCodeGenOnly = 1 in
-def DIVCALL : MbrForm<0b01, (outs), (ins), "jsr $$23, ($$27)", [(AlphaDivCall)]> {
-  let Ra = 23;
-  let Rb = 27;
-}
+// all but a handful of registers, so no ldgp reload is needed afterwards.  It
+// loads the routine's address itself, like a direct call, so that the jsr can
+// be marked as the literal's only use and a linker that can reach the routine
+// with a branch turns the pair into a bsr.  No hint, for the reason JSRdl has
+// none.
+// Size is 4 (ldq) + 4 (jsr).
+let isCall = 1, Uses = [R24, R25, R29],
+    Defs = [R23, R24, R25, R27, R28], isCodeGenOnly = 1, isPseudo = 1,
+    Size = 8 in
+def DIVCALL : AlphaInst<(outs), (ins calltarget:$sym),
+                        "ldq $$27, $sym($$29)\t\t!literal\n\tjsr $$23, ($$27)",
+                        []>;
+def : Pat<(AlphaDivCall texternalsym:$sym), (DIVCALL texternalsym:$sym)>;
 
 // OTS floating-point library call: a standard jsr $26,($27) + ldgp reload,
 // used for _OtsAddX/_OtsSubX/_OtsMulX/_OtsDivX and the other X_floating

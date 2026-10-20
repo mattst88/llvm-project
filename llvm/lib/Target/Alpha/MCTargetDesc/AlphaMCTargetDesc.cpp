@@ -117,6 +117,7 @@ bool Alpha::getDirectCallInfo(unsigned Opc, Alpha::DirectCallInfo &Info) {
       {Alpha::JSRtlsldm, {5, false, false}},
       {Alpha::TCRETURNd, {3, true, true}},
       {Alpha::TCRETURNdl, {3, true, false}},
+      {Alpha::DIVCALL, {3, false, false, true}},
   };
   for (const Row &R : Rows)
     if (R.Opc == Opc) {

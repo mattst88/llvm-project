@@ -15,7 +15,7 @@
 ; CHECK:       bis $31, $16, $24
 ; CHECK:       bis $31, $17, $25
 ; CHECK:       ldq $27, __divq($29){{.*}}!literal
-; CHECK:       jsr $23, ($27)
+; CHECK:       jsr $23, ($27){{[[:space:]]+}}!lituse_jsr!
 ; CHECK:       bis $31, $27, $0
 define i64 @sdiv64(i64 %a, i64 %b) {
   %r = sdiv i64 %a, %b

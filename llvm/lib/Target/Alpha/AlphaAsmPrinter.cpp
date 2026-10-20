@@ -244,11 +244,13 @@ bool AlphaAsmPrinter::emitDirectCallText(const MachineInstr &MI) {
   // hint as well, which is the callee named a second time in the jump's
   // displacement field.  A dso-local one deliberately does not: a hint would
   // pin the jsr and stop the relaxation the lituse exists to allow.
+  const char *Jump = Info.IsTail        ? "\tjmp $31, ($27)"
+                     : Info.IsMillicode ? "\tjsr $23, ($27)"
+                                        : "\tjsr $26, ($27)";
   OutStreamer->emitRawText(
-      Twine(Info.IsTail ? "\tjmp $31, ($27)" : "\tjsr $26, ($27)") +
-      (Info.WantsHint ? Twine(", ") + Sym : Twine()) + "\t\t!" +
+      Twine(Jump) + (Info.WantsHint ? Twine(", ") + Sym : Twine()) + "\t\t!" +
       Alpha::getLituseName(Info.LituseType) + "!" + Twine(Seq));
-  if (!Info.IsTail)
+  if (!Info.IsTail && !Info.IsMillicode)
     OutStreamer->emitRawText(StringRef("\tldgp $29, 0($26)"));
   return true;
 }
