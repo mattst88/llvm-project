@@ -167,7 +167,8 @@ multiclass AlphaInstRW {
   // These expand into a load, a splice and a store held in one bundle, so they
   // occupy the store pipe for at least as long as a store does.
   def : InstRW<[Wr_IStore, Rd_StData],
-               (instrs RMW_STOREI8, RMW_STOREI16, RMW_USTORE)>;
+               (instrs RMW_STOREI8, RMW_STOREI16, RMW_USTORE,
+                       RMW_USTORE16)>;
   // A register-to-register copy is whatever it lowers to, and is gone before
   // any scheduler sees it; give it the cheapest operate class.
   def : InstRW<[Wr_IALU], (instrs COPY)>;

@@ -456,8 +456,11 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     // two are the same quadword, and the high half is then empty, so writing it
     // first leaves the low half's write-back as the one that counts.
     BuildMI(MBB, MI, DL, get(MskH), Hi).addReg(Hi).addReg(Addr);
-    BuildMI(MBB, MI, DL, get(InsH), Ins).addReg(Val).addReg(Addr);
-    BuildMI(MBB, MI, DL, get(Alpha::BIS), Hi).addReg(Hi).addReg(Ins);
+    // Clearing the field is all that storing a zero takes.
+    if (Val != Alpha::R31) {
+      BuildMI(MBB, MI, DL, get(InsH), Ins).addReg(Val).addReg(Addr);
+      BuildMI(MBB, MI, DL, get(Alpha::BIS), Hi).addReg(Hi).addReg(Ins);
+    }
     addNarrowedMemOperands(BuildMI(MBB, MI, DL, get(Alpha::STQ_Um))
                                .addReg(Hi)
                                .addReg(Addr)
@@ -465,13 +468,78 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
                            MI, MachineMemOperand::MOStore);
 
     BuildMI(MBB, MI, DL, get(MskL), Lo).addReg(Lo).addReg(Addr);
-    BuildMI(MBB, MI, DL, get(InsL), Ins).addReg(Val).addReg(Addr);
-    BuildMI(MBB, MI, DL, get(Alpha::BIS), Lo).addReg(Lo).addReg(Ins);
+    if (Val != Alpha::R31) {
+      BuildMI(MBB, MI, DL, get(InsL), Ins).addReg(Val).addReg(Addr);
+      BuildMI(MBB, MI, DL, get(Alpha::BIS), Lo).addReg(Lo).addReg(Ins);
+    }
     addNarrowedMemOperands(BuildMI(MBB, MI, DL, get(Alpha::STQ_Um))
                                .addReg(Lo)
                                .addReg(Addr)
                                .addImm(Disp),
                            MI, MachineMemOperand::MOStore);
+
+    return bundleExpansion(MBB, MI, First, End);
+  }
+
+  if (Opc == Alpha::RMW_USTORE16) {
+    // Two misaligned quadwords, the second eight bytes after the first: they
+    // span three quadwords, of which only the two at the ends hold bytes
+    // outside the field.  Read those two, then write from the high end down,
+    // as above -- when the field is aligned, the high quadword is the middle
+    // one and its write-back is the one replaced.
+    MachineBasicBlock &MBB = *MI.getParent();
+    MachineBasicBlock::iterator End = std::next(MI.getIterator());
+    DebugLoc DL = MI.getDebugLoc();
+    Register Lo = MI.getOperand(0).getReg();
+    Register Hi = MI.getOperand(1).getReg();
+    Register Ins = MI.getOperand(2).getReg();
+    Register ValLo = MI.getOperand(3).getReg();
+    Register ValHi = MI.getOperand(4).getReg();
+    Register Addr = MI.getOperand(5).getReg();
+    int64_t Disp = MI.getOperand(6).getImm();
+
+    auto StqU = [&](Register Val, int64_t Off) {
+      addNarrowedMemOperands(BuildMI(MBB, MI, DL, get(Alpha::STQ_Um))
+                                 .addReg(Val)
+                                 .addReg(Addr)
+                                 .addImm(Off),
+                             MI, MachineMemOperand::MOStore);
+    };
+    MachineInstrBuilder First =
+        BuildMI(MBB, MI, DL, get(Alpha::LDQ_Um), Lo).addReg(Addr).addImm(Disp);
+    addNarrowedMemOperands(First, MI, MachineMemOperand::MOLoad);
+    addNarrowedMemOperands(BuildMI(MBB, MI, DL, get(Alpha::LDQ_Um), Hi)
+                               .addReg(Addr)
+                               .addImm(Disp + 15),
+                           MI, MachineMemOperand::MOLoad);
+
+    BuildMI(MBB, MI, DL, get(Alpha::MSKQH), Hi).addReg(Hi).addReg(Addr);
+    // As above, a zero needs no more than the masks.
+    if (ValHi != Alpha::R31) {
+      BuildMI(MBB, MI, DL, get(Alpha::INSQH), Ins).addReg(ValHi).addReg(Addr);
+      BuildMI(MBB, MI, DL, get(Alpha::BIS), Hi).addReg(Hi).addReg(Ins);
+    }
+    StqU(Hi, Disp + 15);
+
+    Register Mid = Alpha::R31;
+    if (ValLo != Alpha::R31) {
+      BuildMI(MBB, MI, DL, get(Alpha::INSQH), Ins).addReg(ValLo).addReg(Addr);
+      Mid = Ins;
+    }
+    if (ValHi != Alpha::R31) {
+      BuildMI(MBB, MI, DL, get(Alpha::INSQL), Hi).addReg(ValHi).addReg(Addr);
+      if (Mid == Ins)
+        BuildMI(MBB, MI, DL, get(Alpha::BIS), Hi).addReg(Hi).addReg(Ins);
+      Mid = Hi;
+    }
+    StqU(Mid, Disp + 8);
+
+    BuildMI(MBB, MI, DL, get(Alpha::MSKQL), Lo).addReg(Lo).addReg(Addr);
+    if (ValLo != Alpha::R31) {
+      BuildMI(MBB, MI, DL, get(Alpha::INSQL), Ins).addReg(ValLo).addReg(Addr);
+      BuildMI(MBB, MI, DL, get(Alpha::BIS), Lo).addReg(Lo).addReg(Ins);
+    }
+    StqU(Lo, Disp);
 
     return bundleExpansion(MBB, MI, First, End);
   }
