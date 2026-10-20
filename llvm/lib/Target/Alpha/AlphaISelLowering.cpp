@@ -950,6 +950,25 @@ SDValue AlphaTargetLowering::LowerSTORE(SDValue Op, SelectionDAG &DAG) const {
   SDValue Chain = ST->getChain();
   SDValue Ptr = ST->getBasePtr();
   SDValue Val = ST->getValue();
+  // A field aligned to half its size is two stores, the high half shifted down:
+  // three instructions where the general form reads and rewrites the quadwords
+  // it falls in.  Halves of a byte or word need the BWX stores.
+  unsigned Half = Bytes / 2;
+  if (isPowerOf2_32(Bytes) && ST->getAlign().value() >= Half &&
+      Val.getValueType() == MVT::i64 && (Half == 4 || Subtarget.hasBWX())) {
+    MachineMemOperand::Flags MMOFlags = ST->getMemOperand()->getFlags();
+    AAMDNodes AA = ST->getAAInfo();
+    MVT HalfVT = MVT::getIntegerVT(8 * Half);
+    SDValue Lo = DAG.getTruncStore(Chain, dl, Val, Ptr, ST->getPointerInfo(),
+                                   HalfVT, Align(Half), MMOFlags, AA);
+    SDValue Hi = DAG.getNode(ISD::SRL, dl, MVT::i64, Val,
+                             DAG.getConstant(8 * Half, dl, MVT::i64));
+    SDValue PtrHi = DAG.getObjectPtrOffset(dl, Ptr, TypeSize::getFixed(Half));
+    Hi = DAG.getTruncStore(Chain, dl, Hi, PtrHi,
+                           ST->getPointerInfo().getWithOffset(Half), HalfVT,
+                           Align(Half), MMOFlags, AA);
+    return DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Lo, Hi);
+  }
   // Both forms below carry the store's memory operand, so they have to be built
   // as memory nodes: instruction selection reads it back off the node to give
   // it to the instruction it builds.
@@ -2553,6 +2572,36 @@ SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   // SETCC would be folded straight back into BR_CC and lowered again forever.
   SDValue Cond = DAG.getSetCC(DL, MVT::i64, LHS, RHS, CC);
   return DAG.getNode(AlphaISD::BR_NE, DL, MVT::Other, Chain, Cond, Dest);
+}
+
+EVT AlphaTargetLowering::getOptimalMemOpType(LLVMContext &, const MemOp &Op,
+                                             const AttributeList &) const {
+  // The generic choice is the widest type both alignments allow, and with
+  // either side byte-aligned that is a byte: a copy of more than eight bytes,
+  // such as zstd's 16-byte wildcopy, then becomes a library call.  A
+  // misaligned load is two ldq_u and an extract from each (five
+  // instructions), and a misaligned quadword store reads, merges and writes
+  // back the two quadwords it straddles (ten), or at a longword boundary is
+  // two stl (three).  Per eight bytes that beats byte copies, and word copies
+  // into an aligned destination or with no word instructions.  The library
+  // checks the alignment at run time, and static alignment is often
+  // pessimistic, so a copy of more than 32 bytes keeps the call -- unless the
+  // destination is longword-aligned: the library then has to shift every
+  // quadword whenever the source is not aligned the same way, and costs more
+  // than the eight instructions each quadword takes here.  SHA-1's 64-byte
+  // block copy from a byte buffer is that case.  A destination that can still
+  // be realigned, and a source that is a constant, have no load to pay for:
+  // the generic choice handles them.
+  if (!Op.isMemcpyOrMemmove() || Op.isMemcpyStrSrc() || !Op.isFixedDstAlign() ||
+      Op.size() < 8)
+    return MVT::Other;
+  Align Dst = Op.getDstAlign(), Lo = std::min(Dst, Op.getSrcAlign());
+  if (Op.size() > (Dst >= Align(4) ? 64 : 32))
+    return MVT::Other;
+  if (Lo >= Align(4) ||
+      (Lo == Align(2) && Subtarget.hasBWX() && Dst < Align(8)))
+    return MVT::Other;
+  return MVT::i64;
 }
 
 LLT AlphaTargetLowering::getOptimalMemOpLLT(const MemOp &Op,
