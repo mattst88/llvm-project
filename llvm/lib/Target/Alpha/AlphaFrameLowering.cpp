@@ -240,13 +240,17 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
   // than a jsr aims the branch past these two instructions (R_ALPHA_BRSGP), so
   // they cost that caller nothing, and a caller from another global-pointer
   // region -- libc calling main, or invoking a callback we handed it -- gets a
-  // correct $29 only because they are here.
+  // correct $29 only because they are here.  They are the first two
+  // instructions of the function wherever shrink-wrapping put the rest of the
+  // prologue: the code before it reads the global pointer too, $27 holds the
+  // procedure value only on entry, and that branch skips exactly two.
   if (AFI->usesGP()) {
-    MBB.addLiveIn(Alpha::R27);
+    MachineBasicBlock &Entry = MF.front();
+    Entry.addLiveIn(Alpha::R27);
     // A function that may hand its caller a foreign gp must not look to the
     // linker as if it had the standard gp load; see LDGPsplit.
     const auto &TLI = *MF.getSubtarget<AlphaSubtarget>().getTargetLowering();
-    BuildMI(MBB, MBBI, DL,
+    BuildMI(Entry, Entry.begin(), DL,
             TII.get(TLI.returnsOnForeignGP(&MF.getFunction()) ? Alpha::LDGPsplit
                                                               : Alpha::LDGP));
     emitEHPadGPReloads(MF, TII);
@@ -429,6 +433,11 @@ void AlphaFrameLowering::resetCFIToInitialState(MachineBasicBlock &MBB) const {
   for (const CalleeSavedInfo &CSI : MF.getFrameInfo().getCalleeSavedInfo())
     emitCFI(MCCFIInstruction::createSameValue(
         nullptr, TRI->getDwarfRegNum(CSI.getReg(), true)));
+}
+
+bool AlphaFrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
+  // Keep the conventional code flow when not optimizing.
+  return !MF.getFunction().hasOptNone();
 }
 
 bool AlphaFrameLowering::hasReservedCallFrame(const MachineFunction &MF) const {

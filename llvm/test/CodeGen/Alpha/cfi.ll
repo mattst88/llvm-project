@@ -1,4 +1,5 @@
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -O2 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -O2 -enable-shrink-wrap=false \
+; RUN:   < %s | FileCheck %s
 
 ; The prologue emits DWARF call-frame information so the unwinder can restore
 ; the caller: the CFA offset after the stack adjustment and the location of the

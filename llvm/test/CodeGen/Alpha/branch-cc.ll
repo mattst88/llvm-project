@@ -1,10 +1,14 @@
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -O2 < %s | FileCheck %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -O2 -global-isel \
-; RUN:   -global-isel-abort=1 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -O2 -enable-shrink-wrap=false \
+; RUN:   < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -O2 -enable-shrink-wrap=false \
+; RUN:   -global-isel -global-isel-abort=1 < %s | FileCheck %s
 
 ; A comparison against zero becomes a single test-and-branch.  The branch is
 ; emitted for the fall-through edge, so the condition is the inverse of the
-; source predicate.
+; source predicate.  Shrink-wrapping moves the frame into the block with the
+; call, after which block placement may duplicate the return into the
+; fall-through and branch the other way; it is off so that the layout, and the
+; branch, stay those of the source.
 
 declare void @sink()
 
