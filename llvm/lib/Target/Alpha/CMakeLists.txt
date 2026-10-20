@@ -30,6 +30,7 @@ add_llvm_target(AlphaCodeGen
   AlphaOptSExt.cpp
   AlphaRegisterInfo.cpp
   AlphaSoftwareCompletion.cpp
+  AlphaSplitEarlyReturn.cpp
   AlphaSubtarget.cpp
   AlphaTargetMachine.cpp
   AlphaTargetObjectFile.cpp

@@ -46,6 +46,8 @@ bool isAlphaIncomingArgAreaWritable(const Function &F);
 
 FunctionPass *createAlphaOptSExt();
 void initializeAlphaOptSExtPass(PassRegistry &);
+FunctionPass *createAlphaSplitEarlyReturn();
+void initializeAlphaSplitEarlyReturnPass(PassRegistry &);
 FunctionPass *createAlphaSoftwareCompletion();
 void initializeAlphaSoftwareCompletionPass(PassRegistry &);
 FunctionPass *createAlphaTrapBarriers();

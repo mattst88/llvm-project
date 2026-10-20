@@ -31,6 +31,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeGlobalISel(PR);
   initializeAlphaOptSExtPass(PR);
+  initializeAlphaSplitEarlyReturnPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaTrapBarriersPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
@@ -140,6 +141,9 @@ void AlphaPassConfig::addIRPasses() {
   // Expand atomic operations (inserting the memory barriers this target uses).
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
+  // Let shrink-wrapping keep an early return out of the frame.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAlphaSplitEarlyReturn());
 }
 
 bool AlphaPassConfig::addILPOpts() {
