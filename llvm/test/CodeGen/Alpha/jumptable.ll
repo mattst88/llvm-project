@@ -23,7 +23,8 @@ declare void @d()
 declare void @e()
 
 ; CHECK-LABEL: f:
-; CHECK:       cmpult {{.*}}, $16,
+; CHECK:       cmpult $16, 5,
+; CHECK-NEXT:  beq
 ; CHECK:       ldah $0, .LJTI0_0($29){{.*}}!gprelhigh
 ; CHECK:       lda $0, .LJTI0_0($0){{.*}}!gprellow
 ; CHECK:       s4addq $16, $0, $0
@@ -75,12 +76,13 @@ ret:
 
 
 ; The out-of-range index takes the default edge: the bounds check is a cmpult
-; against the table size and a branch around the dispatch.  Nothing covered
+; against the table size, with the size as a literal, and a branch around the
+; dispatch.  Nothing covered
 ; either the check or the default block, so a table built without a guard would
 ; have passed.
 ; CHECK-LABEL: jt_default:
-; CHECK:       cmpult
-; CHECK:       bne
+; CHECK:       cmpult $16, 5, [[C:\$[0-9]+]]
+; CHECK-NEXT:  beq [[C]]
 ; CHECK:       jmp $31, ($0), 0
 ; CHECK:       lda $0, -1($31)
 define i64 @jt_default(i64 %x) {
