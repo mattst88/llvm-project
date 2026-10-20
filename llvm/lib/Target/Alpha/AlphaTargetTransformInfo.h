@@ -68,6 +68,20 @@ public:
   // with it: these tables are indexed one element at a time.)
   bool shouldBuildLookupTables() const override { return false; }
 
+  // There are 31 integer registers, so an induction variable more is cheaper
+  // than an add in the loop to rebuild an address from another one: rank loop
+  // strength reduction's solutions by instruction count first, as RISC-V does.
+  // Rebuilding an address also needs a register to put it in.
+  bool isLSRCostLess(const TTI::LSRCost &C1,
+                     const TTI::LSRCost &C2) const override {
+    unsigned C1NumRegs = C1.NumRegs + (C1.NumBaseAdds != 0);
+    unsigned C2NumRegs = C2.NumRegs + (C2.NumBaseAdds != 0);
+    return std::tie(C1.Insns, C1NumRegs, C1.AddRecCost, C1.NumIVMuls,
+                    C1.NumBaseAdds, C1.ScaleCost, C1.ImmCost, C1.SetupCost) <
+           std::tie(C2.Insns, C2NumRegs, C2.AddRecCost, C2.NumIVMuls,
+                    C2.NumBaseAdds, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
+  }
+
   // The cost of materializing an integer constant: a signed 16-bit value is one
   // lda, a 32-bit value is an ldah/lda pair, and anything wider is built from
   // shifts and several ldah/lda (or loaded from the constant pool).

@@ -320,6 +320,11 @@ public:
   bool decomposeMulByConstant(LLVMContext &Context, EVT VT,
                               SDValue C) const override;
 
+  // A memory address is a register plus a signed 16-bit displacement.
+  bool isLegalAddressingMode(const DataLayout &DL, const AddrMode &AM, Type *Ty,
+                             unsigned AS,
+                             Instruction *I = nullptr) const override;
+
   // Truncating an integer to a narrower one keeps the low bits already in the
   // register, so it costs nothing.
   bool isTruncateFree(Type *Ty1, Type *Ty2) const override {

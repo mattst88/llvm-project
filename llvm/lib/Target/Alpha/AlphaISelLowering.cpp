@@ -2446,6 +2446,23 @@ SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   return DAG.getNode(AlphaISD::BR_NE, DL, MVT::Other, Chain, Cond, Dest);
 }
 
+bool AlphaTargetLowering::isLegalAddressingMode(const DataLayout &,
+                                                const AddrMode &AM, Type *,
+                                                unsigned, Instruction *) const {
+  // There is no register+register or scaled mode, and a global's address has
+  // to be loaded first.
+  if (AM.BaseGV || AM.ScalableOffset || !isInt<16>(AM.BaseOffs))
+    return false;
+  switch (AM.Scale) {
+  case 0:
+    return true;
+  case 1:
+    return !AM.HasBaseReg;
+  default:
+    return false;
+  }
+}
+
 EVT AlphaTargetLowering::getOptimalMemOpType(LLVMContext &, const MemOp &Op,
                                              const AttributeList &) const {
   // The generic choice is the widest type both alignments allow, and with
