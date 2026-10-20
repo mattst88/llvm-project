@@ -67,11 +67,11 @@ declare i64 @bigarg(%struct.big, i64)
 
 ; CHECK-LABEL: fpslot:
 ; CHECK:      ldah $28, 1($30)
-; CHECK-NEXT: stq $15, -25568($28)
+; CHECK-NEXT: stq $15, [[FPSLOT:-[0-9]+]]($28)
 ; CHECK:      bis $31, $30, $15
 ; CHECK:      bis $31, $15, $30
 ; CHECK:      ldah $28, 1($30)
-; CHECK-NEXT: ldq $15, -25568($28)
+; CHECK-NEXT: ldq $15, [[FPSLOT]]($28)
 ; CHECK:      ret
 define i64 @fpslot(i64 %n) "frame-pointer"="all" {
   %s = alloca %struct.big

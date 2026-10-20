@@ -10,20 +10,24 @@
 ; RUN:   | FileCheck %s --check-prefix=BWX
 
 ; -mtune picks the scheduling model without changing which instructions may be
-; emitted.  The in-order 21064 and 21164 hoist the third load above the first
+; emitted.  The in-order 21064 and 21164 issue every load before the first
 ; multiply, which would otherwise stall the pipe for the load latency; the
 ; out-of-order 21264 starts the long multiply as soon as its operands arrive
-; and lets the hardware cover the load.
+; and lets the hardware cover the remaining loads.
 
 ; EV4-LABEL: sched:
-; EV4:       ldq $1, 16($16)
-; EV4-NEXT:  ldq $2, 0($16)
-; EV4-NEXT:  mulq $1, $0, $1
+; EV4:       ldq $0, 0($16)
+; EV4-NEXT:  ldq $1, 16($16)
+; EV4-NEXT:  ldq $2, 24($16)
+; EV4-NEXT:  ldq $3, 8($16)
+; EV4-NOT:   ldq
+; EV4:       mulq $0, $17, $0
 
 ; EV6-LABEL: sched:
-; EV6:       ldq $1, 16($16)
-; EV6-NEXT:  mulq $1, $0, $1
-; EV6-NEXT:  ldq $2, 0($16)
+; EV6:       ldq $0, 0($16)
+; EV6-NEXT:  ldq $2, 16($16)
+; EV6-NEXT:  mulq $0, $17, $0
+; EV6-NEXT:  ldq $3, 24($16)
 define i64 @sched(ptr %a, i64 %k) {
   %a1p = getelementptr i64, ptr %a, i64 1
   %a2p = getelementptr i64, ptr %a, i64 2

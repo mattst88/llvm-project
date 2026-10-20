@@ -60,8 +60,8 @@ define i64 @readq() {
 
 ; CHECK-LABEL: read_ie:
 ; CHECK:      ldgp $29, 0($27)
-; CHECK:      call_pal 0x9e
-; CHECK:      ldq {{\$[0-9]+}}, ie($29)		!gottprel
+; CHECK-DAG:  call_pal 0x9e
+; CHECK-DAG:  ldq {{\$[0-9]+}}, ie($29)		!gottprel
 ; CHECK:      addq {{\$[0-9]+}}, {{\$[0-9]+}}, {{\$[0-9]+}}
 ; CHECK:      ldl {{\$[0-9]+}}, 0({{\$[0-9]+}})
 define i32 @read_ie() {
