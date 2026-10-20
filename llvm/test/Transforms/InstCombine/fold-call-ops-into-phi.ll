@@ -339,7 +339,7 @@ define double @sqrt_phi(i1 %c) {
 ; CHECK:       else:
 ; CHECK-NEXT:    br label [[JOIN]]
 ; CHECK:       join:
-; CHECK-NEXT:    [[P1:%.*]] = phi double [ 4.000000e+00, [[THEN]] ], [ 9.000000e+00, [[ELSE]] ]
+; CHECK-NEXT:    [[P1:%.*]] = phi double [ -4.000000e+00, [[THEN]] ], [ -9.000000e+00, [[ELSE]] ]
 ; CHECK-NEXT:    [[P:%.*]] = call double @sqrt(double [[P1]])
 ; CHECK-NEXT:    ret double [[P]]
 ;
@@ -354,7 +354,7 @@ else:
   br label %join
 
 join:
-  %p = phi double [ 4.0, %then ], [ 9.0, %else ]
+  %p = phi double [ -4.0, %then ], [ -9.0, %else ]
   %res = call double @sqrt(double %p)
   ret double %res
 }
