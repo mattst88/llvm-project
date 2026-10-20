@@ -19,6 +19,13 @@
 // half it fixes is never looked at.  This is what RISCVOptWInstrs does for
 // sext.w.
 //
+// A quadword add, subtract or multiply on the way to $x does not stop the
+// first test when every user of its result reads only the low 32 bits: it is
+// rewritten as the longword operation, which then sign-extends.  The DAG
+// promotes i32 arithmetic to i64 and then extends a value once for each
+// compare or return that needs it, so this often leaves an identical longword
+// operation beside the rewritten one; the two are merged.
+//
 //===----------------------------------------------------------------------===//
 
 #include "Alpha.h"
@@ -34,6 +41,7 @@ using namespace llvm;
 #define ALPHA_OPT_SEXT_NAME "Alpha remove redundant sign extensions"
 
 STATISTIC(NumRemovedSExt, "Number of redundant addl $x, $31 removed");
+STATISTIC(NumToLongword, "Number of quadword operations made longword");
 
 namespace {
 class AlphaOptSExt : public MachineFunctionPass {
@@ -54,8 +62,10 @@ private:
   MachineRegisterInfo *MRI = nullptr;
   const TargetInstrInfo *TII = nullptr;
 
-  bool isSignExtended(Register Reg) const;
+  bool isSignExtended(Register Reg,
+                      SmallVectorImpl<MachineInstr *> &Fixable) const;
   bool hasAllLow32Users(Register Reg) const;
+  void makeLongword(MachineInstr &MI, SmallVectorImpl<MachineInstr *> &Dead);
 };
 } // end anonymous namespace
 
@@ -70,9 +80,33 @@ static bool isSExtInReg32(const MachineInstr &MI) {
          MI.getOperand(2).isReg() && MI.getOperand(2).getReg() == Alpha::R31;
 }
 
+// The longword form of a quadword operation, or 0.
+static unsigned getLongwordOpcode(unsigned Opc) {
+  switch (Opc) {
+  case Alpha::ADDQ:    return Alpha::ADDL;
+  case Alpha::ADDQi:   return Alpha::ADDLi;
+  case Alpha::SUBQ:    return Alpha::SUBL;
+  case Alpha::SUBQi:   return Alpha::SUBLi;
+  case Alpha::MULQ:    return Alpha::MULL;
+  case Alpha::MULQi:   return Alpha::MULLi;
+  case Alpha::S4ADDQ:  return Alpha::S4ADDL;
+  case Alpha::S8ADDQ:  return Alpha::S8ADDL;
+  case Alpha::S4SUBQ:  return Alpha::S4SUBL;
+  case Alpha::S8SUBQ:  return Alpha::S8SUBL;
+  case Alpha::S4ADDQi: return Alpha::S4ADDLi;
+  case Alpha::S8ADDQi: return Alpha::S8ADDLi;
+  case Alpha::S4SUBQi: return Alpha::S4SUBLi;
+  case Alpha::S8SUBQi: return Alpha::S8SUBLi;
+  default:
+    return 0;
+  }
+}
+
 // Whether Reg, a virtual register, holds a 64-bit value that is the sign
-// extension of its low 32 bits.
-bool AlphaOptSExt::isSignExtended(Register Reg) const {
+// extension of its low 32 bits, once the quadword operations collected in
+// Fixable are made longword.
+bool AlphaOptSExt::isSignExtended(
+    Register Reg, SmallVectorImpl<MachineInstr *> &Fixable) const {
   SmallVector<Register, 8> Worklist{Reg};
   SmallSet<Register, 8> Visited;
 
@@ -200,6 +234,18 @@ bool AlphaOptSExt::isSignExtended(Register Reg) const {
       if (Push(MI->getOperand(1)) && Push(MI->getOperand(3)))
         continue;
       return false;
+    // The literal is at most 255.
+    case Alpha::CMOVNEi:
+    case Alpha::CMOVEQi:
+    case Alpha::CMOVLTi:
+    case Alpha::CMOVGTi:
+    case Alpha::CMOVGEi:
+    case Alpha::CMOVLEi:
+    case Alpha::CMOVLBSi:
+    case Alpha::CMOVLBCi:
+      if (Push(MI->getOperand(1)))
+        continue;
+      return false;
 
     case Alpha::COPY:
       if (Push(MI->getOperand(1)))
@@ -212,10 +258,43 @@ bool AlphaOptSExt::isSignExtended(Register Reg) const {
       continue;
 
     default:
+      if (getLongwordOpcode(MI->getOpcode())) {
+        Fixable.push_back(MI);
+        continue;
+      }
       return false;
     }
   }
+
+  for (MachineInstr *MI : Fixable)
+    if (!hasAllLow32Users(MI->getOperand(0).getReg()))
+      return false;
   return true;
+}
+
+// Whether operand OpNo of MI is the value a conditional move tests.
+static bool isCMOVTest(const MachineInstr &MI, unsigned OpNo) {
+  switch (MI.getOpcode()) {
+  case Alpha::CMOVNE:
+  case Alpha::CMOVEQ:
+  case Alpha::CMOVLT:
+  case Alpha::CMOVGT:
+  case Alpha::CMOVGE:
+  case Alpha::CMOVLE:
+  case Alpha::CMOVLBS:
+  case Alpha::CMOVLBC:
+  case Alpha::CMOVNEi:
+  case Alpha::CMOVEQi:
+  case Alpha::CMOVLTi:
+  case Alpha::CMOVGTi:
+  case Alpha::CMOVGEi:
+  case Alpha::CMOVLEi:
+  case Alpha::CMOVLBSi:
+  case Alpha::CMOVLBCi:
+    return OpNo == 2;
+  default:
+    return false;
+  }
 }
 
 // Whether every use of Reg, a virtual register, reads only its low 32 bits.
@@ -286,14 +365,62 @@ bool AlphaOptSExt::hasAllLow32Users(Register Reg) const {
           continue;
         return false;
 
+      // The low 32 bits of the result of these depend only on the low 32
+      // bits of their operands, so it is enough that their users read only
+      // those.
+      case Alpha::ADDQ:
+      case Alpha::SUBQ:
+      case Alpha::MULQ:
+      case Alpha::S4ADDQ:
+      case Alpha::S8ADDQ:
+      case Alpha::S4SUBQ:
+      case Alpha::S8SUBQ:
+      case Alpha::ADDQi:
+      case Alpha::SUBQi:
+      case Alpha::MULQi:
+      case Alpha::S4ADDQi:
+      case Alpha::S8ADDQi:
+      case Alpha::S4SUBQi:
+      case Alpha::S8SUBQi:
+      case Alpha::AND:
+      case Alpha::BIS:
+      case Alpha::XOR:
+      case Alpha::BIC:
+      case Alpha::ORNOT:
+      case Alpha::EQV:
+      case Alpha::BISi:
+      case Alpha::XORi:
+      case Alpha::BICi:
+      case Alpha::ORNOTi:
+      case Alpha::EQVi:
+      // So does a conditional move, of the values it chooses between but not
+      // of the one it tests.
+      case Alpha::CMOVNE:
+      case Alpha::CMOVEQ:
+      case Alpha::CMOVLT:
+      case Alpha::CMOVGT:
+      case Alpha::CMOVGE:
+      case Alpha::CMOVLE:
+      case Alpha::CMOVLBS:
+      case Alpha::CMOVLBC:
+      case Alpha::CMOVNEi:
+      case Alpha::CMOVEQi:
+      case Alpha::CMOVLTi:
+      case Alpha::CMOVGTi:
+      case Alpha::CMOVGEi:
+      case Alpha::CMOVLEi:
+      case Alpha::CMOVLBSi:
+      case Alpha::CMOVLBCi:
       // A copy or PHI passes the value on, so its users must be checked too.
       case Alpha::COPY:
       case Alpha::PHI: {
-        Register Dst = UseMI.getOperand(0).getReg();
-        if (!Dst.isVirtual())
-          return false;
-        Worklist.push_back(Dst);
-        continue;
+        if (UseMI.getNumExplicitDefs() == 1 && UseMI.getOperand(0).isReg() &&
+            UseMI.getOperand(0).getReg().isVirtual() && OpNo != 0 &&
+            !isCMOVTest(UseMI, OpNo)) {
+          Worklist.push_back(UseMI.getOperand(0).getReg());
+          continue;
+        }
+        return false;
       }
 
       default:
@@ -304,6 +431,41 @@ bool AlphaOptSExt::hasAllLow32Users(Register Reg) const {
   return true;
 }
 
+// Rewrite MI as its longword form, and if the block already computes the same
+// longword operation, use whichever of the two comes first.  The other is
+// added to Dead.
+void AlphaOptSExt::makeLongword(MachineInstr &MI,
+                                SmallVectorImpl<MachineInstr *> &Dead) {
+  LLVM_DEBUG(dbgs() << "Making longword: " << MI);
+  MI.setDesc(TII->get(getLongwordOpcode(MI.getOpcode())));
+  ++NumToLongword;
+
+  MachineInstr *Keep = nullptr, *Drop = nullptr;
+  for (MachineInstr &Other : *MI.getParent()) {
+    if (&Other != &MI &&
+        (!Other.isIdenticalTo(MI, MachineInstr::IgnoreVRegDefs) ||
+         is_contained(Dead, &Other)))
+      continue;
+    if (!Keep) {
+      Keep = &Other;
+      continue;
+    }
+    Drop = &Other;
+    break;
+  }
+  if (!Drop)
+    return;
+  Register KeepReg = Keep->getOperand(0).getReg();
+  Register DropReg = Drop->getOperand(0).getReg();
+  if (!KeepReg.isVirtual() || !DropReg.isVirtual())
+    return;
+  for (MachineOperand &MO :
+       llvm::make_early_inc_range(MRI->use_operands(DropReg)))
+    MO.setReg(KeepReg);
+  MRI->clearKillFlags(KeepReg);
+  Dead.push_back(Drop);
+}
+
 bool AlphaOptSExt::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
@@ -311,6 +473,7 @@ bool AlphaOptSExt::runOnMachineFunction(MachineFunction &MF) {
   MRI = &MF.getRegInfo();
   TII = MF.getSubtarget().getInstrInfo();
   bool Changed = false;
+  SmallVector<MachineInstr *, 4> Dead;
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : llvm::make_early_inc_range(MBB)) {
       if (!isSExtInReg32(MI))
@@ -319,8 +482,13 @@ bool AlphaOptSExt::runOnMachineFunction(MachineFunction &MF) {
       Register Src = MI.getOperand(1).getReg();
       if (!Dst.isVirtual() || !Src.isVirtual())
         continue;
-      if (!isSignExtended(Src) && !hasAllLow32Users(Dst))
+      SmallVector<MachineInstr *, 4> Fixable;
+      if (isSignExtended(Src, Fixable)) {
+        for (MachineInstr *F : Fixable)
+          makeLongword(*F, Dead);
+      } else if (!hasAllLow32Users(Dst)) {
         continue;
+      }
 
       // Leave the copy to the coalescer rather than replacing the register:
       // joining the two live ranges unconditionally lengthens one of them
@@ -333,5 +501,7 @@ bool AlphaOptSExt::runOnMachineFunction(MachineFunction &MF) {
       Changed = true;
     }
   }
+  for (MachineInstr *MI : Dead)
+    MI->eraseFromParent();
   return Changed;
 }
