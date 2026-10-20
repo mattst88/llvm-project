@@ -75,6 +75,12 @@ public:
     return enablePostRAScheduler();
   }
 
+  // Schedule before register allocation too: the DAG scheduler orders each
+  // block for register pressure alone and leaves the latency to the post-RA
+  // pass, which can then only move what the allocator's reuse of registers
+  // left free.
+  bool enableMachineScheduler() const override { return true; }
+
   const AlphaInstrInfo *getInstrInfo() const override { return &InstrInfo; }
   const AlphaRegisterInfo *getRegisterInfo() const override {
     return &InstrInfo.getRegisterInfo();

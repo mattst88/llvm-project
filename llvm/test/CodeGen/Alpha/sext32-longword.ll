@@ -23,13 +23,13 @@ define signext i32 @kmod(i32 signext %a, i32 signext %b) {
 ; Random_nextDouble.
 define double @kmod_store(ptr %m, i64 %i, i64 %j) {
 ; CHECK-LABEL: kmod_store:
-; CHECK:       subl $1, $2, $1
+; CHECK:       subl $[[D:[0-9]+]], $[[B:[0-9]+]], $[[D]]
 ; CHECK-NOT:   subq
-; CHECK:       addl $1, $2, $2
-; CHECK-NEXT:  cmovlt $1, $2, $1
+; CHECK:       addl $[[D]], $[[M:[0-9]+]], $[[M]]
+; CHECK-NEXT:  cmovlt $[[D]], $[[M]], $[[D]]
 ; CHECK-NOT:   addl
-; CHECK:       itoft $1, $f0
-; CHECK:       stl $1, 0($0)
+; CHECK:       itoft $[[D]], $f0
+; CHECK:       stl $[[D]], 0($[[P:[0-9]+]])
   %pi = getelementptr inbounds i32, ptr %m, i64 %i
   %pj = getelementptr inbounds i32, ptr %m, i64 %j
   %mi = load i32, ptr %pi
@@ -62,10 +62,10 @@ define signext i32 @wide_store(i64 %a, i64 %b, ptr %p) {
 ; quadword even though the value it chooses is only read in its low half.
 define signext i32 @cmov_test(i64 %a, i64 %b, ptr %p) {
 ; CHECK-LABEL: cmov_test:
-; CHECK:       ldl $1, 0($18)
-; CHECK-NEXT:  subq $16, $17, $0
-; CHECK-NEXT:  cmovlt $0, $1, $0
-; CHECK-NEXT:  addl $0, $31, $0
+; CHECK:       ldl $[[L:[0-9]+]], 0($18)
+; CHECK-NEXT:  subq $16, $17, $[[D:[0-9]+]]
+; CHECK-NEXT:  cmovlt $[[D]], $[[L]], $[[D]]
+; CHECK-NEXT:  addl $[[D]], $31, $0
 ; CHECK-NEXT:  ret
   %x = load i32, ptr %p
   %d = sub i64 %a, %b

@@ -11,8 +11,8 @@
 ; CHECK:       # =>  This Inner Loop Header: Depth=2
 ; CHECK-NEXT:  lds $f{{[0-9]+}}, 0($[[X:[0-9]+]])
 ; CHECK-NEXT:  lds $f{{[0-9]+}}, 0($[[Y:[0-9]+]])
-; CHECK-NEXT:  addq $[[X]], 4, $[[X]]
 ; CHECK-NEXT:  lda $[[N:[0-9]+]], -1($[[N]])
+; CHECK-NEXT:  addq $[[X]], 4, $[[X]]
 ; CHECK-NEXT:  muls
 ; CHECK-NEXT:  adds
 ; CHECK-NEXT:  sts $f{{[0-9]+}}, 0($[[Y]])

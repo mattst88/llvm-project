@@ -7,8 +7,8 @@
 ; one after the other, as AES's table lookups were.
 
 ; CHECK-LABEL: chase:
-; CHECK:      ldq $[[A:[0-9]+]], 0($17)
-; CHECK-NEXT: ldq $[[B:[0-9]+]], 0($16)
+; CHECK:      ldq $[[A:[0-9]+]], 0($16)
+; CHECK-NEXT: ldq $[[B:[0-9]+]], 0($17)
 ; CHECK-NEXT: ldq $[[A]], 0($[[A]])
 ; CHECK-NEXT: ldq $[[B]], 0($[[B]])
 ; CHECK-NEXT: ldq $[[A]], 0($[[A]])
@@ -26,12 +26,12 @@ define i64 @chase(ptr %p, ptr %q) {
 }
 
 ; CHECK-LABEL: fchains:
-; CHECK:      mult $f17, $f18, $f[[A:[0-9]+]]
-; CHECK-NEXT: mult $f16, $f16, $f[[B:[0-9]+]]
-; CHECK-NEXT: mult $f[[A]], $f19, $f[[A]]
-; CHECK-NEXT: mult $f[[B]], $f16, $f[[B]]
-; CHECK-NEXT: mult $f[[A]], $f18, $f[[A]]
-; CHECK-NEXT: mult $f[[B]], $f16, $f[[B]]
+; CHECK:      mult $f16, $f16, $f[[A:[0-9]+]]
+; CHECK-NEXT: mult $f17, $f18, $f[[B:[0-9]+]]
+; CHECK-NEXT: mult $f[[A]], $f16, $f[[A]]
+; CHECK-NEXT: mult $f[[B]], $f19, $f[[B]]
+; CHECK-NEXT: mult $f[[A]], $f16, $f[[A]]
+; CHECK-NEXT: mult $f[[B]], $f18, $f[[B]]
 ; CHECK-NEXT: addt
 define double @fchains(double %a, double %b, double %c, double %d) {
   %a1 = fmul double %a, %a
