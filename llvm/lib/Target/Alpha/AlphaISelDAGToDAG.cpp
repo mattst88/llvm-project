@@ -48,6 +48,42 @@ public:
   SDValue emitConstantSteps(ArrayRef<Alpha::ConstantStep> Steps, SDValue Base,
                             const SDLoc &DL);
 
+  // Match V == ((X >> 8 * Pos) & 0xff) << Shift for a Shift of 2 or 3 and a
+  // byte position from 1 to 7, in either of the forms DAGCombine leaves it in.
+  static bool matchScaledByte(SDValue V, SDValue &X, unsigned &Pos,
+                              unsigned &Shift) {
+    // Every add that uses V can take the same extbl, which getMachineNode
+    // shares between them; any other user still needs V itself.
+    unsigned Opc = V.getOpcode();
+    if ((Opc != ISD::AND && Opc != ISD::SRL) ||
+        !all_of(V->users(),
+                [](const SDNode *U) { return U->getOpcode() == ISD::ADD; }))
+      return false;
+    SDValue Inner = V.getOperand(0);
+    unsigned InnerOpc = Opc == ISD::AND ? ISD::SRL : ISD::AND;
+    auto *C = dyn_cast<ConstantSDNode>(V.getOperand(1));
+    if (!C || Inner.getOpcode() != InnerOpc || !Inner.hasOneUse())
+      return false;
+    auto *IC = dyn_cast<ConstantSDNode>(Inner.getOperand(1));
+    if (!IC)
+      return false;
+    // The mask and the shift amount, whichever order they are applied in.
+    uint64_t Mask = Opc == ISD::AND ? C->getZExtValue() : IC->getZExtValue();
+    uint64_t Amt = Opc == ISD::AND ? IC->getZExtValue() : C->getZExtValue();
+    for (Shift = 2; Shift <= 3; ++Shift) {
+      uint64_t Bit = Amt + Shift; // where the byte starts in X
+      if (Bit % 8 != 0 || Bit < 8 || Bit > 56)
+        continue;
+      // (X >> Amt) & (0xff << Shift), or (X & (0xff << Bit)) >> Amt.
+      if (Mask != (Opc == ISD::AND ? 0xffULL << Shift : 0xffULL << Bit))
+        continue;
+      X = Inner.getOperand(0);
+      Pos = Bit / 8;
+      return true;
+    }
+    return false;
+  }
+
   // Match any address as a single register operand.
   bool SelectAddrReg(SDValue Addr, SDValue &Reg) {
     Reg = Addr;
@@ -160,6 +196,26 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
     ReplaceUses(SDValue(Node, 0), SDValue(Store, 4));
     CurDAG->RemoveDeadNode(Node);
     return;
+  }
+
+  // A table indexed by one byte of a word, T[(x >> 8k) & 0xff], is an extbl
+  // and an s4addq (s8addq for 8-byte elements).  DAGCombine folds the scale
+  // into the shift and mask before selection, leaving (x >> (8k-2)) & 0x3fc or
+  // (x & (0xff << 8k)) >> (8k-2), whose shift, and and add are one more.
+  if (Node->getOpcode() == ISD::ADD && Node->getValueType(0) == MVT::i64) {
+    for (unsigned I = 0; I != 2; ++I) {
+      SDValue X;
+      unsigned Pos, Shift;
+      if (!matchScaledByte(Node->getOperand(I), X, Pos, Shift))
+        continue;
+      SDLoc DL(Node);
+      SDNode *Ext =
+          CurDAG->getMachineNode(Alpha::EXTBLi, DL, MVT::i64, X,
+                                 CurDAG->getTargetConstant(Pos, DL, MVT::i64));
+      CurDAG->SelectNodeTo(Node, Shift == 2 ? Alpha::S4ADDQ : Alpha::S8ADDQ,
+                           MVT::i64, SDValue(Ext, 0), Node->getOperand(1 - I));
+      return;
+    }
   }
 
   // Materialize a frame-index address with lda; the displacement (0) follows
