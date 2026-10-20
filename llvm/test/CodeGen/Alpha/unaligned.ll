@@ -117,7 +117,7 @@ define void @store_off3(ptr %p, i64 %v) {
 }
 
 ; ZSTD's 16-byte copies: both halves address the source and destination
-; registers directly.
+; registers directly, and the two stores share the quadword between them.
 ; CHECK-LABEL: copy16:
 ; CHECK-NOT:  addq
 ; CHECK-NOT:  lda
@@ -125,8 +125,8 @@ define void @store_off3(ptr %p, i64 %v) {
 ; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 8($17)
 ; CHECK-DAG:  stq_u {{\$[0-9]+}}, 15($16)
 ; CHECK-DAG:  stq_u {{\$[0-9]+}}, 8($16)
-; CHECK-DAG:  stq_u {{\$[0-9]+}}, 7($16)
 ; CHECK-DAG:  stq_u {{\$[0-9]+}}, 0($16)
+; CHECK-NOT:  stq_u
 ; CHECK:      ret
 define void @copy16(ptr %d, ptr %s) {
   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %d, ptr align 1 %s, i64 16, i1 false)

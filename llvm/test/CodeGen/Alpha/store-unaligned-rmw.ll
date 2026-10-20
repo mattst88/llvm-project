@@ -54,3 +54,58 @@ define void @volatile_store(ptr %p, i64 %a) {
   store volatile i64 %a, ptr %p, align 1
   ret void
 }
+
+; Two misaligned quadwords eight bytes apart span three quadwords, and the one
+; in the middle is written whole: storing them together reads and merges only
+; the two at the ends, in one bundle, which writes the high end first.
+; MIR-LABEL: name: adjacent
+; MIR:       RMW_USTORE16 %1, %2, %0, 0 :: (load store (s192), align 8)
+; MIR-NOT:   RMW_USTORE
+; EXPANDED-LABEL: name: adjacent
+; EXPANDED:      BUNDLE
+; EXPANDED-SAME: {
+; EXPANDED:        LDQ_Um {{.*}}, 0 :: (load (s64))
+; EXPANDED-NEXT:   LDQ_Um {{.*}}, 15 :: (load (s64))
+; EXPANDED-NOT:  }
+; EXPANDED:        STQ_Um {{.*}}, 15 :: (store (s64))
+; EXPANDED-NOT:  }
+; EXPANDED:        STQ_Um {{.*}}, 8 :: (store (s64))
+; EXPANDED-NOT:  }
+; EXPANDED:        STQ_Um {{.*}}, 0 :: (store (s64))
+; EXPANDED-NEXT: }
+define void @adjacent(ptr %p, i64 %a, i64 %b) {
+  %q = getelementptr i8, ptr %p, i64 8
+  store i64 %a, ptr %p, align 1
+  store i64 %b, ptr %q, align 1
+  ret void
+}
+
+; The values go to their own quadwords whichever store comes first.
+; MIR-LABEL: name: reversed
+; MIR:       RMW_USTORE16 %1, %2, %0, 0
+define void @reversed(ptr %p, i64 %a, i64 %b) {
+  %q = getelementptr i8, ptr %p, i64 8
+  store i64 %b, ptr %q, align 1
+  store i64 %a, ptr %p, align 1
+  ret void
+}
+
+; Volatile stores are made as written, and stores sixteen bytes apart share no
+; quadword.
+; MIR-LABEL: name: volatile_pair
+; MIR-COUNT-2: RMW_USTORE %
+; MIR-LABEL: name: apart
+; MIR-COUNT-2: RMW_USTORE %
+define void @volatile_pair(ptr %p, i64 %a, i64 %b) {
+  %q = getelementptr i8, ptr %p, i64 8
+  store volatile i64 %a, ptr %p, align 1
+  store volatile i64 %b, ptr %q, align 1
+  ret void
+}
+
+define void @apart(ptr %p, i64 %a, i64 %b) {
+  %q = getelementptr i8, ptr %p, i64 16
+  store i64 %a, ptr %p, align 1
+  store i64 %b, ptr %q, align 1
+  ret void
+}

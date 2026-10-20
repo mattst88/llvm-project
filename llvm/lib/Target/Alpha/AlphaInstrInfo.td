@@ -1926,6 +1926,13 @@ let mayLoad = 1, mayStore = 1, hasSideEffects = 0, Size = 40,
 def RMW_USTORE : AlphaPseudo<(outs GPRC:$t1, GPRC:$t2, GPRC:$t3),
                              (ins GPRC:$val, GPRC:$addr, i64imm:$disp,
                                   i64imm:$bytes), "", []>;
+// Two misaligned quadwords at $addr + $disp, $lo first: fourteen instructions,
+// since the quadword between the two ends is written whole.
+let mayLoad = 1, mayStore = 1, hasSideEffects = 0, Size = 56,
+    Constraints = "@earlyclobber $t1,@earlyclobber $t2,@earlyclobber $t3" in
+def RMW_USTORE16 : AlphaPseudo<(outs GPRC:$t1, GPRC:$t2, GPRC:$t3),
+                               (ins GPRC:$lo, GPRC:$hi, GPRC:$addr,
+                                    i64imm:$disp), "", []>;
 
 // Lock-based byte/word store: the read-modify-write is done with an
 // ldq_l/stq_c loop by a custom inserter.  Used for -msafe-bwa and, always, for

@@ -423,6 +423,56 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     return bundleExpansion(MBB, MI, First, End);
   }
 
+  if (Opc == Alpha::RMW_USTORE16) {
+    // Two misaligned quadwords, the second eight bytes after the first: they
+    // span three quadwords, of which only the two at the ends hold bytes
+    // outside the field.  Read those two, then write from the high end down,
+    // as above -- when the field is aligned, the high quadword is the middle
+    // one and its write-back is the one replaced.
+    MachineBasicBlock &MBB = *MI.getParent();
+    MachineBasicBlock::iterator End = std::next(MI.getIterator());
+    DebugLoc DL = MI.getDebugLoc();
+    Register Lo = MI.getOperand(0).getReg();
+    Register Hi = MI.getOperand(1).getReg();
+    Register Ins = MI.getOperand(2).getReg();
+    Register ValLo = MI.getOperand(3).getReg();
+    Register ValHi = MI.getOperand(4).getReg();
+    Register Addr = MI.getOperand(5).getReg();
+    int64_t Disp = MI.getOperand(6).getImm();
+
+    auto StqU = [&](Register Val, int64_t Off) {
+      addNarrowedMemOperands(BuildMI(MBB, MI, DL, get(Alpha::STQ_Um))
+                                 .addReg(Val)
+                                 .addReg(Addr)
+                                 .addImm(Off),
+                             MI, MachineMemOperand::MOStore);
+    };
+    MachineInstrBuilder First =
+        BuildMI(MBB, MI, DL, get(Alpha::LDQ_Um), Lo).addReg(Addr).addImm(Disp);
+    addNarrowedMemOperands(First, MI, MachineMemOperand::MOLoad);
+    addNarrowedMemOperands(BuildMI(MBB, MI, DL, get(Alpha::LDQ_Um), Hi)
+                               .addReg(Addr)
+                               .addImm(Disp + 15),
+                           MI, MachineMemOperand::MOLoad);
+
+    BuildMI(MBB, MI, DL, get(Alpha::MSKQH), Hi).addReg(Hi).addReg(Addr);
+    BuildMI(MBB, MI, DL, get(Alpha::INSQH), Ins).addReg(ValHi).addReg(Addr);
+    BuildMI(MBB, MI, DL, get(Alpha::BIS), Hi).addReg(Hi).addReg(Ins);
+    StqU(Hi, Disp + 15);
+
+    BuildMI(MBB, MI, DL, get(Alpha::INSQH), Ins).addReg(ValLo).addReg(Addr);
+    BuildMI(MBB, MI, DL, get(Alpha::INSQL), Hi).addReg(ValHi).addReg(Addr);
+    BuildMI(MBB, MI, DL, get(Alpha::BIS), Hi).addReg(Hi).addReg(Ins);
+    StqU(Hi, Disp + 8);
+
+    BuildMI(MBB, MI, DL, get(Alpha::MSKQL), Lo).addReg(Lo).addReg(Addr);
+    BuildMI(MBB, MI, DL, get(Alpha::INSQL), Ins).addReg(ValLo).addReg(Addr);
+    BuildMI(MBB, MI, DL, get(Alpha::BIS), Lo).addReg(Lo).addReg(Ins);
+    StqU(Lo, Disp);
+
+    return bundleExpansion(MBB, MI, First, End);
+  }
+
   if (Opc != Alpha::RMW_STOREI8 && Opc != Alpha::RMW_STOREI16)
     return false;
 

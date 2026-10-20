@@ -166,15 +166,18 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
   }
 
   // A misaligned store carries three scratch registers, which a pattern cannot
-  // describe, so build the instruction here.
-  if (Node->getOpcode() == AlphaISD::USTORE) {
+  // describe, so build the instruction here.  A pair of them is the same with
+  // a second value.
+  if (Node->getOpcode() == AlphaISD::USTORE ||
+      Node->getOpcode() == AlphaISD::USTORE16) {
     SDLoc DL(Node);
     auto *Mem = cast<MemSDNode>(Node);
-    uint64_t Bytes = Node->getConstantOperandVal(3);
+    bool Pair = Node->getOpcode() == AlphaISD::USTORE16;
+    uint64_t Bytes = Pair ? 16 : Node->getConstantOperandVal(3);
     // An offset that is a multiple of eight leaves the field's place in its
     // quadwords as it is, so it can go in the displacements -- as the second
     // half of a 16-byte copy's does.
-    SDValue Addr = Node->getOperand(2);
+    SDValue Addr = Node->getOperand(Pair ? 3 : 2);
     int64_t Disp = 0;
     if (CurDAG->isBaseWithConstantOffset(Addr) &&
         !isa<FrameIndexSDNode>(Addr.getOperand(0))) {
@@ -184,18 +187,22 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
         Addr = Addr.getOperand(0);
       }
     }
-    SDValue Ops[] = {Node->getOperand(1), Addr,
-                     CurDAG->getTargetConstant(Disp, DL, MVT::i64),
-                     CurDAG->getTargetConstant(Bytes, DL, MVT::i64),
-                     Node->getOperand(0)};
+    SDValue DispOp = CurDAG->getTargetConstant(Disp, DL, MVT::i64);
+    SmallVector<SDValue, 5> Ops = {Node->getOperand(1)};
+    if (Pair)
+      Ops.append({Node->getOperand(2), Addr, DispOp});
+    else
+      Ops.append({Addr, DispOp, CurDAG->getTargetConstant(Bytes, DL, MVT::i64)});
+    Ops.push_back(Node->getOperand(0));
     MachineSDNode *Store = CurDAG->getMachineNode(
-        Alpha::RMW_USTORE, DL, {MVT::i64, MVT::i64, MVT::i64, MVT::Other}, Ops);
-    // The expansion reads the one or two quadwords the field falls in before
+        Pair ? Alpha::RMW_USTORE16 : Alpha::RMW_USTORE, DL,
+        {MVT::i64, MVT::i64, MVT::i64, MVT::Other}, Ops);
+    // The expansion reads the quadwords at the ends of the field before
     // writing them back, so the access is a load as well as a store and covers
-    // the whole of both quadwords -- and it keeps whatever the original store
-    // said about being volatile.  Described against no particular object, as
-    // the byte store above is, since which quadwords are touched is not known
-    // until run time.
+    // the whole of every quadword it touches -- and it keeps whatever the
+    // original store said about being volatile.  Described against no
+    // particular object, as the byte store above is, since which quadwords are
+    // touched is not known until run time.
     MachineFunction &MF = CurDAG->getMachineFunction();
     auto Flags = Mem->isVolatile() ? MachineMemOperand::MOVolatile
                                    : MachineMemOperand::MONone;
@@ -203,7 +210,7 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
         Store, {MF.getMachineMemOperand(MachinePointerInfo(),
                                         Flags | MachineMemOperand::MOLoad |
                                             MachineMemOperand::MOStore,
-                                        16, Align(8))});
+                                        Bytes + 8, Align(8))});
     ReplaceUses(SDValue(Node, 0), SDValue(Store, 3));
     CurDAG->RemoveDeadNode(Node);
     return;

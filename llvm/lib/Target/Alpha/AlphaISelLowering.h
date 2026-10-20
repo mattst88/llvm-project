@@ -144,6 +144,10 @@ enum NodeType : unsigned {
   // A misaligned store, kept whole until it is expanded into a bundle.
   USTORE,
 
+  // Two misaligned quadword stores to consecutive quadwords (chain, low
+  // value, high value, pointer), likewise kept whole.
+  USTORE16,
+
   // A -msafe-partial misaligned store (value, pointer, byte width): each
   // spanned quadword is updated with a lock-based ldq_l/stq_c loop so the
   // read-modify-write is safe against concurrent access to adjacent bytes.

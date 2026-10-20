@@ -30,10 +30,27 @@ define void @move16(ptr %d, ptr %s) {
   ret void
 }
 
+; The two quadwords stored share the one between them, which is written
+; whole: only the quadwords at the ends are read and merged, from the high end
+; down.
 ; CHECK-LABEL: copy16:
 ; CHECK-NOT:   memcpy
 ; CHECK-COUNT-2: extqh
-; CHECK-NOT:   memcpy
+; CHECK:       ldq_u ${{[0-9]+}}, 0($16)
+; CHECK-NEXT:  ldq_u [[H:\$[0-9]+]], 15($16)
+; CHECK-NEXT:  mskqh [[H]], $16, [[H]]
+; CHECK-NEXT:  insqh
+; CHECK-NEXT:  bis
+; CHECK-NEXT:  stq_u [[H]], 15($16)
+; CHECK-NEXT:  insqh
+; CHECK-NEXT:  insql
+; CHECK-NEXT:  bis
+; CHECK-NEXT:  stq_u ${{[0-9]+}}, 8($16)
+; CHECK-NEXT:  mskql
+; CHECK-NEXT:  insql
+; CHECK-NEXT:  bis
+; CHECK-NEXT:  stq_u ${{[0-9]+}}, 0($16)
+; CHECK-NOT:   {{memcpy|ldq_u|stq_u}}
 ; CHECK:       ret
 ; GISEL-LABEL: copy16:
 ; GISEL:       memcpy
@@ -56,7 +73,11 @@ define void @copy12(ptr %d, ptr %s) {
 
 ; CHECK-LABEL: copy32:
 ; CHECK-NOT:   memcpy
-; CHECK-COUNT-4: extqh
+; CHECK-COUNT-2: extqh
+; CHECK-COUNT-3: stq_u
+; CHECK-COUNT-2: extqh
+; CHECK-COUNT-3: stq_u
+; CHECK-NOT:   stq_u
 ; CHECK-NOT:   memcpy
 ; CHECK:       ret
 define void @copy32(ptr %d, ptr %s) {

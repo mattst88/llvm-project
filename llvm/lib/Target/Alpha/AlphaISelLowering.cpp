@@ -492,6 +492,51 @@ static SDValue combineByteOpAddress(SDNode *N,
                      N->getOperand(0), N->getOperand(1), Addr.getOperand(0));
 }
 
+// A pointer as a base and a constant offset from it.
+static std::pair<SDValue, int64_t> splitConstantOffset(SelectionDAG &DAG,
+                                                       SDValue Ptr) {
+  if (DAG.isBaseWithConstantOffset(Ptr))
+    return {Ptr.getOperand(0),
+            cast<ConstantSDNode>(Ptr.getOperand(1))->getSExtValue()};
+  return {Ptr, 0};
+}
+
+// A misaligned quadword store reads, merges and writes back the two quadwords
+// it straddles.  Two of them eight bytes apart -- a 16-byte copy between
+// byte-aligned buffers, such as zstd's ZSTD_copy16, makes them -- share the
+// middle quadword, which the pair writes whole: storing both at once reads
+// and merges only the two at the ends, fourteen instructions instead of
+// twenty.  The stores have to hang off the same chain, as the copy's do, so
+// that neither is ordered against anything the other is not.
+static SDValue combineUStorePair(SDNode *N, SelectionDAG &DAG) {
+  auto *Mem = cast<MemSDNode>(N);
+  if (N->getConstantOperandVal(3) != 8 || Mem->isVolatile())
+    return SDValue();
+  SDValue Chain = N->getOperand(0);
+  auto [Base, Off] = splitConstantOffset(DAG, N->getOperand(2));
+  for (SDNode *U : Chain->users()) {
+    if (U == N || U->getOpcode() != AlphaISD::USTORE ||
+        U->getOperand(0) != Chain || U->getConstantOperandVal(3) != 8 ||
+        cast<MemSDNode>(U)->isVolatile())
+      continue;
+    auto [UBase, UOff] = splitConstantOffset(DAG, U->getOperand(2));
+    if (UBase != Base || (UOff != Off + 8 && UOff != Off - 8))
+      continue;
+    SDNode *Lo = UOff > Off ? N : U, *Hi = UOff > Off ? U : N;
+    MachineFunction &MF = DAG.getMachineFunction();
+    MachineMemOperand *MMO = MF.getMachineMemOperand(
+        cast<MemSDNode>(Lo)->getMemOperand(), 0, LocationSize::precise(16));
+    SDLoc DL(N);
+    SDValue New = DAG.getMemIntrinsicNode(
+        AlphaISD::USTORE16, DL, DAG.getVTList(MVT::Other),
+        {Chain, Lo->getOperand(1), Hi->getOperand(1), Lo->getOperand(2)},
+        MVT::i128, MMO);
+    DAG.ReplaceAllUsesOfValueWith(SDValue(U, 0), New);
+    return New;
+  }
+  return SDValue();
+}
+
 SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
                                                DAGCombinerInfo &DCI) const {
   // Intercept f128 ops before type legalization (SoftenFloat cannot handle the
@@ -609,6 +654,8 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
     return combineAndOfZExtLoad(N, DCI);
   case ISD::INTRINSIC_WO_CHAIN:
     return combineByteOpAddress(N, DCI);
+  case AlphaISD::USTORE:
+    return combineUStorePair(N, DCI.DAG);
   default:
     break;
   }
@@ -1001,6 +1048,8 @@ const char *AlphaTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "AlphaISD::SAFE_USTORE";
   case AlphaISD::USTORE:
     return "AlphaISD::USTORE";
+  case AlphaISD::USTORE16:
+    return "AlphaISD::USTORE16";
   case AlphaISD::OTS_CALL:
     return "AlphaISD::OTS_CALL";
   }
