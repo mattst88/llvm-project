@@ -89,3 +89,36 @@ e:
   %z = zext i1 %c to i64
   ret i64 %z
 }
+
+; cmptun computes unordered itself, and ordered branches on its opposite sense.
+; CHECK-LABEL: uno:
+; CHECK:       cmptun/su $f16, $f17, $f0
+; CHECK-NEXT:  trapb
+; CHECK-NEXT:  fbne $f0, .LBB5_2
+; CHECK-NEXT:  # %bb.1: # %e
+; CHECK-NOT:   ftoit
+define void @uno(double %a, double %b) {
+  %c = fcmp uno double %a, %b
+  br i1 %c, label %t, label %e
+t:
+  call void @sink()
+  ret void
+e:
+  ret void
+}
+
+; CHECK-LABEL: ord:
+; CHECK:       cmptun/su $f16, $f17, $f0
+; CHECK-NEXT:  trapb
+; CHECK-NEXT:  fbne $f0, .LBB6_2
+; CHECK-NEXT:  # %bb.1: # %t
+; CHECK-NOT:   ftoit
+define void @ord(double %a, double %b) {
+  %c = fcmp ord double %a, %b
+  br i1 %c, label %t, label %e
+t:
+  call void @sink()
+  ret void
+e:
+  ret void
+}
