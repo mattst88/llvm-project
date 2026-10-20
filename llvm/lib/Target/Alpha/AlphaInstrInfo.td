@@ -1820,7 +1820,7 @@ def : Pat<(truncstorei16 (i64 0), ADDRri:$addr), (STW R31, memri:$addr)>;
 // ignores the low three address bits.
 let mayLoad = 1, hasSideEffects = 0, isCodeGenOnly = 1 in
 def LDQ_U : MFormZ<0x0b, (outs GPRC:$Ra), (ins memzGPR:$base),
-                   "ldq_u $Ra, $base", [(set i64:$Ra, (AlphaLdqU i64:$base))]>;
+                   "ldq_u $Ra, $base", []>;
 let hasSideEffects = 0 in {
 def EXTBL : OForm<0x12, 0x06, (outs GPRC:$Rc), (ins GPRC:$Ra, GPRC:$Rb),
                   "extbl $Ra, $Rb, $Rc", []>;
@@ -1908,16 +1908,17 @@ def RMW_STOREI16 : AlphaPseudo<(outs GPRC:$t1, GPRC:$t2),
 // A misaligned store updates the one or two quadwords the field falls in, and
 // has to stay indivisible for the same reason the byte store does: two of them
 // can land in one quadword, and interleaving the reads with the writes loses
-// whichever field was written first.  The four scratch registers are outputs so
-// the allocator provides them.
-// Eleven instructions after expansion; see RMW_STOREI8 above for why the size
-// has to say so before the expansion happens.
-let mayLoad = 1, mayStore = 1, hasSideEffects = 0, Size = 44,
-    Constraints = "@earlyclobber $t1,@earlyclobber $t2,@earlyclobber $t3,"
-                  "@earlyclobber $t4" in
-def RMW_USTORE : AlphaPseudo<(outs GPRC:$t1, GPRC:$t2, GPRC:$t3, GPRC:$t4),
-                             (ins GPRC:$val, GPRC:$addr, i64imm:$bytes), "",
-                             []>;
+// whichever field was written first.  The three scratch registers are outputs so
+// the allocator provides them.  The field is at $addr + $disp, where $disp is a
+// multiple of eight: the quadwords are found from the sum, the field's place in
+// them from $addr alone.
+// Ten instructions after expansion; see RMW_STOREI8 above for why the size has
+// to say so before the expansion happens.
+let mayLoad = 1, mayStore = 1, hasSideEffects = 0, Size = 40,
+    Constraints = "@earlyclobber $t1,@earlyclobber $t2,@earlyclobber $t3" in
+def RMW_USTORE : AlphaPseudo<(outs GPRC:$t1, GPRC:$t2, GPRC:$t3),
+                             (ins GPRC:$val, GPRC:$addr, i64imm:$disp,
+                                  i64imm:$bytes), "", []>;
 
 // Lock-based byte/word store: the read-modify-write is done with an
 // ldq_l/stq_c loop by a custom inserter.  Used for -msafe-bwa and, always, for
@@ -2544,7 +2545,9 @@ def AMASKi : OFormL<0x11, 0x61, (outs GPRC:$Rc), (ins u8imm:$lit),
   let Ra = 31;
 }
 
-// ldq_u/stq_u with the memory operand the assembler writes, disp($base).
+// ldq_u/stq_u with the memory operand the assembler writes, disp($base).  The
+// selector uses the load form too, so that an unaligned access's second
+// quadword, at an offset from the first, needs no add of its own.
 let mayLoad = 1 in
 def LDQ_Um : MForm<0x0b, (outs GPRC:$Ra), (ins memri:$addr),
                    "ldq_u $Ra, $addr", []>;
@@ -2776,3 +2779,6 @@ def : InstAlias<"xornot $Ra, $lit, $Rc", (EQVi GPRC:$Rc, GPRC:$Ra, u8imm:$lit)>;
 
 // or: the literal form of the bis alias defined with the other pseudos.
 def : InstAlias<"or $Ra, $lit, $Rc", (BISi GPRC:$Rc, GPRC:$Ra, u8imm:$lit)>;
+
+// An unaligned access's ldq_u, with any constant offset as its displacement.
+def : Pat<(i64 (AlphaLdqU ADDRri:$addr)), (LDQ_Um memri:$addr)>;

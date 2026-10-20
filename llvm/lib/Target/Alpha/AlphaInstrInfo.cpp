@@ -376,27 +376,28 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     MachineBasicBlock &MBB = *MI.getParent();
     MachineBasicBlock::iterator End = std::next(MI.getIterator());
     DebugLoc DL = MI.getDebugLoc();
-    Register HiAddr = MI.getOperand(0).getReg();
-    Register Lo = MI.getOperand(1).getReg();
-    Register Hi = MI.getOperand(2).getReg();
-    Register Ins = MI.getOperand(3).getReg();
-    Register Val = MI.getOperand(4).getReg();
-    Register Addr = MI.getOperand(5).getReg();
+    Register Lo = MI.getOperand(0).getReg();
+    Register Hi = MI.getOperand(1).getReg();
+    Register Ins = MI.getOperand(2).getReg();
+    Register Val = MI.getOperand(3).getReg();
+    Register Addr = MI.getOperand(4).getReg();
+    int64_t Disp = MI.getOperand(5).getImm();
     int64_t Bytes = MI.getOperand(6).getImm();
 
     Alpha::FieldOps Ops = Alpha::getFieldOps(Bytes);
     unsigned InsL = Ops.InsL, InsH = Ops.InsH;
     unsigned MskL = Ops.MskL, MskH = Ops.MskH;
 
-    MachineInstrBuilder First = BuildMI(MBB, MI, DL, get(Alpha::LDA), HiAddr)
-                                    .addImm(Bytes - 1)
-                                    .addReg(Addr);
-    addNarrowedMemOperands(
-        BuildMI(MBB, MI, DL, get(Alpha::LDQ_U), Lo).addReg(Addr), MI,
-        MachineMemOperand::MOLoad);
-    addNarrowedMemOperands(
-        BuildMI(MBB, MI, DL, get(Alpha::LDQ_U), Hi).addReg(HiAddr), MI,
-        MachineMemOperand::MOLoad);
+    // The quadwords holding the first and the last byte of the field; the
+    // displacement is a multiple of eight, so the masks and inserts below find
+    // the field's place in them from Addr alone.
+    MachineInstrBuilder First =
+        BuildMI(MBB, MI, DL, get(Alpha::LDQ_Um), Lo).addReg(Addr).addImm(Disp);
+    addNarrowedMemOperands(First, MI, MachineMemOperand::MOLoad);
+    addNarrowedMemOperands(BuildMI(MBB, MI, DL, get(Alpha::LDQ_Um), Hi)
+                               .addReg(Addr)
+                               .addImm(Disp + Bytes - 1),
+                           MI, MachineMemOperand::MOLoad);
 
     // The high quadword first: when the field does not cross a boundary the
     // two are the same quadword, and the high half is then empty, so writing it
@@ -404,16 +405,20 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     BuildMI(MBB, MI, DL, get(MskH), Hi).addReg(Hi).addReg(Addr);
     BuildMI(MBB, MI, DL, get(InsH), Ins).addReg(Val).addReg(Addr);
     BuildMI(MBB, MI, DL, get(Alpha::BIS), Hi).addReg(Hi).addReg(Ins);
-    addNarrowedMemOperands(
-        BuildMI(MBB, MI, DL, get(Alpha::STQ_U)).addReg(Hi).addReg(HiAddr), MI,
-        MachineMemOperand::MOStore);
+    addNarrowedMemOperands(BuildMI(MBB, MI, DL, get(Alpha::STQ_Um))
+                               .addReg(Hi)
+                               .addReg(Addr)
+                               .addImm(Disp + Bytes - 1),
+                           MI, MachineMemOperand::MOStore);
 
     BuildMI(MBB, MI, DL, get(MskL), Lo).addReg(Lo).addReg(Addr);
     BuildMI(MBB, MI, DL, get(InsL), Ins).addReg(Val).addReg(Addr);
     BuildMI(MBB, MI, DL, get(Alpha::BIS), Lo).addReg(Lo).addReg(Ins);
-    addNarrowedMemOperands(
-        BuildMI(MBB, MI, DL, get(Alpha::STQ_U)).addReg(Lo).addReg(Addr), MI,
-        MachineMemOperand::MOStore);
+    addNarrowedMemOperands(BuildMI(MBB, MI, DL, get(Alpha::STQ_Um))
+                               .addReg(Lo)
+                               .addReg(Addr)
+                               .addImm(Disp),
+                           MI, MachineMemOperand::MOStore);
 
     return bundleExpansion(MBB, MI, First, End);
   }

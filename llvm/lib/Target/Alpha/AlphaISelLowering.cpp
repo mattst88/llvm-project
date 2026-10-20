@@ -241,7 +241,7 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   for (auto Ext : {ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD})
     setLoadExtAction(Ext, MVT::i64, MVT::i1, Promote);
 
-  setTargetDAGCombine({ISD::MUL, ISD::AND});
+  setTargetDAGCombine({ISD::MUL, ISD::AND, ISD::INTRINSIC_WO_CHAIN});
 
   // The 21264 fetches an aligned octaword of four instructions a cycle, so a
   // loop or function that starts part-way into one wastes fetch slots on
@@ -450,6 +450,48 @@ bool AlphaTargetLowering::targetShrinkDemandedConstant(
   return false;
 }
 
+// The extract, insert and mask byte operations read only the low three bits of
+// their address operand, so an offset that is a multiple of eight can be
+// dropped from it.  The second quadword of an unaligned 16-byte access is at
+// such an offset, and its ldq_u takes the offset as a displacement; without
+// this the add would be kept for the extracts alone.
+static SDValue combineByteOpAddress(SDNode *N,
+                                    TargetLowering::DAGCombinerInfo &DCI) {
+  switch (N->getConstantOperandVal(0)) {
+  case Intrinsic::alpha_extbl:
+  case Intrinsic::alpha_extwl:
+  case Intrinsic::alpha_extll:
+  case Intrinsic::alpha_extql:
+  case Intrinsic::alpha_extwh:
+  case Intrinsic::alpha_extlh:
+  case Intrinsic::alpha_extqh:
+  case Intrinsic::alpha_insbl:
+  case Intrinsic::alpha_inswl:
+  case Intrinsic::alpha_insll:
+  case Intrinsic::alpha_insql:
+  case Intrinsic::alpha_inswh:
+  case Intrinsic::alpha_inslh:
+  case Intrinsic::alpha_insqh:
+  case Intrinsic::alpha_mskbl:
+  case Intrinsic::alpha_mskwl:
+  case Intrinsic::alpha_mskll:
+  case Intrinsic::alpha_mskql:
+  case Intrinsic::alpha_mskwh:
+  case Intrinsic::alpha_msklh:
+  case Intrinsic::alpha_mskqh:
+    break;
+  default:
+    return SDValue();
+  }
+  SelectionDAG &DAG = DCI.DAG;
+  SDValue Addr = N->getOperand(2);
+  if (!DAG.isBaseWithConstantOffset(Addr) ||
+      Addr.getConstantOperandVal(1) % 8 != 0)
+    return SDValue();
+  return DAG.getNode(ISD::INTRINSIC_WO_CHAIN, SDLoc(N), N->getValueType(0),
+                     N->getOperand(0), N->getOperand(1), Addr.getOperand(0));
+}
+
 SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
                                                DAGCombinerInfo &DCI) const {
   // Intercept f128 ops before type legalization (SoftenFloat cannot handle the
@@ -565,6 +607,8 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
     break;
   case ISD::AND:
     return combineAndOfZExtLoad(N, DCI);
+  case ISD::INTRINSIC_WO_CHAIN:
+    return combineByteOpAddress(N, DCI);
   default:
     break;
   }

@@ -626,10 +626,9 @@ bool AlphaInstructionSelector::selectMisalignedLoadStore(
     // The last byte of the field, which is in the second quadword exactly when
     // the field straddles the boundary; when it does not, this reads the same
     // quadword again and extqh contributes nothing.
-    Register AddrHi = NewGPR();
-    emit(I, Alpha::LDA, AddrHi).addImm(Bytes - 1).addUse(AddrReg);
     Register Hi = NewGPR();
-    MachineInstrBuilder LdHi = emit(I, Alpha::LDQ_U, Hi).addUse(AddrHi);
+    MachineInstrBuilder LdHi =
+        emit(I, Alpha::LDQ_Um, Hi).addUse(AddrReg).addImm(Bytes - 1);
     LdHi.setMemRefs({WideMMO()});
 
     // Both extracts take the *original* address: it is what says where in the
@@ -661,17 +660,19 @@ bool AlphaInstructionSelector::selectMisalignedLoadStore(
   // With -msafe-partial each spanned quadword is updated by a lock-based loop
   // instead, so that the read-modify-write is atomic against a thread writing
   // another field of the same quadword.  The two pseudos differ in that and in
-  // nothing else; the plain one needs four scratch registers, the lock-based
-  // one gets its own inside its inserter.
+  // nothing else; the plain one needs three scratch registers and a
+  // displacement, the lock-based one gets its own inside its inserter.
   MachineInstrBuilder St;
   if (STI.hasSafePartial()) {
     St = emit(I, Alpha::SAFE_USTORE);
+    St.addUse(Val).addUse(AddrReg);
   } else {
     St = emit(I, Alpha::RMW_USTORE);
-    for (unsigned N = 0; N != 4; ++N)
+    for (unsigned N = 0; N != 3; ++N)
       St.addDef(NewGPR(), RegState::Dead);
+    St.addUse(Val).addUse(AddrReg).addImm(0);
   }
-  St.addUse(Val).addUse(AddrReg).addImm(Bytes);
+  St.addImm(Bytes);
   St.setMemRefs(I.memoperands());
 
   I.eraseFromParent();

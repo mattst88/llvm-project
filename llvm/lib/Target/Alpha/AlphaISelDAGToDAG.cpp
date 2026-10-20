@@ -165,20 +165,31 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
     }
   }
 
-  // A misaligned store carries four scratch registers, which a pattern cannot
+  // A misaligned store carries three scratch registers, which a pattern cannot
   // describe, so build the instruction here.
   if (Node->getOpcode() == AlphaISD::USTORE) {
     SDLoc DL(Node);
     auto *Mem = cast<MemSDNode>(Node);
-    SDValue Ops[] = {
-        Node->getOperand(1), Node->getOperand(2),
-        CurDAG->getTargetConstant(
-            cast<ConstantSDNode>(Node->getOperand(3))->getZExtValue(), DL,
-            MVT::i64),
-        Node->getOperand(0)};
+    uint64_t Bytes = Node->getConstantOperandVal(3);
+    // An offset that is a multiple of eight leaves the field's place in its
+    // quadwords as it is, so it can go in the displacements -- as the second
+    // half of a 16-byte copy's does.
+    SDValue Addr = Node->getOperand(2);
+    int64_t Disp = 0;
+    if (CurDAG->isBaseWithConstantOffset(Addr) &&
+        !isa<FrameIndexSDNode>(Addr.getOperand(0))) {
+      int64_t C = Addr.getConstantOperandVal(1);
+      if (C % 8 == 0 && isInt<16>(C) && isInt<16>(C + Bytes - 1)) {
+        Disp = C;
+        Addr = Addr.getOperand(0);
+      }
+    }
+    SDValue Ops[] = {Node->getOperand(1), Addr,
+                     CurDAG->getTargetConstant(Disp, DL, MVT::i64),
+                     CurDAG->getTargetConstant(Bytes, DL, MVT::i64),
+                     Node->getOperand(0)};
     MachineSDNode *Store = CurDAG->getMachineNode(
-        Alpha::RMW_USTORE, DL,
-        {MVT::i64, MVT::i64, MVT::i64, MVT::i64, MVT::Other}, Ops);
+        Alpha::RMW_USTORE, DL, {MVT::i64, MVT::i64, MVT::i64, MVT::Other}, Ops);
     // The expansion reads the one or two quadwords the field falls in before
     // writing them back, so the access is a load as well as a store and covers
     // the whole of both quadwords -- and it keeps whatever the original store
@@ -193,7 +204,7 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
                                         Flags | MachineMemOperand::MOLoad |
                                             MachineMemOperand::MOStore,
                                         16, Align(8))});
-    ReplaceUses(SDValue(Node, 0), SDValue(Store, 4));
+    ReplaceUses(SDValue(Node, 0), SDValue(Store, 3));
     CurDAG->RemoveDeadNode(Node);
     return;
   }
