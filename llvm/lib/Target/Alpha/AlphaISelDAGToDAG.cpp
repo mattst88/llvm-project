@@ -176,24 +176,28 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
 
   // Materialize a constant that does not fit in the 16-bit `lda` displacement.
   // 16-bit constants are handled by a pattern; a 32-bit constant is an ldah/lda
-  // pair (with the 0x8000 high half split into two ldah); wider constants go
-  // inline or, failing that, into the constant pool.
+  // pair, or the shortest of the forms buildCheapConstantSteps knows when its
+  // high half is 0x8000; wider constants go inline or, failing that, into the
+  // constant pool.
   if (Node->getOpcode() == ISD::Constant && Node->getValueType(0) == MVT::i64) {
     int64_t V = cast<ConstantSDNode>(Node)->getSExtValue();
     SDLoc DL(Node);
     SmallVector<Alpha::ConstantStep, 8> Steps;
     if (!isInt<16>(V) && isInt<32>(V)) {
-      Alpha::buildConstant32Steps(static_cast<int32_t>(V), Steps);
+      Alpha::buildCheapConstantSteps(V, 3, Steps);
       SDValue Zero = CurDAG->getRegister(Alpha::R31, MVT::i64);
       ReplaceNode(Node, emitConstantSteps(Steps, Zero, DL).getNode());
       return;
     }
     if (!isInt<32>(V)) {
-      // Build a wide constant inline (ldah/lda of each 32-bit half combined
-      // with a shift) when the constant pool must be avoided; otherwise place
-      // it in the pool and load it GP-relative.
-      if (Subtarget->hasBuildConstants()) {
-        Alpha::buildConstantSteps(V, Steps);
+      // Build a wide constant inline when three instructions do it, as gcc
+      // does, or when the constant pool must be avoided (ldah/lda of each
+      // 32-bit half combined with a shift); otherwise place it in the pool and
+      // load it GP-relative.
+      if (Alpha::buildCheapConstantSteps(V, 3, Steps) ||
+          Subtarget->hasBuildConstants()) {
+        if (Steps.empty())
+          Alpha::buildConstantSteps(V, Steps);
         SDValue Zero = CurDAG->getRegister(Alpha::R31, MVT::i64);
         ReplaceNode(Node, emitConstantSteps(Steps, Zero, DL).getNode());
         return;
@@ -224,11 +228,15 @@ AlphaDAGToDAGISel::emitConstantSteps(ArrayRef<Alpha::ConstantStep> Steps,
   SDValue Cur = Base;
   for (const Alpha::ConstantStep &S : Steps) {
     SDValue Imm = CurDAG->getTargetConstant(S.Imm, DL, MVT::i64);
-    // sll takes its register operand first, ldah and lda their displacement.
-    Cur = SDValue(S.Opc == Alpha::SLLi
-                      ? CurDAG->getMachineNode(S.Opc, DL, MVT::i64, Cur, Imm)
-                      : CurDAG->getMachineNode(S.Opc, DL, MVT::i64, Imm, Cur),
-                  0);
+    SDNode *N;
+    if (S.Opc == Alpha::ORNOT)
+      N = CurDAG->getMachineNode(
+          S.Opc, DL, MVT::i64, CurDAG->getRegister(Alpha::R31, MVT::i64), Cur);
+    else if (Alpha::takesRegisterFirst(S.Opc))
+      N = CurDAG->getMachineNode(S.Opc, DL, MVT::i64, Cur, Imm);
+    else
+      N = CurDAG->getMachineNode(S.Opc, DL, MVT::i64, Imm, Cur);
+    Cur = SDValue(N, 0);
   }
   return Cur;
 }

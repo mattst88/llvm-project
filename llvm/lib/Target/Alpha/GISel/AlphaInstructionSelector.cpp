@@ -935,8 +935,9 @@ bool AlphaInstructionSelector::selectConstant(MachineInstr &I,
                           ? Out
                           : MRI.createVirtualRegister(&Alpha::GPRCRegClass);
       MachineInstrBuilder MIB = emit(I, S.Opc, Next);
-      // sll takes its register operand first, ldah and lda their displacement.
-      if (S.Opc == Alpha::SLLi)
+      if (S.Opc == Alpha::ORNOT)
+        MIB.addUse(Alpha::R31).addUse(Cur);
+      else if (Alpha::takesRegisterFirst(S.Opc))
         MIB.addUse(Cur).addImm(S.Imm);
       else
         MIB.addImm(S.Imm).addUse(Cur);
@@ -946,18 +947,21 @@ bool AlphaInstructionSelector::selectConstant(MachineInstr &I,
 
   SmallVector<Alpha::ConstantStep, 8> Steps;
   if (isInt<32>(V)) {
-    Alpha::buildConstant32Steps(static_cast<int32_t>(V), Steps);
+    Alpha::buildCheapConstantSteps(V, 3, Steps);
     emitSteps(Steps, Alpha::R31, Dst);
     I.eraseFromParent();
     return true;
   }
 
-  // Wider than 32 bits.  -mbuild-constants asks for it to be built inline
-  // rather than fetched from the constant pool, because reaching the pool needs
-  // a global pointer: the dynamic loader runs before its own is established.
+  // Wider than 32 bits.  It is built inline when three instructions do it, as
+  // gcc does.  -mbuild-constants asks for it to be built inline whatever it
+  // takes, rather than fetched from the constant pool, because reaching the
+  // pool needs a global pointer: the dynamic loader runs before its own is
+  // established.
   // The SelectionDAG path asks the same question in AlphaISelDAGToDAG.
-  if (STI.hasBuildConstants()) {
-    Alpha::buildConstantSteps(V, Steps);
+  if (Alpha::buildCheapConstantSteps(V, 3, Steps) || STI.hasBuildConstants()) {
+    if (Steps.empty())
+      Alpha::buildConstantSteps(V, Steps);
     emitSteps(Steps, Alpha::R31, Dst);
     I.eraseFromParent();
     return true;

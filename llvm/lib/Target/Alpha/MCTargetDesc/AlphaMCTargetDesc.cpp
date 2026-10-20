@@ -86,6 +86,96 @@ void Alpha::buildConstantSteps(int64_t V,
     buildConstant32Steps(Lo32, Steps);
 }
 
+bool Alpha::takesRegisterFirst(unsigned Opc) {
+  return Opc == Alpha::SLLi || Opc == Alpha::SRLi || Opc == Alpha::SRAi ||
+         Opc == Alpha::ZAPNOTi;
+}
+
+// Whether V can be built in at most N steps; on success the steps are appended
+// to Steps.  Mirrors alpha_emit_set_const_1, including the order in which it
+// tries the forms, so that the two compilers pick the same sequences.
+static bool buildCheapConstant(int64_t V, unsigned N,
+                               SmallVectorImpl<Alpha::ConstantStep> &Steps) {
+  // A 32-bit value is an ldah/lda pair, but one whose high half is 0x8000
+  // takes a second ldah, and may have a shorter form below.
+  if (isInt<32>(V)) {
+    SmallVector<Alpha::ConstantStep, 3> S32;
+    Alpha::buildConstant32Steps(static_cast<int32_t>(V), S32);
+    if (S32.size() <= N) {
+      Steps.append(S32);
+      return true;
+    }
+  }
+  if (N == 1)
+    return false;
+
+  // Each form spends one step on top of a value built in I steps.
+  uint64_t UV = static_cast<uint64_t>(V);
+  auto Try = [&](int64_t Sub, unsigned I, unsigned Opc, int64_t Imm) {
+    size_t Mark = Steps.size();
+    if (!buildCheapConstant(Sub, I, Steps)) {
+      Steps.truncate(Mark);
+      return false;
+    }
+    Steps.push_back({Opc, Imm});
+    return true;
+  };
+  for (unsigned I = 1; I < N; ++I) {
+    // The value minus its low 16 bits, then an lda of them.
+    int64_t Lo = static_cast<int16_t>(UV);
+    if (Lo != 0 && Try(static_cast<int64_t>(UV - Lo), I, Alpha::LDA, Lo))
+      return true;
+    // The complement, then an ornot.
+    if (Try(~V, I, Alpha::ORNOT, 0))
+      return true;
+    // A value with the low zero bits shifted off, then an sll.  The bits
+    // shifted back in are anything, so try the sign- and zero-extended forms.
+    for (unsigned Bits = llvm::countr_zero(UV); Bits > 0 && Bits < 64; --Bits)
+      if (Try(V >> Bits, I, Alpha::SLLi, Bits) ||
+          (V < 0 &&
+           Try(static_cast<int64_t>(UV >> Bits), I, Alpha::SLLi, Bits)))
+        return true;
+    // A value with the high zero bits shifted off, then an srl; and the same
+    // for high one bits, then an sra.  The low bits shifted in are anything,
+    // so try them as zeros and as ones.
+    auto TryShiftedUp = [&](unsigned Bits, unsigned Opc) {
+      for (; Bits > 0; --Bits) {
+        uint64_t Up = UV << Bits;
+        if (Try(static_cast<int64_t>(Up), I, Opc, Bits) ||
+            Try(static_cast<int64_t>(Up | ((uint64_t(1) << Bits) - 1)), I, Opc,
+                Bits))
+          return true;
+      }
+      return false;
+    };
+    if (V > 0 && TryShiftedUp(llvm::countl_zero(UV), Alpha::SRLi))
+      return true;
+    if (V < 0 && llvm::countl_one(UV) > 1 &&
+        TryShiftedUp(llvm::countl_one(UV) - 1, Alpha::SRAi))
+      return true;
+  }
+
+  // The value with each zero byte made 0xff, then a zapnot of those bytes.
+  uint64_t Filled = UV;
+  unsigned Keep = 0;
+  for (unsigned B = 0; B != 8; ++B) {
+    if ((UV >> (8 * B)) & 0xff)
+      Keep |= 1u << B;
+    else
+      Filled |= uint64_t(0xff) << (8 * B);
+  }
+  return Filled != UV &&
+         Try(static_cast<int64_t>(Filled), N - 1, Alpha::ZAPNOTi, Keep);
+}
+
+bool Alpha::buildCheapConstantSteps(int64_t V, unsigned MaxSteps,
+                                    SmallVectorImpl<ConstantStep> &Steps) {
+  for (unsigned N = 1; N <= MaxSteps; ++N)
+    if (buildCheapConstant(V, N, Steps))
+      return true;
+  return false;
+}
+
 // See the comment on FieldOps in AlphaMCTargetDesc.h.
 Alpha::FieldOps Alpha::getFieldOps(unsigned Bytes) {
   switch (Bytes) {

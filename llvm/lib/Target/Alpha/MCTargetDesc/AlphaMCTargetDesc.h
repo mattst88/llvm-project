@@ -359,12 +359,16 @@ namespace Alpha {
 // value the step before it left in the destination register -- the first reads
 // whatever base the caller starts from, $31 to build a constant out of nothing
 // -- so the emitter only has to know how to chain them.  LDAH and LDA add
-// Imm << 16 and Imm; SLLi shifts left by Imm and takes its register operand
-// first, which is the only shape difference between the three.
+// Imm << 16 and Imm, and take their displacement first.  SLLi, SRLi, SRAi and
+// ZAPNOTi apply Imm to the running value and take their register operand first.
+// ORNOT complements it, as `ornot $31, x`, and has no Imm.
 struct ConstantStep {
-  unsigned Opc; // Alpha::LDAH, Alpha::LDA or Alpha::SLLi
+  unsigned Opc; // Alpha::LDAH, LDA, SLLi, SRLi, SRAi, ZAPNOTi or ORNOT
   int64_t Imm;
 };
+
+// Whether a step's register operand comes before its immediate.
+bool takesRegisterFirst(unsigned Opc);
 
 // The steps that build the signed 32-bit value V32 on top of the running
 // value.  Always at least one step, so the destination is always written.
@@ -374,6 +378,14 @@ void buildConstant32Steps(int32_t V32, SmallVectorImpl<ConstantStep> &Steps);
 // in 32 bits this is buildConstant32Steps; anything wider builds the high half,
 // shifts it up and adds the low half.
 void buildConstantSteps(int64_t V, SmallVectorImpl<ConstantStep> &Steps);
+
+// The shortest sequence of at most MaxSteps steps that builds V from nothing,
+// searched the way gcc's alpha_emit_set_const searches: a 32-bit value, then
+// a related value with its low 16 bits added, complemented, shifted or masked
+// with a zapnot.  Returns false, leaving Steps empty, when there is none; the
+// caller then loads V from the constant pool or builds it the long way.
+bool buildCheapConstantSteps(int64_t V, unsigned MaxSteps,
+                             SmallVectorImpl<ConstantStep> &Steps);
 
 // The extract, insert and mask instructions that operate on a field of the
 // given byte width: the low form works on the quadword the field starts in,

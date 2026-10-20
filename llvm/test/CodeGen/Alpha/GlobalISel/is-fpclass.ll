@@ -14,7 +14,7 @@
 define i1 @isnan_d(double %x) {
 ; CHECK-LABEL: isnan_d:
 ; EV56:      stt $f16, [[OFF:[0-9]+]]($30)
-; EV56-NEXT: ldq [[BITS:\$[0-9]+]], [[OFF]]($30)
+; EV56:      ldq [[BITS:\$[0-9]+]], [[OFF]]($30)
 ; EV67:      ftoit $f16, [[BITS:\$[0-9]+]]
 ; CHECK:     and [[BITS]], ${{[0-9]+}}, [[ABS:\$[0-9]+]]
 ; CHECK:     cmpult ${{[0-9]+}}, [[ABS]], $0
