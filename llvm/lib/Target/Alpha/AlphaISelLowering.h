@@ -222,9 +222,14 @@ public:
   LLT getOptimalMemOpLLT(const MemOp &Op,
                          const AttributeList &FuncAttributes) const override;
 
-  // Comparisons produce a 0/1 result in a 64-bit integer register.
+  // Comparisons produce a 0/1 result in a 64-bit integer register.  A vector
+  // comparison, which the combiner builds when it expands a vector division
+  // by a constant, gets a vector of lanes the width of the operands', as it
+  // would by default, and is scalarized with them.
   EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
                          EVT VT) const override {
+    if (VT.isVector())
+      return VT.changeVectorElementTypeToInteger();
     return MVT::i64;
   }
 
