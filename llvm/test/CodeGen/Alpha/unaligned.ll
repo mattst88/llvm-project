@@ -116,6 +116,19 @@ define void @store_off3(ptr %p, i64 %v) {
   ret void
 }
 
+; A quadword at a longword boundary is two stl, with no read of the quadwords
+; it straddles.
+; CHECK-LABEL: store_q4:
+; CHECK-NOT:  {{ldq_u|stq_u}}
+; CHECK-DAG:  stl $17, 0($16)
+; CHECK-DAG:  srl $17, 32, $[[H:[0-9]+]]
+; CHECK:      stl $[[H]], 4($16)
+; CHECK-NEXT: ret
+define void @store_q4(ptr %p, i64 %v) {
+  store i64 %v, ptr %p, align 4
+  ret void
+}
+
 ; ZSTD's 16-byte copies: both halves address the source and destination
 ; registers directly, and the two stores share the quadword between them.
 ; CHECK-LABEL: copy16:

@@ -8,7 +8,8 @@
 ; A small copy between byte-aligned buffers is done a quadword at a time with
 ; ldq_u/extq and the masked stq_u sequence, rather than byte by byte, which
 ; for more than eight bytes exceeds the store limit and calls the library.
-; Past 32 bytes the library, which checks the alignment at run time, is kept.
+; Past 32 bytes the library, which checks the alignment at run time, is kept,
+; except into a longword-aligned destination, up to 64 bytes.
 ; The GlobalISel path still calls it.
 
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
@@ -92,15 +93,35 @@ define void @copy33(ptr %d, ptr %s) {
   ret void
 }
 
-; Into a longword-aligned destination, a misaligned longword load and an stl
-; are cheaper than a quadword merge.
+; Into a longword-aligned destination, each misaligned quadword load is
+; stored as two stl, which is cheaper than either a quadword merge or a
+; misaligned longword load per stl.
 ; CHECK-LABEL: copy16_dst4:
-; CHECK-NOT:   {{memcpy|stq_u|extqh}}
-; CHECK-COUNT-4: stl
-; CHECK-NOT:   {{memcpy|stq_u|extqh}}
+; CHECK-NOT:   {{memcpy|stq_u|extlh}}
+; CHECK-COUNT-2: extqh
+; CHECK-NOT:   {{memcpy|stq_u|extlh}}
 ; CHECK:       ret
 define void @copy16_dst4(ptr %d, ptr %s) {
   call void @llvm.memcpy.p0.p0.i64(ptr align 4 %d, ptr align 1 %s, i64 16, i1 false)
+  ret void
+}
+
+; There a copy of up to 64 bytes, SHA-1's block, is inlined too: the library
+; would have to shift every quadword.
+; CHECK-LABEL: copy64_dst4:
+; CHECK-NOT:   memcpy
+; CHECK-COUNT-16: stl
+; CHECK-NOT:   {{memcpy|stl}}
+; CHECK:       ret
+define void @copy64_dst4(ptr %d, ptr %s) {
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %d, ptr align 1 %s, i64 64, i1 false)
+  ret void
+}
+
+; CHECK-LABEL: copy72_dst4:
+; CHECK:       memcpy
+define void @copy72_dst4(ptr %d, ptr %s) {
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %d, ptr align 1 %s, i64 72, i1 false)
   ret void
 }
 
