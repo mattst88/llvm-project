@@ -33,6 +33,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeGlobalISel(PR);
   initializeAlphaAsmPrinterPass(PR);
   initializeAlphaDAGToDAGISelLegacyPass(PR);
+  initializeAlphaOptSExtPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaZeroUndefFPPass(PR);
   initializeAlphaGuardFPTrapsPass(PR);
@@ -181,6 +182,7 @@ public:
   bool addRegBankSelect() override;
   bool addGlobalInstructionSelect() override;
   bool addILPOpts() override;
+  void addMachineSSAOptimization() override;
   void addPreRegAlloc() override;
   void addPreEmitPass() override;
   void addPreEmitPass2() override;
@@ -201,6 +203,13 @@ bool AlphaPassConfig::addILPOpts() {
   // Reassociate operation chains to shorten the critical path.
   addPass(&MachineCombinerID);
   return true;
+}
+
+void AlphaPassConfig::addMachineSSAOptimization() {
+  TargetPassConfig::addMachineSSAOptimization();
+  // Remove the sign extensions of 32-bit values that the DAG, built a block at
+  // a time, could not see were already sign-extended.
+  addPass(createAlphaOptSExt());
 }
 
 void AlphaPassConfig::addPreRegAlloc() {

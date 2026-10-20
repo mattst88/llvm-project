@@ -1,0 +1,337 @@
+//===-- AlphaOptSExt.cpp - Remove redundant 32-bit sign extensions --------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// A 32-bit value lives in a 64-bit register, and sign_extend_inreg from i32 is
+// selected as `addl $x, $31, $y`.  The longword operations (addl, subl, mull,
+// s4addl, ...) and ldl already leave their results sign-extended, but the DAG
+// is built a block at a time, so it cannot see that a value coming from
+// another block, or round a loop, was produced by one of them; the extension
+// is then repeated in every block that compares or indexes with the value.
+//
+// Remove an `addl $x, $31, $y` when $x is already sign-extended from 32 bits,
+// following copies, PHIs and the bitwise operations that preserve the
+// property; or when every user of $y reads only its low 32 bits, so the upper
+// half it fixes is never looked at.  This is what RISCVOptWInstrs does for
+// sext.w.
+//
+//===----------------------------------------------------------------------===//
+
+#include "Alpha.h"
+#include "AlphaSubtarget.h"
+#include "llvm/ADT/SmallSet.h"
+#include "llvm/ADT/Statistic.h"
+#include "llvm/CodeGen/MachineFunctionPass.h"
+#include "llvm/CodeGen/MachineRegisterInfo.h"
+
+using namespace llvm;
+
+#define DEBUG_TYPE "alpha-opt-sext"
+#define ALPHA_OPT_SEXT_NAME "Alpha remove redundant sign extensions"
+
+STATISTIC(NumRemovedSExt, "Number of redundant addl $x, $31 removed");
+
+namespace {
+class AlphaOptSExt : public MachineFunctionPass {
+public:
+  static char ID;
+  AlphaOptSExt() : MachineFunctionPass(ID) {}
+
+  bool runOnMachineFunction(MachineFunction &MF) override;
+
+  void getAnalysisUsage(AnalysisUsage &AU) const override {
+    AU.setPreservesCFG();
+    MachineFunctionPass::getAnalysisUsage(AU);
+  }
+
+  StringRef getPassName() const override { return ALPHA_OPT_SEXT_NAME; }
+
+private:
+  MachineRegisterInfo *MRI = nullptr;
+  const TargetInstrInfo *TII = nullptr;
+
+  bool isSignExtended(Register Reg) const;
+  bool hasAllLow32Users(Register Reg) const;
+};
+} // end anonymous namespace
+
+char AlphaOptSExt::ID = 0;
+
+INITIALIZE_PASS(AlphaOptSExt, DEBUG_TYPE, ALPHA_OPT_SEXT_NAME, false, false)
+
+FunctionPass *llvm::createAlphaOptSExt() { return new AlphaOptSExt(); }
+
+static bool isSExtInReg32(const MachineInstr &MI) {
+  return MI.getOpcode() == Alpha::ADDL && MI.getOperand(1).isReg() &&
+         MI.getOperand(2).isReg() && MI.getOperand(2).getReg() == Alpha::R31;
+}
+
+// Whether Reg, a virtual register, holds a 64-bit value that is the sign
+// extension of its low 32 bits.
+bool AlphaOptSExt::isSignExtended(Register Reg) const {
+  SmallVector<Register, 8> Worklist{Reg};
+  SmallSet<Register, 8> Visited;
+
+  // Queue a register operand whose value must also be sign-extended.  $31 is
+  // zero, which is.
+  auto Push = [&](const MachineOperand &MO) {
+    if (!MO.isReg())
+      return false;
+    Register R = MO.getReg();
+    if (R == Alpha::R31)
+      return true;
+    if (!R.isVirtual())
+      return false;
+    Worklist.push_back(R);
+    return true;
+  };
+
+  while (!Worklist.empty()) {
+    Register R = Worklist.pop_back_val();
+    if (!Visited.insert(R).second)
+      continue;
+    MachineInstr *MI = MRI->getVRegDef(R);
+    if (!MI)
+      return false;
+
+    switch (MI->getOpcode()) {
+    // The longword operations sign-extend their 32-bit result.
+    case Alpha::ADDL:
+    case Alpha::ADDLi:
+    case Alpha::SUBL:
+    case Alpha::SUBLi:
+    case Alpha::MULL:
+    case Alpha::MULLi:
+    case Alpha::ADDLV:
+    case Alpha::ADDLVi:
+    case Alpha::SUBLV:
+    case Alpha::MULLV:
+    case Alpha::MULLVi:
+    case Alpha::S4ADDL:
+    case Alpha::S8ADDL:
+    case Alpha::S4SUBL:
+    case Alpha::S8SUBL:
+    case Alpha::S4ADDLi:
+    case Alpha::S8ADDLi:
+    case Alpha::S4SUBLi:
+    case Alpha::S8SUBLi:
+    case Alpha::LDL:
+    case Alpha::LDLg:
+    case Alpha::LDLd:
+    case Alpha::LDLt:
+    case Alpha::LDL_L:
+    // These produce values that fit in 31 bits.
+    case Alpha::CMPEQ:
+    case Alpha::CMPLT:
+    case Alpha::CMPLE:
+    case Alpha::CMPULT:
+    case Alpha::CMPULE:
+    case Alpha::CMPEQi:
+    case Alpha::CMPLTi:
+    case Alpha::CMPLEi:
+    case Alpha::CMPULTi:
+    case Alpha::CMPULEi:
+    case Alpha::CMPBGE:
+    case Alpha::LDBU:
+    case Alpha::LDWU:
+    case Alpha::EXTBL:
+    case Alpha::EXTWL:
+    case Alpha::EXTBLi:
+    case Alpha::EXTWLi:
+    case Alpha::ANDi:
+    case Alpha::CTPOP:
+    case Alpha::CTLZ:
+    case Alpha::CTTZ:
+    // These sign-extend a narrower value.
+    case Alpha::SEXTB:
+    case Alpha::SEXTW:
+      continue;
+
+    // zapnot keeping at most the low three bytes zero-extends a value of at
+    // most 24 bits.
+    case Alpha::ZAPNOTi:
+      if (MI->getOperand(2).isImm() && (MI->getOperand(2).getImm() & ~7) == 0)
+        continue;
+      return false;
+
+    // A right shift by at least 33 leaves at most 31 significant bits; an
+    // arithmetic one by at least 32 sign-extends what is left.
+    case Alpha::SRLi:
+      if (MI->getOperand(2).isImm() && MI->getOperand(2).getImm() >= 33)
+        continue;
+      return false;
+    case Alpha::SRAi:
+      if (MI->getOperand(2).isImm() && MI->getOperand(2).getImm() >= 32)
+        continue;
+      return false;
+
+    // A constant: lda of a 16-bit displacement from $31, or ldah, which
+    // shifts it into bits 16-31 and sign-extends from there.
+    case Alpha::LDA:
+    case Alpha::LDAH:
+      if (MI->getOperand(1).isImm() && MI->getOperand(2).isReg() &&
+          MI->getOperand(2).getReg() == Alpha::R31)
+        continue;
+      return false;
+
+    // Bitwise operations, and a choice between two values, of sign-extended
+    // values are sign-extended.
+    case Alpha::AND:
+    case Alpha::BIS:
+    case Alpha::XOR:
+    case Alpha::BIC:
+    case Alpha::ORNOT:
+    case Alpha::EQV:
+      if (Push(MI->getOperand(1)) && Push(MI->getOperand(2)))
+        continue;
+      return false;
+    case Alpha::CMOVNE:
+    case Alpha::CMOVEQ:
+    case Alpha::CMOVLT:
+    case Alpha::CMOVGT:
+    case Alpha::CMOVGE:
+    case Alpha::CMOVLE:
+    case Alpha::CMOVLBS:
+    case Alpha::CMOVLBC:
+      if (Push(MI->getOperand(1)) && Push(MI->getOperand(3)))
+        continue;
+      return false;
+
+    case Alpha::COPY:
+      if (Push(MI->getOperand(1)))
+        continue;
+      return false;
+    case Alpha::PHI:
+      for (unsigned I = 1, E = MI->getNumOperands(); I != E; I += 2)
+        if (!Push(MI->getOperand(I)))
+          return false;
+      continue;
+
+    default:
+      return false;
+    }
+  }
+  return true;
+}
+
+// Whether every use of Reg, a virtual register, reads only its low 32 bits.
+bool AlphaOptSExt::hasAllLow32Users(Register Reg) const {
+  SmallVector<Register, 8> Worklist{Reg};
+  SmallSet<Register, 8> Visited;
+
+  while (!Worklist.empty()) {
+    Register R = Worklist.pop_back_val();
+    if (!Visited.insert(R).second)
+      continue;
+    for (const MachineOperand &MO : MRI->use_nodbg_operands(R)) {
+      const MachineInstr &UseMI = *MO.getParent();
+      unsigned OpNo = UseMI.getOperandNo(&MO);
+      switch (UseMI.getOpcode()) {
+      // The longword operations look only at the low 32 bits of their
+      // operands.
+      case Alpha::ADDL:
+      case Alpha::ADDLi:
+      case Alpha::SUBL:
+      case Alpha::SUBLi:
+      case Alpha::MULL:
+      case Alpha::MULLi:
+      case Alpha::S4ADDL:
+      case Alpha::S8ADDL:
+      case Alpha::S4SUBL:
+      case Alpha::S8SUBL:
+      case Alpha::S4ADDLi:
+      case Alpha::S8ADDLi:
+      case Alpha::S4SUBLi:
+      case Alpha::S8SUBLi:
+      // So do the narrow sign extensions.
+      case Alpha::SEXTB:
+      case Alpha::SEXTW:
+        continue;
+
+      // A narrow store reads only the low bits of the value it stores, but
+      // all of the base address.
+      case Alpha::STL:
+      case Alpha::STW:
+      case Alpha::STB:
+        if (OpNo == 0)
+          continue;
+        return false;
+
+      // So does a mask or extraction confined to the low four bytes.
+      case Alpha::ANDi:
+        continue;
+      case Alpha::ZAPNOTi:
+        if (UseMI.getOperand(2).isImm() &&
+            (UseMI.getOperand(2).getImm() & ~0xf) == 0)
+          continue;
+        return false;
+      case Alpha::EXTBLi:
+        if (OpNo == 1 && UseMI.getOperand(2).isImm() &&
+            UseMI.getOperand(2).getImm() <= 3)
+          continue;
+        return false;
+      case Alpha::EXTWLi:
+        if (OpNo == 1 && UseMI.getOperand(2).isImm() &&
+            UseMI.getOperand(2).getImm() <= 2)
+          continue;
+        return false;
+      // A left shift by 32 or more discards the upper half.
+      case Alpha::SLLi:
+        if (OpNo == 1 && UseMI.getOperand(2).isImm() &&
+            UseMI.getOperand(2).getImm() >= 32)
+          continue;
+        return false;
+
+      // A copy or PHI passes the value on, so its users must be checked too.
+      case Alpha::COPY:
+      case Alpha::PHI: {
+        Register Dst = UseMI.getOperand(0).getReg();
+        if (!Dst.isVirtual())
+          return false;
+        Worklist.push_back(Dst);
+        continue;
+      }
+
+      default:
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool AlphaOptSExt::runOnMachineFunction(MachineFunction &MF) {
+  if (skipFunction(MF.getFunction()))
+    return false;
+
+  MRI = &MF.getRegInfo();
+  TII = MF.getSubtarget().getInstrInfo();
+  bool Changed = false;
+  for (MachineBasicBlock &MBB : MF) {
+    for (MachineInstr &MI : llvm::make_early_inc_range(MBB)) {
+      if (!isSExtInReg32(MI))
+        continue;
+      Register Dst = MI.getOperand(0).getReg();
+      Register Src = MI.getOperand(1).getReg();
+      if (!Dst.isVirtual() || !Src.isVirtual())
+        continue;
+      if (!isSignExtended(Src) && !hasAllLow32Users(Dst))
+        continue;
+
+      // Leave the copy to the coalescer rather than replacing the register:
+      // joining the two live ranges unconditionally lengthens one of them
+      // across the whole of a large state machine like BZ2_decompress, and
+      // the allocator then spills more than the extension cost.
+      LLVM_DEBUG(dbgs() << "Removing redundant sign extension: " << MI);
+      MI.setDesc(TII->get(TargetOpcode::COPY));
+      MI.removeOperand(2);
+      ++NumRemovedSExt;
+      Changed = true;
+    }
+  }
+  return Changed;
+}
