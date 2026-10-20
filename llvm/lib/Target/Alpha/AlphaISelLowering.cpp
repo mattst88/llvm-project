@@ -3317,6 +3317,11 @@ SDValue AlphaTargetLowering::LowerFormalArguments(
     if (VA.isRegLoc()) {
       const TargetRegisterClass *RC = getRegClassForVT(VA.getLocVT());
       Register VReg = MF.addLiveIn(VA.getLocReg(), RC);
+      // Tell AlphaOptSExt, which sees the value only as a copy out of the
+      // argument register in the blocks the DAG's AssertSext does not reach.
+      const ISD::InputArg &In = Ins[VA.getValNo()];
+      if (In.Flags.isSExt() && In.ArgVT.getSizeInBits() <= 32)
+        MF.getInfo<AlphaMachineFunctionInfo>()->addSExt32Register(VReg);
       SDValue Val = DAG.getCopyFromReg(Chain, DL, VReg, VA.getLocVT());
       InVals.push_back(Val);
     } else {

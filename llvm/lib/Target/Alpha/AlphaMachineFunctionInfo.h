@@ -9,6 +9,7 @@
 #ifndef LLVM_LIB_TARGET_ALPHA_ALPHAMACHINEFUNCTIONINFO_H
 #define LLVM_LIB_TARGET_ALPHA_ALPHAMACHINEFUNCTIONINFO_H
 
+#include "llvm/ADT/SmallSet.h"
 #include "llvm/CodeGen/MachineFunction.h"
 
 namespace llvm {
@@ -40,6 +41,11 @@ class AlphaMachineFunctionInfo : public MachineFunctionInfo {
   /// only when the function needs a frame pointer.  -1 if none.
   int FramePointerSaveIndex = -1;
 
+  /// The virtual registers that receive an integer argument of 32 bits or
+  /// fewer that the caller sign-extended, as the ABI has it pass every one
+  /// marked signext.
+  SmallSet<Register, 8> SExt32Registers;
+
 public:
   AlphaMachineFunctionInfo() = default;
   AlphaMachineFunctionInfo(const Function &F, const TargetSubtargetInfo *STI) {}
@@ -61,6 +67,11 @@ public:
 
   int getFramePointerSaveIndex() const { return FramePointerSaveIndex; }
   void setFramePointerSaveIndex(int FI) { FramePointerSaveIndex = FI; }
+
+  void addSExt32Register(Register Reg) { SExt32Registers.insert(Reg); }
+  bool isSExt32Register(Register Reg) const {
+    return SExt32Registers.contains(Reg);
+  }
 };
 
 } // end namespace llvm

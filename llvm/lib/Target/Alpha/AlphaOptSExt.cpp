@@ -15,7 +15,7 @@
 //
 // Remove an `addl $x, $31, $y` when $x is already sign-extended from 32 bits,
 // following copies, PHIs and the bitwise operations that preserve the
-// property; or when every user of $y reads only its low 32 bits, so the upper
+// property back to the operations above or to a signext argument; or when every user of $y reads only its low 32 bits, so the upper
 // half it fixes is never looked at.  This is what RISCVOptWInstrs does for
 // sext.w.
 //
@@ -29,6 +29,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "Alpha.h"
+#include "AlphaMachineFunctionInfo.h"
 #include "AlphaSubtarget.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/Statistic.h"
@@ -61,6 +62,7 @@ public:
 private:
   MachineRegisterInfo *MRI = nullptr;
   const TargetInstrInfo *TII = nullptr;
+  const AlphaMachineFunctionInfo *AFI = nullptr;
 
   bool isSignExtended(Register Reg,
                       SmallVectorImpl<MachineInstr *> &Fixable) const;
@@ -249,6 +251,9 @@ bool AlphaOptSExt::isSignExtended(
 
     case Alpha::COPY:
       if (Push(MI->getOperand(1)))
+        continue;
+      // A signext argument copied out of the register it came in.
+      if (AFI->isSExt32Register(R))
         continue;
       return false;
     case Alpha::PHI:
@@ -472,6 +477,7 @@ bool AlphaOptSExt::runOnMachineFunction(MachineFunction &MF) {
 
   MRI = &MF.getRegInfo();
   TII = MF.getSubtarget().getInstrInfo();
+  AFI = MF.getInfo<AlphaMachineFunctionInfo>();
   bool Changed = false;
   SmallVector<MachineInstr *, 4> Dead;
   for (MachineBasicBlock &MBB : MF) {
