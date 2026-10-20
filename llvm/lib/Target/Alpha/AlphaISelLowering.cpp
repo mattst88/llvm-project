@@ -133,7 +133,7 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
 
   // There is no integer division instruction; call the division millicode.
   for (auto Op : {ISD::SDIV, ISD::UDIV, ISD::SREM, ISD::UREM})
-    setOperationAction(Op, MVT::i64, Custom);
+    setOperationAction(Op, {MVT::i32, MVT::i64}, Custom);
 
   // There is no half-precision support; convert to/from f16 with libcalls and
   // split f16 loads/stores into an i16 access plus a conversion.
@@ -1090,6 +1090,16 @@ void AlphaTargetLowering::ReplaceNodeResults(SDNode *N,
     SDValue I64 =
         DAG.getNode(AlphaISD::MOVF2I_S, DL, MVT::i64, N->getOperand(0));
     Results.push_back(DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, I64));
+    return;
+  }
+  switch (N->getOpcode()) {
+  case ISD::SDIV:
+  case ISD::UDIV:
+  case ISD::SREM:
+  case ISD::UREM:
+    if (SDValue R = LowerDivRem32(N, DAG))
+      Results.push_back(R);
+    return;
   }
 }
 
@@ -2038,11 +2048,31 @@ SDValue AlphaTargetLowering::LowerF128Bitwise(SDNode *N,
   return joinF128(DAG, DL, MF, Chain, Lo, NewHi);
 }
 
-SDValue AlphaTargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
-  SDLoc DL(Op);
-  MachineFunction &MF = DAG.getMachineFunction();
-  MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+// Call the division millicode routine \p Name on \p X and \p Y, both i64.
+static SDValue emitDivCall(SelectionDAG &DAG, const SDLoc &DL, const char *Name,
+                           SDValue X, SDValue Y) {
+  DAG.getMachineFunction().getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
 
+  // Millicode convention: dividend in $24, divisor in $25, entered through $23
+  // with the routine address in $27, result in $27.
+  SDValue Chain = DAG.getEntryNode();
+  SDValue Glue;
+  Chain = DAG.getCopyToReg(Chain, DL, Alpha::R24, X, Glue);
+  Glue = Chain.getValue(1);
+  Chain = DAG.getCopyToReg(Chain, DL, Alpha::R25, Y, Glue);
+  Glue = Chain.getValue(1);
+
+  // The call loads the routine's address into $27 itself.
+  SDValue Ops[] = {Chain, DAG.getTargetExternalSymbol(Name, MVT::i64),
+                   DAG.getRegister(Alpha::R24, MVT::i64),
+                   DAG.getRegister(Alpha::R25, MVT::i64), Glue};
+  Chain = DAG.getNode(AlphaISD::DIVCALL, DL, {MVT::Other, MVT::Glue}, Ops);
+  Glue = Chain.getValue(1);
+
+  return DAG.getCopyFromReg(Chain, DL, Alpha::R27, MVT::i64, Glue);
+}
+
+SDValue AlphaTargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
   const char *Name;
   switch (Op.getOpcode()) {
   case ISD::SDIV:
@@ -2060,24 +2090,44 @@ SDValue AlphaTargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
   default:
     llvm_unreachable("unexpected division");
   }
+  return emitDivCall(DAG, SDLoc(Op), Name, Op.getOperand(0), Op.getOperand(1));
+}
 
-  // Millicode convention: dividend in $24, divisor in $25, entered through $23
-  // with the routine address in $27, result in $27.
-  SDValue Chain = DAG.getEntryNode();
-  SDValue Glue;
-  Chain = DAG.getCopyToReg(Chain, DL, Alpha::R24, Op.getOperand(0), Glue);
-  Glue = Chain.getValue(1);
-  Chain = DAG.getCopyToReg(Chain, DL, Alpha::R25, Op.getOperand(1), Glue);
-  Glue = Chain.getValue(1);
+// A longword division calls the longword millicode, as gcc does, rather than
+// being promoted to the quadword one: __divl and friends divide through the
+// floating-point unit, where __divq has to divide 64 bits in software.  They
+// extend their own operands, and return a sign-extended longword.  Operands
+// are passed sign-extended all the same, so the routine's zero-divisor check,
+// which tests the whole register, sees the value it divides by.
+SDValue AlphaTargetLowering::LowerDivRem32(SDNode *N, SelectionDAG &DAG) const {
+  // A constant divisor becomes a multiplication once promoted.
+  if (isa<ConstantSDNode>(N->getOperand(1)))
+    return SDValue();
 
-  // The call loads the routine's address into $27 itself.
-  SDValue Ops[] = {Chain, DAG.getTargetExternalSymbol(Name, MVT::i64),
-                   DAG.getRegister(Alpha::R24, MVT::i64),
-                   DAG.getRegister(Alpha::R25, MVT::i64), Glue};
-  Chain = DAG.getNode(AlphaISD::DIVCALL, DL, {MVT::Other, MVT::Glue}, Ops);
-  Glue = Chain.getValue(1);
-
-  return DAG.getCopyFromReg(Chain, DL, Alpha::R27, MVT::i64, Glue);
+  const char *Name;
+  switch (N->getOpcode()) {
+  case ISD::SDIV:
+    Name = "__divl";
+    break;
+  case ISD::UDIV:
+    Name = "__divlu";
+    break;
+  case ISD::SREM:
+    Name = "__reml";
+    break;
+  case ISD::UREM:
+    Name = "__remlu";
+    break;
+  default:
+    llvm_unreachable("unexpected division");
+  }
+  SDLoc DL(N);
+  SDValue X = DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, N->getOperand(0));
+  SDValue Y = DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, N->getOperand(1));
+  SDValue R = DAG.getNode(ISD::AssertSext, DL, MVT::i64,
+                          emitDivCall(DAG, DL, Name, X, Y),
+                          DAG.getValueType(MVT::i32));
+  return DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, R);
 }
 
 // Whether a relocation may name a global's definition directly, rather than
