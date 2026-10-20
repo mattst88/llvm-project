@@ -13,6 +13,7 @@
 #include "AlphaSubtarget.h"
 #include "AlphaTargetMachine.h"
 #include "MCTargetDesc/AlphaFixupKinds.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -1098,10 +1099,54 @@ static SDValue emitLdqU(SelectionDAG &DAG, const SDLoc &dl, SDValue Chain,
                                  Flags | MachineMemOperand::MOLoad);
 }
 
+// Whether every longword of a constant initializer is below 2^31, so that it
+// reads the same sign-extended as zero-extended.
+static bool hasNonNegativeLongwords(const Constant *C) {
+  if (isa<ConstantAggregateZero>(C))
+    return true;
+  if (auto *CDA = dyn_cast<ConstantDataArray>(C)) {
+    if (!CDA->getElementType()->isIntegerTy(32))
+      return false;
+    for (unsigned I = 0, E = CDA->getNumElements(); I != E; ++I)
+      if (CDA->getElementAsInteger(I) >> 31)
+        return false;
+    return true;
+  }
+  if (auto *CA = dyn_cast<ConstantArray>(C))
+    return all_of(CA->operands(), [](const Use &U) {
+      return hasNonNegativeLongwords(cast<Constant>(U));
+    });
+  return false;
+}
+
+// Whether an aligned longword load reads an element of a constant table that
+// holds no negative longword, such as a table of masks below 2^31.  The
+// table's own alignment matters as well as the load's: four bytes straddling
+// two elements could have the sign bit set.
+static bool loadsNonNegativeLongword(const LoadSDNode *LD,
+                                     const DataLayout &DL) {
+  if (LD->getAlign() < Align(4) || !LD->isUnindexed())
+    return false;
+  const Value *V = LD->getMemOperand()->getValue();
+  auto *GV = V ? dyn_cast<GlobalVariable>(getUnderlyingObject(V)) : nullptr;
+  return GV && GV->isConstant() && GV->hasDefinitiveInitializer() &&
+         GV->getPointerAlignment(DL) >= Align(4) &&
+         hasNonNegativeLongwords(GV->getInitializer());
+}
+
 SDValue AlphaTargetLowering::LowerLOAD(SDValue Op, SelectionDAG &DAG) const {
   LoadSDNode *LD = cast<LoadSDNode>(Op);
   EVT MemVT = LD->getMemoryVT();
   unsigned Bytes = MemVT.getStoreSize();
+  // A zero-extended longword is ldl and a zapnot; where it cannot be negative,
+  // ldl's own sign extension gives the same value without the zapnot.
+  if (LD->getExtensionType() == ISD::ZEXTLOAD && MemVT == MVT::i32 &&
+      loadsNonNegativeLongword(LD, DAG.getDataLayout())) {
+    SDValue NewLd = DAG.getExtLoad(ISD::SEXTLOAD, SDLoc(Op), MVT::i64,
+                                   LD->getChain(), LD->getBasePtr(), MVT::i32,
+                                   LD->getMemOperand());
+    return DAG.getMergeValues({NewLd, NewLd.getValue(1)}, SDLoc(Op));
+  }
   // A byte is inherently aligned; leave aligned accesses to the default path.
   if (Bytes < 2 || LD->getAlign().value() >= Bytes)
     return SDValue();
