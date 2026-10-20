@@ -44,6 +44,8 @@ const GlobalVariable *getAlphaGOTPoolEntry(const GlobalValue &GV);
 /// pass stack arguments to a musttail callee.
 bool isAlphaIncomingArgAreaWritable(const Function &F);
 
+FunctionPass *createAlphaOptSExt();
+void initializeAlphaOptSExtPass(PassRegistry &);
 FunctionPass *createAlphaSoftwareCompletion();
 void initializeAlphaSoftwareCompletionPass(PassRegistry &);
 FunctionPass *createAlphaTrapBarriers();
