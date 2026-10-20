@@ -241,7 +241,7 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   for (auto Ext : {ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD})
     setLoadExtAction(Ext, MVT::i64, MVT::i1, Promote);
 
-  setTargetDAGCombine(ISD::MUL);
+  setTargetDAGCombine({ISD::MUL, ISD::AND});
 
   // f128 (X_floating) operations are intercepted before type legalization and
   // replaced with calls to the Alpha OTS runtime (_OtsAddX, _OtsCvtXQ, ...).
@@ -347,6 +347,43 @@ static unsigned mulSeqCost(uint64_t V) {
     if (Odd % F == 0)
       return 1 + mulSeqCost(V / F); // one scaled add, then the cofactor
   return 100;
+}
+
+// A zero-extending longword load is ldl and a zapnot of the low four bytes.
+// When the value is only masked by and-immediates that already clear the
+// upper half, the zapnot does nothing: load it as ldl, any-extended.  The
+// combiner forms the zextload from a zext of the load before it sees the
+// masks, and folds an and of an extload back into a zextload while the
+// zextload is not yet legalized, so wait until it is: the zextload is Custom,
+// not Legal, and the fold then leaves the extload alone.  An unaligned load
+// has been expanded by then; check anyway, since an extload made now is not
+// legalized again.
+static SDValue combineAndOfZExtLoad(SDNode *N,
+                                    TargetLowering::DAGCombinerInfo &DCI) {
+  if (DCI.isBeforeLegalizeOps())
+    return SDValue();
+  auto *Ld = dyn_cast<LoadSDNode>(N->getOperand(0));
+  if (!Ld || Ld->getExtensionType() != ISD::ZEXTLOAD ||
+      Ld->getMemoryVT() != MVT::i32 || !Ld->isUnindexed() ||
+      Ld->getAlign() < Align(4))
+    return SDValue();
+  for (SDUse &U : Ld->uses()) {
+    if (U.getResNo() != 0)
+      continue;
+    SDNode *User = U.getUser();
+    auto *Mask = User->getOpcode() == ISD::AND
+                     ? dyn_cast<ConstantSDNode>(User->getOperand(1))
+                     : nullptr;
+    if (!Mask || !isUInt<32>(Mask->getZExtValue()))
+      return SDValue();
+  }
+
+  SelectionDAG &DAG = DCI.DAG;
+  SDValue NewLd = DAG.getExtLoad(ISD::EXTLOAD, SDLoc(Ld), Ld->getValueType(0),
+                                 Ld->getChain(), Ld->getBasePtr(), MVT::i32,
+                                 Ld->getMemOperand());
+  DCI.CombineTo(Ld, NewLd, NewLd.getValue(1));
+  return SDValue(N, 0);
 }
 
 // Factor a multiply by a constant whose odd part is not 2^k +/- 1 (so the
@@ -468,6 +505,8 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
     if (SDValue V = LowerF128Bitwise(N, DCI))
       return V;
     break;
+  case ISD::AND:
+    return combineAndOfZExtLoad(N, DCI);
   default:
     break;
   }
