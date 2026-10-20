@@ -35,6 +35,16 @@ AlphaRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   return CSR_Alpha_Call_RegMask;
 }
 
+// Between the prologue and the epilogue $29 holds this function's global
+// pointer wherever it is read: every call that clobbers it reloads it in its
+// own expansion, and every landing pad reloads it on entry.  Saying so lets
+// MachineLICM hoist the !gprelhigh ldah and the constant-pool loads built on
+// it out of loops, and MachineCSE share them across calls.
+bool AlphaRegisterInfo::isCallerPreservedPhysReg(
+    MCRegister PhysReg, const MachineFunction &MF) const {
+  return PhysReg == Alpha::R29;
+}
+
 BitVector AlphaRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
   // Hardwired-zero registers.
