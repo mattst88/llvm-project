@@ -83,3 +83,26 @@ x:
 y:
   ret i64 0
 }
+
+; A signext argument arrives sign-extended, so the loop that counts it down
+; indexes with it as it is.
+; CHECK-LABEL: signext_arg:
+; CHECK:       [[L:\.LBB[0-9_]+]]: # %loop
+; CHECK-NOT:   addl {{\$[0-9]+}}, $31,
+; CHECK:       bgt {{\$[0-9]+}}, [[L]]
+define i64 @signext_arg(ptr %p, i32 signext %n) nounwind {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ %n, %entry ], [ %i.next, %loop ]
+  %acc = phi i64 [ 0, %entry ], [ %acc.next, %loop ]
+  %ie = sext i32 %i to i64
+  %pa = getelementptr i64, ptr %p, i64 %ie
+  %v = load i64, ptr %pa
+  %acc.next = add i64 %acc, %v
+  %i.next = add nsw i32 %i, -1
+  %c = icmp sgt i32 %i, 0
+  br i1 %c, label %loop, label %exit
+exit:
+  ret i64 %acc.next
+}
