@@ -2531,15 +2531,23 @@ def MSKWHi  : BLit<0x12, 0x52, "mskwh">;
 def MSKLHi  : BLit<0x12, 0x62, "msklh">;
 def MSKQHi  : BLit<0x12, 0x72, "mskqh">;
 
-// Conditional moves with a literal true-value, cmovXX $Ra, $lit, $Rc.
-def CMOVEQi  : BLit<0x11, 0x24, "cmoveq">;
-def CMOVNEi  : BLit<0x11, 0x26, "cmovne">;
-def CMOVLTi  : BLit<0x11, 0x44, "cmovlt">;
-def CMOVGEi  : BLit<0x11, 0x46, "cmovge">;
-def CMOVLEi  : BLit<0x11, 0x64, "cmovle">;
-def CMOVGTi  : BLit<0x11, 0x66, "cmovgt">;
-def CMOVLBSi : BLit<0x11, 0x14, "cmovlbs">;
-def CMOVLBCi : BLit<0x11, 0x16, "cmovlbc">;
+// Conditional moves with a literal true-value, cmovXX $Ra, $lit, $Rc.  Like
+// the register forms, $Rc is preset to the false value.
+class CMOV_ri<bits<7> func, string mnem>
+    : OFormL<0x11, func, (outs GPRC:$Rc),
+             (ins GPRC:$Rfalse, GPRC:$Ra, u8imm:$lit),
+             mnem # " $Ra, $lit, $Rc", []> {
+  let Constraints = "$Rfalse = $Rc";
+}
+def CMOVEQi  : CMOV_ri<0x24, "cmoveq">;
+def CMOVNEi  : CMOV_ri<0x26, "cmovne">;
+def CMOVLTi  : CMOV_ri<0x44, "cmovlt">;
+def CMOVGEi  : CMOV_ri<0x46, "cmovge">;
+def CMOVLEi  : CMOV_ri<0x64, "cmovle">;
+def CMOVGTi  : CMOV_ri<0x66, "cmovgt">;
+def CMOVLBSi : CMOV_ri<0x14, "cmovlbs">;
+def CMOVLBCi : CMOV_ri<0x16, "cmovlbc">;
+
 // The literal forms of the operate instructions that have no pattern of their
 // own, and of the ones whose pattern only ever sees a register.  An operate
 // instruction takes a literal wherever it takes $Rb, so leaving these out left
@@ -2615,6 +2623,25 @@ def ECB     : MiscHint<0xe800, "ecb">;
 def WH64    : MiscHint<0xf800, "wh64">;
 def WH64EN  : MiscHint<0xfc00, "wh64en">;
 } // hasSideEffects = 0
+
+// A select of a small constant moves it in as the literal rather than first
+// building it in a register: `I == 0 ? 16 : I - 1` is one cmoveq.  With the
+// constant as the false value, the condition is inverted.
+multiclass CMOVLitPats<dag cond, Instruction T, Instruction F> {
+  def : Pat<(select cond, immUExt8:$t, i64:$f),
+            (T GPRC:$f, GPRC:$a, immUExt8:$t)>;
+  def : Pat<(select cond, i64:$t, immUExt8:$f),
+            (F GPRC:$t, GPRC:$a, immUExt8:$f)>;
+}
+defm : CMOVLitPats<(i64 (setcc i64:$a, 0, SETEQ)), CMOVEQi, CMOVNEi>;
+defm : CMOVLitPats<(i64 (setcc i64:$a, 0, SETLT)), CMOVLTi, CMOVGEi>;
+defm : CMOVLitPats<(i64 (setcc i64:$a, 0, SETGT)), CMOVGTi, CMOVLEi>;
+defm : CMOVLitPats<(i64 (setcc (and i64:$a, 1), 0, SETNE)), CMOVLBSi,
+                   CMOVLBCi>;
+defm : CMOVLitPats<(i64 (setcc (and i64:$a, 1), 0, SETEQ)), CMOVLBCi,
+                   CMOVLBSi>;
+defm : CMOVLitPats<(i64 (and i64:$a, 1)), CMOVLBSi, CMOVLBCi>;
+defm : CMOVLitPats<(i64 i64:$a), CMOVNEi, CMOVEQi>;
 
 // bsr with an explicit link register, e.g. the millicode `bsr $23, __divqu`.
 let isCall = 1 in
