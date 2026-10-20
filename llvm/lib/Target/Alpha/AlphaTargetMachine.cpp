@@ -21,6 +21,7 @@
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Passes/PassBuilder.h"
 
 using namespace llvm;
 
@@ -31,6 +32,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeGlobalISel(PR);
   initializeAlphaOptSExtPass(PR);
+  initializeAlphaLowerSWARPass(PR);
   initializeAlphaSplitEarlyReturnPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaTrapBarriersPass(PR);
@@ -108,6 +110,17 @@ AlphaTargetMachine::getTargetTransformInfo(const Function &F) const {
   return TargetTransformInfo(std::make_unique<AlphaTTIImpl>(this, F));
 }
 
+void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
+#define GET_PASS_REGISTRY "AlphaPassRegistry.def"
+#include "llvm/Passes/TargetPassRegistry.inc"
+
+  // Align local arrays before the vectorizer weighs their loads and stores.
+  PB.registerVectorizerStartEPCallback(
+      [](FunctionPassManager &FPM, OptimizationLevel) {
+        FPM.addPass(AlphaAlignLocalArraysPass());
+      });
+}
+
 namespace {
 class AlphaPassConfig : public TargetPassConfig {
 public:
@@ -141,6 +154,9 @@ void AlphaPassConfig::addIRPasses() {
   // Expand atomic operations (inserting the memory barriers this target uses).
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
+  // Turn the vectors the SLP vectorizer was offered back into longwords.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAlphaLowerSWAR());
   // Let shrink-wrapping keep an early return out of the frame.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createAlphaSplitEarlyReturn());

@@ -21,6 +21,7 @@ tablegen(LLVM AlphaGenPostLegalizeGICombiner.inc -gen-global-isel-combiner
 add_public_tablegen_target(AlphaCommonTableGen)
 
 add_llvm_target(AlphaCodeGen
+  AlphaAlignLocalArrays.cpp
   AlphaAsmPrinter.cpp
   AlphaExpandAtomicPseudo.cpp
   AlphaFrameLowering.cpp
@@ -29,6 +30,7 @@ add_llvm_target(AlphaCodeGen
   AlphaISelLowering.cpp
   AlphaOptSExt.cpp
   AlphaRegisterInfo.cpp
+  AlphaLowerSWAR.cpp
   AlphaSoftwareCompletion.cpp
   AlphaSplitEarlyReturn.cpp
   AlphaSubtarget.cpp
@@ -47,16 +49,19 @@ add_llvm_target(AlphaCodeGen
   LINK_COMPONENTS
   AlphaDesc
   AlphaInfo
+  Analysis
   AsmPrinter
   CodeGen
   CodeGenTypes
   Core
   GlobalISel
   MC
+  Passes
   SelectionDAG
   Support
   Target
   TargetParser
+  TransformUtils
 
   ADD_TO_COMPONENT
   Alpha

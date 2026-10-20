@@ -15,6 +15,7 @@
 #define LLVM_LIB_TARGET_ALPHA_ALPHA_H
 
 #include "MCTargetDesc/AlphaMCTargetDesc.h"
+#include "llvm/IR/PassManager.h"
 #include "llvm/Support/CodeGen.h"
 
 namespace llvm {
@@ -46,6 +47,13 @@ bool isAlphaIncomingArgAreaWritable(const Function &F);
 
 FunctionPass *createAlphaOptSExt();
 void initializeAlphaOptSExtPass(PassRegistry &);
+FunctionPass *createAlphaLowerSWAR();
+class AlphaAlignLocalArraysPass
+    : public OptionalPassInfoMixin<AlphaAlignLocalArraysPass> {
+public:
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
+void initializeAlphaLowerSWARPass(PassRegistry &);
 FunctionPass *createAlphaSplitEarlyReturn();
 void initializeAlphaSplitEarlyReturnPass(PassRegistry &);
 FunctionPass *createAlphaSoftwareCompletion();

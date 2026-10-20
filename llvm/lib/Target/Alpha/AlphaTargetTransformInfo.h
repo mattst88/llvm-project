@@ -119,6 +119,96 @@ public:
     return getIntImmCost(Imm, Ty, CostKind);
   }
 
+  // There are no vector registers, but a longword holds four bytes, and the
+  // bitwise operations, loads and stores of a vector that fits one are the
+  // longword's own: AlphaLowerSWAR rewrites them so before selection.  Offer
+  // the SLP vectorizer exactly that, so that a byte loop unrolled into lanes,
+  // as AES's block XOR is, becomes four longword operations rather than
+  // sixteen byte ones.  A quadword would be half as many again, but see
+  // AlphaLowerSWAR for the replay trap it takes.  Everything else on such a vector keeps the target-independent
+  // cost, which is that of scalarizing it, and so stays unvectorized.
+  static bool isSWARType(Type *Ty) {
+    auto *VTy = dyn_cast<FixedVectorType>(Ty);
+    return VTy && VTy->getElementType()->isIntegerTy() &&
+           VTy->getScalarSizeInBits() >= 8 &&
+           VTy->getPrimitiveSizeInBits() == 32;
+  }
+
+  unsigned getNumberOfRegisters(unsigned ClassID) const override {
+    bool Vector = ClassID == getRegisterClassForType(/*Vector=*/true);
+    return Vector ? 16 : BaseT::getNumberOfRegisters(ClassID);
+  }
+
+  TypeSize
+  getRegisterBitWidth(TargetTransformInfo::RegisterKind K) const override {
+    switch (K) {
+    case TargetTransformInfo::RGK_Scalar:
+      return TypeSize::getFixed(64);
+    case TargetTransformInfo::RGK_FixedWidthVector:
+      return TypeSize::getFixed(32);
+    case TargetTransformInfo::RGK_ScalableVector:
+      return TypeSize::getScalable(0);
+    }
+    llvm_unreachable("Unsupported register kind");
+  }
+
+  unsigned getMinVectorRegisterBitWidth() const override { return 32; }
+
+  InstructionCost getMemoryOpCost(
+      unsigned Opcode, Type *Src, Align Alignment, unsigned AddressSpace,
+      TTI::TargetCostKind CostKind,
+      TTI::OperandValueInfo OpInfo = {TTI::OK_AnyValue, TTI::OP_None},
+      const Instruction *I = nullptr) const override {
+    if (!isSWARType(Src))
+      return BaseT::getMemoryOpCost(Opcode, Src, Alignment, AddressSpace,
+                                    CostKind, OpInfo, I);
+    // An aligned longword is one ldl or stl.  An unaligned load is two ldq_u,
+    // the two extracts and the or that merge them; an unaligned store is two
+    // ldq_u, two inserts, two masks, two ors and two stq_u.  That is more
+    // than the bytes' own ldbu and stb, so a byte copy between buffers of
+    // unknown alignment stays bytes, and a local buffer's alignment is known:
+    // AlphaAlignLocalArrays sets it.
+    if (Alignment >= Align(4))
+      return 1;
+    return Opcode == Instruction::Load ? 5 : 10;
+  }
+
+  // The lanes of a longword taken apart and put back together.
+  InstructionCost swarOverhead(Type *Ty, TTI::TargetCostKind CostKind) const {
+    return getScalarizationOverhead(cast<FixedVectorType>(Ty),
+                                    /*Insert=*/true, /*Extract=*/true,
+                                    CostKind);
+  }
+
+  InstructionCost getCastInstrCost(unsigned Opcode, Type *Dst, Type *Src,
+                                   TTI::CastContextHint CCH,
+                                   TTI::TargetCostKind CostKind,
+                                   const Instruction *I = nullptr) const override {
+    InstructionCost Cost =
+        BaseT::getCastInstrCost(Opcode, Dst, Src, CCH, CostKind, I);
+    if (Opcode == Instruction::BitCast)
+      return Cost;
+    if (isSWARType(Src))
+      Cost += swarOverhead(Src, CostKind);
+    if (isSWARType(Dst))
+      Cost += swarOverhead(Dst, CostKind);
+    return Cost;
+  }
+
+  // A lane comes out of a longword with one shift (or ext*l), but goes in
+  // with a zero-extension, a shift, a zap of the old lane and an or.
+  using BaseT::getVectorInstrCost;
+  InstructionCost
+  getVectorInstrCost(unsigned Opcode, Type *Val, TTI::TargetCostKind CostKind,
+                     unsigned Index, const Value *Op0, const Value *Op1,
+                     TTI::VectorInstrContext VIC =
+                         TTI::VectorInstrContext::None) const override {
+    if (!isSWARType(Val))
+      return BaseT::getVectorInstrCost(Opcode, Val, CostKind, Index, Op0, Op1,
+                                       VIC);
+    return Opcode == Instruction::InsertElement ? 4 : 1;
+  }
+
   InstructionCost getArithmeticInstrCost(
       unsigned Opcode, Type *Ty, TTI::TargetCostKind CostKind,
       TTI::OperandValueInfo Op1Info = {TTI::OK_AnyValue, TTI::OP_None},
@@ -127,6 +217,14 @@ public:
       const Instruction *CxtI = nullptr) const override {
     InstructionCost Cost =
         BaseT::getArithmeticInstrCost(Opcode, Ty, CostKind, Op1Info, Op2Info);
+    if (isSWARType(Ty)) {
+      if (Opcode == Instruction::And || Opcode == Instruction::Or ||
+          Opcode == Instruction::Xor)
+        return 1;
+      // Anything else leaves the whole web of vectors to selection, as
+      // scalars, and the longwords loaded cheaply have to be taken apart.
+      Cost += swarOverhead(Ty, CostKind);
+    }
 
     switch (TLI->InstructionOpcodeToISD(Opcode)) {
     default:
