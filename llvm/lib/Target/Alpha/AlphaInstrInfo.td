@@ -1045,6 +1045,7 @@ def : Pat<(AlphaLiteral texternalsym:$sym), (LDQl texternalsym:$sym)>;
 // GP-relative high/low address parts.  The relocation suffix distinguishes the
 // two; the same symbol operand feeds both.
 let hasSideEffects = 0, isCodeGenOnly = 1 in {
+let isReMaterializable = 1 in
 def LDAHg : MFormD<0x09, (outs GPRC:$Ra), (ins gprelhigh_sym:$disp, GPRC:$Rb),
                    "ldah $Ra, $disp($Rb)\t\t!gprelhigh", []>;
 def LDAg : MFormD<0x08, (outs GPRC:$Ra), (ins gprellow_sym:$disp, GPRC:$Rb),

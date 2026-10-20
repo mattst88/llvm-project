@@ -310,6 +310,32 @@ bool AlphaInstrInfo::reverseBranchCondition(
   return false;
 }
 
+// The high half of a constant-pool address: ldah from $29.
+static bool isGpRelHighOfConstant(const MachineInstr &MI) {
+  return MI.getOpcode() == Alpha::LDAHg && MI.getOperand(1).isCPI() &&
+         MI.getOperand(2).isReg() && MI.getOperand(2).getReg() == Alpha::R29;
+}
+
+// The generic test refuses a read of any physical register that something in
+// the function defines, and $29 is defined by every call's gp reload.  But a
+// call that clobbers it reloads it in its own expansion, and the prologue sets
+// it up after register allocation, so at any point in the body it holds the
+// same value (isCallerPreservedPhysReg says the same to MachineLICM).  Without
+// this the ldah is neither rematerializable nor costly enough to hoist, and
+// MachineLICM keeps it -- and the constant-pool load built on it -- in a loop
+// as soon as integer register pressure rises.
+//
+// Only a constant-pool address says so: what it feeds is a load of a
+// constant, usually a floating-point one, so hoisting the pair costs an
+// integer register for the ldah alone.  A global's address is finished by an
+// lda that cannot be rematerialized once the ldah's result is dead, and
+// hoisted out of a loop under pressure the address is spilled and reloaded.
+bool AlphaInstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
+  if (isGpRelHighOfConstant(MI))
+    return true;
+  return TargetInstrInfo::isReMaterializableImpl(MI);
+}
+
 unsigned AlphaInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   if (MI.isBundle()) {
     // The header itself assembles to nothing; the size is what the instructions

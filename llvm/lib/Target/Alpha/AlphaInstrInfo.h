@@ -87,6 +87,11 @@ public:
   bool
   reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
 
+  // A !gprelhigh ldah of a constant-pool entry reads $29, which is not a
+  // constant register, but holds this function's global pointer wherever the
+  // body reads it.
+  bool isReMaterializableImpl(const MachineInstr &MI) const override;
+
   // The size in bytes of an instruction; inline assembly needs its length
   // estimated so branch relaxation sees large asm blocks.
   unsigned getInstSizeInBytes(const MachineInstr &MI) const override;
