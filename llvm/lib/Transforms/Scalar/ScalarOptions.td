@@ -513,6 +513,8 @@ defm : BoolField<"spp-no-entry", "false", "">;
 defm : BoolField<"spp-split-backedge", "false", "">;
 
 // Reassociate.cpp
+defm : BoolField<"reassociate-keep-nsw-add-order", "true",
+  "Leave an nsw add tree in its order when sorting its operands would only drop nsw">;
 defm : BoolField<"reassociate-use-cse-local", "true",
   "Only reorder expressions within a basic block when exposing CSE opportunities">;
 
