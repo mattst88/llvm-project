@@ -1903,4 +1903,295 @@ _Z9stringlenPKs.exit:
   ret i1 %retval.0.i
 }
 
+; j starts above i and only grows, so it is never i.
+define i1 @increasing_rec_nuw(i32 %i, i32 %n) {
+; CHECK-LABEL: @increasing_rec_nuw(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    [[FIRST:%.*]] = add nuw i32 [[I:%.*]], 1
+; CHECK-NEXT:    br label [[LOOP:%.*]]
+; CHECK:       loop:
+; CHECK-NEXT:    [[J:%.*]] = phi i32 [ [[FIRST]], [[ENTRY:%.*]] ], [ [[J_NEXT:%.*]], [[LOOP]] ]
+; CHECK-NEXT:    [[J_NEXT]] = add nuw i32 [[J]], 1
+; CHECK-NEXT:    [[DONE:%.*]] = icmp eq i32 [[J_NEXT]], [[N:%.*]]
+; CHECK-NEXT:    br i1 [[DONE]], label [[EXIT:%.*]], label [[LOOP]]
+; CHECK:       exit:
+; CHECK-NEXT:    ret i1 false
+;
+entry:
+  %first = add nuw i32 %i, 1
+  br label %loop
+
+loop:
+  %j = phi i32 [ %first, %entry ], [ %j.next, %loop ]
+  %j.next = add nuw i32 %j, 1
+  %done = icmp eq i32 %j.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  %cmp = icmp eq i32 %j, %i
+  ret i1 %cmp
+}
+
+define i1 @increasing_rec_nsw(i32 %i, i32 %n) {
+; CHECK-LABEL: @increasing_rec_nsw(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    [[FIRST:%.*]] = add nsw i32 [[I:%.*]], 2
+; CHECK-NEXT:    br label [[LOOP:%.*]]
+; CHECK:       loop:
+; CHECK-NEXT:    [[J:%.*]] = phi i32 [ [[FIRST]], [[ENTRY:%.*]] ], [ [[J_NEXT:%.*]], [[LOOP]] ]
+; CHECK-NEXT:    [[J_NEXT]] = add nsw i32 [[J]], 3
+; CHECK-NEXT:    [[DONE:%.*]] = icmp eq i32 [[J_NEXT]], [[N:%.*]]
+; CHECK-NEXT:    br i1 [[DONE]], label [[EXIT:%.*]], label [[LOOP]]
+; CHECK:       exit:
+; CHECK-NEXT:    ret i1 true
+;
+entry:
+  %first = add nsw i32 %i, 2
+  br label %loop
+
+loop:
+  %j = phi i32 [ %first, %entry ], [ %j.next, %loop ]
+  %j.next = add nsw i32 %j, 3
+  %done = icmp eq i32 %j.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  %cmp = icmp ne i32 %i, %j
+  ret i1 %cmp
+}
+
+; The n-body shape: i is the outer loop's phi, j the inner one's.
+define void @increasing_rec_nested(i32 %n, ptr %out) {
+; CHECK-LABEL: @increasing_rec_nested(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    br label [[OUTER:%.*]]
+; CHECK:       outer:
+; CHECK-NEXT:    [[I:%.*]] = phi i32 [ 0, [[ENTRY:%.*]] ], [ [[I_NEXT:%.*]], [[OUTER_LATCH:%.*]] ]
+; CHECK-NEXT:    [[I_NEXT]] = add nuw nsw i32 [[I]], 1
+; CHECK-NEXT:    br label [[INNER:%.*]]
+; CHECK:       inner:
+; CHECK-NEXT:    [[J:%.*]] = phi i32 [ [[I_NEXT]], [[OUTER]] ], [ [[J_NEXT:%.*]], [[INNER]] ]
+; CHECK-NEXT:    store i1 false, ptr [[OUT:%.*]], align 1
+; CHECK-NEXT:    [[J_NEXT]] = add nuw nsw i32 [[J]], 1
+; CHECK-NEXT:    [[DONE:%.*]] = icmp eq i32 [[J_NEXT]], [[N:%.*]]
+; CHECK-NEXT:    br i1 [[DONE]], label [[OUTER_LATCH]], label [[INNER]]
+; CHECK:       outer.latch:
+; CHECK-NEXT:    [[OUTER_DONE:%.*]] = icmp eq i32 [[I_NEXT]], [[N]]
+; CHECK-NEXT:    br i1 [[OUTER_DONE]], label [[EXIT:%.*]], label [[OUTER]]
+; CHECK:       exit:
+; CHECK-NEXT:    ret void
+;
+entry:
+  br label %outer
+
+outer:
+  %i = phi i32 [ 0, %entry ], [ %i.next, %outer.latch ]
+  %i.next = add nuw nsw i32 %i, 1
+  br label %inner
+
+inner:
+  %j = phi i32 [ %i.next, %outer ], [ %j.next, %inner ]
+  %cmp = icmp eq i32 %j, %i
+  store i1 %cmp, ptr %out
+  %j.next = add nuw nsw i32 %j, 1
+  %done = icmp eq i32 %j.next, %n
+  br i1 %done, label %outer.latch, label %inner
+
+outer.latch:
+  %outer.done = icmp eq i32 %i.next, %n
+  br i1 %outer.done, label %exit, label %outer
+
+exit:
+  ret void
+}
+
+; An add that may wrap can come back around to i.
+define i1 @increasing_rec_wrapping_start(i32 %i, i32 %n) {
+; CHECK-LABEL: @increasing_rec_wrapping_start(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    [[FIRST:%.*]] = add i32 [[I:%.*]], 1
+; CHECK-NEXT:    br label [[LOOP:%.*]]
+; CHECK:       loop:
+; CHECK-NEXT:    [[J:%.*]] = phi i32 [ [[FIRST]], [[ENTRY:%.*]] ], [ [[J_NEXT:%.*]], [[LOOP]] ]
+; CHECK-NEXT:    [[J_NEXT]] = add nuw i32 [[J]], 1
+; CHECK-NEXT:    [[DONE:%.*]] = icmp eq i32 [[J_NEXT]], [[N:%.*]]
+; CHECK-NEXT:    br i1 [[DONE]], label [[EXIT:%.*]], label [[LOOP]]
+; CHECK:       exit:
+; CHECK-NEXT:    [[CMP:%.*]] = icmp eq i32 [[J]], [[I]]
+; CHECK-NEXT:    ret i1 [[CMP]]
+;
+entry:
+  %first = add i32 %i, 1
+  br label %loop
+
+loop:
+  %j = phi i32 [ %first, %entry ], [ %j.next, %loop ]
+  %j.next = add nuw i32 %j, 1
+  %done = icmp eq i32 %j.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  %cmp = icmp eq i32 %j, %i
+  ret i1 %cmp
+}
+
+define i1 @increasing_rec_wrapping_step(i32 %i, i32 %n) {
+; CHECK-LABEL: @increasing_rec_wrapping_step(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    [[FIRST:%.*]] = add nuw i32 [[I:%.*]], 1
+; CHECK-NEXT:    br label [[LOOP:%.*]]
+; CHECK:       loop:
+; CHECK-NEXT:    [[J:%.*]] = phi i32 [ [[FIRST]], [[ENTRY:%.*]] ], [ [[J_NEXT:%.*]], [[LOOP]] ]
+; CHECK-NEXT:    [[J_NEXT]] = add i32 [[J]], 1
+; CHECK-NEXT:    [[DONE:%.*]] = icmp eq i32 [[J_NEXT]], [[N:%.*]]
+; CHECK-NEXT:    br i1 [[DONE]], label [[EXIT:%.*]], label [[LOOP]]
+; CHECK:       exit:
+; CHECK-NEXT:    [[CMP:%.*]] = icmp eq i32 [[J]], [[I]]
+; CHECK-NEXT:    ret i1 [[CMP]]
+;
+entry:
+  %first = add nuw i32 %i, 1
+  br label %loop
+
+loop:
+  %j = phi i32 [ %first, %entry ], [ %j.next, %loop ]
+  %j.next = add i32 %j, 1
+  %done = icmp eq i32 %j.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  %cmp = icmp eq i32 %j, %i
+  ret i1 %cmp
+}
+
+; A signed recurrence with a step of unknown sign may go back down to i.
+define i1 @increasing_rec_nsw_unknown_step(i32 %i, i32 %n, i32 %s) {
+; CHECK-LABEL: @increasing_rec_nsw_unknown_step(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    [[FIRST:%.*]] = add nsw i32 [[I:%.*]], 1
+; CHECK-NEXT:    br label [[LOOP:%.*]]
+; CHECK:       loop:
+; CHECK-NEXT:    [[J:%.*]] = phi i32 [ [[FIRST]], [[ENTRY:%.*]] ], [ [[J_NEXT:%.*]], [[LOOP]] ]
+; CHECK-NEXT:    [[J_NEXT]] = add nsw i32 [[J]], [[S:%.*]]
+; CHECK-NEXT:    [[DONE:%.*]] = icmp eq i32 [[J_NEXT]], [[N:%.*]]
+; CHECK-NEXT:    br i1 [[DONE]], label [[EXIT:%.*]], label [[LOOP]]
+; CHECK:       exit:
+; CHECK-NEXT:    [[CMP:%.*]] = icmp eq i32 [[J]], [[I]]
+; CHECK-NEXT:    ret i1 [[CMP]]
+;
+entry:
+  %first = add nsw i32 %i, 1
+  br label %loop
+
+loop:
+  %j = phi i32 [ %first, %entry ], [ %j.next, %loop ]
+  %j.next = add nsw i32 %j, %s
+  %done = icmp eq i32 %j.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  %cmp = icmp eq i32 %j, %i
+  ret i1 %cmp
+}
+
+; The step is known non-negative where the compare runs, but that says nothing
+; about the steps of earlier iterations: steps of -1 and then 0 bring j back to
+; i.
+define i32 @increasing_rec_nsw_step_nonneg_at_compare(i32 %i, ptr %p, i32 %n) {
+; CHECK-LABEL: @increasing_rec_nsw_step_nonneg_at_compare(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    [[FIRST:%.*]] = add nsw i32 [[I:%.*]], 1
+; CHECK-NEXT:    br label [[LOOP:%.*]]
+; CHECK:       loop:
+; CHECK-NEXT:    [[K:%.*]] = phi i32 [ 0, [[ENTRY:%.*]] ], [ [[K_NEXT:%.*]], [[LATCH:%.*]] ]
+; CHECK-NEXT:    [[J:%.*]] = phi i32 [ [[FIRST]], [[ENTRY]] ], [ [[J_NEXT:%.*]], [[LATCH]] ]
+; CHECK-NEXT:    [[HITS:%.*]] = phi i32 [ 0, [[ENTRY]] ], [ [[HITS_NEXT:%.*]], [[LATCH]] ]
+; CHECK-NEXT:    [[GEP:%.*]] = getelementptr inbounds i32, ptr [[P:%.*]], i32 [[K]]
+; CHECK-NEXT:    [[STEP:%.*]] = load i32, ptr [[GEP]], align 4
+; CHECK-NEXT:    [[NONNEG:%.*]] = icmp sgt i32 [[STEP]], -1
+; CHECK-NEXT:    br i1 [[NONNEG]], label [[CHECK:%.*]], label [[LATCH]]
+; CHECK:       check:
+; CHECK-NEXT:    call void @llvm.assume(i1 [[NONNEG]])
+; CHECK-NEXT:    [[CMP:%.*]] = icmp eq i32 [[J]], [[I]]
+; CHECK-NEXT:    [[INC:%.*]] = zext i1 [[CMP]] to i32
+; CHECK-NEXT:    [[H:%.*]] = add i32 [[HITS]], [[INC]]
+; CHECK-NEXT:    br label [[LATCH]]
+; CHECK:       latch:
+; CHECK-NEXT:    [[HITS_NEXT]] = phi i32 [ [[HITS]], [[LOOP]] ], [ [[H]], [[CHECK]] ]
+; CHECK-NEXT:    [[J_NEXT]] = add nsw i32 [[J]], [[STEP]]
+; CHECK-NEXT:    [[K_NEXT]] = add nuw nsw i32 [[K]], 1
+; CHECK-NEXT:    [[DONE:%.*]] = icmp eq i32 [[K_NEXT]], [[N:%.*]]
+; CHECK-NEXT:    br i1 [[DONE]], label [[EXIT:%.*]], label [[LOOP]]
+; CHECK:       exit:
+; CHECK-NEXT:    ret i32 [[HITS_NEXT]]
+;
+entry:
+  %first = add nsw i32 %i, 1
+  br label %loop
+
+loop:
+  %k = phi i32 [ 0, %entry ], [ %k.next, %latch ]
+  %j = phi i32 [ %first, %entry ], [ %j.next, %latch ]
+  %hits = phi i32 [ 0, %entry ], [ %hits.next, %latch ]
+  %gep = getelementptr inbounds i32, ptr %p, i32 %k
+  %step = load i32, ptr %gep
+  %nonneg = icmp sgt i32 %step, -1
+  br i1 %nonneg, label %check, label %latch
+
+check:
+  call void @llvm.assume(i1 %nonneg)
+  %cmp = icmp eq i32 %j, %i
+  %inc = zext i1 %cmp to i32
+  %h = add i32 %hits, %inc
+  br label %latch
+
+latch:
+  %hits.next = phi i32 [ %hits, %loop ], [ %h, %check ]
+  %j.next = add nsw i32 %j, %step
+  %k.next = add nuw nsw i32 %k, 1
+  %done = icmp eq i32 %k.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  ret i32 %hits.next
+}
+
+; Here it is known at the add, so every step taken is non-negative.
+define i1 @increasing_rec_nsw_step_nonneg_at_add(i32 %i, ptr %p) {
+; CHECK-LABEL: @increasing_rec_nsw_step_nonneg_at_add(
+; CHECK-NEXT:  entry:
+; CHECK-NEXT:    [[FIRST:%.*]] = add nsw i32 [[I:%.*]], 1
+; CHECK-NEXT:    br label [[LOOP:%.*]]
+; CHECK:       loop:
+; CHECK-NEXT:    [[J:%.*]] = phi i32 [ [[FIRST]], [[ENTRY:%.*]] ], [ [[J_NEXT:%.*]], [[LATCH:%.*]] ]
+; CHECK-NEXT:    [[STEP:%.*]] = load volatile i32, ptr [[P:%.*]], align 4
+; CHECK-NEXT:    [[NONNEG:%.*]] = icmp sgt i32 [[STEP]], -1
+; CHECK-NEXT:    br i1 [[NONNEG]], label [[LATCH]], label [[EXIT:%.*]]
+; CHECK:       latch:
+; CHECK-NEXT:    call void @llvm.assume(i1 [[NONNEG]])
+; CHECK-NEXT:    [[J_NEXT]] = add nsw i32 [[J]], [[STEP]]
+; CHECK-NEXT:    br label [[LOOP]]
+; CHECK:       exit:
+; CHECK-NEXT:    ret i1 false
+;
+entry:
+  %first = add nsw i32 %i, 1
+  br label %loop
+
+loop:
+  %j = phi i32 [ %first, %entry ], [ %j.next, %latch ]
+  %step = load volatile i32, ptr %p
+  %nonneg = icmp sgt i32 %step, -1
+  br i1 %nonneg, label %latch, label %exit
+
+latch:
+  call void @llvm.assume(i1 %nonneg)
+  %j.next = add nsw i32 %j, %step
+  br label %loop
+
+exit:
+  %cmp = icmp eq i32 %j, %i
+  ret i1 %cmp
+}
+
 !0 = !{ i8 1, i8 5 }
