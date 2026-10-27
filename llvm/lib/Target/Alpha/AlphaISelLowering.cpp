@@ -2299,16 +2299,52 @@ SDValue AlphaTargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
   return emitDivCall(DAG, SDLoc(Op), Name, Op.getOperand(0), Op.getOperand(1));
 }
 
-// A longword division calls the longword millicode, as gcc does, rather than
-// being promoted to the quadword one: __divl and friends divide through the
-// floating-point unit, where __divq has to divide 64 bits in software.  They
-// extend their own operands, and return a sign-extended longword.  Operands
-// are passed sign-extended all the same, so the routine's zero-divisor check,
-// which tests the whole register, sees the value it divides by.
+// A longword division divides through the floating-point unit rather than
+// being promoted to the quadword one, which has to divide 64 bits in software:
+// inline, or in a strictfp function by calling the longword millicode, as gcc
+// always does.  __divl and friends extend their own operands, and return a
+// sign-extended longword.  Operands are passed sign-extended all the same, so
+// the routine's zero-divisor check, which tests the whole register, sees the
+// value it divides by.
 SDValue AlphaTargetLowering::LowerDivRem32(SDNode *N, SelectionDAG &DAG) const {
   // A constant divisor becomes a multiplication once promoted.
   if (isa<ConstantSDNode>(N->getOperand(1)))
     return SDValue();
+
+  SDLoc DL(N);
+  unsigned Opc = N->getOpcode();
+  bool Signed = Opc == ISD::SDIV || Opc == ISD::SREM;
+
+  // Divide in the floating-point unit inline, as Compaq C does.  Operands
+  // below 2^32 in magnitude convert to double exactly, and their quotient is
+  // never close enough to an integer it falls short of for the rounding to
+  // reach it, so truncating the rounded quotient gives the integer one.  The
+  // millicode does the same divide, but saves and restores the FPCR around it
+  // to hide the inexact flag it sets, and on a 21364 MT_FPCR alone stalls
+  // what follows it for 54 cycles: a call costs over 100, the divide inline
+  // 12.  A strictfp function may read the flags, so it keeps the call.  A
+  // zero divisor takes the divide-by-zero trap; it and INT_MIN / -1 are
+  // undefined.
+  if (!DAG.getMachineFunction().getFunction().hasFnAttribute(
+          Attribute::StrictFP)) {
+    unsigned Ext = Signed ? ISD::SIGN_EXTEND : ISD::ZERO_EXTEND;
+    SDValue X = DAG.getNode(Ext, DL, MVT::i64, N->getOperand(0));
+    SDValue Y = DAG.getNode(Ext, DL, MVT::i64, N->getOperand(1));
+    SDValue Q = DAG.getNode(
+        ISD::FP_TO_SINT, DL, MVT::i64,
+        DAG.getNode(ISD::FDIV, DL, MVT::f64,
+                    DAG.getNode(ISD::SINT_TO_FP, DL, MVT::f64, X),
+                    DAG.getNode(ISD::SINT_TO_FP, DL, MVT::f64, Y)));
+    // The quotient is no wider than the dividend, save for INT_MIN / -1.
+    Q = DAG.getNode(Signed ? ISD::AssertSext : ISD::AssertZext, DL, MVT::i64,
+                    Q, DAG.getValueType(MVT::i32));
+    SDValue Q32 = DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, Q);
+    if (Opc == ISD::SDIV || Opc == ISD::UDIV)
+      return Q32;
+    return DAG.getNode(
+        ISD::SUB, DL, MVT::i32, N->getOperand(0),
+        DAG.getNode(ISD::MUL, DL, MVT::i32, Q32, N->getOperand(1)));
+  }
 
   const char *Name;
   switch (N->getOpcode()) {
@@ -2327,7 +2363,6 @@ SDValue AlphaTargetLowering::LowerDivRem32(SDNode *N, SelectionDAG &DAG) const {
   default:
     llvm_unreachable("unexpected division");
   }
-  SDLoc DL(N);
   SDValue X = DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, N->getOperand(0));
   SDValue Y = DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, N->getOperand(1));
   SDValue R = DAG.getNode(ISD::AssertSext, DL, MVT::i64,
