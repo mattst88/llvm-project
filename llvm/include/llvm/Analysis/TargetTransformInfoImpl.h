@@ -530,6 +530,8 @@ public:
     return false;
   }
 
+  virtual bool enableStoreStreamDistribution() const { return false; }
+
   virtual TTI::MemCmpExpansionOptions
   enableMemCmpExpansion(bool OptSize, bool IsZeroCmp) const {
     return {};

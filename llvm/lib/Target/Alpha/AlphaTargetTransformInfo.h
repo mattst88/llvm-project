@@ -116,6 +116,24 @@ public:
   unsigned getPrefetchDistance() const override {
     return ST->hasPrefetch() ? 300 : 0;
   }
+  // The 21264 and its successors have a 64 KB, two-way L1 data cache.  A
+  // loop that stores to three arrays whose lines share a set misses on
+  // every store: a 21364 replays each about a dozen times and takes 57
+  // cycles a store, against under 2 for one array.  zstd's ZSTD_seqToCodes
+  // writes three code tables exactly 32 KB apart, and split into a loop
+  // for each the whole of `zstd -3` runs 17% faster.  The split costs only the
+  // loop overhead and reloads when the arrays do not collide, so let
+  // LoopDistribute do it whenever a loop stores to more arrays than the cache
+  // has ways.
+  std::optional<unsigned>
+  getCacheAssociativity(TargetTransformInfo::CacheLevel Level) const override {
+    if (Level == TargetTransformInfo::CacheLevel::L1D && ST->hasPrefetch())
+      return 2;
+    return BaseT::getCacheAssociativity(Level);
+  }
+  bool enableStoreStreamDistribution() const override {
+    return ST->hasPrefetch();
+  }
   // A loop stepping less than a quadword a pass runs its prefetch, and the
   // address arithmetic for it, eight or more times for each line it reaches,
   // so it gets none.  Any minimum above one also makes LoopDataPrefetch

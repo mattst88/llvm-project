@@ -1113,6 +1113,11 @@ public:
   /// Don't restrict interleaved unrolling to small loops.
   LLVM_ABI bool enableAggressiveInterleaving(bool LoopHasReductions) const;
 
+  /// Whether LoopDistribute should split a loop that stores to more objects
+  /// than the L1 data cache has ways (getCacheAssociativity) into a loop for
+  /// each, so the stores do not evict each other's lines.
+  LLVM_ABI bool enableStoreStreamDistribution() const;
+
   /// Returns options for expansion of memcmp. IsZeroCmp is
   // true if this is the expansion of memcmp(p1, p2, s) == 0.
   struct MemCmpExpansionOptions {

@@ -39,6 +39,7 @@
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/ScalarEvolution.h"
+#include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/IR/BasicBlock.h"
@@ -111,6 +112,13 @@ static cl::opt<bool> EnableLoopDistribute(
     "enable-loop-distribute", cl::Hidden,
     cl::desc("Enable the new, experimental LoopDistribution Pass"),
     cl::init(false));
+
+static cl::opt<unsigned> StoreStreamWays(
+    "loop-distribute-store-streams", cl::init(0), cl::Hidden,
+    cl::desc("Distribute a loop whose memory operations are safe for "
+             "vectorization when it stores to more than this many "
+             "different objects, one loop for each (0 disables; by default "
+             "the target's L1 associativity if it asks for this)"));
 
 static const char *DistributedMetaData = "llvm.loop.isdistributed";
 
@@ -298,6 +306,11 @@ public:
   //  possible, then later we may merge them back together.
   void addToNewNonCyclicPartition(Instruction *Inst) {
     PartitionContainer.emplace_back(Inst, L);
+  }
+
+  /// Adds \p Inst into the last partition.
+  void addToLastPartition(Instruction *Inst) {
+    PartitionContainer.back().add(Inst);
   }
 
   /// Merges adjacent non-cyclic partitions.
@@ -652,8 +665,9 @@ class LoopDistributeForLoop {
 public:
   LoopDistributeForLoop(Loop *L, Function *F, LoopInfo *LI, DominatorTree *DT,
                         ScalarEvolution *SE, LoopAccessInfoManager &LAIs,
-                        OptimizationRemarkEmitter *ORE)
-      : L(L), F(F), LI(LI), DT(DT), SE(SE), LAIs(LAIs), ORE(ORE) {
+                        OptimizationRemarkEmitter *ORE, unsigned StoreWays)
+      : L(L), F(F), LI(LI), DT(DT), SE(SE), LAIs(LAIs), ORE(ORE),
+        StoreWays(StoreWays) {
     setForced();
   }
 
@@ -674,24 +688,32 @@ public:
     if (!L->isRotatedForm())
       return fail("NotBottomTested", "loop is not bottom tested");
 
-    BasicBlock *PH = L->getLoopPreheader();
-
     LAI = &LAIs.getInfo(*L);
 
-    // Currently, we only distribute to isolate the part of the loop with
-    // dependence cycles to enable partial vectorization.
-    if (LAI->canVectorizeMemory())
-      return fail("MemOpsCanBeVectorized",
-                  "memory operations are safe for vectorization");
-
+    // We distribute to isolate the part of the loop with dependence cycles to
+    // enable partial vectorization, or, for a target that asks for it, to
+    // give each store stream a loop of its own.
     auto *Dependences = LAI->getDepChecker().getDependences();
+    InstPartitionContainer Partitions(L, LI, DT);
+
+    // A loop that is safe to vectorize may still be worth distributing when
+    // it stores to more objects than the L1 has ways, since the stores then
+    // evict each other's lines whenever the objects share a set.
+    if (LAI->canVectorizeMemory()) {
+      if (!StoreWays)
+        return fail("MemOpsCanBeVectorized",
+                    "memory operations are safe for vectorization");
+      return distributeStoreStreams(Dependences, Partitions);
+    }
+
+    if (!IsForced.value_or(EnableLoopDistribute))
+      return fail("NotEnabled",
+                  "distribution of unsafe dependences is not enabled");
     if (!Dependences || Dependences->empty())
       return fail("NoUnsafeDeps", "no unsafe dependences to isolate");
 
     LLVM_DEBUG(dbgs() << "LDist: Found a candidate loop: "
                       << L->getHeader()->getName() << "\n");
-
-    InstPartitionContainer Partitions(L, LI, DT);
 
     // First, go through each memory operation and assign them to consecutive
     // partitions (the order of partitions follows program order).  Put those
@@ -766,6 +788,61 @@ public:
         return fail("CantIsolateUnsafeDeps",
                     "cannot isolate unsafe dependencies");
     }
+
+    return finishDistribution(Partitions, DefsUsedOutside);
+  }
+
+  /// Distributes a loop with no unsafe dependences into one loop for each
+  /// object it stores to.
+  bool distributeStoreStreams(
+      const SmallVectorImpl<MemoryDepChecker::Dependence> *Dependences,
+      InstPartitionContainer &Partitions) {
+    // Loads are duplicated into every partition that uses them, which moves
+    // them past the stores of earlier partitions.  That is only safe when no
+    // access depends on another except through the run-time checks.
+    if (!Dependences)
+      return fail("StoreStreamsUnknownDeps", "dependences not recorded");
+    for (const auto &Dep : *Dependences)
+      if (Dep.Type != MemoryDepChecker::Dependence::NoDep)
+        return fail("StoreStreamsDeps", "loop has memory dependences");
+
+    // Give each run of stores to one object a partition of its own.
+    const MemoryDepChecker &DepChecker = LAI->getDepChecker();
+    SmallVector<const SCEV *, 8> Bases;
+    for (Instruction *I : DepChecker.getMemoryInstructions()) {
+      auto *SI = dyn_cast<StoreInst>(I);
+      if (!SI)
+        continue;
+      const SCEV *Base =
+          SE->getPointerBase(SE->getSCEV(SI->getPointerOperand()));
+      if (isa<SCEVCouldNotCompute>(Base) || isa<SCEVConstant>(Base))
+        return fail("StoreStreamsBase", "store to an unknown object");
+      if (!Bases.empty() && Bases.back() == Base) {
+        Partitions.addToLastPartition(SI);
+        continue;
+      }
+      if (is_contained(Bases, Base))
+        return fail("StoreStreamsInterleaved",
+                    "stores to one object are interleaved with others");
+      Bases.push_back(Base);
+      Partitions.addToNewNonCyclicPartition(SI);
+    }
+    if (Bases.size() <= StoreWays)
+      return fail("StoreStreamsFew", "too few store streams");
+
+    auto DefsUsedOutside = findDefsUsedOutsideOfLoop(L);
+    if (!DefsUsedOutside.empty())
+      return fail("StoreStreamsUsedOutside", "values used outside the loop");
+
+    Partitions.populateUsedSet();
+    LLVM_DEBUG(dbgs() << "LDist: Store-stream partitions:\n" << Partitions);
+    return finishDistribution(Partitions, DefsUsedOutside);
+  }
+
+  /// Versions the loop if needed and clones it for each partition.
+  bool finishDistribution(InstPartitionContainer &Partitions,
+                          SmallVectorImpl<Instruction *> &DefsUsedOutside) {
+    BasicBlock *PH = L->getLoopPreheader();
 
     // Don't distribute the loop if we need too many SCEV run-time checks, or
     // any if it's illegal.
@@ -958,6 +1035,9 @@ private:
   LoopAccessInfoManager &LAIs;
   OptimizationRemarkEmitter *ORE;
 
+  /// Distribute a loop that stores to more objects than this (0: never).
+  unsigned StoreWays;
+
   /// Indicates whether distribution is forced to be enabled/disabled for
   /// the loop.
   ///
@@ -971,7 +1051,15 @@ private:
 
 static bool runImpl(Function &F, LoopInfo *LI, DominatorTree *DT,
                     ScalarEvolution *SE, OptimizationRemarkEmitter *ORE,
-                    LoopAccessInfoManager &LAIs) {
+                    LoopAccessInfoManager &LAIs,
+                    const TargetTransformInfo &TTI) {
+  unsigned StoreWays = 0;
+  if (StoreStreamWays.getNumOccurrences())
+    StoreWays = StoreStreamWays;
+  else if (TTI.enableStoreStreamDistribution())
+    StoreWays = TTI.getCacheAssociativity(TargetTransformInfo::CacheLevel::L1D)
+                    .value_or(0);
+
   // Build up a worklist of inner-loops to distribute. This is necessary as the
   // act of distributing a loop creates new loops and can invalidate iterators
   // across the loops.
@@ -986,7 +1074,7 @@ static bool runImpl(Function &F, LoopInfo *LI, DominatorTree *DT,
   // Now walk the identified inner loops.
   bool Changed = false;
   for (Loop *L : Worklist) {
-    LoopDistributeForLoop LDL(L, &F, LI, DT, SE, LAIs, ORE);
+    LoopDistributeForLoop LDL(L, &F, LI, DT, SE, LAIs, ORE, StoreWays);
 
     // Do not reprocess loops we already distributed
     if (getOptionalBoolLoopAttribute(L, DistributedMetaData).value_or(false)) {
@@ -997,7 +1085,7 @@ static bool runImpl(Function &F, LoopInfo *LI, DominatorTree *DT,
 
     // If distribution was forced for the specific loop to be
     // enabled/disabled, follow that.  Otherwise use the global flag.
-    if (LDL.isForced().value_or(EnableLoopDistribute))
+    if (LDL.isForced().value_or(EnableLoopDistribute || StoreWays))
       Changed |= LDL.processLoop();
   }
 
@@ -1012,8 +1100,10 @@ PreservedAnalyses LoopDistributePass::run(Function &F,
   auto &SE = AM.getResult<ScalarEvolutionAnalysis>(F);
   auto &ORE = AM.getResult<OptimizationRemarkEmitterAnalysis>(F);
 
+  auto &TTI = AM.getResult<TargetIRAnalysis>(F);
+
   LoopAccessInfoManager &LAIs = AM.getResult<LoopAccessAnalysis>(F);
-  bool Changed = runImpl(F, &LI, &DT, &SE, &ORE, LAIs);
+  bool Changed = runImpl(F, &LI, &DT, &SE, &ORE, LAIs, TTI);
   if (!Changed)
     return PreservedAnalyses::all();
   PreservedAnalyses PA;
