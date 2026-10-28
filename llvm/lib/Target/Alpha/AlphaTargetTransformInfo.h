@@ -68,6 +68,37 @@ public:
   // with it: these tables are indexed one element at a time.)
   bool shouldBuildLookupTables() const override { return false; }
 
+  // The scheduling models leave LoopMicroOpBufferSize unset, so the generic
+  // hook unrolls nothing partially or at run time.  Unrolled, a loop's loads
+  // issue ahead of its stores and its compare and branch are paid once per
+  // several iterations: sha's message schedule, linpack's daxpy and the
+  // polybench stencils all get faster.  Runtime unrolling is kept to
+  // innermost loops that leave only at the latch and count from a constant,
+  // the `for (i = 0; i < n; i++)' loops that run long enough to repay the
+  // remainder.  A loop handed its start, like bzip2's move-to-front shifts
+  // `while (nn > 3)', usually runs a few times, and the remainder put in
+  // front of it made BZ2_decompress run 39% more instructions.
+  void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
+                               TTI::UnrollingPreferences &UP,
+                               OptimizationRemarkEmitter *ORE) const override {
+    BaseT::getUnrollingPreferences(L, SE, UP, ORE);
+    // As the generic hook does, leave a loop that makes a call alone: the
+    // call costs more than the branch saved.
+    for (BasicBlock *BB : L->blocks())
+      for (Instruction &I : *BB)
+        if (auto *CB = dyn_cast<CallBase>(&I))
+          if (!CB->getCalledFunction() ||
+              isLoweredToCall(CB->getCalledFunction()))
+            return;
+    UP.Partial = true;
+    BasicBlock *Preheader = L->getLoopPreheader();
+    UP.Runtime = L->isInnermost() && Preheader && L->getExitingBlock() &&
+                 any_of(L->getHeader()->phis(), [&](const PHINode &PN) {
+                   return isa<ConstantInt>(
+                       PN.getIncomingValueForBlock(Preheader));
+                 });
+  }
+
   // There are 31 integer registers, so an induction variable more is cheaper
   // than an add in the loop to rebuild an address from another one: rank loop
   // strength reduction's solutions by instruction count first, as RISC-V does.
