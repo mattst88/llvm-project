@@ -36,6 +36,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaHoistPHIUsesPass(PR);
   initializeAlphaLowerSWARPass(PR);
   initializeAlphaSplitEarlyReturnPass(PR);
+  initializeAlphaReplicateDispatchPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaTrapBarriersPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
@@ -167,6 +168,9 @@ void AlphaPassConfig::addIRPasses() {
   // Let shrink-wrapping keep an early return out of the frame.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createAlphaSplitEarlyReturn());
+  // Give each handler of a switch-dispatched interpreter its own jmp.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAlphaReplicateDispatch());
 }
 
 bool AlphaPassConfig::addILPOpts() {

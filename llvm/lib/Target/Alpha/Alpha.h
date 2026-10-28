@@ -58,6 +58,8 @@ public:
 void initializeAlphaLowerSWARPass(PassRegistry &);
 FunctionPass *createAlphaSplitEarlyReturn();
 void initializeAlphaSplitEarlyReturnPass(PassRegistry &);
+FunctionPass *createAlphaReplicateDispatch();
+void initializeAlphaReplicateDispatchPass(PassRegistry &);
 FunctionPass *createAlphaSoftwareCompletion();
 void initializeAlphaSoftwareCompletionPass(PassRegistry &);
 FunctionPass *createAlphaTrapBarriers();
