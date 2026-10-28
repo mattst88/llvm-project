@@ -2215,6 +2215,15 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
   // the cost of inlining it drops dramatically. It may seem odd to update
   // Cost in updateThreshold, but the bonus depends on the logic in this method.
   if (isSoleCallToLocalFunction(Call, F)) {
+    // A target may give a call inside a loop a smaller bonus: the callee's
+    // body would join the loop's and compete with it for registers.
+    int InLoopBonus = TTI.getInliningLastCallToStaticBonusInLoop();
+    if (InLoopBonus < LastCallToStaticBonus) {
+      DominatorTree DT(*Call.getCaller());
+      LoopInfo LI(DT);
+      if (LI.getLoopFor(Call.getParent()))
+        LastCallToStaticBonus = InLoopBonus;
+    }
     addCost(-LastCallToStaticBonus);
     StaticBonusApplied = LastCallToStaticBonus;
   }

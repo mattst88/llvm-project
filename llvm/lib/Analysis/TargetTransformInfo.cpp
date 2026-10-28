@@ -225,6 +225,10 @@ int TargetTransformInfo::getInliningLastCallToStaticBonus() const {
   return TTIImpl->getInliningLastCallToStaticBonus();
 }
 
+int TargetTransformInfo::getInliningLastCallToStaticBonusInLoop() const {
+  return TTIImpl->getInliningLastCallToStaticBonusInLoop();
+}
+
 unsigned
 TargetTransformInfo::adjustInliningThreshold(const CallBase *CB) const {
   return TTIImpl->adjustInliningThreshold(CB);
