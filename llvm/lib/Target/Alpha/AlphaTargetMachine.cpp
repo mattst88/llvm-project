@@ -37,6 +37,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaLowerSWARPass(PR);
   initializeAlphaSplitEarlyReturnPass(PR);
   initializeAlphaReplicateDispatchPass(PR);
+  initializeAlphaMergeJumpTablesPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaTrapBarriersPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
@@ -215,6 +216,11 @@ void AlphaPassConfig::addPreEmitPass2() {
   // jump inside the reservation window, which the architecture allows to clear
   // the lock flag.
   addPass(createAlphaExpandAtomicPseudo());
+
+  // Share the identical jump tables that replicated dispatch leaves.  Nothing
+  // after this point edits the CFG.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAlphaMergeJumpTables());
 
   // Last of all, and only when asked for: check the properties no test can
   // observe -- the reservation window this pass just built, -mno-fp-regs, and

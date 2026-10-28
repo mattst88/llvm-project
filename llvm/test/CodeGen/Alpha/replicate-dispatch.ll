@@ -28,6 +28,15 @@
 ; CHECK-NOT:   jmp $31
 ; CHECK:       .end run
 
+; The copies' jump tables are identical and are emitted once.  The one left
+; over belongs to a copy whose switch lowering peeled case 0 off the front.
+; CHECK:       .LJTI0_0:
+; CHECK-COUNT-16: .gprel32
+; CHECK:       .LJTI0_1:
+; CHECK-COUNT-15: .gprel32
+; CHECK-NOT:   {{^}}.LJTI
+; CHECK-NOT:   .gprel32
+
 ; HOOK:        jsr $26, ($27), trace
 ; HOOK-NOT:    jsr $26
 ; HOOK:        jmp $31, ($0), 0

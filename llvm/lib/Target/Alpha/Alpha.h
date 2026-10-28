@@ -66,6 +66,8 @@ FunctionPass *createAlphaTrapBarriers();
 void initializeAlphaTrapBarriersPass(PassRegistry &);
 FunctionPass *createAlphaExpandAtomicPseudo();
 void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
+FunctionPass *createAlphaMergeJumpTables();
+void initializeAlphaMergeJumpTablesPass(PassRegistry &);
 FunctionPass *createAlphaVerifyInvariants();
 void initializeAlphaVerifyInvariantsPass(PassRegistry &);
 InstructionSelector *
