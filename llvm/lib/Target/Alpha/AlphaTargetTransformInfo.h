@@ -99,6 +99,35 @@ public:
                  });
   }
 
+  // Software prefetch: a load to R31 or F31 brings a 64-byte line in.  The
+  // distance is in instructions; LoopDataPrefetch divides it by the loop's
+  // size to get the iterations ahead.
+  unsigned getCacheLineSize() const override {
+    return ST->hasPrefetch() ? 64 : 0;
+  }
+  unsigned getPrefetchDistance() const override {
+    return ST->hasPrefetch() ? 300 : 0;
+  }
+  // A loop stepping less than a quadword a pass runs its prefetch, and the
+  // address arithmetic for it, eight or more times for each line it reaches,
+  // so it gets none.  Any minimum above one also makes LoopDataPrefetch
+  // refuse a stride it cannot see is constant.  Scimark's FFT butterflies
+  // step by a run-time distance that reaches far past the end of the array:
+  // their prefetches missed the DTB on every pass and made the loop 2.4 times
+  // slower on a 21364.
+  //
+  // A loop that would need more prefetches than the 21364 has miss address
+  // file entries gets none.  Such a loop takes a new line on nearly every
+  // access already, so each prefetch adds its address arithmetic and buys
+  // little: polybench cholesky's column walk got fifteen prefetches a pass
+  // and was 8% slower.
+  unsigned getMinPrefetchStride(unsigned NumMemAccesses,
+                                unsigned NumStridedMemAccesses,
+                                unsigned NumPrefetches,
+                                bool HasCall) const override {
+    return NumPrefetches > 8 ? UINT_MAX : 8;
+  }
+
   // There are 31 integer registers, so an induction variable more is cheaper
   // than an add in the loop to rebuild an address from another one: rank loop
   // strength reduction's solutions by instruction count first, as RISC-V does.
