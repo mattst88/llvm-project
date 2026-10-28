@@ -36,6 +36,7 @@ add_llvm_target(AlphaCodeGen
   AlphaRegisterInfo.cpp
   AlphaReplicateDispatch.cpp
   AlphaLowerSWAR.cpp
+  AlphaMergeJumpTables.cpp
   AlphaSelectionDAGInfo.cpp
   AlphaSoftwareCompletion.cpp
   AlphaSplitEarlyReturn.cpp
