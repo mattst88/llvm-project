@@ -6,7 +6,12 @@
 ; The second quadword is the one holding the datum's last byte, so its address
 ; is the first plus the width less one: 7, 3 and 1 here, as the displacement of
 ; its ldq_u.  An offset of the full width would read a quadword past the end
-; whenever the datum is aligned.
+; whenever the datum is aligned.  The exception is a quadword followed by
+; another one that is loaded too: its high ldq_u is then the next one's low
+; ldq_u at the full width, 8, and the two quadwords take three loads instead
+; of four.  When the datum is aligned extqh passes that quadword through
+; whole, so a mask made from the address's low bits, 0 when aligned and -1
+; otherwise, zeroes it with an and.
 
 ; CHECK-LABEL: load_q:
 ; CHECK:      ldq_u [[HI:\$[0-9]+]], 7($16)
@@ -136,13 +141,66 @@ define void @store_q4(ptr %p, i64 %v) {
 ; CHECK-NOT:  lda
 ; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 15($17)
 ; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 8($17)
+; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 0($17)
 ; CHECK-DAG:  stq_u {{\$[0-9]+}}, 15($16)
 ; CHECK-DAG:  stq_u {{\$[0-9]+}}, 8($16)
 ; CHECK-DAG:  stq_u {{\$[0-9]+}}, 0($16)
-; CHECK-NOT:  stq_u
+; CHECK-NOT:  {{ldq_u .*\(\$17\)|stq_u}}
 ; CHECK:      ret
 define void @copy16(ptr %d, ptr %s) {
   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %d, ptr align 1 %s, i64 16, i1 false)
   ret void
+}
+
+; Two adjacent misaligned quadwords share the ldq_u between them, also off a
+; constant offset from the pointer.
+; CHECK-LABEL: load_qq:
+; CHECK-NOT:  ldq_u {{\$[0-9]+}}, 7($16)
+; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 0($16)
+; CHECK-DAG:  ldq_u [[N:\$[0-9]+]], 8($16)
+; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 15($16)
+; CHECK-DAG:  and $16, 7, [[A:\$[0-9]+]]
+; CHECK-DAG:  cmpeq [[A]], 0, [[Z:\$[0-9]+]]
+; CHECK-DAG:  lda [[M:\$[0-9]+]], -1([[Z]])
+; CHECK-DAG:  extqh [[N]], $16, [[H:\$[0-9]+]]
+; CHECK-DAG:  and [[H]], [[M]], {{\$[0-9]+}}
+; CHECK-NOT:  cmov
+; CHECK-NOT:  ldq_u
+; CHECK:      ret
+define i64 @load_qq(ptr %p) {
+  %q = getelementptr i8, ptr %p, i64 8
+  %a = load i64, ptr %p, align 1
+  %b = load i64, ptr %q, align 1
+  %r = xor i64 %a, %b
+  ret i64 %r
+}
+
+; CHECK-LABEL: load_qq_off:
+; CHECK-NOT:  ldq_u {{\$[0-9]+}}, 10($16)
+; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 3($16)
+; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 11($16)
+; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 18($16)
+; CHECK-NOT:  ldq_u
+; CHECK:      ret
+define i64 @load_qq_off(ptr %p) {
+  %p0 = getelementptr i8, ptr %p, i64 3
+  %p1 = getelementptr i8, ptr %p, i64 11
+  %a = load i64, ptr %p0, align 1
+  %b = load i64, ptr %p1, align 1
+  %r = xor i64 %a, %b
+  ret i64 %r
+}
+
+; A volatile neighbour does not count: its ldq_u is not shared.
+; CHECK-LABEL: load_q_volatile_next:
+; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 7($16)
+; CHECK-DAG:  ldq_u {{\$[0-9]+}}, 0($16)
+; CHECK:      ret
+define i64 @load_q_volatile_next(ptr %p) {
+  %q = getelementptr i8, ptr %p, i64 8
+  %a = load i64, ptr %p, align 1
+  %b = load volatile i64, ptr %q, align 1
+  %r = xor i64 %a, %b
+  ret i64 %r
 }
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
