@@ -72,12 +72,11 @@ define void @copy12(ptr %d, ptr %s) {
   ret void
 }
 
+; Four quadwords, each pair written as one 16-byte copy.  The source's loads
+; share the quadwords between them (unaligned.ll).
 ; CHECK-LABEL: copy32:
 ; CHECK-NOT:   memcpy
-; CHECK-COUNT-2: extqh
-; CHECK-COUNT-3: stq_u
-; CHECK-COUNT-2: extqh
-; CHECK-COUNT-3: stq_u
+; CHECK-COUNT-6: stq_u
 ; CHECK-NOT:   stq_u
 ; CHECK-NOT:   memcpy
 ; CHECK:       ret

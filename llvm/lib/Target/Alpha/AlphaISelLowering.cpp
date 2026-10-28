@@ -1242,6 +1242,40 @@ SDValue AlphaTargetLowering::LowerPREFETCH(SDValue Op,
                                  N->getMemoryVT(), N->getMemOperand());
 }
 
+// The address of the quadword after a misaligned quadword at Ptr, where a load
+// on the same chain already reads it, or a null SDValue.  When Ptr is
+// misaligned, that quadword is the one Ptr + 7 is in, so its ldq_u can stand
+// for the high ldq_u of the load at Ptr and the two loads take three ldq_u
+// instead of four.  Only an existing load makes that safe: on its own the
+// quadword may be on an unmapped page.  zstd's match copy loaded 0, 7, 8 and
+// 15 off its source, and on a 21364 ldq_u 7 replayed against the in-flight
+// miss of the quadword it shares with 8 or 0 half the times it ran.
+static SDValue getLoadedNextQuad(SelectionDAG &DAG, const SDLoc &dl,
+                                 SDValue Chain, SDValue Ptr) {
+  SDValue Base = Ptr;
+  int64_t Off = 0;
+  if (Ptr.getOpcode() == ISD::ADD && isa<ConstantSDNode>(Ptr.getOperand(1))) {
+    Base = Ptr.getOperand(0);
+    Off = Ptr.getConstantOperandVal(1);
+  }
+  SDVTList VTs = DAG.getVTList(MVT::i64);
+  SDValue Next = SDValue(DAG.getNodeIfExists(
+                             ISD::ADD, VTs,
+                             {Base, DAG.getConstant(Off + 8, dl, MVT::i64)}),
+                         0);
+  auto ReadsNext = [&](SDNode *U) {
+    if (auto *L = dyn_cast<LoadSDNode>(U))
+      return L->getChain() == Chain && L->getBasePtr() == Next &&
+             !L->isVolatile() && L->isUnindexed();
+    return U->getOpcode() == AlphaISD::LDQ_U && U->getOperand(0) == Chain &&
+           U->getOperand(1) == Next &&
+           !cast<MemSDNode>(U)->isVolatile();
+  };
+  if (Next.getNode() && any_of(Next->users(), ReadsNext))
+    return Next;
+  return SDValue();
+}
+
 SDValue AlphaTargetLowering::LowerLOAD(SDValue Op, SelectionDAG &DAG) const {
   LoadSDNode *LD = cast<LoadSDNode>(Op);
   EVT MemVT = LD->getMemoryVT();
@@ -1264,14 +1298,41 @@ SDValue AlphaTargetLowering::LowerLOAD(SDValue Op, SelectionDAG &DAG) const {
   SDValue Ptr = LD->getBasePtr();
   auto Flags = LD->isVolatile() ? MachineMemOperand::MOVolatile
                                 : MachineMemOperand::MONone;
-  SDValue PtrHi = DAG.getNode(ISD::ADD, dl, MVT::i64, Ptr,
-                              DAG.getConstant(Bytes - 1, dl, MVT::i64));
+  SDValue PtrHi = Bytes == 8 && !LD->isVolatile()
+                     ? getLoadedNextQuad(DAG, dl, Chain, Ptr)
+                     : SDValue();
+  // With an aligned Ptr, extqh shifts by nothing and passes its quadword
+  // through, which is the right answer only when it is the low quadword again.
+  // The next quadword's has to be zeroed instead, as gcc does with a cmoveq.
+  bool ZeroAlignedHi = PtrHi.getNode();
+  if (!ZeroAlignedHi)
+    PtrHi = DAG.getNode(ISD::ADD, dl, MVT::i64, Ptr,
+                        DAG.getConstant(Bytes - 1, dl, MVT::i64));
   SDValue Lo = emitLdqU(DAG, dl, Chain, Ptr, Flags);
   SDValue Hi = emitLdqU(DAG, dl, Chain, PtrHi, Flags);
   UnalignedOps Ops = getUnalignedOps(Bytes);
-  SDValue Val =
-      DAG.getNode(ISD::OR, dl, MVT::i64, emitByteOp(DAG, dl, Ops.ExtL, Lo, Ptr),
-                  emitByteOp(DAG, dl, Ops.ExtH, Hi, Ptr));
+  SDValue ExtHi = emitByteOp(DAG, dl, Ops.ExtH, Hi, Ptr);
+  if (ZeroAlignedHi) {
+    // A whole number of quadwords off a base has the base's alignment, and
+    // the loads at the other quadwords of a memcpy can share its test.
+    SDValue AlignOf = Ptr;
+    if (Ptr.getOpcode() == ISD::ADD && isa<ConstantSDNode>(Ptr.getOperand(1)) &&
+        Ptr.getConstantOperandVal(1) % 8 == 0)
+      AlignOf = Ptr.getOperand(0);
+    // The test is a mask, 0 when aligned and -1 otherwise, so each quadword
+    // pays an and rather than a cmoveq: a cmov maps as two operations and
+    // has a 2-cycle latency on the path to the or.
+    SDValue Low3 = DAG.getNode(ISD::AND, dl, MVT::i64, AlignOf,
+                               DAG.getConstant(7, dl, MVT::i64));
+    SDValue Aligned =
+        DAG.getSetCC(dl, MVT::i64, Low3, DAG.getConstant(0, dl, MVT::i64),
+                     ISD::SETEQ);
+    SDValue Mask = DAG.getNode(ISD::ADD, dl, MVT::i64, Aligned,
+                               DAG.getAllOnesConstant(dl, MVT::i64));
+    ExtHi = DAG.getNode(ISD::AND, dl, MVT::i64, ExtHi, Mask);
+  }
+  SDValue Val = DAG.getNode(ISD::OR, dl, MVT::i64,
+                            emitByteOp(DAG, dl, Ops.ExtL, Lo, Ptr), ExtHi);
   // The extract zero-fills above the field, so sign-extend for a sextload.
   if (LD->getExtensionType() == ISD::SEXTLOAD)
     Val = DAG.getNode(ISD::SIGN_EXTEND_INREG, dl, MVT::i64, Val,
