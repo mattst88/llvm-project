@@ -70,6 +70,12 @@ public:
 private:
   bool runOnLoop(Loop *L);
 
+  /// Whether \p AR covers at most 64 cache lines in \p L, which runs at
+  /// most \p TripCount times, and starts at the same address each time
+  /// \p L is entered.
+  bool walksSameSmallRange(const Loop *L, const SCEVAddRecExpr *AR,
+                           unsigned TripCount);
+
   /// Check if the stride of the accesses is large enough to
   /// warrant a prefetch.
   bool isStrideLargeEnough(const SCEVAddRecExpr *AR, unsigned TargetMinStride);
@@ -150,6 +156,19 @@ INITIALIZE_PASS_END(LoopDataPrefetchLegacyPass, "loop-data-prefetch",
 
 FunctionPass *llvm::createLoopDataPrefetchPass() {
   return new LoopDataPrefetchLegacyPass();
+}
+
+bool LoopDataPrefetch::walksSameSmallRange(const Loop *L,
+                                           const SCEVAddRecExpr *AR,
+                                           unsigned TripCount) {
+  const auto *Step = dyn_cast<SCEVConstant>(AR->getStepRecurrence(*SE));
+  if (!TripCount || !Step || Step->getAPInt().getSignificantBits() > 32)
+    return false;
+  uint64_t Range = uint64_t(TripCount) * Step->getAPInt().abs().getZExtValue();
+  if (Range > 64 * uint64_t(TTI->getCacheLineSize()))
+    return false;
+  const Loop *Parent = L->getParentLoop();
+  return !Parent || SE->isLoopInvariant(AR->getStart(), Parent);
 }
 
 bool LoopDataPrefetch::isStrideLargeEnough(const SCEVAddRecExpr *AR,
@@ -387,6 +406,10 @@ bool LoopDataPrefetch::runOnLoop(Loop *L) {
     // Check if the stride of the accesses is large enough to warrant a
     // prefetch.
     if (!isStrideLargeEnough(P.LSCEVAddRec, TargetMinStride))
+      continue;
+    // A loop that walks the same few lines every time it runs finds them in
+    // the cache after the first time, so prefetching them is wasted.
+    if (walksSameSmallRange(L, P.LSCEVAddRec, ConstantMaxTripCount))
       continue;
 
     BasicBlock *BB = P.InsertPt->getParent();

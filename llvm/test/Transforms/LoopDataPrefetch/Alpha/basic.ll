@@ -74,6 +74,74 @@ exit:
   ret void
 }
 
+; A loop that walks the same 512 bytes each time gets no prefetch...
+define void @same_small_range(ptr %a, ptr %b, i64 %m) {
+; CHECK-LABEL: define void @same_small_range(
+; CHECK-NOT:     call void @llvm.prefetch
+; CHECK:         ret void
+entry:
+  br label %outer
+
+outer:
+  %j = phi i64 [ 0, %entry ], [ %j.next, %inner.exit ]
+  br label %inner
+
+inner:
+  %i = phi i64 [ 0, %outer ], [ %i.next, %inner ]
+  %s = phi double [ 0.0, %outer ], [ %s.next, %inner ]
+  %p = getelementptr inbounds double, ptr %a, i64 %i
+  %v = load double, ptr %p, align 8
+  %s.next = fadd double %s, %v
+  %i.next = add nuw nsw i64 %i, 1
+  %done = icmp eq i64 %i.next, 64
+  br i1 %done, label %inner.exit, label %inner
+
+inner.exit:
+  %q = getelementptr inbounds double, ptr %b, i64 %j
+  store double %s.next, ptr %q, align 8
+  %j.next = add nuw nsw i64 %j, 1
+  %outer.done = icmp eq i64 %j.next, %m
+  br i1 %outer.done, label %exit, label %outer
+
+exit:
+  ret void
+}
+
+; ...but one that moves on to the next 512 bytes each time does.
+define void @moving_small_range(ptr %a, ptr %b, i64 %m) {
+; CHECK-LABEL: define void @moving_small_range(
+; CHECK:         call void @llvm.prefetch
+; CHECK:         ret void
+entry:
+  br label %outer
+
+outer:
+  %j = phi i64 [ 0, %entry ], [ %j.next, %inner.exit ]
+  %row = mul nuw nsw i64 %j, 64
+  br label %inner
+
+inner:
+  %i = phi i64 [ 0, %outer ], [ %i.next, %inner ]
+  %s = phi double [ 0.0, %outer ], [ %s.next, %inner ]
+  %k = add nuw nsw i64 %row, %i
+  %p = getelementptr inbounds double, ptr %a, i64 %k
+  %v = load double, ptr %p, align 8
+  %s.next = fadd double %s, %v
+  %i.next = add nuw nsw i64 %i, 1
+  %done = icmp eq i64 %i.next, 64
+  br i1 %done, label %inner.exit, label %inner
+
+inner.exit:
+  %q = getelementptr inbounds double, ptr %b, i64 %j
+  store double %s.next, ptr %q, align 8
+  %j.next = add nuw nsw i64 %j, 1
+  %outer.done = icmp eq i64 %j.next, %m
+  br i1 %outer.done, label %exit, label %outer
+
+exit:
+  ret void
+}
+
 ; Nine streams are more than the 21364 can have in flight: none is prefetched.
 define double @nine_streams(ptr %a, i64 %n) {
 ; CHECK-LABEL: define double @nine_streams(
