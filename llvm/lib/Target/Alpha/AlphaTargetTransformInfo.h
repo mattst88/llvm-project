@@ -134,6 +134,35 @@ public:
   bool enableStoreStreamDistribution() const override {
     return ST->hasPrefetch();
   }
+
+  // An out-of-order core issues a load ahead of an older store whose address
+  // it does not yet know, and when the two then overlap, or come close
+  // enough, it traps, marks the load in its store-wait table and from then
+  // on holds it behind every older store.  A loop unrolled with the stores
+  // between the loads, as daxpy's is when the two arrays may overlap, then
+  // runs one element at a time.  Interleaving instead checks the arrays apart
+  // at run time and loads a whole pass before storing any of it: linpack's
+  // dgefa takes 18% fewer cycles on an EV7, a little ahead of Compaq C, which
+  // versions the loop the same way.
+  unsigned getMaxInterleaveFactor(ElementCount VF,
+                                  bool HasUnorderedReductions) const override {
+    return VF.isScalar() && ST->hasPrefetch() ? 8 : 1;
+  }
+  // Interleave only loops that compute in floating point, whose four-cycle
+  // adds and multiplies leave latency to hide.  Integer loops gain little and
+  // pay for the remainder: bzip2's run-length and move-to-front loops run a
+  // few passes at a time, and interleaving them made bzip2 decompression 1%
+  // and Lua 2% slower on an EV7.
+  bool enableScalarInterleaving(const Loop *L) const override {
+    return any_of(L->blocks(), [](const BasicBlock *BB) {
+      return any_of(*BB, [](const Instruction &I) {
+        return I.getType()->isFloatingPointTy();
+      });
+    });
+  }
+  bool enableScalarInterleavingWithRuntimeChecks() const override {
+    return ST->hasPrefetch();
+  }
   // A loop stepping less than a quadword a pass runs its prefetch, and the
   // address arithmetic for it, eight or more times for each line it reaches,
   // so it gets none.  Any minimum above one also makes LoopDataPrefetch
@@ -220,9 +249,27 @@ public:
            VTy->getPrimitiveSizeInBits() == 32;
   }
 
+  // Floating-point values have a register file of their own, $f0-$f30, so
+  // they do not compete with the integer values of a loop for registers.
+  // Of the 32 integer registers, $31 reads as zero and the stack, global and
+  // return-address pointers and the assembler temporary are not allocatable;
+  // allow a few more for the frame and the base pointers of a loop's calls.
+  enum { FPRC = 2 };
+  unsigned getRegisterClassForType(bool Vector,
+                                   Type *Ty = nullptr) const override {
+    if (!Vector && Ty && Ty->getScalarType()->isFloatingPointTy())
+      return FPRC;
+    return BaseT::getRegisterClassForType(Vector, Ty);
+  }
+  const char *getRegisterClassName(unsigned ClassID) const override {
+    return ClassID == FPRC ? "Alpha::FPRC"
+                           : BaseT::getRegisterClassName(ClassID);
+  }
   unsigned getNumberOfRegisters(unsigned ClassID) const override {
+    if (ClassID == FPRC)
+      return 31;
     bool Vector = ClassID == getRegisterClassForType(/*Vector=*/true);
-    return Vector ? 16 : BaseT::getNumberOfRegisters(ClassID);
+    return Vector ? 16 : 24;
   }
 
   TypeSize

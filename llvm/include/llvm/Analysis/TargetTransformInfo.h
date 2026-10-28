@@ -1118,6 +1118,16 @@ public:
   /// each, so the stores do not evict each other's lines.
   LLVM_ABI bool enableStoreStreamDistribution() const;
 
+  /// Whether the loop vectorizer may interleave \p L, a loop it does not
+  /// vectorize.
+  LLVM_ABI bool enableScalarInterleaving(const Loop *L) const;
+
+  /// Whether the loop vectorizer may interleave a loop it does not vectorize
+  /// when that needs runtime pointer checks, rather than leave the loop to the
+  /// unroller.  The checked copy of the loop can load every element of a pass
+  /// before it stores any, which the unroller, without the check, cannot.
+  LLVM_ABI bool enableScalarInterleavingWithRuntimeChecks() const;
+
   /// Returns options for expansion of memcmp. IsZeroCmp is
   // true if this is the expansion of memcmp(p1, p2, s) == 0.
   struct MemCmpExpansionOptions {
