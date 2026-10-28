@@ -127,6 +127,13 @@ public:
   // Called from a loop, the callee must be worth inlining on its own merits.
   int getInliningLastCallToStaticBonusInLoop() const override { return 1000; }
 
+  // A call costs more here than the generic threshold assumes: the 21364
+  // takes 4-6 cycles to return even when the ret is predicted, the callee
+  // saves and restores what it uses, and gp is reloaded after every call.
+  // Twice the threshold made tramp3d 11% and lua 5% faster on an ES47, with
+  // no workload in the suite slower.
+  unsigned getInliningThresholdMultiplier() const override { return 2; }
+
   // The scheduling models leave LoopMicroOpBufferSize unset, so the generic
   // hook unrolls nothing partially or at run time.  Unrolled, a loop's loads
   // issue ahead of its stores and its compare and branch are paid once per
