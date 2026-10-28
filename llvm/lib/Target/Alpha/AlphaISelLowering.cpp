@@ -1186,6 +1186,62 @@ static bool loadsNonNegativeLongword(const LoadSDNode *LD,
          hasNonNegativeLongwords(GV->getInitializer());
 }
 
+// A prefetch is a load to R31 or F31, and it is still a load: an address that
+// is not aligned for the longword or quadword it names takes an alignment
+// trap, which the PALcode dismisses after it has cost far more than the
+// prefetch saves.  LoopDataPrefetch offsets a byte stream's pointer by
+// whatever distance it likes, so coremark's state machine prefetched
+// 61(t0) on every pass and ran 64% slower on a 21364.  Prefetching the start
+// of the line instead fetches the same line, so clear the low bits of an
+// address not known to be aligned.
+//
+// The pointer a prefetch is handed is usually the one the loop loads from,
+// offset by a multiple of the element size, and that load says how aligned
+// it is where the pointer itself does not.  So a base that an 8-byte-aligned
+// load or store also addresses, at an offset that is a multiple of 8, is
+// taken to be aligned.
+static bool isPrefetchBaseAligned(SDValue Base, SelectionDAG &DAG) {
+  if (DAG.computeKnownBits(Base).countMinTrailingZeros() >= 3)
+    return true;
+  auto IsAlignedAccessOf = [](SDNode *U, SDValue P) {
+    auto *M = dyn_cast<LSBaseSDNode>(U);
+    return M && M->getBasePtr() == P && M->getAlign() >= Align(8);
+  };
+  for (SDNode *U : Base->users()) {
+    if (IsAlignedAccessOf(U, Base))
+      return true;
+    auto *C = U->getOpcode() == ISD::ADD
+                  ? dyn_cast<ConstantSDNode>(U->getOperand(1))
+                  : nullptr;
+    if (C && U->getOperand(0) == Base && C->getSExtValue() % 8 == 0)
+      for (SDNode *UU : U->users())
+        if (IsAlignedAccessOf(UU, SDValue(U, 0)))
+          return true;
+  }
+  return false;
+}
+
+SDValue AlphaTargetLowering::LowerPREFETCH(SDValue Op,
+                                           SelectionDAG &DAG) const {
+  SDValue Ptr = Op.getOperand(1);
+  SDValue Base = Ptr;
+  int64_t Offset = 0;
+  if (Ptr.getOpcode() == ISD::ADD && isa<ConstantSDNode>(Ptr.getOperand(1))) {
+    Base = Ptr.getOperand(0);
+    Offset = Ptr.getConstantOperandVal(1);
+  }
+  if (Offset % 8 == 0 && isPrefetchBaseAligned(Base, DAG))
+    return Op;
+  SDLoc DL(Op);
+  SDValue Aligned = DAG.getNode(ISD::AND, DL, Ptr.getValueType(), Ptr,
+                                DAG.getSignedConstant(-64, DL, MVT::i64));
+  auto *N = cast<MemIntrinsicSDNode>(Op);
+  SDValue Ops[] = {Op.getOperand(0), Aligned, Op.getOperand(2),
+                   Op.getOperand(3), Op.getOperand(4)};
+  return DAG.getMemIntrinsicNode(ISD::PREFETCH, DL, N->getVTList(), Ops,
+                                 N->getMemoryVT(), N->getMemOperand());
+}
+
 SDValue AlphaTargetLowering::LowerLOAD(SDValue Op, SelectionDAG &DAG) const {
   LoadSDNode *LD = cast<LoadSDNode>(Op);
   EVT MemVT = LD->getMemoryVT();
@@ -1411,7 +1467,7 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     // the node for the prefetch patterns to select.
     if (!Subtarget.hasPrefetch())
       return Op.getOperand(0);
-    return Op;
+    return LowerPREFETCH(Op, DAG);
   case ISD::LOAD:
     return LowerLOAD(Op, DAG);
   case ISD::STORE:
