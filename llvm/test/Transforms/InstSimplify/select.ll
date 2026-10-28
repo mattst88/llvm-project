@@ -1771,3 +1771,60 @@ define i8 @bittest_trunc_not_or(i8 %x) {
   %cond = select i1 %not, i8 %or, i8 %x
   ret i8 %cond
 }
+
+; The bit test is on X, the select arms on X shifted right: under the
+; condition, the mask clears only bits that are already zero.
+define i32 @select_lshr_sign_bit_masked(i32 %x) {
+; CHECK-LABEL: @select_lshr_sign_bit_masked(
+; CHECK-NEXT:    [[SH:%.*]] = lshr i32 [[X:%.*]], 23
+; CHECK-NEXT:    [[M:%.*]] = and i32 [[SH]], 255
+; CHECK-NEXT:    ret i32 [[M]]
+;
+  %sh = lshr i32 %x, 23
+  %c = icmp sgt i32 %x, -1
+  %m = and i32 %sh, 255
+  %s = select i1 %c, i32 %sh, i32 %m
+  ret i32 %s
+}
+
+define i32 @select_lshr_sign_bit_masked_inv(i32 %x) {
+; CHECK-LABEL: @select_lshr_sign_bit_masked_inv(
+; CHECK-NEXT:    [[SH:%.*]] = lshr i32 [[X:%.*]], 23
+; CHECK-NEXT:    ret i32 [[SH]]
+;
+  %sh = lshr i32 %x, 23
+  %c = icmp slt i32 %x, 0
+  %m = and i32 %sh, 255
+  %s = select i1 %c, i32 %sh, i32 %m
+  ret i32 %s
+}
+
+define i32 @select_lshr_bit_masked_eq(i32 %x) {
+; CHECK-LABEL: @select_lshr_bit_masked_eq(
+; CHECK-NEXT:    [[SH:%.*]] = lshr i32 [[X:%.*]], 4
+; CHECK-NEXT:    ret i32 [[SH]]
+;
+  %sh = lshr i32 %x, 4
+  %b = and i32 %x, 64
+  %c = icmp eq i32 %b, 0
+  %m = and i32 %sh, -5
+  %s = select i1 %c, i32 %m, i32 %sh
+  ret i32 %s
+}
+
+; The mask also clears bit 7 of %sh, which the condition does not test.
+define i32 @select_lshr_sign_bit_masked_too_much(i32 %x) {
+; CHECK-LABEL: @select_lshr_sign_bit_masked_too_much(
+; CHECK-NEXT:    [[SH:%.*]] = lshr i32 [[X:%.*]], 23
+; CHECK-NEXT:    [[C:%.*]] = icmp sgt i32 [[X]], -1
+; CHECK-NEXT:    [[M:%.*]] = and i32 [[SH]], 127
+; CHECK-NEXT:    [[S:%.*]] = select i1 [[C]], i32 [[SH]], i32 [[M]]
+; CHECK-NEXT:    ret i32 [[S]]
+;
+  %sh = lshr i32 %x, 23
+  %c = icmp sgt i32 %x, -1
+  %m = and i32 %sh, 127
+  %s = select i1 %c, i32 %sh, i32 %m
+  ret i32 %s
+}
+

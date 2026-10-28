@@ -4730,6 +4730,26 @@ static Value *simplifySelectBitTest(Value *TrueVal, Value *FalseVal, Value *X,
     }
   }
 
+  // The same with X shifted right, where the mask need not clear the bits
+  // the shift has cleared:
+  // (X & Y) == 0 ? (X >> S) & ~(Y >> S) : X >> S  --> X >> S
+  // (X & Y) != 0 ? (X >> S) & ~(Y >> S) : X >> S  --> (X >> S) & ~(Y >> S)
+  auto IsMaskedShift = [&](Value *Sh, Value *Masked) {
+    const APInt *S, *M;
+    if (!match(Sh, m_LShr(m_Specific(X), m_APInt(S))) ||
+        !match(Masked, m_And(m_Specific(Sh), m_APInt(M))) ||
+        S->uge(Y->getBitWidth()))
+      return false;
+    unsigned Shift = S->getZExtValue();
+    if (Y->countr_zero() < Shift)
+      return false;
+    APInt ShMask = Y->lshr(Shift);
+    APInt Cleared = APInt::getHighBitsSet(Y->getBitWidth(), Shift) | ShMask;
+    return (*M & ShMask).isZero() && (*M | Cleared).isAllOnes();
+  };
+  if (IsMaskedShift(FalseVal, TrueVal) || IsMaskedShift(TrueVal, FalseVal))
+    return TrueWhenUnset ? FalseVal : TrueVal;
+
   return nullptr;
 }
 
