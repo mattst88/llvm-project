@@ -1,0 +1,49 @@
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 < %s | FileCheck %s
+
+; Alpha converts only signed quadwords.  A uitofp of a value truncated with
+; nuw has zero high bits, so the wide source converts with a plain CVTQT
+; instead of the expansion of a 64-bit uitofp.
+
+define double @trunc_nuw(i64 %x) {
+; CHECK-LABEL: trunc_nuw:
+; CHECK-NOT:     srl
+; CHECK:         itoft $16, $f0
+; CHECK-NEXT:    cvtqt $f0, $f0
+; CHECK-NEXT:    ret
+  %t = trunc nuw i64 %x to i32
+  %r = uitofp nneg i32 %t to double
+  ret double %r
+}
+
+define float @trunc_nuw_float(i64 %x) {
+; CHECK-LABEL: trunc_nuw_float:
+; CHECK-NOT:     srl
+; CHECK:         itoft $16, $f0
+; CHECK-NEXT:    cvtqs $f0, $f0
+; CHECK-NEXT:    ret
+  %t = trunc nuw i64 %x to i32
+  %r = uitofp i32 %t to float
+  ret float %r
+}
+
+; Without nuw the high bits may be set; the i32 is zero-extended instead.
+define double @trunc(i64 %x) {
+; CHECK-LABEL: trunc:
+; CHECK:         zapnot $16, 15, $0
+; CHECK-NEXT:    itoft $0, $f0
+; CHECK-NEXT:    cvtqt $f0, $f0
+; CHECK-NEXT:    ret
+  %t = trunc i64 %x to i32
+  %r = uitofp i32 %t to double
+  ret double %r
+}
+
+; A full 64-bit uitofp still needs the expansion.
+define double @wide(i64 %x) {
+; CHECK-LABEL: wide:
+; CHECK:         srl $16, 32,
+; CHECK:         subt
+; CHECK:         addt
+  %r = uitofp i64 %x to double
+  ret double %r
+}

@@ -20635,10 +20635,18 @@ SDValue DAGCombiner::visitUINT_TO_FP(SDNode *N) {
     return FTrunc;
 
   // fold (uint_to_fp (trunc nuw x)) -> (uint_to_fp x)
-  if (N0.getOpcode() == ISD::TRUNCATE && N0->getFlags().hasNoUnsignedWrap() &&
-      TLI.isTypeDesirableForOp(ISD::UINT_TO_FP,
-                               N0.getOperand(0).getValueType()))
-    return DAG.getNode(ISD::UINT_TO_FP, DL, VT, N0.getOperand(0));
+  if (N0.getOpcode() == ISD::TRUNCATE && N0->getFlags().hasNoUnsignedWrap()) {
+    SDValue Src = N0.getOperand(0);
+    EVT SrcVT = Src.getValueType();
+    if (TLI.isTypeDesirableForOp(ISD::UINT_TO_FP, SrcVT)) {
+      // The truncate drops only zero bits, so the sign bit of x is zero: use
+      // sint_to_fp if that is the only conversion the target has.
+      if (!hasOperation(ISD::UINT_TO_FP, SrcVT) &&
+          hasOperation(ISD::SINT_TO_FP, SrcVT))
+        return DAG.getNode(ISD::SINT_TO_FP, DL, VT, Src);
+      return DAG.getNode(ISD::UINT_TO_FP, DL, VT, Src);
+    }
+  }
 
   return SDValue();
 }
