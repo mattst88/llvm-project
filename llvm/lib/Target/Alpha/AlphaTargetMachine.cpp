@@ -23,6 +23,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
+#include "llvm/Transforms/Scalar.h"
 
 using namespace llvm;
 
@@ -215,6 +216,11 @@ public:
 void AlphaPassConfig::addIRPasses() {
   // Expand atomic operations (inserting the memory barriers this target uses).
   addPass(createAtomicExpandLegacyPass());
+  // Prefetch the lines a loop streams through ahead of its loads.  This runs
+  // before loop strength reduction so that the addresses N iterations ahead
+  // come off the same induction variables.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createLoopDataPrefetchPass());
   TargetPassConfig::addIRPasses();
   // A select whose condition is a floating-point compare reaches the integer
   // side through ftoit, and one that picks the next address of a loop puts
