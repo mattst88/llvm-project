@@ -344,6 +344,8 @@ public:
 
   virtual bool isNumRegsMajorCostOfLSR() const { return true; }
 
+  virtual bool shouldFoldLSROffsetsIntoBaseReg() const { return false; }
+
   virtual bool shouldDropLSRSolutionIfLessProfitable() const { return false; }
 
   virtual bool isProfitableLSRChainElement(Instruction *I) const {

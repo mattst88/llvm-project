@@ -902,6 +902,11 @@ public:
   /// cost should return false, otherwise return true.
   LLVM_ABI bool isNumRegsMajorCostOfLSR() const;
 
+  /// Return true if LSR should let accesses that differ only by a constant
+  /// share a register when the target has a register+offset address but no
+  /// register+register one.
+  LLVM_ABI bool shouldFoldLSROffsetsIntoBaseReg() const;
+
   /// Return true if LSR should drop a found solution if it's calculated to be
   /// less profitable than the baseline.
   LLVM_ABI bool shouldDropLSRSolutionIfLessProfitable() const;
