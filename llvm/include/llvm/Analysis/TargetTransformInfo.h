@@ -449,6 +449,11 @@ public:
   /// \returns The bonus of inlining the last call to a static function.
   LLVM_ABI int getInliningLastCallToStaticBonus() const;
 
+  /// \returns The bonus of inlining the last call to a static function when
+  /// that call is inside a loop.  It is used only when it is smaller than
+  /// getInliningLastCallToStaticBonus().
+  LLVM_ABI int getInliningLastCallToStaticBonusInLoop() const;
+
   /// \returns A value to be added to the inlining threshold.
   LLVM_ABI unsigned adjustInliningThreshold(const CallBase *CB) const;
 

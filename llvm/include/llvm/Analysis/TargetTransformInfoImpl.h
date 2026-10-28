@@ -100,6 +100,9 @@ public:
     // removed along with the introduction of this function.
     return 15000;
   }
+  virtual int getInliningLastCallToStaticBonusInLoop() const {
+    return getInliningLastCallToStaticBonus();
+  }
   virtual unsigned adjustInliningThreshold(const CallBase *CB) const {
     return 0;
   }

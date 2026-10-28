@@ -68,6 +68,14 @@ public:
   // with it: these tables are indexed one element at a time.)
   bool shouldBuildLookupTables() const override { return false; }
 
+  // A local function's only call is inlined almost whatever its size, which
+  // put bzip2's mainQSort3 inside mainSort's frequency-counting loop; greedy
+  // then spilled and reloaded the loop's pointers and masks every iteration.
+  // Called from a loop, the callee must be worth inlining on its own merits.
+  int getInliningLastCallToStaticBonusInLoop() const override {
+    return 1000;
+  }
+
   // The scheduling models leave LoopMicroOpBufferSize unset, so the generic
   // hook unrolls nothing partially or at run time.  Unrolled, a loop's loads
   // issue ahead of its stores and its compare and branch are paid once per
