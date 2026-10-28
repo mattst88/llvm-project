@@ -869,14 +869,12 @@ class CMOV_lb<bits<7> func, string mnem, CondCode cc>
 def CMOVLBS : CMOV_lb<0x14, "cmovlbs", SETNE>;
 def CMOVLBC : CMOV_lb<0x16, "cmovlbc", SETEQ>;
 
-// Register-register conditional moves with no pattern of their own: the two
-// conditions DAG canonicalization rewrites away (setge/setle against zero
-// become setgt/setlt against -1/1), so the compiler never emits them but
-// hand-written assembly and the platform's own libraries are full of them.
-def CMOVGE : OForm<0x11, 0x46, (outs GPRC:$Rc), (ins GPRC:$Ra, GPRC:$Rb),
-                   "cmovge $Ra, $Rb, $Rc", []>;
-def CMOVLE : OForm<0x11, 0x64, (outs GPRC:$Rc), (ins GPRC:$Ra, GPRC:$Rb),
-                   "cmovle $Ra, $Rb, $Rc", []>;
+// The two conditions DAG canonicalization rewrites away: setge/setle against
+// zero become setgt/setlt against -1/1, so they are matched in those forms.
+// `ISK(B) ? k + B : base + B`, a sign-bit test of a field at the top of a
+// word, is one mov and a cmovge rather than an lda, a cmplt and a cmovne.
+def CMOVGE : CMOV_cc<0x46, "cmovge", SETGE>;
+def CMOVLE : CMOV_cc<0x64, "cmovle", SETLE>;
 
 // The trapping-on-overflow forms of the arithmetic instructions.  C leaves
 // signed overflow undefined and this compiler takes the wrapping answer, so
@@ -944,6 +942,14 @@ def LDAHm : MForm<0x09, (outs GPRC:$Ra), (ins memri:$addr), "ldah $Ra, $addr",
 }
 
 } // hasSideEffects = 0, mayLoad = 0, mayStore = 0
+
+// cmovge and cmovle in the forms DAG canonicalization leaves them (see
+// CMOVGE).  An inverted condition reaches here as swapped select operands, so
+// x <= -1 and x >= 1 need no patterns.
+def : Pat<(select (i64 (setcc i64:$a, -1, SETGT)), i64:$t, i64:$f),
+          (CMOVGE GPRC:$f, GPRC:$a, GPRC:$t)>;
+def : Pat<(select (i64 (setcc i64:$a, 1, SETLT)), i64:$t, i64:$f),
+          (CMOVLE GPRC:$f, GPRC:$a, GPRC:$t)>;
 
 // The hardware masks the shift amount itself, so a mask that keeps its low 6
 // bits, as `x >> (n & 63)' does to stay defined in C, is free.
@@ -2643,6 +2649,8 @@ multiclass CMOVLitPats<dag cond, Instruction T, Instruction F> {
 defm : CMOVLitPats<(i64 (setcc i64:$a, 0, SETEQ)), CMOVEQi, CMOVNEi>;
 defm : CMOVLitPats<(i64 (setcc i64:$a, 0, SETLT)), CMOVLTi, CMOVGEi>;
 defm : CMOVLitPats<(i64 (setcc i64:$a, 0, SETGT)), CMOVGTi, CMOVLEi>;
+defm : CMOVLitPats<(i64 (setcc i64:$a, -1, SETGT)), CMOVGEi, CMOVLTi>;
+defm : CMOVLitPats<(i64 (setcc i64:$a, 1, SETLT)), CMOVLEi, CMOVGTi>;
 defm : CMOVLitPats<(i64 (setcc (and i64:$a, 1), 0, SETNE)), CMOVLBSi,
                    CMOVLBCi>;
 defm : CMOVLitPats<(i64 (setcc (and i64:$a, 1), 0, SETEQ)), CMOVLBCi,
