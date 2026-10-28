@@ -74,6 +74,8 @@ FunctionPass *createAlphaGuardFPTraps();
 void initializeAlphaGuardFPTrapsPass(PassRegistry &);
 FunctionPass *createAlphaSplitEarlyReturn();
 void initializeAlphaSplitEarlyReturnPass(PassRegistry &);
+FunctionPass *createAlphaReplicateDispatch();
+void initializeAlphaReplicateDispatchPass(PassRegistry &);
 FunctionPass *createAlphaSoftwareCompletion();
 void initializeAlphaSoftwareCompletionPass(PassRegistry &);
 FunctionPass *createAlphaZeroUndefFP();
