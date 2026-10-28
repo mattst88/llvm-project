@@ -2074,8 +2074,19 @@ static bool isAlwaysFoldable(const TargetTransformInfo &TTI,
       AccessTy.MemTy && AccessTy.MemTy->isScalableTy() && DropScaledForVScale)
     Scale = 0;
 
-  return isAMCompletelyFolded(TTI, Kind, AccessTy, BaseGV, BaseOffset,
-                              HasBaseReg, Scale);
+  if (isAMCompletelyFolded(TTI, Kind, AccessTy, BaseGV, BaseOffset, HasBaseReg,
+                           Scale))
+    return true;
+
+  // A target with no register+register mode at all refuses the scaled form
+  // whatever the offset, but can still fold the offset into a base register,
+  // which is the formula such a target ends up with.  Without this every
+  // constant-offset access gets a use of its own.
+  return Scale == 1 && HasBaseReg &&
+         !isAMCompletelyFolded(TTI, Kind, AccessTy, /*BaseGV=*/nullptr,
+                               Immediate::getZero(), HasBaseReg, Scale) &&
+         isAMCompletelyFolded(TTI, Kind, AccessTy, BaseGV, BaseOffset,
+                              HasBaseReg, /*Scale=*/0);
 }
 
 static bool isAlwaysFoldable(const TargetTransformInfo &TTI,
