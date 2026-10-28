@@ -247,6 +247,8 @@ defm : ValueField<"loop-distribute-scev-check-threshold", "unsigned", "8",
   "The maximum number of SCEV checks allowed for Loop Distribution">;
 defm : ValueField<"loop-distribute-scev-check-threshold-with-pragma", "unsigned", "128",
   "The maximum number of SCEV checks allowed for Loop Distribution for loop marked with #pragma clang loop distribute(enable)">;
+defm : OptionalValueField<"loop-distribute-store-streams", "unsigned",
+  "Distribute a loop whose memory operations are safe for vectorization when it stores to more than this many different objects, one loop for each (0 disables; by default the target's L1 associativity if it asks for this)">;
 defm : BoolField<"loop-distribute-verify", "false",
   "Turn on DominatorTree and LoopInfo verification after Loop Distribution">;
 
