@@ -170,6 +170,16 @@ public:
   bool enableScalarInterleavingWithRuntimeChecks() const override {
     return ST->hasPrefetch();
   }
+  // Interleave a floating-point loop however large its body.  Otherwise the
+  // vectorizer interleaves only loops it costs under 20, and jacobi-2d's
+  // five-point stencil, which costs 20, is left to the unroller: with no
+  // run-time check, each element reloads the two neighbours the previous one
+  // loaded and stores before the next element's loads.  Its arrays sit 64 KB
+  // apart, the same L1 set, and every store then replays the loads behind
+  // it.  Interleaved, jacobi-2d takes half the cycles on an EV7.
+  bool enableAggressiveInterleaving(bool LoopHasReductions) const override {
+    return ST->hasPrefetch();
+  }
   // A loop stepping less than a quadword a pass runs its prefetch, and the
   // address arithmetic for it, eight or more times for each line it reaches,
   // so it gets none.  Any minimum above one also makes LoopDataPrefetch
