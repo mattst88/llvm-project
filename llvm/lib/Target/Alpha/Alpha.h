@@ -64,6 +64,11 @@ class AlphaAlignLocalArraysPass
 public:
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
+class AlphaWidenIndicesPass
+    : public OptionalPassInfoMixin<AlphaWidenIndicesPass> {
+public:
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
 class AlphaMergeSinCosPass
     : public OptionalPassInfoMixin<AlphaMergeSinCosPass> {
 public:

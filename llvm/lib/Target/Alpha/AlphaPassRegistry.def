@@ -18,4 +18,5 @@
 #endif
 FUNCTION_PASS("alpha-align-local-arrays", AlphaAlignLocalArraysPass())
 FUNCTION_PASS("alpha-merge-sincos", AlphaMergeSinCosPass())
+FUNCTION_PASS("alpha-widen-indices", AlphaWidenIndicesPass())
 #undef FUNCTION_PASS
