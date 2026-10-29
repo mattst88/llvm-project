@@ -40,6 +40,7 @@ add_llvm_target(AlphaCodeGen
   AlphaTargetMachine.cpp
   AlphaTargetObjectFile.cpp
   AlphaTrapBarriers.cpp
+  AlphaWidenIndices.cpp
   AlphaVerifyInvariants.cpp
   GISel/AlphaCallLowering.cpp
   GISel/AlphaInlineAsmLowering.cpp

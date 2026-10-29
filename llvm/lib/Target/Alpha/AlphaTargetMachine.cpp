@@ -118,10 +118,12 @@ void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
 #define GET_PASS_REGISTRY "AlphaPassRegistry.def"
 #include "llvm/Passes/TargetPassRegistry.inc"
 
-  // Align local arrays before the vectorizer weighs their loads and stores.
+  // Align local arrays before the vectorizer weighs their loads and stores,
+  // and widen the indices of the loops it will not version itself.
   PB.registerVectorizerStartEPCallback(
       [](FunctionPassManager &FPM, OptimizationLevel) {
         FPM.addPass(AlphaAlignLocalArraysPass());
+        FPM.addPass(AlphaWidenIndicesPass());
       });
 }
 
