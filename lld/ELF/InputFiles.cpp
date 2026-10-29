@@ -2009,6 +2009,8 @@ static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
   case Triple::aarch64:
   case Triple::aarch64_be:
     return EM_AARCH64;
+  case Triple::alpha:
+    return EM_ALPHA;
   case Triple::amdgpu:
     return EM_AMDGPU;
   case Triple::arm:
