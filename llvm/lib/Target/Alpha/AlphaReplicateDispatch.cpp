@@ -28,6 +28,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/CFG.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
@@ -70,7 +71,9 @@ public:
 };
 
 // The blocks of one dispatch: Head branches to Switch, or to Switch and to
-// Side, which branches back to Switch.  Head is Switch when there is no test.
+// Side, from which the code rejoins Switch.  Head is Switch when there is no
+// test.  Side may begin a region of its own: Lua's hook call is one block,
+// but inlined across files with LTO it is many, and may throw.
 struct Dispatch {
   BasicBlock *Head;
   BasicBlock *Side = nullptr;
@@ -114,17 +117,23 @@ static bool isGather(const BasicBlock &BB, const BasicBlock *Head) {
   return true;
 }
 
-static bool findDispatch(SwitchInst *SI, Dispatch &D) {
+static bool findDispatch(SwitchInst *SI, Dispatch &D, const DominatorTree &DT) {
   D.Switch = SI->getParent();
   D.Head = D.Switch;
   SmallVector<BasicBlock *, 2> Preds(predecessors(D.Switch));
   if (Preds.size() == 2) {
     for (unsigned I = 0; I != 2; ++I) {
-      BasicBlock *Side = Preds[I], *Head = Preds[1 - I];
+      // The side code is entered only from Head, and every path from it to
+      // Switch arrives through Exit, which it dominates.
+      BasicBlock *Exit = Preds[I], *Head = Preds[1 - I];
       auto *Br = dyn_cast<CondBrInst>(Head->getTerminator());
-      if (Br && Side->getSinglePredecessor() == Head &&
-          Side->getSingleSuccessor() == D.Switch &&
-          (Br->getSuccessor(0) == Side || Br->getSuccessor(1) == Side)) {
+      if (!Br)
+        continue;
+      BasicBlock *Side = Br->getSuccessor(0) == D.Switch   ? Br->getSuccessor(1)
+                         : Br->getSuccessor(1) == D.Switch ? Br->getSuccessor(0)
+                                                           : nullptr;
+      if (Side && Side != D.Switch && Side->getSinglePredecessor() == Head &&
+          DT.dominates(Side, Exit)) {
         D.Head = Head;
         D.Side = Side;
         break;
@@ -295,6 +304,7 @@ bool AlphaReplicateDispatch::runOnFunction(Function &F) {
   if (!EnableReplicateDispatch || skipFunction(F) || F.hasOptSize())
     return false;
 
+  DominatorTree DT(F);
   SmallVector<SwitchInst *, 4> Switches;
   for (BasicBlock &BB : F)
     if (auto *SI = dyn_cast<SwitchInst>(BB.getTerminator())) {
@@ -306,13 +316,14 @@ bool AlphaReplicateDispatch::runOnFunction(Function &F) {
   bool Changed = false;
   for (SwitchInst *SI : Switches) {
     Dispatch D;
-    if (!findDispatch(SI, D))
+    if (!findDispatch(SI, D, DT))
       continue;
     SmallVector<BasicBlock *, 64> Entries;
     findEntries(D, Entries);
     if (Entries.size() < MinDispatchTargets)
       continue;
     replicate(D, Entries);
+    DT.recalculate(F);
     Changed = true;
   }
   return Changed;
