@@ -137,6 +137,62 @@ out:
   ret i32 %r
 }
 
+; The checks of an inner loop whose index starts from the outer loop's
+; induction variable are lifted out of the outer loop: the index is largest,
+; m - 1 + n - 1, at the last iteration of each, and the whole nest is
+; versioned once.
+
+; CHECK-LABEL: @nest(
+; CHECK:       outer.preheader:
+; CHECK-NEXT:    [[M1:%.*]] = add i64 %m, -1
+; CHECK-NEXT:    [[C1:%.*]] = icmp ugt i64 [[M1]], 4294967295
+; CHECK-NEXT:    [[N1:%.*]] = add i64 %n, -1
+; CHECK-NEXT:    [[C2:%.*]] = icmp ugt i64 [[N1]], 4294967295
+; CHECK-NEXT:    [[O1:%.*]] = or i1 [[C1]], [[C2]]
+; CHECK-NEXT:    [[MN:%.*]] = add i64 %n, %m
+; CHECK-NEXT:    [[MN2:%.*]] = add i64 [[MN]], -2
+; CHECK-NEXT:    [[C3:%.*]] = icmp ugt i64 [[MN2]], 4294967295
+; CHECK-NEXT:    [[O2:%.*]] = or i1 [[O1]], [[C3]]
+; CHECK-NEXT:    br i1 [[O2]], label %outer.ph.wraps, label %outer.ph
+; CHECK:       inner.wraps:
+; CHECK:         %idx64.wraps = zext i32 %idx.wraps to i64
+; CHECK:       {{^}}outer:
+; CHECK-NOT:   {{^}}inner.ph.wraps:
+; CHECK:       {{^}}inner:
+; CHECK-NOT:     zext
+; CHECK:         br i1 %jd,
+define void @nest(ptr %a, i64 %m, i64 %n) {
+entry:
+  %em = icmp eq i64 %m, 0
+  %en = icmp eq i64 %n, 0
+  %e = or i1 %em, %en
+  br i1 %e, label %exit, label %outer
+
+outer:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %outer.latch ]
+  %i32 = trunc nuw i64 %i to i32
+  br label %inner
+
+inner:
+  %j = phi i64 [ 0, %outer ], [ %j.next, %inner ]
+  %j32 = trunc nuw i64 %j to i32
+  %idx = add i32 %i32, %j32
+  %idx64 = zext i32 %idx to i64
+  %p = getelementptr inbounds i32, ptr %a, i64 %idx64
+  store i32 0, ptr %p, align 4
+  %j.next = add nuw nsw i64 %j, 1
+  %jd = icmp eq i64 %j.next, %n
+  br i1 %jd, label %outer.latch, label %inner
+
+outer.latch:
+  %i.next = add nuw nsw i64 %i, 1
+  %id = icmp eq i64 %i.next, %m
+  br i1 %id, label %exit, label %outer
+
+exit:
+  ret void
+}
+
 ; CHECK-DAG: [[SLOW]] = distinct !{[[SLOW]], [[DONE:![0-9]+]], [[NOUNROLL:![0-9]+]]}
 ; CHECK-DAG: [[DONE]] = !{!"llvm.loop.alpha.widen_indices.done"}
 ; CHECK-DAG: [[NOUNROLL]] = !{!"llvm.loop.unroll.disable"}

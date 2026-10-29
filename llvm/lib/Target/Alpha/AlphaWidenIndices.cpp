@@ -93,6 +93,88 @@ static ConstantRange getRangeAt(const SCEV *S, ScalarEvolution &SE,
   return SE.getUnsignedRange(S);
 }
 
+// Checks that hold for each run of an inner loop hold for every run inside a
+// run of its parent P if they hold at P's first and last iterations and are
+// linear in between: a check invariant in P stays, and an affine recurrence
+// of P is checked at both ends instead.  With P's backedge count below 2^32
+// and the step within 2^31 either way, the recurrence cannot wrap a 64-bit
+// register between them.  Lifting the checks to P's preheader runs them once
+// a run of P rather than once an iteration.
+namespace {
+// Rewrites zext({S,+,C}) of a 32-bit recurrence of P as {zext S,+,sext C},
+// collecting the end values that must stay below 2^32 for that to hold over
+// a run of P: the same reasoning as for the widened index, a loop out.
+class ZExtRecurrenceRewriter
+    : public SCEVRewriteVisitor<ZExtRecurrenceRewriter> {
+  const Loop *P;
+  const SCEV *BTC;
+  SmallVectorImpl<const SCEV *> &Ends;
+
+public:
+  ZExtRecurrenceRewriter(ScalarEvolution &SE, const Loop *P, const SCEV *BTC,
+                         SmallVectorImpl<const SCEV *> &Ends)
+      : SCEVRewriteVisitor(SE), P(P), BTC(BTC), Ends(Ends) {}
+
+  const SCEV *visitZeroExtendExpr(const SCEVZeroExtendExpr *Z) {
+    auto *AR = dyn_cast<SCEVAddRecExpr>(Z->getOperand());
+    Type *I64 = BTC->getType();
+    if (!AR || AR->getLoop() != P || !AR->isAffine() || Z->getType() != I64 ||
+        SE.getTypeSizeInBits(AR->getType()) != 32)
+      return SCEVRewriteVisitor::visitZeroExtendExpr(Z);
+    const SCEV *Start = SE.getZeroExtendExpr(AR->getStart(), I64);
+    const SCEV *Step = SE.getSignExtendExpr(AR->getStepRecurrence(SE), I64);
+    Ends.push_back(SE.getAddExpr(Start, SE.getMulExpr(Step, BTC)));
+    return SE.getAddRecExpr(Start, Step, P, SCEV::FlagAnyWrap);
+  }
+};
+} // namespace
+
+static bool liftChecks(Loop *P, SmallSetVector<const SCEV *, 4> &Checks,
+                       ScalarEvolution &SE, SCEVExpander &Exp) {
+  if (findStringMetadataForLoop(P, WidenedTag) || !P->getUniqueExitBlock() ||
+      !P->getExitingBlock())
+    return false;
+  const SCEV *BTC = SE.getSymbolicMaxBackedgeTakenCount(P);
+  if (isa<SCEVCouldNotCompute>(BTC) ||
+      SE.getTypeSizeInBits(BTC->getType()) > 64)
+    return false;
+  Type *I64 = Type::getInt64Ty(P->getHeader()->getContext());
+  BTC = SE.getNoopOrZeroExtend(BTC, I64);
+  const SCEV *Limit = SE.getConstant(I64, 1ULL << 32);
+  ConstantRange StepRange(APInt(64, -(1LL << 31), /*isSigned=*/true),
+                          APInt(64, (1LL << 31) + 1));
+  SmallSetVector<const SCEV *, 4> Lifted;
+  if (!SE.isKnownPredicate(ICmpInst::ICMP_ULT, BTC, Limit))
+    Lifted.insert(BTC);
+  SmallVector<const SCEV *, 4> Ends;
+  ZExtRecurrenceRewriter Rewriter(SE, P, BTC, Ends);
+  for (const SCEV *S : Checks) {
+    S = Rewriter.visit(S);
+    if (SE.isLoopInvariant(S, P)) {
+      Lifted.insert(S);
+      continue;
+    }
+    auto *AR = dyn_cast<SCEVAddRecExpr>(S);
+    if (!AR || AR->getLoop() != P || !AR->isAffine() ||
+        !StepRange.contains(SE.getSignedRange(AR->getStepRecurrence(SE))))
+      return false;
+    for (const SCEV *E : {static_cast<const SCEV *>(AR->getStart()),
+                          AR->evaluateAtIteration(BTC, SE)})
+      if (!SE.isKnownPredicate(ICmpInst::ICMP_ULT, E, Limit))
+        Lifted.insert(E);
+  }
+  for (const SCEV *E : Ends)
+    if (!SE.isKnownPredicate(ICmpInst::ICMP_ULT, E, Limit))
+      Lifted.insert(E);
+  Instruction *Pt = P->getLoopPreheader()->getTerminator();
+  if (Lifted.size() > MaxWidenChecks || !all_of(Lifted, [&](const SCEV *S) {
+        return Exp.isSafeToExpandAt(S, Pt);
+      }))
+    return false;
+  Checks = std::move(Lifted);
+  return true;
+}
+
 static bool widenLoop(Function &F, Loop *L, LoopInfo &LI, DominatorTree &DT,
                       ScalarEvolution &SE, AssumptionCache &AC,
                       LazyValueInfo &LVI) {
@@ -167,6 +249,15 @@ static bool widenLoop(Function &F, Loop *L, LoopInfo &LI, DominatorTree &DT,
   if (Widen.empty())
     return Changed;
 
+  // V is the loop that is versioned: L, or the outermost loop around it that
+  // the checks can be lifted to.
+  Loop *V = L;
+  while (V->getParentLoop() &&
+         liftChecks(V->getParentLoop(), Checks, SE, CheckExp))
+    V = V->getParentLoop();
+  CheckBB = V->getLoopPreheader();
+  CheckPt = CheckBB->getTerminator();
+
   IRBuilder<> B(CheckPt);
   Value *Wraps = nullptr;
   for (const SCEV *S : Checks) {
@@ -177,33 +268,37 @@ static bool widenLoop(Function &F, Loop *L, LoopInfo &LI, DominatorTree &DT,
 
   if (Wraps) {
     BasicBlock *PH = SplitBlock(CheckBB, CheckBB->getTerminator(), &DT, &LI,
-                                nullptr, L->getHeader()->getName() + ".ph");
+                                nullptr, V->getHeader()->getName() + ".ph");
     ValueToValueMapTy VMap;
     SmallVector<BasicBlock *, 8> SlowBlocks;
-    Loop *Slow = cloneLoopWithPreheader(PH, CheckBB, L, VMap, ".wraps", &LI,
+    Loop *Slow = cloneLoopWithPreheader(PH, CheckBB, V, VMap, ".wraps", &LI,
                                         &DT, SlowBlocks);
     remapInstructionsInBlocks(SlowBlocks, VMap);
     Instruction *OldTerm = CheckBB->getTerminator();
-    CondBrInst::Create(Wraps, Slow->getLoopPreheader(), L->getLoopPreheader(),
+    CondBrInst::Create(Wraps, Slow->getLoopPreheader(), V->getLoopPreheader(),
                        OldTerm->getIterator());
     OldTerm->eraseFromParent();
 
-    BasicBlock *Exit = L->getExitBlock();
+    BasicBlock *Exit = V->getExitBlock();
     DT.changeImmediateDominator(Exit, CheckBB);
     // The loop is in LCSSA form, so it reaches the exit only through phis.
     for (PHINode &PN : Exit->phis()) {
-      SE.forgetLcssaPhiWithNewPredecessor(L, &PN);
+      SE.forgetLcssaPhiWithNewPredecessor(V, &PN);
       Value *V = PN.getIncomingValue(0);
       if (Value *Cloned = VMap.lookup(V))
         V = Cloned;
       PN.addIncoming(V, Slow->getExitingBlock());
     }
     formDedicatedExitBlocks(Slow, &DT, &LI, nullptr, true);
-    formDedicatedExitBlocks(L, &DT, &LI, nullptr, true);
-    addStringMetadataToLoop(Slow, WidenedTag);
-    addStringMetadataToLoop(Slow, StringRef("llvm.loop.unroll.disable"));
+    formDedicatedExitBlocks(V, &DT, &LI, nullptr, true);
+    for (Loop *SL : Slow->getLoopsInPreorder()) {
+      addStringMetadataToLoop(SL, WidenedTag);
+      addStringMetadataToLoop(SL, StringRef("llvm.loop.unroll.disable"));
+    }
   }
   addStringMetadataToLoop(L, WidenedTag);
+  if (V != L)
+    addStringMetadataToLoop(V, WidenedTag);
 
   SCEVExpander Exp(SE, "widen");
   Exp.disableCanonicalMode();
@@ -213,7 +308,7 @@ static bool widenLoop(Function &F, Loop *L, LoopInfo &LI, DominatorTree &DT,
     ZI->replaceAllUsesWith(V);
     Dead.push_back(ZI);
   }
-  SE.forgetLoop(L);
+  SE.forgetLoop(V);
   RecursivelyDeleteTriviallyDeadInstructions(Dead);
   // The ranges it cached may be of edges the versioning replaced.
   LVI.clear();
