@@ -219,6 +219,9 @@ void PARISCPassConfig::addPreEmitPass() {
   // Give calls too far into their section for a bl the long sequences; before
   // relaxation, which must see their length.
   addPass(createPARISCFarCallsPass());
+  // Room for the nops divide polarity may want, which relaxation must count.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCDivPolarityPass(/*Reserve=*/true));
   // Relax conditional/unconditional branches whose displacement exceeds the
   // PA-RISC comb/b field range.
   addPass(&BranchRelaxationPassID);
@@ -229,6 +232,9 @@ void PARISCPassConfig::addPreEmitPass() {
   // Fill branch/call delay slots (after relaxation, so it does not perturb
   // branch-distance decisions).
   addPass(createPARISCDelaySlotFillerPass());
+  // Last, when the ALU queue slots of a loop are known.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCDivPolarityPass(/*Reserve=*/false));
 }
 
 TargetTransformInfo

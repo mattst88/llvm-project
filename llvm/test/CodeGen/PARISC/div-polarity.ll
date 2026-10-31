@@ -1,0 +1,62 @@
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -mcpu=pa8000 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefix=PA11
+
+; The two divide units take opposite polarities, the parity of a slot in the
+; ALU queue, so a loop of one independent divide needs an odd number of ALU
+; queue slots to run its divides in both.  The fdiv, ldo and addib and its
+; delay slot are four: a nop makes five.  (Loads and stores do not count.)
+
+@a = external global [100 x double]
+@b = external global [100 x double]
+
+define void @one_div(i32 %n, double %x) {
+; CHECK-LABEL: one_div:
+; CHECK:       .LBB0_2:
+; CHECK:         nop
+; CHECK-NEXT:    fdiv,dbl
+; PA11-LABEL:  one_div:
+; PA11:        fdiv,dbl
+; PA11-NOT:    nop
+; PA11:        .Lfunc_end0:
+entry:
+  %c = icmp sgt i32 %n, 0
+  br i1 %c, label %loop, label %exit
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]
+  %p = getelementptr double, ptr @b, i32 %i
+  %v = load double, ptr %p
+  %d = fdiv double %x, %v
+  %q = getelementptr double, ptr @a, i32 %i
+  store double %d, ptr %q
+  %i1 = add i32 %i, 1
+  %e = icmp eq i32 %i1, %n
+  br i1 %e, label %exit, label %loop
+exit:
+  ret void
+}
+
+; Adjacent divides are at opposite polarities already.
+define double @two_adjacent(double %x, double %y) {
+; CHECK-LABEL: two_adjacent:
+; CHECK:       fdiv,dbl
+; CHECK-NEXT:  fdiv,dbl
+  %a = fdiv double %x, %y
+  %b = fdiv double %y, %x
+  %c = fmul double %a, %b
+  ret double %c
+}
+
+; With one instruction between them they are not.
+define double @two_apart(double %x, double %y, double %z) {
+; CHECK-LABEL: two_apart:
+; CHECK:       fdiv,dbl
+; CHECK-NEXT:  fadd,dbl
+; CHECK-NEXT:  nop
+; CHECK-NEXT:  fdiv,dbl
+  %a = fdiv double %x, %y
+  %s = fadd double %y, %z
+  %b = fdiv double %s, %x
+  %c = fmul double %a, %b
+  ret double %c
+}

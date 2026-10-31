@@ -29,6 +29,7 @@ add_llvm_target(PARISCCodeGen
   PARISCAsmPrinter.cpp
   PARISCAddImmBranch.cpp
   PARISCDelaySlotFiller.cpp
+  PARISCDivPolarity.cpp
   PARISCFarCalls.cpp
   PARISCFoldAddressPhis.cpp
   PARISCFrameLowering.cpp

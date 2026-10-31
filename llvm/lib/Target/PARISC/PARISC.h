@@ -137,6 +137,7 @@ FunctionPass *createPARISCISelDag(PARISCTargetMachine &TM,
                                   CodeGenOptLevel OptLevel);
 
 FunctionPass *createPARISCDelaySlotFillerPass();
+FunctionPass *createPARISCDivPolarityPass(bool Reserve);
 FunctionPass *createPARISCAddImmBranchPass();
 FunctionPass *createPARISCFarCallsPass();
 void initializePARISCFarCallsPass(PassRegistry &);
