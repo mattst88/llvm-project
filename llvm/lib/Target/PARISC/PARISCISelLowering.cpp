@@ -382,6 +382,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::MUL, MVT::i32, Custom);
   // A multiply by a constant is shifts and adds, when few enough.
   setTargetDAGCombine(ISD::MUL);
+  setTargetDAGCombine(ISD::FMA);
   // The high word of the same product, which is what a divide by a constant
   // becomes, as gcc does it; the signed one is corrected from the unsigned.
   // Both words of one product make a doubleword multiply.
@@ -640,8 +641,37 @@ bool PARISCTargetLowering::decomposeMulByConstant(LLVMContext &Context, EVT VT,
          !isPairNeg3(cast<ConstantSDNode>(C)->getAPIntValue());
 }
 
+// fma (fmul x, (fneg y)), z, w -> fma (fneg (fmul x, y)), z, w.  The negation
+// then belongs to fmpynfadd.  Instcombine shares one fneg between multiplies
+// by the same value, which leaves an fneg,dbl nothing else can fold.  The two
+// forms differ at most in the sign of a NaN.
+static SDValue combineFMANegatedProduct(SDNode *N, SelectionDAG &DAG) {
+  EVT VT = N->getValueType(0);
+  SDLoc DL(N);
+  for (unsigned I : {0u, 1u}) {
+    SDValue Mul = N->getOperand(I);
+    if (Mul.getOpcode() != ISD::FMUL || !Mul.hasOneUse())
+      continue;
+    for (unsigned J : {0u, 1u}) {
+      SDValue Neg = Mul.getOperand(J);
+      if (Neg.getOpcode() != ISD::FNEG)
+        continue;
+      SDValue Product =
+          DAG.getNode(ISD::FMUL, SDLoc(Mul), VT, Mul.getOperand(1 - J),
+                      Neg.getOperand(0), Mul->getFlags());
+      return DAG.getNode(ISD::FMA, DL, VT,
+                         DAG.getNode(ISD::FNEG, DL, VT, Product),
+                         N->getOperand(1 - I), N->getOperand(2),
+                         N->getFlags());
+    }
+  }
+  return SDValue();
+}
+
 SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
                                                 DAGCombinerInfo &DCI) const {
+  if (N->getOpcode() == ISD::FMA)
+    return combineFMANegatedProduct(N, DCI.DAG);
   if (N->getOpcode() != ISD::MUL)
     return SDValue();
   // The combiner has already made shifts of a multiply by 2^N.
