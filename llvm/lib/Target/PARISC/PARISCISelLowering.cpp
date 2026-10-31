@@ -1260,6 +1260,19 @@ SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
                      MachinePointerInfo::getFixedStack(MF, FI));
 }
 
+bool PARISCTargetLowering::findOptimalMemOpLowering(
+    LLVMContext &Context, std::vector<EVT> &MemOps, unsigned Limit,
+    const MemOp &Op, unsigned DstAS, unsigned SrcAS,
+    const AttributeList &FuncAttributes, EVT *LargestVT) const {
+  // Copies into memory that is not word aligned are stored in an order of
+  // their own, by PARISCSelectionDAGInfo.  Constants are not loaded.
+  if (Op.isMemcpyOrMemmove() && !Op.isMemcpyStrSrc() && Op.isFixedDstAlign() &&
+      Op.getDstAlign() < Align(4) && Op.size() >= 4)
+    return false;
+  return TargetLowering::findOptimalMemOpLowering(
+      Context, MemOps, Limit, Op, DstAS, SrcAS, FuncAttributes, LargestVT);
+}
+
 EVT PARISCTargetLowering::getOptimalMemOpType(
     LLVMContext &Context, const MemOp &Op,
     const AttributeList &FuncAttributes) const {

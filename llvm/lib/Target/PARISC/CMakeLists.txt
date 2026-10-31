@@ -39,6 +39,7 @@ add_llvm_target(PARISCCodeGen
   PARISCISelLowering.cpp
   PARISCMulSynthesis.cpp
   PARISCRegisterInfo.cpp
+  PARISCSelectionDAGInfo.cpp
   PARISCSpeculateArm.cpp
   PARISCSubtarget.cpp
   PARISCTargetMachine.cpp

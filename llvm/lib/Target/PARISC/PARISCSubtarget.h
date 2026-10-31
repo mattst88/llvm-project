@@ -13,12 +13,12 @@
 #include "PARISCFrameLowering.h"
 #include "PARISCISelLowering.h"
 #include "PARISCInstrInfo.h"
+#include "PARISCSelectionDAGInfo.h"
 #include "llvm/CodeGen/GlobalISel/CallLowering.h"
 #include "llvm/CodeGen/GlobalISel/InlineAsmLowering.h"
 #include "llvm/CodeGen/GlobalISel/InstructionSelector.h"
 #include "llvm/CodeGen/GlobalISel/LegalizerInfo.h"
 #include "llvm/CodeGen/RegisterBankInfo.h"
-#include "llvm/CodeGen/SelectionDAGTargetInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include <memory>
 
@@ -43,7 +43,7 @@ class PARISCSubtarget : public PARISCGenSubtargetInfo {
   PARISCInstrInfo InstrInfo;
   PARISCTargetLowering TLInfo;
   PARISCFrameLowering FrameLowering;
-  SelectionDAGTargetInfo TSInfo;
+  PARISCSelectionDAGInfo TSInfo;
 
   PARISCSubtarget &initializeSubtargetDependencies(StringRef CPU, StringRef FS);
 
