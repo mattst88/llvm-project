@@ -44,6 +44,10 @@ std::string parisc::getPARISCTargetCPU(const Driver &D, const ArgList &Args,
   // The wide ABI only runs on PA-RISC 2.0 hardware.
   if (Triple.getArch() == llvm::Triple::hppa64)
     return "pa8000";
+  // As for GCC, -march=2.0 also schedules for the PA-8000 line.
+  if (const Arg *A = Args.getLastArg(options::OPT_march_EQ))
+    if (A->getValue() == llvm::StringRef("2.0"))
+      return "pa8000";
   return "generic";
 }
 

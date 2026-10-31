@@ -5,28 +5,29 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// The PA 8000 (PCX-U) and its descendants are four-way out-of-order designs:
-// two memory and two non-memory operations issue and retire per cycle.  HP's
-// guidance, which gcc/config/pa/pa.md follows, is to let the reorder buffer
-// hide memory latency rather than schedule against it, so loads and stores are
-// given no latency at all here.
-//
-// Branches consume both non-memory slots.  The floating-point units are fully
-// pipelined apart from divide and square root.
+// The PA 8000 (PCX-U) and its descendants are four-way out-of-order designs.
+// The numbers here are measured on a PA-8900 by pa8probe and paperf, which also
+// reproduce every latency the PA-8000 papers state.  Each cycle launches two
+// operations from the ALU queue, floating point and branches among them, and
+// two from the memory queue, one to each D-cache bank and at most one store.
+// gcc/config/pa/pa.md schedules with shorter latencies and no memory latency,
+// following HP's advice to let the reorder buffer hide it; it still pays to put
+// a load's consumer behind it where the queue would otherwise fill.
 //
 //===----------------------------------------------------------------------===//
 
 def PARISCP8000Model : SchedMachineModel {
   let IssueWidth = 4;
   let MicroOpBufferSize = 56;   // out-of-order: the PA 8000 reorder buffer
-  let LoadLatency = 2;
-  let MispredictPenalty = 5;
+  let LoadLatency = 3;
+  let MispredictPenalty = 9;
   let CompleteModel = 0;
 }
 
 let SchedModel = PARISCP8000Model in {
 
-// Two memory and two non-memory issue slots.
+// Two launches from each queue.  Which bank a load takes is its address, which
+// the scheduler does not know.
 def P8000_M0  : ProcResource<1>;
 def P8000_M1  : ProcResource<1>;
 def P8000_NM0 : ProcResource<1>;
@@ -35,56 +36,47 @@ def P8000_NM1 : ProcResource<1>;
 def P8000_M  : ProcResGroup<[P8000_M0, P8000_M1]>;
 def P8000_NM : ProcResGroup<[P8000_NM0, P8000_NM1]>;
 
-// Only one store may retire per cycle.
+// Only one store launches a cycle, whatever its bank.
 def P8000_Store : ProcResource<1>;
 
-def P8000_F0 : ProcResource<1>;
-def P8000_F1 : ProcResource<1>;
-def P8000_F  : ProcResGroup<[P8000_F0, P8000_F1]>;
-
+// Unpipelined, and each takes one polarity; PARISCDivPolarity sees to that.
 def P8000_DivSqrt0 : ProcResource<1>;
 def P8000_DivSqrt1 : ProcResource<1>;
 def P8000_DivSqrt  : ProcResGroup<[P8000_DivSqrt0, P8000_DivSqrt1]>;
 
-def : WriteRes<WriteALU,   [P8000_NM]>;
-def : WriteRes<WriteShift, [P8000_NM]>;
+def : WriteRes<WriteALU,    [P8000_NM]>;
+def : WriteRes<WriteShift,  [P8000_NM]>;
+def : WriteRes<WriteBranch, [P8000_NM]>;
 
-// A branch takes both non-memory slots.
-def : WriteRes<WriteBranch, [P8000_NM0, P8000_NM1]>;
+// $$mulI and $$divU take 20 to 40 cycles, $$remI a hundred.
+def : WriteRes<WriteMilli, [P8000_NM]> { let Latency = 30; }
 
-// Millicode calls are branches too, and are far from free.
-def : WriteRes<WriteMilli, [P8000_NM0, P8000_NM1]> { let Latency = 20; }
+def : WriteRes<WriteLoad,    [P8000_M]> { let Latency = 3; }
+def : WriteRes<WriteFPLoad,  [P8000_M]> { let Latency = 3; }
+def : WriteRes<WriteStore,   [P8000_M, P8000_Store]>;
+def : WriteRes<WriteFPStore, [P8000_M, P8000_Store]>;
 
-// The reorder buffer hides memory latency.
-def : WriteRes<WriteLoad,   [P8000_M]> { let Latency = 0; }
-def : WriteRes<WriteFPLoad, [P8000_M]> { let Latency = 0; }
-def : WriteRes<WriteStore,   [P8000_M, P8000_Store]> { let Latency = 0; }
-def : WriteRes<WriteFPStore, [P8000_M, P8000_Store]> { let Latency = 0; }
+// The FMACs are fully pipelined and share the ALU queue's launches.
+def : WriteRes<WriteFPCmp,    [P8000_NM]> { let Latency = 3; }
+def : WriteRes<WriteFPALU,    [P8000_NM]> { let Latency = 3; }
+def : WriteRes<WriteFPMulSgl, [P8000_NM]> { let Latency = 3; }
+def : WriteRes<WriteFPMulDbl, [P8000_NM]> { let Latency = 3; }
 
-// Fully pipelined floating point, partially latency scheduled as GCC does.
-def : WriteRes<WriteFPCmp,    [P8000_NM, P8000_F]> { let Latency = 1; }
-def : WriteRes<WriteFPALU,    [P8000_NM, P8000_F]> { let Latency = 1; }
-def : WriteRes<WriteFPMulSgl, [P8000_NM, P8000_F]> { let Latency = 1; }
-def : WriteRes<WriteFPMulDbl, [P8000_NM, P8000_F]> { let Latency = 1; }
-
-// Divide and square root are unpipelined and very long.  As in GCC, the unit
-// is held for a bounded number of cycles rather than the full latency, to keep
-// the model small.
 def : WriteRes<WriteFPDivSgl, [P8000_NM, P8000_DivSqrt]> {
-  let Latency = 17;
-  let ReleaseAtCycles = [1, 6];
+  let Latency = 18;
+  let ReleaseAtCycles = [1, 17];
 }
 def : WriteRes<WriteFPSqrtSgl, [P8000_NM, P8000_DivSqrt]> {
-  let Latency = 17;
-  let ReleaseAtCycles = [1, 6];
+  let Latency = 18;
+  let ReleaseAtCycles = [1, 17];
 }
 def : WriteRes<WriteFPDivDbl, [P8000_NM, P8000_DivSqrt]> {
-  let Latency = 31;
-  let ReleaseAtCycles = [1, 6];
+  let Latency = 32;
+  let ReleaseAtCycles = [1, 31];
 }
 def : WriteRes<WriteFPSqrtDbl, [P8000_NM, P8000_DivSqrt]> {
-  let Latency = 31;
-  let ReleaseAtCycles = [1, 6];
+  let Latency = 32;
+  let ReleaseAtCycles = [1, 31];
 }
 
 } // SchedModel = PARISCP8000Model

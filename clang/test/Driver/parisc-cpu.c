@@ -44,3 +44,11 @@
 // RUN: not %clang --target=hppa64-unknown-linux-gnu -mcpu=pa7100 -c %s 2>&1 \
 // RUN:   | FileCheck -check-prefix=BAD-WIDE-CPU %s
 // BAD-WIDE-CPU: unknown target CPU 'pa7100'
+
+// As in gcc, -march=2.0 schedules for the PA-8000 line unless told otherwise.
+// RUN: %clang -### -c --target=hppa-unknown-linux-gnu -march=2.0 %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=MARCH20
+// MARCH20: "-target-cpu" "pa8000"
+// RUN: %clang -### -c --target=hppa-unknown-linux-gnu -march=2.0 -mschedule=7100 %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=MARCH20S
+// MARCH20S: "-target-cpu" "pa7100"

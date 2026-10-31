@@ -41,6 +41,8 @@ def : ProcessorModel<"pa8000",   PARISCP8000Model, [FeaturePA20]>;
 def : ProcessorModel<"pa8200",   PARISCP8000Model, [FeaturePA20]>;
 def : ProcessorModel<"pa8500",   PARISCP8000Model, [FeaturePA20]>;
 def : ProcessorModel<"pa8700",   PARISCP8000Model, [FeaturePA20]>;
+def : ProcessorModel<"pa8800",   PARISCP8000Model, [FeaturePA20]>;
+def : ProcessorModel<"pa8900",   PARISCP8000Model, [FeaturePA20]>;
 
 //===----------------------------------------------------------------------===//
 // Target declaration.
