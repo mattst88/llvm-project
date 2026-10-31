@@ -11,6 +11,7 @@
 #define LLVM_LIB_TARGET_PARISC_PARISC_H
 
 #include <climits>
+#include <memory>
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/IR/Function.h"
@@ -23,6 +24,7 @@ class PARISCTargetMachine;
 class InstructionSelector;
 class FunctionPass;
 class PassRegistry;
+class ScheduleDAGMutation;
 
 InstructionSelector *
 createPARISCInstructionSelector(const PARISCTargetMachine &TM,
@@ -37,6 +39,8 @@ void initializePARISCPreLegalizerCombinerPass(PassRegistry &);
 
 FunctionPass *createPARISCPostLegalizerCombiner();
 void initializePARISCPostLegalizerCombinerPass(PassRegistry &);
+
+std::unique_ptr<ScheduleDAGMutation> createPARISCStoreOrderMutation();
 
 // Whether \p GV's address is a function pointer, which in this ABI is a plabel:
 // a function's, or an alias's or ifunc's of one, as C++ complete-object

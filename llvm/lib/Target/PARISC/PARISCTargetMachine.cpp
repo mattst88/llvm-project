@@ -8,6 +8,7 @@
 
 #include "PARISCTargetMachine.h"
 #include "PARISC.h"
+#include "PARISCSubtarget.h"
 #include "PARISCTargetTransformInfo.h"
 #include "TargetInfo/PARISCTargetInfo.h"
 #include "llvm/BinaryFormat/Dwarf.h"
@@ -17,6 +18,7 @@
 #include "llvm/CodeGen/GlobalISel/Legalizer.h"
 #include "llvm/CodeGen/GlobalISel/RegBankSelect.h"
 #include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineScheduler.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
@@ -256,6 +258,14 @@ void PARISCPassConfig::addPreEmitPass() {
 TargetTransformInfo
 PARISCTargetMachine::getTargetTransformInfo(const Function &F) const {
   return TargetTransformInfo(std::make_unique<PARISCTTIImpl>(this, F));
+}
+
+ScheduleDAGInstrs *
+PARISCTargetMachine::createMachineScheduler(MachineSchedContext *C) const {
+  ScheduleDAGMILive *DAG = createSchedLive(C);
+  if (C->MF->getSubtarget<PARISCSubtarget>().hasPA20Insns())
+    DAG->addMutation(createPARISCStoreOrderMutation());
+  return DAG;
 }
 
 TargetPassConfig *PARISCTargetMachine::createPassConfig(PassManagerBase &PM) {

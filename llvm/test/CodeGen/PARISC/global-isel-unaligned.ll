@@ -130,8 +130,8 @@ define ptr @ldp_a2(ptr %p) {
 ; CHECK:         sth {{%r[0-9]+}}, 0(%r26)
 ; NARROW-NEXT:   bv %r0(%r2)
 ; NARROW-NEXT:   sth %r25, 2(%r26)
-; WIDE-NEXT:     sth {{%r[0-9]+}}, 2(%r26)
 ; WIDE:          sth {{%r[0-9]+}}, 4(%r26)
+; WIDE:          sth {{%r[0-9]+}}, 2(%r26)
 ; WIDE-NEXT:     bve (%r2)
 ; WIDE-NEXT:     sth %r25, 6(%r26)
 define void @stp_a2(ptr %p, ptr %v) {
