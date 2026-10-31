@@ -448,6 +448,13 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setLoadExtAction(ISD::EXTLOAD, VT, MVT::i1, Promote);
   }
 
+  // Olden bh spends two thirds of its cycles in glibc's generic memcpy, which
+  // also mispredicts its exit, copying structs gcc copies inline.
+  MaxStoresPerMemcpy = 32;
+  MaxStoresPerMemmove = 32;
+  MaxStoresPerMemset = 32;
+  MaxLoadsPerMemcmp = 8;
+
   // Without floating-point registers f32 and f64 are not legal types: the
   // type legalizer softens them to the integers of their size, which then go
   // where integers go, and their operations to libgcc's routines.
@@ -1245,6 +1252,19 @@ SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
                                MachinePointerInfo::getFixedStack(MF, FI));
   return DAG.getLoad(DstVT, DL, Store, FIPtr,
                      MachinePointerInfo::getFixedStack(MF, FI));
+}
+
+EVT PARISCTargetLowering::getOptimalMemOpType(
+    LLVMContext &Context, const MemOp &Op,
+    const AttributeList &FuncAttributes) const {
+  // In the 32-bit ABI the widest general access is a word, but fldd and fstd
+  // move a doubleword, so aligned copies go through the FP registers.
+  if (!Subtarget.isWide() && !Subtarget.useSoftFloat() && !Op.isMemset() &&
+      Op.size() >= 8 && Op.isDstAligned(Align(8)) &&
+      Op.isSrcAligned(Align(8)) &&
+      !FuncAttributes.hasFnAttr(Attribute::NoImplicitFloat))
+    return MVT::f64;
+  return MVT::Other;
 }
 
 // PA-RISC has no way to load an immediate into an FP register, nor to move a

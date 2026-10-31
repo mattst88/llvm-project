@@ -18,10 +18,11 @@ declare void @h(ptr byval(%struct.S) align 8)
 define void @call() {
 ; NARROW-LABEL: call:
 ; NARROW:         ldw RT'g(%r1), [[SRC:%r[0-9]+]]
-; NARROW:         ldw 12([[SRC]]), [[W:%r[0-9]+]]
-; NARROW:         stw [[W]], -52(%r30)
+; NARROW:         fldds 8([[SRC]]), [[F:%fr[0-9]+]]
+; NARROW:         ldo -64(%r30), %r26
+; NARROW:         fstds [[F]], 0(%r{{[0-9]+}})
 ; NARROW:         bl h, %r2
-; NARROW-NEXT:    ldo -64(%r30), %r26
+; NARROW-NEXT:    fstds {{%fr[0-9]+}}, 0(%r26)
 ;
 ; GlobalISel makes the same copy inline, in words or doublewords.
 ; GISEL-LABEL: call:
