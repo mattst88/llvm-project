@@ -12,10 +12,9 @@
 define float @sel_f32_on_f64(double %x, float %a, float %b) {
 ; CHECK-LABEL: sel_f32_on_f64:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    stw %r0, -12(%r30)
-; CHECK-NEXT:    ldil 523776, %r20
-; CHECK-NEXT:    stw %r20, -16(%r30)
-; CHECK-NEXT:    fldds -16(%r30), %fr4
+; CHECK-NEXT:    ldil L%.LCPI0_0, %r20
+; CHECK-NEXT:    ldo R%.LCPI0_0(%r20), %r20
+; CHECK-NEXT:    fldds 0(%r20), %fr4
 ; CHECK-NEXT:    ldo 1(%r0), %r20
 ; CHECK-NEXT:    fcmp,dbl,!>= %fr5, %fr4
 ; CHECK-NEXT:    ftest
@@ -29,12 +28,9 @@ define float @sel_f32_on_f64(double %x, float %a, float %b) {
 ;
 ; WIDE-LABEL: sel_f32_on_f64:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    .cfi_def_cfa_offset -64
-; WIDE-NEXT:    stw %r0, -60(%r30)
-; WIDE-NEXT:    ldil 523776, %r19
-; WIDE-NEXT:    stw %r19, -64(%r30)
-; WIDE-NEXT:    fldd -64(%r30), %fr7
+; WIDE-NEXT:    ldil L%.LCPI0_0, %r19
+; WIDE-NEXT:    ldo R%.LCPI0_0(%r19), %r19
+; WIDE-NEXT:    fldds 0(%r19), %fr7
 ; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    fcmp,dbl,!>= %fr4, %fr7
 ; WIDE-NEXT:    ftest
@@ -44,8 +40,7 @@ define float @sel_f32_on_f64(double %x, float %a, float %b) {
 ; WIDE-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; WIDE-NEXT:  ; %bb.1:
 ; WIDE-NEXT:  .LBB0_2:
-; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    ldo -64(%r30), %r30
+; WIDE-NEXT:    bve,n (%r2)
   %c = fcmp ult double %x, 1.0
   %r = select i1 %c, float %a, float %b
   ret float %r
@@ -54,9 +49,9 @@ define float @sel_f32_on_f64(double %x, float %a, float %b) {
 define double @sel_f64_on_f32(float %x, double %a, double %b) {
 ; CHECK-LABEL: sel_f64_on_f32:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldil 520192, %r20
-; CHECK-NEXT:    stw %r20, -16(%r30)
-; CHECK-NEXT:    fldws -16(%r30), %fr5L
+; CHECK-NEXT:    ldil L%.LCPI1_0, %r20
+; CHECK-NEXT:    ldo R%.LCPI1_0(%r20), %r20
+; CHECK-NEXT:    fldws 0(%r20), %fr5L
 ; CHECK-NEXT:    ldo 1(%r0), %r20
 ; CHECK-NEXT:    fcmp,sgl,< %fr4L, %fr5L
 ; CHECK-NEXT:    ftest
@@ -71,11 +66,9 @@ define double @sel_f64_on_f32(float %x, double %a, double %b) {
 ;
 ; WIDE-LABEL: sel_f64_on_f32:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    .cfi_def_cfa_offset -64
-; WIDE-NEXT:    ldil 520192, %r19
-; WIDE-NEXT:    stw %r19, -64(%r30)
-; WIDE-NEXT:    fldw -64(%r30), %fr7L
+; WIDE-NEXT:    ldil L%.LCPI1_0, %r19
+; WIDE-NEXT:    ldo R%.LCPI1_0(%r19), %r19
+; WIDE-NEXT:    fldws 0(%r19), %fr7L
 ; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    fcmp,sgl,< %fr4L, %fr7L
 ; WIDE-NEXT:    ftest
@@ -85,8 +78,7 @@ define double @sel_f64_on_f32(float %x, double %a, double %b) {
 ; WIDE-NEXT:    fcpy,dbl %fr6, %fr4
 ; WIDE-NEXT:  ; %bb.1:
 ; WIDE-NEXT:  .LBB1_2:
-; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    ldo -64(%r30), %r30
+; WIDE-NEXT:    bve,n (%r2)
   %c = fcmp olt float %x, 1.0
   %r = select i1 %c, double %a, double %b
   ret double %r

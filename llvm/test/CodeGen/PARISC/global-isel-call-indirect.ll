@@ -254,9 +254,9 @@ define double @ind_fp(ptr %f, double %d) {
 ; N-SDAG-NEXT:    .cfi_offset 2, -20
 ; N-SDAG-NEXT:    fcpy,dbl %fr7, %fr5
 ; N-SDAG-NEXT:    copy %r26, %r22
-; N-SDAG-NEXT:    ldil 520192, %r20
-; N-SDAG-NEXT:    stw %r20, -16(%r30)
-; N-SDAG-NEXT:    fldws -16(%r30), %fr6L
+; N-SDAG-NEXT:    ldil L%.LCPI3_0, %r20
+; N-SDAG-NEXT:    ldo R%.LCPI3_0(%r20), %r20
+; N-SDAG-NEXT:    fldws 0(%r20), %fr6L
 ; N-SDAG-NEXT:    bl $$dyncall, %r31
 ; N-SDAG-NEXT:    or %r0, %r31, %r2
 ; N-SDAG-NEXT:    ldw -84(%r30), %r2
@@ -289,9 +289,9 @@ define double @ind_fp(ptr %f, double %d) {
 ; W-SDAG-NEXT:    .cfi_def_cfa_offset -128
 ; W-SDAG-NEXT:    .cfi_offset 2, -16
 ; W-SDAG-NEXT:    fcpy,dbl %fr5, %fr4
-; W-SDAG-NEXT:    ldil 520192, %r19
-; W-SDAG-NEXT:    stw %r19, -128(%r30)
-; W-SDAG-NEXT:    fldw -128(%r30), %fr5L
+; W-SDAG-NEXT:    ldil L%.LCPI3_0, %r19
+; W-SDAG-NEXT:    ldo R%.LCPI3_0(%r19), %r19
+; W-SDAG-NEXT:    fldws 0(%r19), %fr5L
 ; W-SDAG-NEXT:    ldo -48(%r30), %r29
 ; W-SDAG-NEXT:    ldd 16(%r26), %r1
 ; W-SDAG-NEXT:    bve,l (%r1),%r2

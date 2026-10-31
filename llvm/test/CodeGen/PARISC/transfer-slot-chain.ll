@@ -102,21 +102,20 @@ define i64 @mul_carry(i64 %a, i32 %b, i32 %c, i32 %d) {
 define double @mul_round_trip(i32 %x, double %d) {
 ; CHECK-LABEL: mul_round_trip:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    stw %r0, -12(%r30)
-; CHECK-NEXT:    ldil 524544, %r20
-; CHECK-NEXT:    stw %r20, -16(%r30)
-; CHECK-NEXT:    fldds -16(%r30), %fr4
 ; CHECK-NEXT:    stw %r26, -16(%r30)
-; CHECK-NEXT:    fldws -16(%r30), %fr5L
-; CHECK-NEXT:    fcnvfxt,dbl,sgl %fr7, %fr6L
-; CHECK-NEXT:    xmpyu %fr5L, %fr6L, %fr5
-; CHECK-NEXT:    fstds %fr5, -16(%r30)
+; CHECK-NEXT:    fldws -16(%r30), %fr4L
+; CHECK-NEXT:    fcnvfxt,dbl,sgl %fr7, %fr5L
+; CHECK-NEXT:    xmpyu %fr4L, %fr5L, %fr4
+; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    ldw -12(%r30), %r20
 ; CHECK-NEXT:    stw %r20, -16(%r30)
-; CHECK-NEXT:    fldws -16(%r30), %fr5L
-; CHECK-NEXT:    fcnvxf,sgl,dbl %fr5L, %fr5
+; CHECK-NEXT:    fldws -16(%r30), %fr4L
+; CHECK-NEXT:    ldil L%.LCPI3_0, %r20
+; CHECK-NEXT:    ldo R%.LCPI3_0(%r20), %r20
+; CHECK-NEXT:    fldds 0(%r20), %fr5
+; CHECK-NEXT:    fcnvxf,sgl,dbl %fr4L, %fr4
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    fmpy,dbl %fr5, %fr4, %fr4
+; CHECK-NEXT:    fmpy,dbl %fr4, %fr5, %fr4
   %c = fptosi double %d to i32
   %m = mul i32 %x, %c
   %s = sitofp i32 %m to double

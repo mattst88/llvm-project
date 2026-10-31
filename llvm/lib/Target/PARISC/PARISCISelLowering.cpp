@@ -1247,49 +1247,28 @@ SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
                      MachinePointerInfo::getFixedStack(MF, FI));
 }
 
-// Materialize an FP constant via integer store + FP load.
-// PA-RISC has no direct way to load an immediate into an FP register.
+// PA-RISC has no way to load an immediate into an FP register, nor to move a
+// value there from a general register except through memory.  A load from the
+// constant pool is the cheapest of those: nothing has to be stored first, a
+// store-to-load forward costs the PA-8900 three launch cycles more than a
+// load, and an invariant load can leave a loop.
 SDValue PARISCTargetLowering::LowerConstantFP(SDValue Op,
                                               SelectionDAG &DAG) const {
   ConstantFPSDNode *CFP = cast<ConstantFPSDNode>(Op);
   MVT VT = Op.getSimpleValueType();
   SDLoc DL(Op);
-  MachineFunction &MF = DAG.getMachineFunction();
 
   // +0.0 is a copy of %fr0 (FZERO_*).
   if (CFP->isPosZero())
     return Op;
 
   MVT PtrVT = getPointerTy(DAG.getDataLayout());
-  if (VT == MVT::f32) {
-    int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
-    MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
-    SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
-    uint32_t Bits = CFP->getValueAPF().bitcastToAPInt().getLimitedValue();
-    SDValue Store = DAG.getStore(DAG.getEntryNode(), DL,
-                                 DAG.getConstant(Bits, DL, MVT::i32), FIPtr,
-                                 MachinePointerInfo::getFixedStack(MF, FI));
-    return DAG.getLoad(MVT::f32, DL, Store, FIPtr,
-                       MachinePointerInfo::getFixedStack(MF, FI));
-  }
-
-  // f64: big-endian, high 32 bits at lower address.
-  int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
-  MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
-  SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
-  APInt Bits = CFP->getValueAPF().bitcastToAPInt();
-  uint32_t Hi = Bits.extractBits(32, 32).getLimitedValue();
-  uint32_t Lo = Bits.extractBits(32, 0).getLimitedValue();
-  SDValue StoreHi =
-      DAG.getStore(DAG.getEntryNode(), DL, DAG.getConstant(Hi, DL, MVT::i32),
-                   FIPtr, MachinePointerInfo::getFixedStack(MF, FI));
-  SDValue FIPtr4 =
-      DAG.getNode(ISD::ADD, DL, PtrVT, FIPtr, DAG.getConstant(4, DL, PtrVT));
-  SDValue StoreLo =
-      DAG.getStore(StoreHi, DL, DAG.getConstant(Lo, DL, MVT::i32), FIPtr4,
-                   MachinePointerInfo::getFixedStack(MF, FI, 4));
-  return DAG.getLoad(MVT::f64, DL, StoreLo, FIPtr,
-                     MachinePointerInfo::getFixedStack(MF, FI));
+  SDValue Addr = DAG.getConstantPool(CFP->getConstantFPValue(), PtrVT);
+  Align A = cast<ConstantPoolSDNode>(Addr)->getAlign();
+  return DAG.getLoad(VT, DL, DAG.getEntryNode(), Addr,
+                     MachinePointerInfo::getConstantPool(DAG.getMachineFunction()),
+                     A, MachineMemOperand::MODereferenceable |
+                            MachineMemOperand::MOInvariant);
 }
 
 // The setjmp buffer holds three pointer-sized slots, matching what the clang

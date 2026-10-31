@@ -278,10 +278,9 @@ define double @spill(double %x) {
 ; WDAG-NEXT:    addil -8, %r30
 ; WDAG-NEXT:    b,l g, %r2
 ; WDAG-NEXT:    ldo 264(%r1), %r26
-; WDAG-NEXT:    stw %r0, -116(%r30)
-; WDAG-NEXT:    ldil 523776, %r19
-; WDAG-NEXT:    stw %r19, -120(%r30)
-; WDAG-NEXT:    fldd -120(%r30), %fr4
+; WDAG-NEXT:    ldil L%.LCPI10_0, %r19
+; WDAG-NEXT:    ldo R%.LCPI10_0(%r19), %r19
+; WDAG-NEXT:    fldds 0(%r19), %fr4
 ; WDAG-NEXT:    fadd,dbl %fr12, %fr4, %fr4
 ; WDAG-NEXT:    addil -8, %r30
 ; WDAG-NEXT:    fldd 256(%r1), %fr12
@@ -340,10 +339,9 @@ define double @spill(double %x) {
 ; NDAG-NEXT:    addil -8, %r30
 ; NDAG-NEXT:    bl g, %r2
 ; NDAG-NEXT:    ldo 328(%r1), %r26
-; NDAG-NEXT:    stw %r0, -12(%r30)
-; NDAG-NEXT:    ldil 523776, %r20
-; NDAG-NEXT:    stw %r20, -16(%r30)
-; NDAG-NEXT:    fldds -16(%r30), %fr4
+; NDAG-NEXT:    ldil L%.LCPI10_0, %r20
+; NDAG-NEXT:    ldo R%.LCPI10_0(%r20), %r20
+; NDAG-NEXT:    fldds 0(%r20), %fr4
 ; NDAG-NEXT:    fadd,dbl %fr12, %fr4, %fr4
 ; NDAG-NEXT:    addil -8, %r30
 ; NDAG-NEXT:    ldo 320(%r1), %r1
