@@ -150,7 +150,13 @@ namespace {
 class PARISCPassConfig : public TargetPassConfig {
 public:
   PARISCPassConfig(PARISCTargetMachine &TM, PassManagerBase &PM)
-      : TargetPassConfig(TM, PM) {}
+      : TargetPassConfig(TM, PM) {
+    // An ldil and ldo cost two cycles where they are used.  Hoisted, the pair
+    // runs on every path to a common dominator, cold ones included, and takes
+    // a register across everything between: luaD_precall built a stack limit
+    // on entry for an overflow check that never fires.
+    EnableConstantHoisting = false;
+  }
 
   PARISCTargetMachine &getPARISCTargetMachine() const {
     return getTM<PARISCTargetMachine>();

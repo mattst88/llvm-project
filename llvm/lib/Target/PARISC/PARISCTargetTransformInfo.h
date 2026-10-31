@@ -137,9 +137,10 @@ public:
   // which is %r0; one ldo, ldil or zdepi (depdi,z) where one reaches; an ldil
   // and ldo pair for any other word.  A doubleword beyond a word's range
   // builds its high word, moves it up with depd,z and adds the low; one wider
-  // than a register is built a register at a time.  ConstantHoisting reads
-  // this, and reuses one register for a constant that costs more than an
-  // instruction instead of building it again at each use.
+  // than a register is built a register at a time.  ConstantHoisting would
+  // reuse one register for a constant that costs more than an instruction, but
+  // PARISCPassConfig leaves that pass out of the pipeline; LSR and
+  // CodeGenPrepare read this too.
   InstructionCost getIntImmCost(const APInt &Imm, Type *Ty,
                                 TTI::TargetCostKind CostKind) const override {
     assert(Ty->isIntegerTy());

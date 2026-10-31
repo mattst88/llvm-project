@@ -142,6 +142,9 @@ protected:
   /// Enable LoopTermFold immediately after LSR
   bool EnableLoopTermFold = false;
 
+  /// Hoist constants that are expensive to build before selection.
+  bool EnableConstantHoisting = true;
+
   /// Add the actual instruction selection passes. This does not include
   /// preparation passes on IR.
   bool addCoreISelPasses();
