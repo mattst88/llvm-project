@@ -72,6 +72,10 @@ bool PARISCRegisterInfo::hasReservedSpillSlot(const MachineFunction &MF,
   return true;
 }
 
+bool PARISCRegisterInfo::isReturnAddressCalleeSave(MCRegister Reg) const {
+  return Reg == PARISC::R2;
+}
+
 bool PARISCRegisterInfo::isCallerPreservedPhysReg(
     MCRegister PhysReg, const MachineFunction &MF) const {
   return PhysReg ==

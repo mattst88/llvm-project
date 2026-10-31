@@ -359,7 +359,9 @@ bool ShrinkWrapImpl::useOrDefCSROrFI(const MachineInstr &MI, RegScavenger *RS,
       // register. Until the FP is assigned a Physical Register PPC's FP needs
       // to be checked separately.
       UseOrDefCSR = (!MI.isCall() && PhysReg == SP) ||
-                    RCI->getLastCalleeSavedAlias(PhysReg) ||
+                    (RCI->getLastCalleeSavedAlias(PhysReg) &&
+                     !(MI.isReturn() &&
+                       TRI->isReturnAddressCalleeSave(PhysReg))) ||
                     (!MI.isReturn() &&
                      TRI->isNonallocatableRegisterCalleeSave(PhysReg)) ||
                     TRI->isVirtualFrameRegister(PhysReg);

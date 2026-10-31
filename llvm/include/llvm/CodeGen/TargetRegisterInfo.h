@@ -1087,6 +1087,11 @@ public:
     return nullptr;
   }
 
+  /// Whether \p Reg holds the return address, so that a return reading it is
+  /// no reason for the callee saves to be restored after the return's block
+  /// is entered: the epilogue goes ahead of the return wherever it is placed.
+  virtual bool isReturnAddressCalleeSave(MCRegister Reg) const { return false; }
+
   /// Some targets have non-allocatable registers that aren't technically part
   /// of the explicit callee saved register list, but should be handled as such
   /// in certain cases.

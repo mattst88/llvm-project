@@ -38,6 +38,9 @@ public:
   bool isCallerPreservedPhysReg(MCRegister PhysReg,
                                 const MachineFunction &MF) const override;
 
+  // A return reads %r2, which is on the callee-saved list.
+  bool isReturnAddressCalleeSave(MCRegister Reg) const override;
+
   // GPRC64 (i64, 8-byte spill) is a stricter subclass of GPRC, so TableGen's
   // getMinimalPhysRegClass returns it for every GPR.  In narrow mode that would
   // size callee-saved slots and reg-reg copies at 8 bytes; force GPRC there.

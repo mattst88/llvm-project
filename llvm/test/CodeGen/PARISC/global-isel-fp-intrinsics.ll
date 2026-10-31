@@ -1,9 +1,9 @@
-; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs \
+; RUN: llc -enable-shrink-wrap=false -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs \
 ; RUN:   -global-isel -global-isel-abort=1 < %s | FileCheck %s
-; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs \
+; RUN: llc -enable-shrink-wrap=false -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs \
 ; RUN:   -relocation-model=pic -global-isel -global-isel-abort=1 < %s \
 ; RUN:   | FileCheck %s
-; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs \
+; RUN: llc -enable-shrink-wrap=false -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs \
 ; RUN:   -global-isel -global-isel-abort=1 < %s | FileCheck %s --check-prefix=WIDE
 
 ; GlobalISel legalizes the math intrinsics the way the SelectionDAG path does.
