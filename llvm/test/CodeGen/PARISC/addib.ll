@@ -42,11 +42,11 @@ exit:
 ; A doubleword counter takes addib's doubleword condition.
 ; CHECK-LABEL: count64:
 ; NARROW:        ldo -1(
-; WIDE:        .LBB1_1:
+; WIDE:        .LBB1_[[L:[0-9]+]]:
 ; WIDE-NOT:      ldo -1
-; WIDE:          addib,*<> -1, %r25, .LBB1_1
+; WIDE:          addib,*<>{{(,n)?}} -1, %r25, .LBB1_[[L]]
 ; OBJ-LABEL:   <count64>:
-; OBJ:           af 3f bf ed addib,*<> -1, %r25,
+; OBJ:           af 3f bf f7 addib,*<>,n -1, %r25,
 define void @count64(ptr %p, i64 %n) {
 entry:
   br label %loop
@@ -62,13 +62,13 @@ exit:
 
 ; The step is five bits: -16 is addib's, 16 is not.
 ; CHECK-LABEL: step16:
-; CHECK:         addib,<> -16, %r25,
+; CHECK:         addib,<>,n -16, %r25,
 ; CHECK-LABEL: step17:
 ; CHECK:         ldo -17(%r25), %r25
 ; CHECK-NOT:     addib
 ; CHECK:       .Lfunc_end3:
 ; OBJ-LABEL:   <step16>:
-; OBJ:           af 21 3f ed addib,<> -16, %r25,
+; OBJ:           af 21 3f f7 addib,<>,n -16, %r25,
 define void @step16(ptr %p, i32 %n) {
 entry:
   br label %loop

@@ -37,7 +37,7 @@ define float @fadd_f(ptr %p, float %v) {
 ; WIDE-NEXT:   xor
 ; WIDE-NEXT:   cmpb,*<> {{.*}}, .LBB1_1
 ; WIDE-NEXT:   fldd [[O]](%r30), [[D]]
-; NARROW:      .LBB1_1:
+; NARROW:      .LBB1_{{[0-9]+}}:
 ; CHECK:       .Lfunc_end1:
 define double @fmax_d(ptr %p, double %v) {
   %r = atomicrmw fmax ptr %p, double %v seq_cst

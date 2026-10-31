@@ -28,13 +28,14 @@ define i64 @loop(i64 %n) {
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    copy %r0, %r19
 ; CHECK-NEXT:    copy %r0, %r20
-; CHECK-NEXT:  .LBB1_1: ; %l
-; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
+; CHECK-NEXT:  ; %bb.1: ; %l
 ; CHECK-NEXT:    copy %r20, %r28
+; CHECK-NEXT:  .LBB1_3: ; %l
+; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    add,l %r20, %r19, %r20
 ; CHECK-NEXT:    ldo 1(%r19), %r19
-; CHECK-NEXT:    cmpb,*< %r19, %r26, .LBB1_1
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    cmpb,*<,n %r19, %r26, .LBB1_3
+; CHECK-NEXT:    copy %r20, %r28
 ; CHECK-NEXT:  ; %bb.2: ; %x
 ; CHECK-NEXT:    bve,n (%r2)
 entry:

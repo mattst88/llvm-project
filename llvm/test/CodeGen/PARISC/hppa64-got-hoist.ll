@@ -48,12 +48,13 @@ define void @plabel(ptr %p, i64 %n) nounwind {
 ; CHECK-NEXT:    addil LT'.LPL00, %r27
 ; CHECK-NEXT:    ldd RT'.LPL00(%r1), %r20
 ; CHECK-NEXT:    ldd 0(%r20), %r20
-; CHECK-NEXT:  .LBB1_1: ; %loop
-; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
+; CHECK-NEXT:  ; %bb.1: ; %loop
 ; CHECK-NEXT:    ldo 1(%r19), %r19
+; CHECK-NEXT:  .LBB1_3: ; %loop
+; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    std %r20, 0(%r26)
-; CHECK-NEXT:    cmpb,*<< %r19, %r25, .LBB1_1
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    cmpb,*<<,n %r19, %r25, .LBB1_3
+; CHECK-NEXT:    ldo 1(%r19), %r19
 ; CHECK-NEXT:  ; %bb.2: ; %exit
 ; CHECK-NEXT:    bve,n (%r2)
 ; CHECK-NEXT:    .section .data.rel.ro.local,"aw",@progbits

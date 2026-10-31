@@ -16,7 +16,10 @@
 //   slot;
 //   * successor + nullify: for a forward conditional branch whose fall-through
 //     block is entered only from here, pull that block's first instruction into
-//     the slot and set the ,n bit -- taken skips it, not-taken runs it.
+//     the slot and set the ,n bit -- taken skips it, not-taken runs it;
+//   * target: copy the target's first instruction into the slot and branch
+//     past it.  A backward branch's ,n bit nullifies the slot when not taken; a
+//     forward branch's slot runs both ways, so the fall-through must not see it.
 //
 // It runs after branch relaxation, at pre-emit.  A fill never changes the
 // function's size (a real instruction replaces the NOP), so relaxation stays
@@ -28,12 +31,14 @@
 #include "PARISCInstrInfo.h"
 #include "PARISCSubtarget.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineInstrBundle.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
 
@@ -77,6 +82,15 @@ private:
   bool tryBranchNullifyFill(
       MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
       const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const;
+  // Blocks' layout positions, and those split by a target fill.
+  struct SlotState {
+    DenseMap<const MachineBasicBlock *, unsigned> Pos;
+    DenseMap<MachineBasicBlock *, MachineBasicBlock *> Split;
+  };
+  MachineBasicBlock *splitAfter(MachineBasicBlock *Target, MachineInstr &A,
+                                SlotState &State) const;
+  bool isSpeculable(const MachineInstr &A, const MachineBasicBlock &FT) const;
+  bool tryTargetFill(MachineInstr &MI, SlotState &State) const;
   void collectRegs(const MachineInstr &MI, SmallVectorImpl<Register> &Defs,
                    SmallVectorImpl<Register> &Uses) const;
   bool overlaps(ArrayRef<Register> A, ArrayRef<Register> B) const;
@@ -481,6 +495,117 @@ bool PARISCDelaySlotFiller::tryBranchNullifyFill(
   return true;
 }
 
+// Split Target after its first instruction A, if it has not been, and return
+// the block holding the rest, for a branch to go past A.
+MachineBasicBlock *
+PARISCDelaySlotFiller::splitAfter(MachineBasicBlock *Target, MachineInstr &A,
+                                  SlotState &State) const {
+  MachineBasicBlock *&Rest = State.Split[Target];
+  if (Rest)
+    return Rest;
+  MachineFunction &MF = *Target->getParent();
+  Rest = MF.CreateMachineBasicBlock(Target->getBasicBlock());
+  MF.insert(std::next(Target->getIterator()), Rest);
+  Rest->splice(Rest->end(), Target, std::next(A.getIterator()),
+               Target->instr_end());
+  Rest->transferSuccessors(Target);
+  Target->addSuccessorWithoutProb(Rest);
+  // What A killed may live on through a branch whose slot holds the copy.
+  A.clearKillInfo();
+  for (const auto &LI : Target->liveins())
+    Rest->addLiveIn(LI);
+  for (const MachineOperand &MO : A.operands())
+    if (MO.isReg() && MO.isDef() && !MO.isDead() && MO.getReg())
+      Rest->addLiveIn(MO.getReg());
+  Rest->sortUniqueLiveIns();
+  State.Pos[Rest] = State.Pos[Target];
+  return Rest;
+}
+
+// Can a copy of A run in the slot of a branch not taken?  It must do nothing the
+// fall-through could see: an integer computation, no memory, with what it writes
+// dead there.
+bool PARISCDelaySlotFiller::isSpeculable(const MachineInstr &A,
+                                         const MachineBasicBlock &FT) const {
+  if (A.mayLoadOrStore())
+    return false;
+  const MachineRegisterInfo &MRI = FT.getParent()->getRegInfo();
+  for (const MachineOperand &MO : A.operands()) {
+    if (!MO.isReg() || !MO.getReg())
+      continue;
+    if (!PARISC::GPRCRegClass.contains(MO.getReg()) && MO.isUse())
+      return false;
+    if (!MO.isDef())
+      continue;
+    if (MRI.isReserved(MO.getReg()))
+      return false;
+    for (MCRegAliasIterator AI(MO.getReg(), TRI, true); AI.isValid(); ++AI)
+      if (FT.isLiveIn(*AI))
+        return false;
+  }
+  return true;
+}
+
+// Fill the empty slot of a conditional branch with the first instruction of its
+// target, and aim the branch past that instruction.  Backward, the ,n bit
+// nullifies the slot when the branch is not taken, so any instruction will do,
+// and gcc does the same.  Forward, the slot has to run on both paths, and the
+// instruction has to be speculable.  The target splits after the instruction it
+// gave, for the label; other ways in are unchanged.
+bool PARISCDelaySlotFiller::tryTargetFill(MachineInstr &MI,
+                                          SlotState &State) const {
+  unsigned NOpc = nullifiedComb(MI.getOpcode());
+  bool NullifyOperand = PARISC::isCompareImmBranch(MI.getOpcode()) ||
+                        PARISC::isAddImmBranch(MI.getOpcode());
+  if (!NOpc && !NullifyOperand)
+    return false;
+  MachineBasicBlock *MBB = MI.getParent();
+  if (std::next(MI.getIterator()) != MBB->instr_end())
+    return false;
+  MachineBasicBlock *Target = MI.getOperand(2).getMBB();
+  auto PMBB = State.Pos.find(MBB), PT = State.Pos.find(Target);
+  if (PMBB == State.Pos.end() || PT == State.Pos.end())
+    return false;
+  bool Backward = PT->second <= PMBB->second;
+
+  MachineBasicBlock::instr_iterator A = Target->instr_begin();
+  while (A != Target->instr_end() && A->isDebugInstr())
+    ++A;
+  if (A == Target->instr_end() || A->isBundled() || !isStealable(*A) ||
+      &*A == &MI)
+    return false;
+  MachineBasicBlock *FT = MBB->getFallThrough();
+  if (!Backward) {
+    if (!FT || !isSpeculable(*A, *FT))
+      return false;
+  } else if (A->mayLoad() && FT) {
+    // A nullified load is not free: 4 cycles on the PA-8900, 7 when its target
+    // is read next.  A backward branch that falls into a use of the register is
+    // often a range check that is never taken, as in an interpreter's dispatch.
+    for (const MachineOperand &MO : A->all_defs())
+      for (MCRegAliasIterator AI(MO.getReg(), TRI, true); AI.isValid(); ++AI)
+        if (FT->isLiveIn(*AI))
+          return false;
+  }
+
+  MachineFunction &MF = *MBB->getParent();
+  MachineBasicBlock *Rest = splitAfter(Target, *A, State);
+  // The split may have taken the branch with it.
+  MBB = MI.getParent();
+  MachineInstr *Copy = MF.CloneMachineInstr(&*A);
+  if (Backward) {
+    if (NOpc)
+      MI.setDesc(TII->get(NOpc));
+    else
+      MI.getOperand(3).setImm(1);
+  }
+  MI.getOperand(2).setMBB(Rest);
+  MBB->replaceSuccessor(Target, Rest);
+  MBB->insertAfter(MI.getIterator(), Copy);
+  finalizeBundle(*MBB, MI.getIterator(), std::next(Copy->getIterator()));
+  return true;
+}
+
 bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
   if (DisableDelaySlotFiller)
     return false;
@@ -576,9 +701,29 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
       Changed = true;
     }
 
-    // DwarfDebug reads the slot of a call that says it has one from the
-    // bundle, and gives up on the function's call sites at one that is not
-    // bundled, so give each slot left empty the NOP the AsmPrinter would have.
+  }
+
+  // Conditional branches still empty.  Collected first, as filling one splits
+  // blocks.
+  if (MF.getTarget().getOptLevel() != CodeGenOptLevel::None) {
+    SmallVector<MachineInstr *, 16> Empty;
+    for (MachineBasicBlock &MBB : MF)
+      for (MachineInstr &MI : MBB.instrs())
+        if (needsDelaySlot(MI) && !MI.isBundledWithSucc())
+          Empty.push_back(&MI);
+    SlotState State;
+    State.Pos = std::move(Pos);
+    for (MachineInstr *MI : Empty)
+      if (tryTargetFill(*MI, State)) {
+        ++FilledSlots;
+        Changed = true;
+      }
+  }
+
+  // DwarfDebug reads the slot of a call that says it has one from the bundle,
+  // and gives up on the function's call sites at one that is not bundled, so
+  // give each slot left empty the NOP the AsmPrinter would have.
+  for (MachineBasicBlock &MBB : MF)
     for (MachineBasicBlock::instr_iterator MI = MBB.instr_begin(),
                                            E = MBB.instr_end();
          MI != E; ++MI) {
@@ -589,7 +734,6 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
       finalizeBundle(MBB, MI, std::next(Nop->getIterator()));
       Changed = true;
     }
-  }
   return Changed;
 }
 
