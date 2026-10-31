@@ -527,14 +527,12 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    stw %r19, -32(%r30)
 ; CHECK-NEXT:    ldo 64(%r30), %r30
-; CHECK-NEXT:    stw %r3, -52(%r30)
-; CHECK-NEXT:    stw %r4, -56(%r30)
-; CHECK-NEXT:    stw %r5, -60(%r30)
-; CHECK-NEXT:    stw %r6, -64(%r30)
+; CHECK-NEXT:    stw %r3, -56(%r30)
+; CHECK-NEXT:    stw %r4, -60(%r30)
+; CHECK-NEXT:    stw %r5, -64(%r30)
 ; CHECK-NEXT:    copy %r26, %r3
 ; CHECK-NEXT:    ldw 0(%r26), %r5
 ; CHECK-NEXT:    copy %r25, %r4
-; CHECK-NEXT:    ldo 1(%r0), %r6
 ; CHECK-NEXT:  .LBB12_1: ; %atomicrmw.start
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    copy %r5, %r24
@@ -548,8 +546,7 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; CHECK-NEXT:    bl __sync_val_compare_and_swap_4, %r2
 ; CHECK-NEXT:    copy %r5, %r25
 ; CHECK-NEXT:    ldw -96(%r30), %r19
-; CHECK-NEXT:    copy %r6, %r20
-; CHECK-NEXT:    comb,=,n %r28, %r5, .LBB12_5
+; CHECK-NEXT:    comb,=,n %r28, %r5, .LBB12_6
 ; CHECK-NEXT:    copy %r0, %r20
 ; CHECK-NEXT:  ; %bb.4: ; %atomicrmw.start
 ; CHECK-NEXT:    ; in Loop: Header=BB12_1 Depth=1
@@ -557,11 +554,14 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; CHECK-NEXT:    ; in Loop: Header=BB12_1 Depth=1
 ; CHECK-NEXT:    cmpib,<> 1, %r20, .LBB12_1
 ; CHECK-NEXT:    copy %r28, %r5
-; CHECK-NEXT:  ; %bb.6: ; %atomicrmw.end
-; CHECK-NEXT:    ldw -64(%r30), %r6
-; CHECK-NEXT:    ldw -60(%r30), %r5
-; CHECK-NEXT:    ldw -56(%r30), %r4
-; CHECK-NEXT:    ldw -52(%r30), %r3
+; CHECK-NEXT:    b,n .LBB12_7
+; CHECK-NEXT:  .LBB12_6: ; in Loop: Header=BB12_1 Depth=1
+; CHECK-NEXT:    ldo 1(%r0), %r20
+; CHECK-NEXT:    b,n .LBB12_5
+; CHECK-NEXT:  .LBB12_7: ; %atomicrmw.end
+; CHECK-NEXT:    ldw -64(%r30), %r5
+; CHECK-NEXT:    ldw -60(%r30), %r4
+; CHECK-NEXT:    ldw -56(%r30), %r3
 ; CHECK-NEXT:    ldw -84(%r30), %r2
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
@@ -570,48 +570,48 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 192(%r30), %r30
-; WIDE-NEXT:    std %r3, -160(%r30)
-; WIDE-NEXT:    std %r4, -168(%r30)
-; WIDE-NEXT:    std %r5, -176(%r30)
-; WIDE-NEXT:    std %r6, -184(%r30)
-; WIDE-NEXT:    std %r7, -192(%r30)
+; WIDE-NEXT:    std %r3, -168(%r30)
+; WIDE-NEXT:    std %r4, -176(%r30)
+; WIDE-NEXT:    std %r5, -184(%r30)
+; WIDE-NEXT:    std %r6, -192(%r30)
 ; WIDE-NEXT:    copy %r26, %r3
-; WIDE-NEXT:    ldw 0(%r26), %r7
+; WIDE-NEXT:    ldw 0(%r26), %r6
 ; WIDE-NEXT:    copy %r25, %r4
 ; WIDE-NEXT:    copy %r27, %r5
-; WIDE-NEXT:    ldo 1(%r0), %r6
 ; WIDE-NEXT:  .LBB12_1: ; %atomicrmw.start
 ; WIDE-NEXT:    ; =>This Inner Loop Header: Depth=1
-; WIDE-NEXT:    copy %r7, %r19
-; WIDE-NEXT:    comb,<,n %r4, %r7, .LBB12_3
+; WIDE-NEXT:    copy %r6, %r19
+; WIDE-NEXT:    comb,<,n %r4, %r6, .LBB12_3
 ; WIDE-NEXT:    copy %r4, %r19
 ; WIDE-NEXT:  ; %bb.2: ; %atomicrmw.start
 ; WIDE-NEXT:    ; in Loop: Header=BB12_1 Depth=1
 ; WIDE-NEXT:  .LBB12_3: ; %atomicrmw.start
 ; WIDE-NEXT:    ; in Loop: Header=BB12_1 Depth=1
 ; WIDE-NEXT:    extrd,u %r19, 63, 32, %r24
-; WIDE-NEXT:    extrd,u %r7, 63, 32, %r25
+; WIDE-NEXT:    extrd,u %r6, 63, 32, %r25
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    b,l __sync_val_compare_and_swap_4, %r2
 ; WIDE-NEXT:    copy %r3, %r26
 ; WIDE-NEXT:    copy %r5, %r27
-; WIDE-NEXT:    extrd,s %r28, 63, 32, %r20
-; WIDE-NEXT:    extrd,s %r7, 63, 32, %r21
-; WIDE-NEXT:    copy %r6, %r19
-; WIDE-NEXT:    cmpb,*=,n %r20, %r21, .LBB12_5
+; WIDE-NEXT:    extrd,s %r28, 63, 32, %r19
+; WIDE-NEXT:    extrd,s %r6, 63, 32, %r20
+; WIDE-NEXT:    cmpb,*=,n %r19, %r20, .LBB12_6
 ; WIDE-NEXT:    copy %r0, %r19
 ; WIDE-NEXT:  ; %bb.4: ; %atomicrmw.start
 ; WIDE-NEXT:    ; in Loop: Header=BB12_1 Depth=1
 ; WIDE-NEXT:  .LBB12_5: ; %atomicrmw.start
 ; WIDE-NEXT:    ; in Loop: Header=BB12_1 Depth=1
 ; WIDE-NEXT:    cmpib,<> 1, %r19, .LBB12_1
-; WIDE-NEXT:    copy %r28, %r7
-; WIDE-NEXT:  ; %bb.6: ; %atomicrmw.end
-; WIDE-NEXT:    ldd -192(%r30), %r7
-; WIDE-NEXT:    ldd -184(%r30), %r6
-; WIDE-NEXT:    ldd -176(%r30), %r5
-; WIDE-NEXT:    ldd -168(%r30), %r4
-; WIDE-NEXT:    ldd -160(%r30), %r3
+; WIDE-NEXT:    copy %r28, %r6
+; WIDE-NEXT:    b,n .LBB12_7
+; WIDE-NEXT:  .LBB12_6: ; in Loop: Header=BB12_1 Depth=1
+; WIDE-NEXT:    ldo 1(%r0), %r19
+; WIDE-NEXT:    b,n .LBB12_5
+; WIDE-NEXT:  .LBB12_7: ; %atomicrmw.end
+; WIDE-NEXT:    ldd -192(%r30), %r6
+; WIDE-NEXT:    ldd -184(%r30), %r5
+; WIDE-NEXT:    ldd -176(%r30), %r4
+; WIDE-NEXT:    ldd -168(%r30), %r3
 ; WIDE-NEXT:    ldd -208(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -192(%r30), %r30
@@ -621,14 +621,12 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    stw %r19, -32(%r30)
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    stw %r3, -52(%r30)
-; GISEL-NEXT:    stw %r4, -56(%r30)
-; GISEL-NEXT:    stw %r5, -60(%r30)
-; GISEL-NEXT:    stw %r6, -64(%r30)
+; GISEL-NEXT:    stw %r3, -56(%r30)
+; GISEL-NEXT:    stw %r4, -60(%r30)
+; GISEL-NEXT:    stw %r5, -64(%r30)
 ; GISEL-NEXT:    copy %r26, %r3
 ; GISEL-NEXT:    ldw 0(%r26), %r5
 ; GISEL-NEXT:    copy %r25, %r4
-; GISEL-NEXT:    ldo 1(%r0), %r6
 ; GISEL-NEXT:  .LBB12_1: ; %atomicrmw.start
 ; GISEL-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; GISEL-NEXT:    copy %r5, %r24
@@ -642,21 +640,21 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-NEXT:    bl __sync_val_compare_and_swap_4, %r2
 ; GISEL-NEXT:    copy %r5, %r25
 ; GISEL-NEXT:    ldw -96(%r30), %r19
-; GISEL-NEXT:    copy %r6, %r20
+; GISEL-NEXT:    ldo 1(%r0), %r20
+; GISEL-NEXT:    copy %r20, %r21
 ; GISEL-NEXT:    comb,=,n %r28, %r5, .LBB12_5
-; GISEL-NEXT:    copy %r0, %r20
+; GISEL-NEXT:    copy %r0, %r21
 ; GISEL-NEXT:  ; %bb.4: ; %atomicrmw.start
 ; GISEL-NEXT:    ; in Loop: Header=BB12_1 Depth=1
 ; GISEL-NEXT:  .LBB12_5: ; %atomicrmw.start
 ; GISEL-NEXT:    ; in Loop: Header=BB12_1 Depth=1
-; GISEL-NEXT:    xor %r20, %r6, %r20
+; GISEL-NEXT:    xor %r21, %r20, %r20
 ; GISEL-NEXT:    comb,<> %r20, %r0, .LBB12_1
 ; GISEL-NEXT:    copy %r28, %r5
 ; GISEL-NEXT:  ; %bb.6: ; %atomicrmw.end
-; GISEL-NEXT:    ldw -64(%r30), %r6
-; GISEL-NEXT:    ldw -60(%r30), %r5
-; GISEL-NEXT:    ldw -56(%r30), %r4
-; GISEL-NEXT:    ldw -52(%r30), %r3
+; GISEL-NEXT:    ldw -64(%r30), %r5
+; GISEL-NEXT:    ldw -60(%r30), %r4
+; GISEL-NEXT:    ldw -56(%r30), %r3
 ; GISEL-NEXT:    ldw -84(%r30), %r2
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
@@ -665,23 +663,21 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-WIDE:       ; %bb.0:
 ; GISEL-WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; GISEL-WIDE-NEXT:    ldo 192(%r30), %r30
-; GISEL-WIDE-NEXT:    std %r3, -152(%r30)
-; GISEL-WIDE-NEXT:    std %r4, -160(%r30)
-; GISEL-WIDE-NEXT:    std %r5, -168(%r30)
-; GISEL-WIDE-NEXT:    std %r6, -176(%r30)
-; GISEL-WIDE-NEXT:    std %r7, -184(%r30)
-; GISEL-WIDE-NEXT:    std %r8, -192(%r30)
+; GISEL-WIDE-NEXT:    std %r3, -160(%r30)
+; GISEL-WIDE-NEXT:    std %r4, -168(%r30)
+; GISEL-WIDE-NEXT:    std %r5, -176(%r30)
+; GISEL-WIDE-NEXT:    std %r6, -184(%r30)
+; GISEL-WIDE-NEXT:    std %r7, -192(%r30)
 ; GISEL-WIDE-NEXT:    copy %r26, %r3
-; GISEL-WIDE-NEXT:    ldw 0(%r26), %r8
+; GISEL-WIDE-NEXT:    ldw 0(%r26), %r7
 ; GISEL-WIDE-NEXT:    copy %r25, %r4
 ; GISEL-WIDE-NEXT:    copy %r27, %r5
 ; GISEL-WIDE-NEXT:    extrd,s %r25, 63, 32, %r6
-; GISEL-WIDE-NEXT:    ldo 1(%r0), %r7
 ; GISEL-WIDE-NEXT:  .LBB12_1: ; %atomicrmw.start
 ; GISEL-WIDE-NEXT:    ; =>This Inner Loop Header: Depth=1
-; GISEL-WIDE-NEXT:    extrd,s %r8, 63, 32, %r25
+; GISEL-WIDE-NEXT:    extrd,s %r7, 63, 32, %r25
 ; GISEL-WIDE-NEXT:    copy %r25, %r24
-; GISEL-WIDE-NEXT:    comb,<,n %r4, %r8, .LBB12_3
+; GISEL-WIDE-NEXT:    comb,<,n %r4, %r7, .LBB12_3
 ; GISEL-WIDE-NEXT:    copy %r6, %r24
 ; GISEL-WIDE-NEXT:  ; %bb.2: ; %atomicrmw.start
 ; GISEL-WIDE-NEXT:    ; in Loop: Header=BB12_1 Depth=1
@@ -691,23 +687,23 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-WIDE-NEXT:    b,l __sync_val_compare_and_swap_4, %r2
 ; GISEL-WIDE-NEXT:    copy %r3, %r26
 ; GISEL-WIDE-NEXT:    copy %r5, %r27
-; GISEL-WIDE-NEXT:    copy %r7, %r19
-; GISEL-WIDE-NEXT:    comb,=,n %r28, %r8, .LBB12_5
-; GISEL-WIDE-NEXT:    copy %r0, %r19
+; GISEL-WIDE-NEXT:    ldo 1(%r0), %r19
+; GISEL-WIDE-NEXT:    copy %r19, %r20
+; GISEL-WIDE-NEXT:    comb,=,n %r28, %r7, .LBB12_5
+; GISEL-WIDE-NEXT:    copy %r0, %r20
 ; GISEL-WIDE-NEXT:  ; %bb.4: ; %atomicrmw.start
 ; GISEL-WIDE-NEXT:    ; in Loop: Header=BB12_1 Depth=1
 ; GISEL-WIDE-NEXT:  .LBB12_5: ; %atomicrmw.start
 ; GISEL-WIDE-NEXT:    ; in Loop: Header=BB12_1 Depth=1
-; GISEL-WIDE-NEXT:    xor %r19, %r7, %r19
+; GISEL-WIDE-NEXT:    xor %r20, %r19, %r19
 ; GISEL-WIDE-NEXT:    cmpb,*<> %r19, %r0, .LBB12_1
-; GISEL-WIDE-NEXT:    copy %r28, %r8
+; GISEL-WIDE-NEXT:    copy %r28, %r7
 ; GISEL-WIDE-NEXT:  ; %bb.6: ; %atomicrmw.end
-; GISEL-WIDE-NEXT:    ldd -192(%r30), %r8
-; GISEL-WIDE-NEXT:    ldd -184(%r30), %r7
-; GISEL-WIDE-NEXT:    ldd -176(%r30), %r6
-; GISEL-WIDE-NEXT:    ldd -168(%r30), %r5
-; GISEL-WIDE-NEXT:    ldd -160(%r30), %r4
-; GISEL-WIDE-NEXT:    ldd -152(%r30), %r3
+; GISEL-WIDE-NEXT:    ldd -192(%r30), %r7
+; GISEL-WIDE-NEXT:    ldd -184(%r30), %r6
+; GISEL-WIDE-NEXT:    ldd -176(%r30), %r5
+; GISEL-WIDE-NEXT:    ldd -168(%r30), %r4
+; GISEL-WIDE-NEXT:    ldd -160(%r30), %r3
 ; GISEL-WIDE-NEXT:    ldd -208(%r30), %r2
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -192(%r30), %r30
@@ -720,18 +716,16 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    stw %r19, -32(%r30)
-; CHECK-NEXT:    ldo 128(%r30), %r30
-; CHECK-NEXT:    stw %r3, -112(%r30)
-; CHECK-NEXT:    stw %r4, -116(%r30)
-; CHECK-NEXT:    stw %r5, -120(%r30)
-; CHECK-NEXT:    ldo -128(%r30), %r1
+; CHECK-NEXT:    ldo 64(%r30), %r30
+; CHECK-NEXT:    stw %r3, -52(%r30)
+; CHECK-NEXT:    stw %r4, -56(%r30)
+; CHECK-NEXT:    ldo -64(%r30), %r1
 ; CHECK-NEXT:    fstds %fr12, 0(%r1)
 ; CHECK-NEXT:    copy %r26, %r3
 ; CHECK-NEXT:    ldw 0(%r26), %r20
 ; CHECK-NEXT:    stw %r20, -16(%r30)
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
 ; CHECK-NEXT:    fcpy,sgl %fr5L, %fr12L
-; CHECK-NEXT:    ldo 1(%r0), %r5
 ; CHECK-NEXT:  .LBB13_1: ; %atomicrmw.start
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    fadd,sgl %fr4L, %fr12L, %fr5L
@@ -742,9 +736,8 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; CHECK-NEXT:    copy %r3, %r26
 ; CHECK-NEXT:    bl __sync_val_compare_and_swap_4, %r2
 ; CHECK-NEXT:    copy %r4, %r25
-; CHECK-NEXT:    ldw -160(%r30), %r19
-; CHECK-NEXT:    copy %r5, %r20
-; CHECK-NEXT:    comb,=,n %r28, %r4, .LBB13_3
+; CHECK-NEXT:    ldw -96(%r30), %r19
+; CHECK-NEXT:    comb,=,n %r28, %r4, .LBB13_4
 ; CHECK-NEXT:    copy %r0, %r20
 ; CHECK-NEXT:  ; %bb.2: ; %atomicrmw.start
 ; CHECK-NEXT:    ; in Loop: Header=BB13_1 Depth=1
@@ -753,62 +746,65 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; CHECK-NEXT:    stw %r28, -16(%r30)
 ; CHECK-NEXT:    cmpib,<> 1, %r20, .LBB13_1
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
-; CHECK-NEXT:  ; %bb.4: ; %atomicrmw.end
-; CHECK-NEXT:    ldo -128(%r30), %r1
+; CHECK-NEXT:    b,n .LBB13_5
+; CHECK-NEXT:  .LBB13_4: ; in Loop: Header=BB13_1 Depth=1
+; CHECK-NEXT:    ldo 1(%r0), %r20
+; CHECK-NEXT:    b,n .LBB13_3
+; CHECK-NEXT:  .LBB13_5: ; %atomicrmw.end
+; CHECK-NEXT:    ldo -64(%r30), %r1
 ; CHECK-NEXT:    fldds 0(%r1), %fr12
-; CHECK-NEXT:    ldw -120(%r30), %r5
-; CHECK-NEXT:    ldw -116(%r30), %r4
-; CHECK-NEXT:    ldw -112(%r30), %r3
-; CHECK-NEXT:    ldw -148(%r30), %r2
+; CHECK-NEXT:    ldw -56(%r30), %r4
+; CHECK-NEXT:    ldw -52(%r30), %r3
+; CHECK-NEXT:    ldw -84(%r30), %r2
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldo -128(%r30), %r30
+; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
 ; WIDE-LABEL: rmw_fadd_f32:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 192(%r30), %r30
-; WIDE-NEXT:    std %r3, -160(%r30)
-; WIDE-NEXT:    std %r4, -168(%r30)
-; WIDE-NEXT:    std %r5, -176(%r30)
-; WIDE-NEXT:    std %r6, -184(%r30)
+; WIDE-NEXT:    std %r3, -168(%r30)
+; WIDE-NEXT:    std %r4, -176(%r30)
+; WIDE-NEXT:    std %r5, -184(%r30)
 ; WIDE-NEXT:    fstd %fr12, -192(%r30)
 ; WIDE-NEXT:    copy %r26, %r3
 ; WIDE-NEXT:    ldw 0(%r26), %r19
-; WIDE-NEXT:    stw %r19, -152(%r30)
-; WIDE-NEXT:    fldw -152(%r30), %fr4L
+; WIDE-NEXT:    stw %r19, -160(%r30)
+; WIDE-NEXT:    fldw -160(%r30), %fr4L
 ; WIDE-NEXT:    fcpy,sgl %fr5L, %fr12L
 ; WIDE-NEXT:    copy %r27, %r4
-; WIDE-NEXT:    ldo 1(%r0), %r5
 ; WIDE-NEXT:  .LBB13_1: ; %atomicrmw.start
 ; WIDE-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; WIDE-NEXT:    fadd,sgl %fr4L, %fr12L, %fr5L
-; WIDE-NEXT:    fstw %fr5L, -144(%r30)
-; WIDE-NEXT:    ldw -144(%r30), %r24
-; WIDE-NEXT:    fstw %fr4L, -140(%r30)
-; WIDE-NEXT:    ldw -140(%r30), %r6
+; WIDE-NEXT:    fstw %fr5L, -152(%r30)
+; WIDE-NEXT:    ldw -152(%r30), %r24
+; WIDE-NEXT:    fstw %fr4L, -148(%r30)
+; WIDE-NEXT:    ldw -148(%r30), %r5
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    extrd,u %r6, 63, 32, %r25
+; WIDE-NEXT:    extrd,u %r5, 63, 32, %r25
 ; WIDE-NEXT:    b,l __sync_val_compare_and_swap_4, %r2
 ; WIDE-NEXT:    copy %r3, %r26
 ; WIDE-NEXT:    copy %r4, %r27
-; WIDE-NEXT:    extrd,s %r28, 63, 32, %r20
-; WIDE-NEXT:    extrd,s %r6, 63, 32, %r21
-; WIDE-NEXT:    copy %r5, %r19
-; WIDE-NEXT:    cmpb,*=,n %r20, %r21, .LBB13_3
+; WIDE-NEXT:    extrd,s %r28, 63, 32, %r19
+; WIDE-NEXT:    extrd,s %r5, 63, 32, %r20
+; WIDE-NEXT:    cmpb,*=,n %r19, %r20, .LBB13_4
 ; WIDE-NEXT:    copy %r0, %r19
 ; WIDE-NEXT:  ; %bb.2: ; %atomicrmw.start
 ; WIDE-NEXT:    ; in Loop: Header=BB13_1 Depth=1
 ; WIDE-NEXT:  .LBB13_3: ; %atomicrmw.start
 ; WIDE-NEXT:    ; in Loop: Header=BB13_1 Depth=1
-; WIDE-NEXT:    stw %r28, -148(%r30)
+; WIDE-NEXT:    stw %r28, -156(%r30)
 ; WIDE-NEXT:    cmpib,<> 1, %r19, .LBB13_1
-; WIDE-NEXT:    fldw -148(%r30), %fr4L
-; WIDE-NEXT:  ; %bb.4: ; %atomicrmw.end
+; WIDE-NEXT:    fldw -156(%r30), %fr4L
+; WIDE-NEXT:    b,n .LBB13_5
+; WIDE-NEXT:  .LBB13_4: ; in Loop: Header=BB13_1 Depth=1
+; WIDE-NEXT:    ldo 1(%r0), %r19
+; WIDE-NEXT:    b,n .LBB13_3
+; WIDE-NEXT:  .LBB13_5: ; %atomicrmw.end
 ; WIDE-NEXT:    fldd -192(%r30), %fr12
-; WIDE-NEXT:    ldd -184(%r30), %r6
-; WIDE-NEXT:    ldd -176(%r30), %r5
-; WIDE-NEXT:    ldd -168(%r30), %r4
-; WIDE-NEXT:    ldd -160(%r30), %r3
+; WIDE-NEXT:    ldd -184(%r30), %r5
+; WIDE-NEXT:    ldd -176(%r30), %r4
+; WIDE-NEXT:    ldd -168(%r30), %r3
 ; WIDE-NEXT:    ldd -208(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -192(%r30), %r30
@@ -818,8 +814,7 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    stw %r19, -32(%r30)
 ; GISEL-NEXT:    ldo 128(%r30), %r30
-; GISEL-NEXT:    stw %r3, -108(%r30)
-; GISEL-NEXT:    stw %r4, -112(%r30)
+; GISEL-NEXT:    stw %r3, -112(%r30)
 ; GISEL-NEXT:    ldo -120(%r30), %r1
 ; GISEL-NEXT:    fstds %fr12, 0(%r1)
 ; GISEL-NEXT:    ldo -128(%r30), %r1
@@ -827,7 +822,6 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-NEXT:    copy %r26, %r3
 ; GISEL-NEXT:    fldws 0(%r26), %fr13L
 ; GISEL-NEXT:    fcpy,sgl %fr5L, %fr12L
-; GISEL-NEXT:    ldo 1(%r0), %r4
 ; GISEL-NEXT:  .LBB13_1: ; %atomicrmw.start
 ; GISEL-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; GISEL-NEXT:    fadd,sgl %fr13L, %fr12L, %fr4L
@@ -839,16 +833,17 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-NEXT:    copy %r3, %r26
 ; GISEL-NEXT:    ldw -160(%r30), %r19
 ; GISEL-NEXT:    fstws %fr13L, -16(%r30)
-; GISEL-NEXT:    ldw -16(%r30), %r21
-; GISEL-NEXT:    copy %r4, %r20
-; GISEL-NEXT:    comb,=,n %r28, %r21, .LBB13_3
-; GISEL-NEXT:    copy %r0, %r20
+; GISEL-NEXT:    ldw -16(%r30), %r22
+; GISEL-NEXT:    ldo 1(%r0), %r20
+; GISEL-NEXT:    copy %r20, %r21
+; GISEL-NEXT:    comb,=,n %r28, %r22, .LBB13_3
+; GISEL-NEXT:    copy %r0, %r21
 ; GISEL-NEXT:  ; %bb.2: ; %atomicrmw.start
 ; GISEL-NEXT:    ; in Loop: Header=BB13_1 Depth=1
 ; GISEL-NEXT:  .LBB13_3: ; %atomicrmw.start
 ; GISEL-NEXT:    ; in Loop: Header=BB13_1 Depth=1
 ; GISEL-NEXT:    stw %r28, -16(%r30)
-; GISEL-NEXT:    xor %r20, %r4, %r20
+; GISEL-NEXT:    xor %r21, %r20, %r20
 ; GISEL-NEXT:    comb,<> %r20, %r0, .LBB13_1
 ; GISEL-NEXT:    fldws -16(%r30), %fr13L
 ; GISEL-NEXT:  ; %bb.4: ; %atomicrmw.end
@@ -858,8 +853,7 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-NEXT:    fldds 0(%r1), %fr13
 ; GISEL-NEXT:    ldo -120(%r30), %r1
 ; GISEL-NEXT:    fldds 0(%r1), %fr12
-; GISEL-NEXT:    ldw -112(%r30), %r4
-; GISEL-NEXT:    ldw -108(%r30), %r3
+; GISEL-NEXT:    ldw -112(%r30), %r3
 ; GISEL-NEXT:    ldw -148(%r30), %r2
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -128(%r30), %r30
@@ -868,50 +862,48 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-WIDE:       ; %bb.0:
 ; GISEL-WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; GISEL-WIDE-NEXT:    ldo 192(%r30), %r30
-; GISEL-WIDE-NEXT:    std %r3, -160(%r30)
-; GISEL-WIDE-NEXT:    std %r4, -168(%r30)
-; GISEL-WIDE-NEXT:    std %r5, -176(%r30)
+; GISEL-WIDE-NEXT:    std %r3, -168(%r30)
+; GISEL-WIDE-NEXT:    std %r4, -176(%r30)
 ; GISEL-WIDE-NEXT:    fstd %fr12, -184(%r30)
 ; GISEL-WIDE-NEXT:    fstd %fr13, -192(%r30)
 ; GISEL-WIDE-NEXT:    copy %r26, %r3
 ; GISEL-WIDE-NEXT:    fldws 0(%r26), %fr13L
 ; GISEL-WIDE-NEXT:    fcpy,sgl %fr5L, %fr12L
 ; GISEL-WIDE-NEXT:    copy %r27, %r4
-; GISEL-WIDE-NEXT:    ldo 1(%r0), %r5
 ; GISEL-WIDE-NEXT:  .LBB13_1: ; %atomicrmw.start
 ; GISEL-WIDE-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; GISEL-WIDE-NEXT:    fadd,sgl %fr13L, %fr12L, %fr4L
-; GISEL-WIDE-NEXT:    fstw %fr13L, -140(%r30)
-; GISEL-WIDE-NEXT:    ldw -140(%r30), %r19
-; GISEL-WIDE-NEXT:    fstw %fr4L, -144(%r30)
-; GISEL-WIDE-NEXT:    ldw -144(%r30), %r20
+; GISEL-WIDE-NEXT:    fstw %fr13L, -148(%r30)
+; GISEL-WIDE-NEXT:    ldw -148(%r30), %r19
+; GISEL-WIDE-NEXT:    fstw %fr4L, -152(%r30)
+; GISEL-WIDE-NEXT:    ldw -152(%r30), %r20
 ; GISEL-WIDE-NEXT:    extrd,s %r19, 63, 32, %r25
 ; GISEL-WIDE-NEXT:    extrd,s %r20, 63, 32, %r24
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
 ; GISEL-WIDE-NEXT:    b,l __sync_val_compare_and_swap_4, %r2
 ; GISEL-WIDE-NEXT:    copy %r3, %r26
 ; GISEL-WIDE-NEXT:    copy %r4, %r27
-; GISEL-WIDE-NEXT:    fstw %fr13L, -148(%r30)
-; GISEL-WIDE-NEXT:    ldw -148(%r30), %r20
-; GISEL-WIDE-NEXT:    copy %r5, %r19
-; GISEL-WIDE-NEXT:    comb,=,n %r28, %r20, .LBB13_3
-; GISEL-WIDE-NEXT:    copy %r0, %r19
+; GISEL-WIDE-NEXT:    fstw %fr13L, -156(%r30)
+; GISEL-WIDE-NEXT:    ldw -156(%r30), %r21
+; GISEL-WIDE-NEXT:    ldo 1(%r0), %r19
+; GISEL-WIDE-NEXT:    copy %r19, %r20
+; GISEL-WIDE-NEXT:    comb,=,n %r28, %r21, .LBB13_3
+; GISEL-WIDE-NEXT:    copy %r0, %r20
 ; GISEL-WIDE-NEXT:  ; %bb.2: ; %atomicrmw.start
 ; GISEL-WIDE-NEXT:    ; in Loop: Header=BB13_1 Depth=1
 ; GISEL-WIDE-NEXT:  .LBB13_3: ; %atomicrmw.start
 ; GISEL-WIDE-NEXT:    ; in Loop: Header=BB13_1 Depth=1
-; GISEL-WIDE-NEXT:    stw %r28, -136(%r30)
-; GISEL-WIDE-NEXT:    xor %r19, %r5, %r19
+; GISEL-WIDE-NEXT:    stw %r28, -144(%r30)
+; GISEL-WIDE-NEXT:    xor %r20, %r19, %r19
 ; GISEL-WIDE-NEXT:    cmpb,*<> %r19, %r0, .LBB13_1
-; GISEL-WIDE-NEXT:    fldw -136(%r30), %fr13L
+; GISEL-WIDE-NEXT:    fldw -144(%r30), %fr13L
 ; GISEL-WIDE-NEXT:  ; %bb.4: ; %atomicrmw.end
-; GISEL-WIDE-NEXT:    stw %r28, -152(%r30)
-; GISEL-WIDE-NEXT:    fldw -152(%r30), %fr4L
+; GISEL-WIDE-NEXT:    stw %r28, -160(%r30)
+; GISEL-WIDE-NEXT:    fldw -160(%r30), %fr4L
 ; GISEL-WIDE-NEXT:    fldd -192(%r30), %fr13
 ; GISEL-WIDE-NEXT:    fldd -184(%r30), %fr12
-; GISEL-WIDE-NEXT:    ldd -176(%r30), %r5
-; GISEL-WIDE-NEXT:    ldd -168(%r30), %r4
-; GISEL-WIDE-NEXT:    ldd -160(%r30), %r3
+; GISEL-WIDE-NEXT:    ldd -176(%r30), %r4
+; GISEL-WIDE-NEXT:    ldd -168(%r30), %r3
 ; GISEL-WIDE-NEXT:    ldd -208(%r30), %r2
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -192(%r30), %r30

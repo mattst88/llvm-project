@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "PARISCInstrInfo.h"
+#include "llvm/CodeGen/MachineLoopInfo.h"
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "PARISC.h"
 #include "PARISCSubtarget.h"
@@ -888,4 +889,23 @@ PARISCInstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
       {MO_TLS_LDO_HI, "tls-ldo-hi"},
       {MO_TLS_LDO_LO, "tls-ldo-lo"}};
   return Flags;
+}
+
+// A constant hoisted out of a loop with a call lives across the call in a
+// callee-saved register, saved at every entry to the function whether or not
+// the loop runs.  An ldi or ldil costs less where it is used.
+bool PARISCInstrInfo::shouldHoist(const MachineInstr &MI,
+                                  const MachineLoop *FromLoop) const {
+  unsigned Opc = MI.getOpcode();
+  bool IsConstant = Opc == PARISC::LDIL || Opc == PARISC::LDIL64;
+  if (Opc == PARISC::LDO || Opc == PARISC::LDO64)
+    IsConstant = MI.getOperand(1).isReg() &&
+                 MI.getOperand(1).getReg() == PARISC::R0;
+  if (!IsConstant)
+    return true;
+  for (const MachineBasicBlock *MBB : FromLoop->blocks())
+    for (const MachineInstr &I : *MBB)
+      if (I.isCall())
+        return false;
+  return true;
 }

@@ -125,13 +125,13 @@ entry:
 
 declare !dbg !38 i32 @take(i32)
 
-define void @loop() !dbg !41 {
+define void @loop(i32 %a) !dbg !41 {
 entry:
   br label %body
 
 body:
   call void @h(), !dbg !42
-  %r = call i32 @take(i32 7), !dbg !42
+  %r = call i32 @take(i32 %a), !dbg !42
   %c = icmp ne i32 %r, 0
   br i1 %c, label %body, label %done
 
