@@ -72,6 +72,12 @@ bool PARISCRegisterInfo::hasReservedSpillSlot(const MachineFunction &MF,
   return true;
 }
 
+bool PARISCRegisterInfo::isCallerPreservedPhysReg(
+    MCRegister PhysReg, const MachineFunction &MF) const {
+  return PhysReg ==
+         (MF.getSubtarget<PARISCSubtarget>().isWide() ? PARISC::R27 : PARISC::R19);
+}
+
 BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
   // Reserve through markSuperRegs, not BitVector::set: a register unit counts

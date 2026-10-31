@@ -33,6 +33,11 @@ public:
   const uint32_t *getTailCallPreservedMask() const;
   BitVector getReservedRegs(const MachineFunction &MF) const override;
 
+  // The linkage table pointer: a call restores it, so what reads it can leave
+  // a loop that does not itself write it.
+  bool isCallerPreservedPhysReg(MCRegister PhysReg,
+                                const MachineFunction &MF) const override;
+
   // GPRC64 (i64, 8-byte spill) is a stricter subclass of GPRC, so TableGen's
   // getMinimalPhysRegClass returns it for every GPR.  In narrow mode that would
   // size callee-saved slots and reg-reg copies at 8 bytes; force GPRC there.
