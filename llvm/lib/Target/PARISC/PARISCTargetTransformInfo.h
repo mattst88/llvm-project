@@ -96,15 +96,26 @@ public:
                                TTI::UnrollingPreferences &UP,
                                OptimizationRemarkEmitter *ORE) const override {
     BaseT::getUnrollingPreferences(L, SE, UP, ORE);
+    InstructionCost Size = 0;
     for (const BasicBlock *BB : L->blocks())
-      for (const Instruction &I : *BB)
+      for (const Instruction &I : *BB) {
         if (const auto *Call = dyn_cast<CallBase>(&I)) {
           const Function *F = Call->getCalledFunction();
           if (!F || isLoweredToCall(F))
             return;
         }
-    UP.Partial = UP.Runtime = UP.UpperBound = true;
+        SmallVector<const Value *, 4> Operands(I.operand_values());
+        Size += getInstructionCost(&I, Operands, TTI::TCK_SizeAndLatency);
+      }
+    UP.Partial = UP.UpperBound = true;
     UP.PartialThreshold = 160;
+    // A runtime unroll pays for a guard and a remainder loop on every entry.
+    // An innermost body too big to be unrolled four times saves one branch in
+    // dozens of instructions for that: n-body's pair loop, unrolled twice with
+    // at most four iterations, runs 5% slower.  An outer loop is entered less
+    // often, and scimark's sparse product gains from the second copy of its
+    // inner loop.
+    UP.Runtime = !L->isInnermost() || Size * 4 <= UP.PartialThreshold;
     UP.OptSizeThreshold = 0;
     UP.PartialOptSizeThreshold = 0;
     UP.BEInsns = 2;
