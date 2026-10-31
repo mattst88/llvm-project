@@ -5,7 +5,7 @@
 
 ; The loop's back-edge conditional branch has a delay slot; the filler moves the
 ; pointer/counter update into it instead of a nop.  Expect a real instruction
-; (an ldo) on the line after the comb, not "nop".
+; (an add) on the line after the comb, not "nop".
 
 define i32 @sum(ptr %p, i32 %n) {
 ; CHECK-LABEL: sum:
@@ -14,10 +14,9 @@ define i32 @sum(ptr %p, i32 %n) {
 ; CHECK-NEXT:    copy %r0, %r28
 ; CHECK-NEXT:  .LBB0_1: ; %loop
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    ldw 0(%r26), %r20
-; CHECK-NEXT:    add %r28, %r20, %r28
+; CHECK-NEXT:    ldw,ma 4(%r26), %r20
 ; CHECK-NEXT:    addib,<> -1, %r25, .LBB0_1
-; CHECK-NEXT:    ldo 4(%r26), %r26
+; CHECK-NEXT:    add %r28, %r20, %r28
 ; CHECK-NEXT:  .LBB0_2: ; %exit
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
@@ -71,11 +70,10 @@ define i32 @latch(ptr %p, i32 %n, i32 %m) {
 ; CHECK-NEXT:  .LBB1_3: ; %inner
 ; CHECK-NEXT:    ; Parent Loop BB1_1 Depth=1
 ; CHECK-NEXT:    ; => This Inner Loop Header: Depth=2
-; CHECK-NEXT:    ldw 0(%r22), %r23
-; CHECK-NEXT:    add %r28, %r23, %r28
+; CHECK-NEXT:    ldw,ma 4(%r22), %r23
 ; CHECK-NEXT:    ldo -1(%r21), %r21
 ; CHECK-NEXT:    comb,< %r0, %r21, .LBB1_3
-; CHECK-NEXT:    ldo 4(%r22), %r22
+; CHECK-NEXT:    add %r28, %r23, %r28
 ; CHECK-NEXT:    b,n .LBB1_1
 ; CHECK-NEXT:  .LBB1_4: ; %exit
 ; CHECK-NEXT:    bv,n %r0(%r2)

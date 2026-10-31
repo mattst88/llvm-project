@@ -53,6 +53,9 @@ def : WriteRes<WriteMilli, [P8000_NM]> { let Latency = 30; }
 
 def : WriteRes<WriteLoad,    [P8000_M]> { let Latency = 3; }
 def : WriteRes<WriteFPLoad,  [P8000_M]> { let Latency = 3; }
+def : WriteRes<WriteBaseMod, []> {
+  let NumMicroOps = 0;
+}
 def : WriteRes<WriteStore,   [P8000_M, P8000_Store]>;
 def : WriteRes<WriteFPStore, [P8000_M, P8000_Store]>;
 

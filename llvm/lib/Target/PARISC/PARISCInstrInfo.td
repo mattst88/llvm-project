@@ -2075,8 +2075,9 @@ class StoreWordM<string mnem, bits<6> opc>
 }
 // Word load/store short base-modify (opcode 0x03, bit12, ext sub-op, modify bit5).
 let SchedRW = [WriteLoad] in
-class LoadShortM<bits<2> size, bit pre, string mnem>
-    : PARISCInst<(outs GPRC:$t), (ins GPRC:$b, imm5:$off),
+class LoadShortM<bits<2> size, bit pre, string mnem,
+                 dag Outs = (outs GPRC:$t)>
+    : PARISCInst<Outs, (ins GPRC:$b, imm5:$off),
                  mnem # "\t$off($b), $t", []> {
   bits<5> t; bits<5> b; bits<5> off;
   let Inst{31-26} = 0b000011; let Inst{25-21} = b; let Inst{20-16} = off;
@@ -2089,8 +2090,8 @@ class LoadShortM<bits<2> size, bit pre, string mnem>
 }
 class LoadWordShortM<bit pre, string mnem> : LoadShortM<0b10, pre, mnem>;
 let SchedRW = [WriteStore] in
-class StoreShortM<bits<2> size, bit pre, string mnem>
-    : PARISCInst<(outs), (ins GPRC:$rs, GPRC:$b, imm5:$off),
+class StoreShortM<bits<2> size, bit pre, string mnem, dag Outs = (outs)>
+    : PARISCInst<Outs, (ins GPRC:$rs, GPRC:$b, imm5:$off),
                  mnem # "\t$rs,$off($b)", []> {
   bits<5> rs; bits<5> b; bits<5> off;
   let Inst{31-26} = 0b000011; let Inst{25-21} = b; let Inst{20-16} = rs;
@@ -2106,6 +2107,7 @@ class FPShortM<bits<6> opc, bit pre, bit store, string asm, dag outs, dag ins>
     : PARISCInst<outs, ins, asm, []> {
   bits<6> fr; bits<5> b; bits<5> off;
   let SchedRW = !if(store, [WriteFPStore], [WriteFPLoad]);
+  let mayLoad = !not(store); let mayStore = store;
   let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = off;
   let Inst{13} = pre; let Inst{12} = 1; let Inst{11-10} = 0; let Inst{9} = store;
   let Inst{5} = 1; let Inst{8-7} = 0; let Inst{6} = fr{5};
@@ -2526,6 +2528,32 @@ def FSTW_MA : FPWordM<0, 1, "fstw,ma\t$fr, $off($b)",
                       (outs), (ins FPR32:$fr, GPRC:$b, imm5:$off)>;
 def FSTW_MB : FPWordM<1, 1, "fstw,mb\t$fr, $off($b)",
                       (outs), (ins FPR32:$fr, GPRC:$b, imm5:$off)>;
+
+// The forms above as code generation uses them, with the write of the base
+// that the assembler has no use for.  PARISCBaseModify makes them, after
+// register allocation, from a load or store and an ldo.
+let isCodeGenOnly = 1, hasSideEffects = 0, Constraints = "$b = $wb" in {
+let SchedRW = [WriteBaseMod, WriteFPLoad] in {
+def FLDD_MA_WB : FPDblM<0, 0, "fldd,ma\t$off($b), $fr",
+                        (outs GPRC:$wb, FPR64:$fr), (ins GPRC:$b, imm5:$off)>;
+def FLDD_MB_WB : FPDblM<1, 0, "fldd,mb\t$off($b), $fr",
+                        (outs GPRC:$wb, FPR64:$fr), (ins GPRC:$b, imm5:$off)>;
+def FLDW_MA_WB : FPWordM<0, 0, "fldw,ma\t$off($b), $fr",
+                         (outs GPRC:$wb, FPR32:$fr), (ins GPRC:$b, imm5:$off)>;
+def FLDW_MB_WB : FPWordM<1, 0, "fldw,mb\t$off($b), $fr",
+                         (outs GPRC:$wb, FPR32:$fr), (ins GPRC:$b, imm5:$off)>;
+}
+let SchedRW = [WriteBaseMod, WriteFPStore] in {
+def FSTD_MA_WB : FPDblM<0, 1, "fstd,ma\t$fr, $off($b)",
+                        (outs GPRC:$wb), (ins FPR64:$fr, GPRC:$b, imm5:$off)>;
+def FSTD_MB_WB : FPDblM<1, 1, "fstd,mb\t$fr, $off($b)",
+                        (outs GPRC:$wb), (ins FPR64:$fr, GPRC:$b, imm5:$off)>;
+def FSTW_MA_WB : FPWordM<0, 1, "fstw,ma\t$fr, $off($b)",
+                         (outs GPRC:$wb), (ins FPR32:$fr, GPRC:$b, imm5:$off)>;
+def FSTW_MB_WB : FPWordM<1, 1, "fstw,mb\t$fr, $off($b)",
+                         (outs GPRC:$wb), (ins FPR32:$fr, GPRC:$b, imm5:$off)>;
+}
+}
 
 // zdep with a condition completer (assembler only): cc in bits[15:13].
 let isCodeGenOnly = 1 in def ZDEP_CC : PARISCInst<(outs GPRC:$rd),
@@ -3106,6 +3134,30 @@ def STB_MA : StoreShortM<0b00, 0, "stb,ma">;
 def STB_MB : StoreShortM<0b00, 1, "stb,mb">;
 def STH_MA : StoreShortM<0b01, 0, "sth,ma">;
 def STH_MB : StoreShortM<0b01, 1, "sth,mb">;
+
+// As the FP forms, those code generation uses, with the write of the base.
+class LoadShortWB<bits<2> size, bit pre, string mnem>
+    : LoadShortM<size, pre, mnem, (outs GPRC:$wb, GPRC:$t)>;
+class StoreShortWB<bits<2> size, bit pre, string mnem>
+    : StoreShortM<size, pre, mnem, (outs GPRC:$wb)>;
+let isCodeGenOnly = 1, hasSideEffects = 0, Constraints = "$b = $wb" in {
+let SchedRW = [WriteBaseMod, WriteLoad] in {
+def LDB_MA_WB : LoadShortWB<0b00, 0, "ldb,ma">;
+def LDB_MB_WB : LoadShortWB<0b00, 1, "ldb,mb">;
+def LDH_MA_WB : LoadShortWB<0b01, 0, "ldh,ma">;
+def LDH_MB_WB : LoadShortWB<0b01, 1, "ldh,mb">;
+def LDW_MA_WB : LoadShortWB<0b10, 0, "ldw,ma">;
+def LDW_MB_WB : LoadShortWB<0b10, 1, "ldw,mb">;
+}
+let SchedRW = [WriteBaseMod, WriteStore] in {
+def STB_MA_WB : StoreShortWB<0b00, 0, "stb,ma">;
+def STB_MB_WB : StoreShortWB<0b00, 1, "stb,mb">;
+def STH_MA_WB : StoreShortWB<0b01, 0, "sth,ma">;
+def STH_MB_WB : StoreShortWB<0b01, 1, "sth,mb">;
+def STW_MA_WB : StoreShortWB<0b10, 0, "stw,ma">;
+def STW_MB_WB : StoreShortWB<0b10, 1, "stw,mb">;
+}
+}
 
 // Assembler-only system/privileged instructions.
 def SYNC  : PARISCInst<(outs), (ins), "sync", []> { let Inst = 0x00000400; }

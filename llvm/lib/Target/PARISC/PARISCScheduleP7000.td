@@ -39,6 +39,9 @@ def : WriteRes<WriteLoad,   [P7000_Mem]> { let Latency = 2; }
 def : WriteRes<WriteFPLoad, [P7000_Mem]> { let Latency = 2; }
 
 // Stores occupy the memory unit for three cycles.
+def : WriteRes<WriteBaseMod, []> {
+  let NumMicroOps = 0;
+}
 def : WriteRes<WriteStore, [P7000_Mem]> {
   let Latency = 3;
   let ReleaseAtCycles = [3];

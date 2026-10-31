@@ -48,6 +48,9 @@ def : WriteRes<WriteMilli, [P7100LC_IAny]> { let Latency = 20; }
 def : WriteRes<WriteLoad,   [P7100LC_I1, P7100LC_Mem]> { let Latency = 2; }
 def : WriteRes<WriteFPLoad, [P7100LC_I1, P7100LC_Mem]> { let Latency = 2; }
 
+def : WriteRes<WriteBaseMod, []> {
+  let NumMicroOps = 0;
+}
 def : WriteRes<WriteStore, [P7100LC_I1, P7100LC_Mem]> {
   let Latency = 2;
   let ReleaseAtCycles = [1, 2];

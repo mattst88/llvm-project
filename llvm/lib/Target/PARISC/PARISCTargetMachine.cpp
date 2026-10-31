@@ -96,6 +96,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeGlobalISel(PR);
   initializePARISCAddImmBranchPass(PR);
+  initializePARISCBaseModifyPass(PR);
   initializePARISCFarCallsPass(PR);
   initializePARISCSpeculateArmPass(PR);
   initializePARISCFoldAddressPhisPass(PR);
@@ -163,6 +164,7 @@ public:
   void addPreRegBankSelect() override;
   bool addRegBankSelect() override;
   bool addGlobalInstructionSelect() override;
+  void addPreSched2() override;
   void addPreEmitPass() override;
 };
 } // end anonymous namespace
@@ -212,6 +214,11 @@ bool PARISCPassConfig::addGlobalInstructionSelect() {
 bool PARISCPassConfig::addInstSelector() {
   addPass(createPARISCISelDag(getPARISCTargetMachine(), getOptLevel()));
   return false;
+}
+
+void PARISCPassConfig::addPreSched2() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCBaseModifyPass());
 }
 
 void PARISCPassConfig::addPreEmitPass() {

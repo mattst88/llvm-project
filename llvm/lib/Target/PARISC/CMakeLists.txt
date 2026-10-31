@@ -28,6 +28,7 @@ add_llvm_target(PARISCCodeGen
   GISel/PARISCRegisterBankInfo.cpp
   PARISCAsmPrinter.cpp
   PARISCAddImmBranch.cpp
+  PARISCBaseModify.cpp
   PARISCDelaySlotFiller.cpp
   PARISCDivPolarity.cpp
   PARISCFarCalls.cpp

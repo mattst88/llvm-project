@@ -17,6 +17,7 @@ def WriteALU    : SchedWrite;   // add, sub, logical, compare
 def WriteShift  : SchedWrite;   // extract, deposit, shift
 def WriteLoad   : SchedWrite;
 def WriteStore  : SchedWrite;
+def WriteBaseMod : SchedWrite;  // the base written by ,ma and ,mb
 def WriteBranch : SchedWrite;
 def WriteMilli  : SchedWrite;   // $$mulI, $$divI, ... millicode calls
 

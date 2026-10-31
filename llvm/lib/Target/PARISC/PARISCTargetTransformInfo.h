@@ -66,6 +66,20 @@ public:
       : BaseT(TM, F.getDataLayout()), ST(TM->getSubtargetImpl(F)),
         TLI(ST->getTargetLowering()) {}
 
+  // PARISCBaseModify folds a pointer's step into an access to it, in narrow
+  // mode, so a pointer stepped through a loop costs no add of its own.
+  TTI::AddressingModeKind
+  getPreferredAddressingMode(const Loop *L,
+                             ScalarEvolution *SE) const override {
+    return ST->isWide() ? TTI::AMK_None : TTI::AMK_PostIndexed;
+  }
+  bool isIndexedLoadLegal(TTI::MemIndexedMode Mode, Type *Ty) const override {
+    return Mode == TTI::MIM_PostInc && !ST->isWide();
+  }
+  bool isIndexedStoreLegal(TTI::MemIndexedMode Mode, Type *Ty) const override {
+    return Mode == TTI::MIM_PostInc && !ST->isWide();
+  }
+
   // CoroSplit asks before it marks a symmetric transfer musttail, which is a
   // guarantee selection has to be able to keep.  Selection only tail-calls a
   // direct callee in the 32-bit ABI, so answering for the call site lets

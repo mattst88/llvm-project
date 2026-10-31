@@ -12,7 +12,7 @@
 ; CHECK-LABEL: accf:
 ; CHECK:         fldws 0(%r26), [[S:%fr[0-9]+L]]
 ; CHECK:       .LBB0_1:
-; CHECK:         fldw{{s 0|x,s %r[0-9]+}}(%r25), [[V:%fr[0-9]+L]]
+; CHECK:         fldw{{s 0|x,s %r[0-9]+|,ma 4}}(%r25), [[V:%fr[0-9]+L]]
 ; CHECK:         fadd,sgl [[S]], [[V]], [[S]]
 define float @accf(ptr %p, ptr %q, i32 %n) {
 entry:
@@ -110,7 +110,7 @@ exit:
 
 ; CHECK-LABEL: acc:
 ; CHECK:         fldds 0(%r26), [[S:%fr[0-9]+]]
-; CHECK:         fldd{{s 0|x,s %r[0-9]+}}(%r25), [[V:%fr[0-9]+]]
+; CHECK:         fldd{{s 0|x,s %r[0-9]+|,ma 8}}(%r25), [[V:%fr[0-9]+]]
 ; CHECK:         fadd,dbl [[S]], [[V]], [[S]]
 define double @acc(ptr %p, ptr %q, i32 %n) {
 entry:

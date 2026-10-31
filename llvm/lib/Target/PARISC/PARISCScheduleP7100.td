@@ -38,6 +38,9 @@ def : WriteRes<WriteLoad,   [P7100_I, P7100_Mem]> { let Latency = 2; }
 def : WriteRes<WriteFPLoad, [P7100_I, P7100_Mem]> { let Latency = 2; }
 
 // A store keeps the memory unit an extra cycle beyond issue.
+def : WriteRes<WriteBaseMod, []> {
+  let NumMicroOps = 0;
+}
 def : WriteRes<WriteStore, [P7100_I, P7100_Mem]> {
   let Latency = 2;
   let ReleaseAtCycles = [1, 2];
