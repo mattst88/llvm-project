@@ -21,7 +21,13 @@
   define void @no_fit() { ret void }
   define void @stack() { ret void }
   define void @not_a_step() { ret void }
+  define void @long_fp() #0 { ret void }
+  define void @long_fp_pa11() { ret void }
+  define void @long_word() { ret void }
+  define void @long_word_wrong_way() { ret void }
+  define void @long_misaligned() #0 { ret void }
   define void @debug() !dbg !3 { ret void }
+  attributes #0 = { "target-cpu"="pa8000" }
 
   !llvm.dbg.cu = !{!0}
   !llvm.module.flags = !{!2}
@@ -196,7 +202,7 @@ body: |
     BV $r2, implicit $r26, implicit $r20
 ...
 ---
-# The short form's displacement is five bits.
+# The long form's displacement is fourteen bits.
 # CHECK-LABEL: name: too_far
 # CHECK: $r20 = LDW $r26, 0
 # CHECK-NEXT: LDO
@@ -206,7 +212,7 @@ body: |
   bb.0:
     liveins: $r2, $r26
     $r20 = LDW $r26, 0
-    $r26 = LDO $r26, 16
+    $r26 = LDO $r26, 8192
     BV $r2, implicit $r26, implicit $r20
 ...
 ---
@@ -249,6 +255,80 @@ body: |
     $r20 = LDW $r26, 0
     $r25 = LDO $r26, 4
     BV $r2, implicit $r25, implicit $r20
+...
+---
+# CHECK-LABEL: name: long_fp
+# CHECK: $r26, $fr4 = FLDDL_MA_WB $r26, 16
+# CHECK: $r25 = FSTDL_MA_WB $fr4, $r25, -24
+# CHECK-NOT: LDO
+name: long_fp
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r25, $r26
+    $fr4 = FLDDS $r26, 0
+    $r26 = LDO $r26, 16
+    FSTDS $fr4, $r25, 0
+    $r25 = LDO $r25, -24
+    BV $r2, implicit $r25, implicit $r26
+...
+---
+# The long FP forms are PA 2.0's.
+# CHECK-LABEL: name: long_fp_pa11
+# CHECK: FLDDS $r26, 0
+# CHECK-NEXT: LDO $r26, 16
+name: long_fp_pa11
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r26
+    $fr4 = FLDDS $r26, 0
+    $r26 = LDO $r26, 16
+    BV $r2, implicit $fr4, implicit $r26
+...
+---
+# CHECK-LABEL: name: long_word
+# CHECK: $r26, $r20 = LDWM_WB $r26, 32
+# CHECK: $r25 = STWM_WB $r20, $r25, -32
+# CHECK-NOT: LDO
+name: long_word
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r25, $r26
+    $r20 = LDW $r26, 0
+    $r26 = LDO $r26, 32
+    $r25 = LDO $r25, -32
+    STW $r20, $r25, 0
+    BV $r2, implicit $r25, implicit $r26
+...
+---
+# The sign of ldwm's displacement picks ,ma or ,mb, so a long step forward
+# cannot read the address it ends at.
+# CHECK-LABEL: name: long_word_wrong_way
+# CHECK: LDO $r26, 32
+# CHECK-NEXT: LDW $r26, 0
+name: long_word_wrong_way
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r26
+    $r26 = LDO $r26, 32
+    $r20 = LDW $r26, 0
+    BV $r2, implicit $r20, implicit $r26
+...
+---
+# CHECK-LABEL: name: long_misaligned
+# CHECK: FLDDS $r26, 0
+# CHECK-NEXT: LDO $r26, 20
+name: long_misaligned
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $r2, $r26
+    $fr4 = FLDDS $r26, 0
+    $r26 = LDO $r26, 20
+    BV $r2, implicit $fr4, implicit $r26
 ...
 ---
 # A debug value between the two no longer describes the variable.

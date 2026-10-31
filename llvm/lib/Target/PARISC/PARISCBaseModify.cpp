@@ -24,6 +24,10 @@
 // only reads the pointer as the base of a displacement, whose displacement is
 // then corrected.
 //
+// A step too long for the five bits of the short forms takes the long forms,
+// which make it two steps of eight in a loop unrolled twice one instruction, and
+// which for FP are PA 2.0's, and for ldw and stw are ,ma forward and ,mb back.
+//
 // This is for a pointer register in narrow mode, not the stack pointer, whose
 // steps the unwind information describes.
 //
@@ -60,6 +64,7 @@ public:
 
 private:
   bool foldStep(MachineInstr &Ldo);
+  const PARISCSubtarget *ST = nullptr;
   const TargetInstrInfo *TII = nullptr;
   const TargetRegisterInfo *TRI = nullptr;
 };
@@ -70,6 +75,10 @@ struct Form {
   bool Store;
   int DispBits;
   int Align;
+  // The forms for a long step, or 0, and the multiple of which it must be.
+  unsigned LongPost = 0, LongPre = 0;
+  int LongAlign = 1;
+  bool PA20 = false;
 };
 } // end anonymous namespace
 
@@ -84,18 +93,28 @@ FunctionPass *llvm::createPARISCBaseModifyPass() {
 static const Form Forms[] = {
     {PARISC::LDB, PARISC::LDB_MA_WB, PARISC::LDB_MB_WB, false, 14, 1},
     {PARISC::LDH, PARISC::LDH_MA_WB, PARISC::LDH_MB_WB, false, 14, 1},
-    {PARISC::LDW, PARISC::LDW_MA_WB, PARISC::LDW_MB_WB, false, 14, 1},
+    {PARISC::LDW, PARISC::LDW_MA_WB, PARISC::LDW_MB_WB, false, 14, 1,
+     PARISC::LDWM_WB, PARISC::LDWM_WB},
     {PARISC::STB, PARISC::STB_MA_WB, PARISC::STB_MB_WB, true, 14, 1},
     {PARISC::STH, PARISC::STH_MA_WB, PARISC::STH_MB_WB, true, 14, 1},
-    {PARISC::STW, PARISC::STW_MA_WB, PARISC::STW_MB_WB, true, 14, 1},
-    {PARISC::FLDWS, PARISC::FLDW_MA_WB, PARISC::FLDW_MB_WB, false, 5, 1},
-    {PARISC::FLDDS, PARISC::FLDD_MA_WB, PARISC::FLDD_MB_WB, false, 5, 1},
-    {PARISC::FSTWS, PARISC::FSTW_MA_WB, PARISC::FSTW_MB_WB, true, 5, 1},
-    {PARISC::FSTDS, PARISC::FSTD_MA_WB, PARISC::FSTD_MB_WB, true, 5, 1},
-    {PARISC::FLDW, PARISC::FLDW_MA_WB, PARISC::FLDW_MB_WB, false, 14, 4},
-    {PARISC::FLDD, PARISC::FLDD_MA_WB, PARISC::FLDD_MB_WB, false, 14, 8},
-    {PARISC::FSTW, PARISC::FSTW_MA_WB, PARISC::FSTW_MB_WB, true, 14, 4},
-    {PARISC::FSTD, PARISC::FSTD_MA_WB, PARISC::FSTD_MB_WB, true, 14, 8},
+    {PARISC::STW, PARISC::STW_MA_WB, PARISC::STW_MB_WB, true, 14, 1,
+     PARISC::STWM_WB, PARISC::STWM_WB},
+    {PARISC::FLDWS, PARISC::FLDW_MA_WB, PARISC::FLDW_MB_WB, false, 5, 1,
+     PARISC::FLDWL_MA_WB, PARISC::FLDWL_MB_WB, 4, true},
+    {PARISC::FLDDS, PARISC::FLDD_MA_WB, PARISC::FLDD_MB_WB, false, 5, 1,
+     PARISC::FLDDL_MA_WB, PARISC::FLDDL_MB_WB, 8, true},
+    {PARISC::FSTWS, PARISC::FSTW_MA_WB, PARISC::FSTW_MB_WB, true, 5, 1,
+     PARISC::FSTWL_MA_WB, PARISC::FSTWL_MB_WB, 4, true},
+    {PARISC::FSTDS, PARISC::FSTD_MA_WB, PARISC::FSTD_MB_WB, true, 5, 1,
+     PARISC::FSTDL_MA_WB, PARISC::FSTDL_MB_WB, 8, true},
+    {PARISC::FLDW, PARISC::FLDW_MA_WB, PARISC::FLDW_MB_WB, false, 14, 4,
+     PARISC::FLDWL_MA_WB, PARISC::FLDWL_MB_WB, 4, true},
+    {PARISC::FLDD, PARISC::FLDD_MA_WB, PARISC::FLDD_MB_WB, false, 14, 8,
+     PARISC::FLDDL_MA_WB, PARISC::FLDDL_MB_WB, 8, true},
+    {PARISC::FSTW, PARISC::FSTW_MA_WB, PARISC::FSTW_MB_WB, true, 14, 4,
+     PARISC::FSTWL_MA_WB, PARISC::FSTWL_MB_WB, 4, true},
+    {PARISC::FSTD, PARISC::FSTD_MA_WB, PARISC::FSTD_MB_WB, true, 14, 8,
+     PARISC::FSTDL_MA_WB, PARISC::FSTDL_MB_WB, 8, true},
 };
 
 static const Form *getForm(const MachineInstr &MI) {
@@ -120,6 +139,21 @@ static bool dispFits(const Form &F, int64_t D) {
   return isIntN(F.DispBits, D) && D % F.Align == 0;
 }
 
+// The form of access F that makes step K, reading the address where the step
+// starts or where it ends, or 0.
+static unsigned stepForm(const Form &F, int64_t K, bool Pre,
+                         const PARISCSubtarget &ST) {
+  if (isInt<5>(K))
+    return Pre ? F.Pre : F.Post;
+  if (!F.LongPost || !isInt<14>(K) || K % F.LongAlign != 0 ||
+      (F.PA20 && !ST.hasPA20Insns()))
+    return 0;
+  // ldw and stw have the two long forms only by the sign of the step.
+  if (F.LongPost == F.LongPre && Pre != (K < 0))
+    return 0;
+  return Pre ? F.LongPre : F.LongPost;
+}
+
 bool PARISCBaseModify::foldStep(MachineInstr &Ldo) {
   MachineBasicBlock &MBB = *Ldo.getParent();
   Register R = Ldo.getOperand(0).getReg();
@@ -129,7 +163,7 @@ bool PARISCBaseModify::foldStep(MachineInstr &Ldo) {
       Ldo.getFlag(MachineInstr::FrameDestroy))
     return false;
   int64_t K = Ldo.getOperand(2).getImm();
-  if (K == 0 || !isInt<5>(K))
+  if (K == 0 || !isInt<14>(K))
     return false;
 
   // Walk away from the step in one direction for the access to fold it into.
@@ -164,7 +198,9 @@ bool PARISCBaseModify::foldStep(MachineInstr &Ldo) {
       }
       // Is the address read here where the step starts or where it ends?
       int64_t Addr = MI.getOperand(DispIdx).getImm() + Stepped;
-      unsigned Opc = Addr == 0 ? F->Post : Addr == K ? F->Pre : 0;
+      unsigned Opc = Addr == 0   ? stepForm(*F, K, /*Pre=*/false, *ST)
+                     : Addr == K ? stepForm(*F, K, /*Pre=*/true, *ST)
+                                 : 0;
       if (!Opc) {
         if (!dispFits(*F, MI.getOperand(DispIdx).getImm() + Fix))
           return false;
@@ -205,6 +241,7 @@ bool PARISCBaseModify::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()) ||
       MF.getSubtarget<PARISCSubtarget>().isWide())
     return false;
+  ST = &MF.getSubtarget<PARISCSubtarget>();
   TII = MF.getSubtarget().getInstrInfo();
   TRI = MF.getSubtarget().getRegisterInfo();
 

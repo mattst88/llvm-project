@@ -2058,16 +2058,16 @@ let isCodeGenOnly = 1 in def LOAD_INDEXED : PARISCInst<(outs GPRC:$t),
 // Word load/store with base modify, 14-bit displacement (opcode 0x13 / 0x1b),
 // or 16-bit in wide mode.
 let SchedRW = [WriteLoad] in
-class LoadWordM<string mnem, bits<6> opc>
-    : PARISCInst<(outs GPRC:$t), (ins GPRC:$b, disp16_m:$off),
+class LoadWordM<string mnem, bits<6> opc, dag Outs = (outs GPRC:$t)>
+    : PARISCInst<Outs, (ins GPRC:$b, disp16_m:$off),
                  mnem # "\t$off($b), $t", []> {
   bits<5> t; bits<5> b; bits<16> off;
   let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = t;
   let Inst{15-0} = off;
 }
 let SchedRW = [WriteStore] in
-class StoreWordM<string mnem, bits<6> opc>
-    : PARISCInst<(outs), (ins GPRC:$rs, GPRC:$b, disp16_m:$off),
+class StoreWordM<string mnem, bits<6> opc, dag Outs = (outs)>
+    : PARISCInst<Outs, (ins GPRC:$rs, GPRC:$b, disp16_m:$off),
                  mnem # "\t$rs, $off($b)", []> {
   bits<5> rs; bits<5> b; bits<16> off;
   let Inst{31-26} = opc; let Inst{25-21} = b; let Inst{20-16} = rs;
@@ -4197,29 +4197,31 @@ def FSTDS : FPStoreShort<11, FPR64, "fstds">;
 // set.  Bit 1 of those is the right half of the register, which the W classes
 // give it.
 let SchedRW = [WriteFPLoad] in
-class FPLoadLong<bits<6> opc, RegisterClass RC, Operand ImmOp, string mnem>
-    : PARISCInst<(outs RC:$rd), (ins GPRC:$base, ImmOp:$off),
+class FPLoadLong<bits<6> opc, RegisterClass RC, Operand ImmOp, string mnem,
+                 dag Outs = (outs RC:$rd)>
+    : PARISCInst<Outs, (ins GPRC:$base, ImmOp:$off),
                  mnem # "\t$off($base), $rd", []> {
   bits<6> rd; bits<5> base; bits<16> off;
   let Inst{31-26} = opc; let Inst{25-21} = base; let Inst{20-16} = rd{4-0};
   let Inst{15-0} = off;
   let mayLoad = 1;
 }
-class FPLoadLongW<bits<6> opc, string mnem>
-    : FPLoadLong<opc, FPR32, disp16_w, mnem> {
+class FPLoadLongW<bits<6> opc, string mnem, dag Outs = (outs FPR32:$rd)>
+    : FPLoadLong<opc, FPR32, disp16_w, mnem, Outs> {
   let Inst{1} = rd{5};
 }
 let SchedRW = [WriteFPStore] in
-class FPStoreLong<bits<6> opc, RegisterClass RC, Operand ImmOp, string mnem>
-    : PARISCInst<(outs), (ins RC:$rs, GPRC:$base, ImmOp:$off),
+class FPStoreLong<bits<6> opc, RegisterClass RC, Operand ImmOp, string mnem,
+                  dag Outs = (outs)>
+    : PARISCInst<Outs, (ins RC:$rs, GPRC:$base, ImmOp:$off),
                  mnem # "\t$rs, $off($base)", []> {
   bits<6> rs; bits<5> base; bits<16> off;
   let Inst{31-26} = opc; let Inst{25-21} = base; let Inst{20-16} = rs{4-0};
   let Inst{15-0} = off;
   let mayStore = 1;
 }
-class FPStoreLongW<bits<6> opc, string mnem>
-    : FPStoreLong<opc, FPR32, disp16_w, mnem> {
+class FPStoreLongW<bits<6> opc, string mnem, dag Outs = (outs)>
+    : FPStoreLong<opc, FPR32, disp16_w, mnem, Outs> {
   let Inst{1} = rs{5};
 }
 // Bit 2 without bit 3 is ,mb's without ,ma's, which the architecture ignores
@@ -4251,6 +4253,42 @@ def FSTDL_MA : FPStoreLong<0x1c, FPR64, disp16_d, "fstd,ma">;
 let Inst{3-1} = 0b111 in {
 def FLDDL_MB : FPLoadLong<0x14, FPR64, disp16_d, "fldd,mb">;
 def FSTDL_MB : FPStoreLong<0x1c, FPR64, disp16_d, "fstd,mb">;
+}
+
+// The forms above as PARISCBaseModify uses them, for a step too long for the
+// short forms, with the write of the base.
+let isCodeGenOnly = 1, hasSideEffects = 0 in {
+let Constraints = "$base = $wb" in {
+let SchedRW = [WriteBaseMod, WriteFPLoad] in {
+let Inst{2} = 0 in
+def FLDWL_MA_WB : FPLoadLongW<0x16, "fldw,ma", (outs GPRC:$wb, FPR32:$rd)>;
+let Inst{2} = 1 in
+def FLDWL_MB_WB : FPLoadLongW<0x16, "fldw,mb", (outs GPRC:$wb, FPR32:$rd)>;
+let Inst{3-1} = 0b101 in
+def FLDDL_MA_WB : FPLoadLong<0x14, FPR64, disp16_d, "fldd,ma",
+                             (outs GPRC:$wb, FPR64:$rd)>;
+let Inst{3-1} = 0b111 in
+def FLDDL_MB_WB : FPLoadLong<0x14, FPR64, disp16_d, "fldd,mb",
+                             (outs GPRC:$wb, FPR64:$rd)>;
+}
+let SchedRW = [WriteBaseMod, WriteFPStore] in {
+let Inst{2} = 0 in
+def FSTWL_MA_WB : FPStoreLongW<0x1e, "fstw,ma", (outs GPRC:$wb)>;
+let Inst{2} = 1 in
+def FSTWL_MB_WB : FPStoreLongW<0x1e, "fstw,mb", (outs GPRC:$wb)>;
+let Inst{3-1} = 0b101 in
+def FSTDL_MA_WB : FPStoreLong<0x1c, FPR64, disp16_d, "fstd,ma", (outs GPRC:$wb)>;
+let Inst{3-1} = 0b111 in
+def FSTDL_MB_WB : FPStoreLong<0x1c, FPR64, disp16_d, "fstd,mb", (outs GPRC:$wb)>;
+}
+}
+// The sign of the displacement picks ,ma or ,mb.
+let Constraints = "$b = $wb" in {
+let SchedRW = [WriteBaseMod, WriteLoad], mayLoad = 1 in
+def LDWM_WB : LoadWordM<"ldw${off:M}", 0b010011, (outs GPRC:$wb, GPRC:$t)>;
+let SchedRW = [WriteBaseMod, WriteStore], mayStore = 1 in
+def STWM_WB : StoreWordM<"stw${off:M}", 0b011011, (outs GPRC:$wb)>;
+}
 }
 
 // The FP loads and stores naming a space register, which the short forms keep
