@@ -84,6 +84,7 @@ public:
   /// delay slots: PARISCDelaySlotFiller runs in addPreEmitPass, long after
   /// scheduling, and so still has the final say over instruction order.
   bool enableMachineScheduler() const override { return true; }
+  bool useAA() const override { return true; }
 
   void ParseSubtargetFeatures(StringRef CPU, StringRef TuneCPU, StringRef FS);
 
