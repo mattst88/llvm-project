@@ -31,6 +31,9 @@ createPARISCInstructionSelector(const PARISCTargetMachine &TM,
                                 const PARISCSubtarget &STI,
                                 const PARISCRegisterBankInfo &RBI);
 
+FunctionPass *createPARISCEarlyReturnPass();
+void initializePARISCEarlyReturnPass(PassRegistry &);
+
 FunctionPass *createPARISCFoldAddressPhisPass();
 void initializePARISCFoldAddressPhisPass(PassRegistry &);
 

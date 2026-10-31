@@ -101,6 +101,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCBaseModifyPass(PR);
   initializePARISCFarCallsPass(PR);
   initializePARISCSpeculateArmPass(PR);
+  initializePARISCEarlyReturnPass(PR);
   initializePARISCFoldAddressPhisPass(PR);
   initializePARISCPreLegalizerCombinerPass(PR);
   initializePARISCPostLegalizerCombinerPass(PR);
@@ -177,6 +178,10 @@ public:
 };
 } // end anonymous namespace
 
+static cl::opt<bool> EnableEarlyReturn(
+    "parisc-enable-early-return", cl::Hidden, cl::init(true),
+    cl::desc("Give paths to a return that have made no call their own return"));
+
 static cl::opt<bool>
     EnableFoldAddressPhis("parisc-enable-fold-address-phis", cl::Hidden,
                           cl::init(true),
@@ -185,8 +190,12 @@ static cl::opt<bool>
 void PARISCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
-  if (getOptLevel() != CodeGenOptLevel::None && EnableFoldAddressPhis)
-    addPass(createPARISCFoldAddressPhisPass());
+  if (getOptLevel() != CodeGenOptLevel::None) {
+    if (EnableEarlyReturn)
+      addPass(createPARISCEarlyReturnPass());
+    if (EnableFoldAddressPhis)
+      addPass(createPARISCFoldAddressPhisPass());
+  }
 }
 
 bool PARISCPassConfig::addIRTranslator() {

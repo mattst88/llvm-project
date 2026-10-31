@@ -1,7 +1,7 @@
-; RUN: llc -enable-shrink-wrap=false -mtriple=hppa-unknown-linux-gnu -O2 < %s | FileCheck %s
-; RUN: llc -enable-shrink-wrap=false -mtriple=hppa64-unknown-linux-gnu -O2 < %s | FileCheck %s
-; RUN: llc -enable-shrink-wrap=false -mtriple=hppa-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s
-; RUN: llc -enable-shrink-wrap=false -mtriple=hppa64-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -O2 < %s | FileCheck %s
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa64-unknown-linux-gnu -O2 < %s | FileCheck %s
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa64-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s
 
 ; An arm of one instruction that jumps on is not branched around: when its
 ; result is dead where the branch goes, it runs on both paths, in the delay
