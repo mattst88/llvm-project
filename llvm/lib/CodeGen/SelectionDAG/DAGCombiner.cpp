@@ -15725,7 +15725,11 @@ static SDValue tryToFoldExtOfLoad(SelectionDAG &DAG, DAGCombiner &Combiner,
     return {};
 
   // If this is zext nneg, see if it would make sense to treat it as a sext.
-  if (NonNegZExt) {
+  if (NonNegZExt &&
+      // Without a sign-extending load the extension would be an instruction
+      // that the zero-extending load gives for free.
+      TLI.isLoadLegal(VT, Load->getValueType(0), Load->getAlign(),
+                      Load->getAddressSpace(), ISD::SEXTLOAD, false)) {
     assert(ExtLoadType == ISD::ZEXTLOAD && ExtOpc == ISD::ZERO_EXTEND &&
            "Unexpected load type or opcode");
     for (SDNode *User : Load->users()) {
