@@ -4395,6 +4395,17 @@ def : Pat<(f64 (load (addrx3 GPRC:$b, GPRC:$x))),
 }
 def : Pat<(f32 (load (addrx0 GPRC:$b, GPRC:$x))), (FLDWX GPRC:$x, -1, GPRC:$b)>;
 def : Pat<(f64 (load (addrx0 GPRC:$b, GPRC:$x))), (FLDDX GPRC:$x, -1, GPRC:$b)>;
+// FP stores have the indexed forms integer stores lack.
+let AddedComplexity = 1 in {
+def : Pat<(store FPR32:$rs, (addrx2 GPRC:$b, GPRC:$x)),
+          (FSTWX_S FPR32:$rs, GPRC:$x, -1, GPRC:$b)>;
+def : Pat<(store FPR64:$rs, (addrx3 GPRC:$b, GPRC:$x)),
+          (FSTDX_S FPR64:$rs, GPRC:$x, -1, GPRC:$b)>;
+}
+def : Pat<(store FPR32:$rs, (addrx0 GPRC:$b, GPRC:$x)),
+          (FSTWX FPR32:$rs, GPRC:$x, -1, GPRC:$b)>;
+def : Pat<(store FPR64:$rs, (addrx0 GPRC:$b, GPRC:$x)),
+          (FSTDX FPR64:$rs, GPRC:$x, -1, GPRC:$b)>;
 // Wide, the index and base are reinterpreted as GPRC, as for fldws above.
 let AddedComplexity = 1 in {
 def : Pat<(f32 (load (addrx2_64 GPRC64:$b, GPRC64:$x))),

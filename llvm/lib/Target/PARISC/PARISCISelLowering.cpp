@@ -510,6 +510,12 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::SINT_TO_FP, MVT::i32, Custom);
   // FP_TO_SINT action is keyed on the result (integer) type.
   setOperationAction(ISD::FP_TO_SINT, MVT::i32, Custom);
+  // In narrow mode an i64 still fits an FP register, and fcnv handles it, which
+  // beats libgcc's soft conversions even with the trip through memory.
+  if (!Subtarget.isWide()) {
+    setOperationAction(ISD::SINT_TO_FP, MVT::i64, Custom);
+    setOperationAction(ISD::FP_TO_SINT, MVT::i64, Custom);
+  }
   // Unsigned int<->FP: expand to signed+adjustment libcall sequence.
   // UINT_TO_FP action is keyed on the operand (integer) type.
   setOperationAction(ISD::UINT_TO_FP, MVT::i32, Expand);
@@ -2471,6 +2477,9 @@ void PARISCTargetLowering::ReplaceNodeResults(SDNode *N,
   switch (N->getOpcode()) {
   default:
     return;
+  case ISD::FP_TO_SINT:
+    Results.push_back(LowerFP_TO_SINT(SDValue(N, 0), DAG));
+    return;
   case ISD::VAARG: {
     if (N->getValueType(0) != MVT::i64)
       return;
@@ -2711,7 +2720,9 @@ bool PARISCTargetLowering::isLegalAddressingMode(const DataLayout &DL,
     return isInt<14>(AM.BaseOffs) && (Bytes != 8 || AM.BaseOffs % 8 == 0);
   }
 
-  if (AM.BaseOffs || Split || (I && !isa<LoadInst>(I)))
+  // Integer stores have no indexed form; FP stores do, in narrow mode.
+  bool IndexedStore = FP && !Subtarget.isWide() && isa_and_nonnull<StoreInst>(I);
+  if (AM.BaseOffs || Split || (I && !isa<LoadInst>(I) && !IndexedStore))
     return false;
   if (AM.Scale == 1)
     return true;
