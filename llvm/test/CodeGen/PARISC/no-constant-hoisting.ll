@@ -1,13 +1,13 @@
 ; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 < %s | FileCheck %s
 
 ; The pipeline does not run ConstantHoisting: a constant used on two paths and
-; after them is finished at each use, not once at the entry.  MachineCSE may
-; still share the ldil.  The same IR through
+; after them is finished at each use, not once at the entry, though the two
+; arms' identical ldo may be hoisted.  MachineCSE may still share the ldil.  The same IR through
 ; Transforms/ConstantHoisting/PARISC/int-imm-cost.ll shares one register.
 
 define i32 @word(i32 %a, i32 %b, i1 %c) {
 ; CHECK-LABEL: word:
-; CHECK-COUNT-3: ldo 1656(
+; CHECK-COUNT-2: ldo 1656(
 entry:
   br i1 %c, label %x, label %y
 

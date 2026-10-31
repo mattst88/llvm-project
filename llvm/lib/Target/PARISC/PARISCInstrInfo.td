@@ -2856,6 +2856,39 @@ def BB : PARISCInst<(outs),
   let isTerminator = 1;
 }
 
+// The selected spellings of bb, with cmpib's operands: the position comes first
+// and the nullify completer last.  The word form on a doubleword register tests
+// the low word, whose positions are the ones it encodes; the "*" form reaches
+// the high word.
+let SchedRW = [WriteBranch], isCodeGenOnly = 1 in
+class BBc<string cond, bit ge, bit d, RegisterClass RC>
+    : PARISCInst<(outs), (ins i32imm:$pos, RC:$r, brtarget12:$dst,
+                          nullifyflag:$n),
+                 "bb" # cond # "$n\t$r, $pos, $dst", []> {
+  bits<5>  pos;
+  bits<5>  r;
+  bits<13> dst;
+  bits<1>  n;
+  let Inst{31-26} = 0b110001;
+  let Inst{25-21} = pos;
+  let Inst{20-16} = r;
+  let Inst{15}    = ge;
+  let Inst{14}    = 1;
+  let Inst{13}    = d;
+  let Inst{12-2}  = dst{12-2};
+  let Inst{1}     = n;
+  let Inst{0}     = dst{0};
+  let isBranch = 1;
+  let isTerminator = 1;
+}
+
+def BBC_LT    : BBc<",<",   0, 0, GPRC>;
+def BBC_GE    : BBc<",>=",  1, 0, GPRC>;
+def BBC_W_LT  : BBc<",<",   0, 0, GPRC64>;
+def BBC_W_GE  : BBc<",>=",  1, 0, GPRC64>;
+def BBC_D_LT  : BBc<",*<",  0, 1, GPRC64>;
+def BBC_D_GE  : BBc<",*>=", 1, 1, GPRC64>;
+
 // Branch on the bit %sar names (assembler only): bb,cond $r, %sar, $target,
 // PA1.x's bvb.  Opcode 0x30 with the position field zero; the rest as bb.
 let SchedRW = [WriteBranch] in

@@ -448,6 +448,12 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setLoadExtAction(ISD::EXTLOAD, VT, MVT::i1, Promote);
   }
 
+  // There is no sign-extending load: it is a load and an extrs, and left apart
+  // a test of the sign can take bb from the load's result.
+  if (!Subtarget.isWide())
+    for (MVT MemVT : {MVT::i8, MVT::i16})
+      setLoadExtAction(ISD::SEXTLOAD, MVT::i32, MemVT, Expand);
+
   // Olden bh spends two thirds of its cycles in glibc's generic memcpy, which
   // also mispredicts its exit, copying structs gcc copies inline.
   MaxStoresPerMemcpy = 32;

@@ -118,7 +118,8 @@ bool isFarCallRelative(const MachineInstr &MI);
 /// The bytes a FAR_CALL or FAR_TAIL_CALL expands to.
 unsigned getFarCallSize(const MachineInstr &MI);
 
-/// cmpib: an imm5, a register, the target and the nullify flag.
+/// cmpib, or the selected bb: an immediate, a register, the target and the
+/// nullify flag.
 bool isCompareImmBranch(unsigned Opc);
 /// addib, with a condition codegen forms: the operands of cmpib.
 bool isAddImmBranch(unsigned Opc);

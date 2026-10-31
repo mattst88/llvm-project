@@ -209,6 +209,12 @@ bool PARISC::isAddImmBranch(unsigned Opc) {
 
 bool PARISC::isCompareImmBranch(unsigned Opc) {
   switch (Opc) {
+  case PARISC::BBC_LT:
+  case PARISC::BBC_GE:
+  case PARISC::BBC_W_LT:
+  case PARISC::BBC_W_GE:
+  case PARISC::BBC_D_LT:
+  case PARISC::BBC_D_GE:
   case PARISC::CMPIB_EQ:
   case PARISC::CMPIB_NE:
   case PARISC::CMPIB_LT:
@@ -596,6 +602,24 @@ bool PARISCInstrInfo::reverseBranchCondition(
     break;
   case PARISC::CMPIB_UGT:
     Rev = PARISC::CMPIB_ULE;
+    break;
+  case PARISC::BBC_LT:
+    Rev = PARISC::BBC_GE;
+    break;
+  case PARISC::BBC_GE:
+    Rev = PARISC::BBC_LT;
+    break;
+  case PARISC::BBC_W_LT:
+    Rev = PARISC::BBC_W_GE;
+    break;
+  case PARISC::BBC_W_GE:
+    Rev = PARISC::BBC_W_LT;
+    break;
+  case PARISC::BBC_D_LT:
+    Rev = PARISC::BBC_D_GE;
+    break;
+  case PARISC::BBC_D_GE:
+    Rev = PARISC::BBC_D_LT;
     break;
   case PARISC::CMPIB_D_EQ:
     Rev = PARISC::CMPIB_D_NE;

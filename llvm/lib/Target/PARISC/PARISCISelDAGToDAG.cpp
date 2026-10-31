@@ -40,6 +40,8 @@ public:
   void chainTransferSlots();
   bool clrOperands(SDValue A, SDValue B, ISD::CondCode CC, const SDLoc &DL,
                    SDValue &AOp, SDValue &BOp, SDValue &CondOp, bool &ImmA);
+  bool selectBitBranch(SDNode *Node, ISD::CondCode CC, SDValue LHS, SDValue RHS,
+                       SDValue Dest, SDValue Chain);
   bool selectCompareClear(SDNode *Node);
   bool selectConditionalOp(SDNode *Node);
   bool selectFieldImm(SDNode *Node);
@@ -660,6 +662,64 @@ bool PARISCDAGToDAGISel::selectConditionalOp(SDNode *Node) {
     return true;
   }
   return false;
+}
+
+/// A test of one bit branches on the bit, with no mask to build and no field to
+/// extract: LHS is (and X, 1 << N), perhaps of a shift, against zero, or a
+/// sign-extended byte or halfword whose sign is asked for.
+bool PARISCDAGToDAGISel::selectBitBranch(SDNode *Node, ISD::CondCode CC,
+                                         SDValue LHS, SDValue RHS, SDValue Dest,
+                                         SDValue Chain) {
+  EVT VT = LHS.getValueType();
+  if (VT != MVT::i32 && VT != MVT::i64)
+    return false;
+
+  SDValue X;
+  unsigned Bit;
+  bool Set;
+  auto *C = dyn_cast<ConstantSDNode>(RHS);
+  if (!C)
+    return false;
+  if ((CC == ISD::SETEQ || CC == ISD::SETNE) && C->isZero() &&
+      LHS.getOpcode() == ISD::AND) {
+    auto *Mask = dyn_cast<ConstantSDNode>(LHS.getOperand(1));
+    if (!Mask || !Mask->getAPIntValue().isPowerOf2())
+      return false;
+    X = LHS.getOperand(0);
+    Bit = Mask->getAPIntValue().logBase2();
+    Set = CC == ISD::SETNE;
+    if (X.getOpcode() == ISD::SRL)
+      if (auto *Sh = dyn_cast<ConstantSDNode>(X.getOperand(1)))
+        if (Bit + Sh->getZExtValue() < VT.getSizeInBits()) {
+          Bit += Sh->getZExtValue();
+          X = X.getOperand(0);
+        }
+  } else if (((CC == ISD::SETLT && C->isZero()) ||
+              (CC == ISD::SETGT && C->isAllOnes())) &&
+             LHS.getOpcode() == ISD::SIGN_EXTEND_INREG) {
+    X = LHS.getOperand(0);
+    Bit = cast<VTSDNode>(LHS.getOperand(1))->getVT().getSizeInBits() - 1;
+    Set = CC == ISD::SETLT;
+  } else {
+    return false;
+  }
+
+  unsigned Opc, Pos;
+  if (VT == MVT::i32) {
+    Opc = Set ? PARISC::BBC_LT : PARISC::BBC_GE;
+    Pos = 31 - Bit;
+  } else if (Bit < 32) {
+    Opc = Set ? PARISC::BBC_W_LT : PARISC::BBC_W_GE;
+    Pos = 31 - Bit;
+  } else {
+    Opc = Set ? PARISC::BBC_D_LT : PARISC::BBC_D_GE;
+    Pos = 63 - Bit;
+  }
+  SDLoc DL(Node);
+  SDValue Ops[] = {CurDAG->getTargetConstant(Pos, DL, MVT::i32), X, Dest,
+                   CurDAG->getTargetConstant(0, DL, MVT::i32), Chain};
+  CurDAG->SelectNodeTo(Node, Opc, MVT::Other, Ops);
+  return true;
 }
 
 void PARISCDAGToDAGISel::Select(SDNode *Node) {
@@ -1481,6 +1541,9 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     SDValue Dest = Node->getOperand(4);
     SDValue Chain = Node->getOperand(0);
 
+    if (selectBitBranch(Node, CC, LHS, RHS, Dest, Chain))
+      return;
+
     unsigned BrOpc;
     bool SwapOps = false;
     switch (CC) {
@@ -1652,6 +1715,11 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     SDValue Chain = Node->getOperand(0);
     SDValue Cond = Node->getOperand(1);
     SDValue Dest = Node->getOperand(2);
+
+    if (selectBitBranch(Node, ISD::SETNE, Cond,
+                        CurDAG->getConstant(0, DL, Cond.getValueType()), Dest,
+                        Chain))
+      return;
 
     // Branch if Cond != R0 (== branch if Cond is non-zero / true).
     SDValue Zero = CurDAG->getRegister(PARISC::R0, MVT::i32);
