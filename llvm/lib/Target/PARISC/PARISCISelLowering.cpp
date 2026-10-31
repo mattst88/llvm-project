@@ -2703,7 +2703,9 @@ bool PARISCTargetLowering::isLegalAddressingMode(const DataLayout &DL,
 
   if (AM.Scale == 0) {
     if (FP)
-      return isInt<5>(AM.BaseOffs);
+      return isInt<5>(AM.BaseOffs) ||
+             (Subtarget.hasPA20Insns() && isInt<14>(AM.BaseOffs) &&
+              AM.BaseOffs % Bytes == 0);
     if (Split)
       return isInt<14>(AM.BaseOffs) && isInt<14>(AM.BaseOffs + Bytes - 4);
     return isInt<14>(AM.BaseOffs) && (Bytes != 8 || AM.BaseOffs % 8 == 0);

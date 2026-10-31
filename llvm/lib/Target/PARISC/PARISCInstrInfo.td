@@ -377,6 +377,11 @@ def addrfpw_64 : ComplexPattern<i64, 2, "selectAddrFPLong<4>",
                                 [add, or, frameindex]>;
 def addrfpd_64 : ComplexPattern<i64, 2, "selectAddrFPLong<8>",
                                 [add, or, frameindex]>;
+// So they do in narrow mode on PA 2.0, sparing the ldo gcc spends there.
+def addrfpw : ComplexPattern<i32, 2, "selectAddrFPLong<4>",
+                             [add, or, frameindex]>;
+def addrfpd : ComplexPattern<i32, 2, "selectAddrFPLong<8>",
+                             [add, or, frameindex]>;
 
 // An address that is the sum of two registers, for the indexed loads: a base
 // plus an index shifted left by Shift, which the ,s forms scale by the access
@@ -4442,6 +4447,17 @@ def : Pat<(store FPR32:$rs, (addrfpw_64 GPRC:$base, disp16_w:$off)),
           (FSTW FPR32:$rs, GPRC:$base, disp16_w:$off)>;
 def : Pat<(store FPR64:$rs, (addrfpd_64 GPRC:$base, disp16_d:$off)),
           (FSTD FPR64:$rs, GPRC:$base, disp16_d:$off)>;
+
+let Predicates = [NotWide, HasPA20Insns], AddedComplexity = 5 in {
+def : Pat<(f32 (load (addrfpw GPRC:$base, disp16_w:$off))),
+          (FLDW GPRC:$base, disp16_w:$off)>;
+def : Pat<(f64 (load (addrfpd GPRC:$base, disp16_d:$off))),
+          (FLDD GPRC:$base, disp16_d:$off)>;
+def : Pat<(store FPR32:$rs, (addrfpw GPRC:$base, disp16_w:$off)),
+          (FSTW FPR32:$rs, GPRC:$base, disp16_w:$off)>;
+def : Pat<(store FPR64:$rs, (addrfpd GPRC:$base, disp16_d:$off)),
+          (FSTD FPR64:$rs, GPRC:$base, disp16_d:$off)>;
+}
 
 // FP arithmetic (3-operand: src1, src2, dst)
 // FP two-source arithmetic: opcode 0x0C, r1[25:21], r2[20:16], sub-op [15:13]

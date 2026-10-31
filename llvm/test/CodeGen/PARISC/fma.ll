@@ -134,8 +134,7 @@ define double @fmad(double %a, double %b, double %c) {
 ;
 ; PA20-LABEL: fmad:
 ; PA20:       ; %bb.0:
-; PA20-NEXT:    ldo -56(%r30), %r20
-; PA20-NEXT:    fldds 0(%r20), %fr4
+; PA20-NEXT:    fldd -56(%r30), %fr4
 ; PA20-NEXT:    bv %r0(%r2)
 ; PA20-NEXT:    fmpyfadd,dbl %fr5, %fr7, %fr4, %fr4
 ;
@@ -198,8 +197,7 @@ define double @nfmad(double %a, double %b, double %c) {
 ;
 ; PA20-LABEL: nfmad:
 ; PA20:       ; %bb.0:
-; PA20-NEXT:    ldo -56(%r30), %r20
-; PA20-NEXT:    fldds 0(%r20), %fr4
+; PA20-NEXT:    fldd -56(%r30), %fr4
 ; PA20-NEXT:    bv %r0(%r2)
 ; PA20-NEXT:    fmpynfadd,dbl %fr5, %fr7, %fr4, %fr4
 ;
@@ -255,8 +253,7 @@ define double @muladd(double %a, double %b, double %c) {
 ;
 ; PA20-LABEL: muladd:
 ; PA20:       ; %bb.0:
-; PA20-NEXT:    ldo -56(%r30), %r20
-; PA20-NEXT:    fldds 0(%r20), %fr4
+; PA20-NEXT:    fldd -56(%r30), %fr4
 ; PA20-NEXT:    bv %r0(%r2)
 ; PA20-NEXT:    fmpyfadd,dbl %fr5, %fr7, %fr4, %fr4
 ;
@@ -279,8 +276,7 @@ define double @mulsub(double %a, double %b, double %c) {
 ;
 ; PA20-LABEL: mulsub:
 ; PA20:       ; %bb.0:
-; PA20-NEXT:    ldo -56(%r30), %r20
-; PA20-NEXT:    fldds 0(%r20), %fr4
+; PA20-NEXT:    fldd -56(%r30), %fr4
 ; PA20-NEXT:    fneg,dbl %fr4, %fr4
 ; PA20-NEXT:    bv %r0(%r2)
 ; PA20-NEXT:    fmpyfadd,dbl %fr5, %fr7, %fr4, %fr4

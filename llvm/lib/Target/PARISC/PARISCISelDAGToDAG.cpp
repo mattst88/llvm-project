@@ -87,13 +87,13 @@ public:
     return true;
   }
 
-  /// Wide, an address for the long floating-point forms: a frame index, or a
+  /// PA 2.0, an address for the long floating-point forms: a frame index, or a
   /// base plus a 14-bit multiple of Align that the short forms' five bits do
   /// not reach.  Their base is a GPRC, which the address's register is
   /// reinterpreted as, as for the short forms.
   template <unsigned Align>
   bool selectAddrFPLong(SDValue Addr, SDValue &Base, SDValue &Off) {
-    if (!Subtarget->isWide() || !selectAddrImm<14, Align>(Addr, Base, Off))
+    if (!Subtarget->hasPA20Insns() || !selectAddrImm<14, Align>(Addr, Base, Off))
       return false;
     if (auto *FIN = dyn_cast<FrameIndexSDNode>(Base)) {
       Base = CurDAG->getTargetFrameIndex(FIN->getIndex(), MVT::i32);

@@ -186,7 +186,8 @@ bool PARISCRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     break;
   }
   bool IsFPMemInstr = ShortOpc != 0;
-  bool LongFP = IsFPMemInstr && MF.getSubtarget<PARISCSubtarget>().isWide();
+  bool LongFP =
+      IsFPMemInstr && MF.getSubtarget<PARISCSubtarget>().hasPA20Insns();
   auto SetFPForm = [&](int64_t Off) {
     if (!IsFPMemInstr)
       return;
