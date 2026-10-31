@@ -36,8 +36,8 @@ define void @last_call() {
 
 ; CHECK-LABEL: load_after_call:
 ; DAG:           bl g, %r2
-; DAG-NEXT:      copy %r19, %r[[S:[0-9]+]]
-; DAG-NEXT:      copy %r[[S]], %r19
+; DAG-NEXT:      nop
+; DAG-NEXT:      ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; DAG-NEXT:      addil LT'x, %r19
 ; GISEL:         addil LT'x, %r19
 ; GISEL:         bl g, %r2
@@ -55,11 +55,11 @@ define i32 @load_after_call() {
 ; The load is on one path out of the call's block.  GlobalISel selects the
 ; address in the entry block; it stays there.
 ; CHECK-LABEL: load_on_one_path:
-; DAG:           copy %r19, %r[[S:[0-9]+]]
 ; DAG:           bl h, %r2
 ; DAG-NEXT:      ldo 1(%r0), %r26
+; DAG-NEXT:      ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; DAG-NEXT:      comb,= {{%r[0-9]+}}, %r0, .LBB2_2
-; DAG-NEXT:      copy %r[[S]], %r19
+; DAG-NEXT:      nop
 ; DAG-NEXT:    ; %bb.1:
 ; DAG-NEXT:      addil LT'x, %r19
 ; GISEL:         addil LT'x, %r19
@@ -81,9 +81,8 @@ b:
 
 ; CHECK-LABEL: two_calls:
 ; CHECK:         bl g, %r2
-; CHECK-NEXT:    copy %r19, %r[[S:[0-9]+]]
+; CHECK:         ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; CHECK-NEXT:    bl g, %r2
-; CHECK-NEXT:    copy %r[[S]], %r19
 ; CHECK-NOT:     %r19
 ; CHECK:         bv %r0(%r2)
 define void @two_calls() {

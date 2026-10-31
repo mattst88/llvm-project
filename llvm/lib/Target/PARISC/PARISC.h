@@ -10,6 +10,7 @@
 #ifndef LLVM_LIB_TARGET_PARISC_PARISC_H
 #define LLVM_LIB_TARGET_PARISC_PARISC_H
 
+#include <climits>
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/IR/Function.h"
@@ -74,6 +75,7 @@ class PARISCMachineFunctionInfo : public MachineFunctionInfo {
   // dropped, in PARISCTargetLowering::finalizeLowering.
   Register LinkageVReg;
   bool LinkageVRegFinalized = false;
+  int LinkageSaveFI = INT_MAX; // the frame marker slot, if the prologue saves it
   // Frame index of the R3 (frame pointer) save slot; -1 = not yet allocated.
   int FPSaveFI = -1;
   // Wide ABI only: the virtual register holding the argument pointer this
@@ -110,6 +112,8 @@ public:
   Register getLinkageVReg() const { return LinkageVReg; }
   void setLinkageVReg(Register Reg) { LinkageVReg = Reg; }
   bool isLinkageVRegFinalized() const { return LinkageVRegFinalized; }
+  int getLinkageSaveFI() const { return LinkageSaveFI; }
+  void setLinkageSaveFI(int FI) { LinkageSaveFI = FI; }
   void setLinkageVRegFinalized() { LinkageVRegFinalized = true; }
 
   int getFPSaveFI() const { return FPSaveFI; }

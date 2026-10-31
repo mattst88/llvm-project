@@ -651,6 +651,7 @@ define i1 @ueq(fp128 %a, fp128 %b) {
 ; NARROW-LABEL: ueq:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r19, -32(%r30)
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
 ; NARROW-NEXT:    stw %r3, -92(%r30)
@@ -682,13 +683,12 @@ define i1 @ueq(fp128 %a, fp128 %b) {
 ; NARROW-NEXT:    copy %r24, %r4
 ; NARROW-NEXT:    copy %r25, %r5
 ; NARROW-NEXT:    copy %r26, %r6
-; NARROW-NEXT:    copy %r19, %r11
 ; NARROW-NEXT:    stw %r10, -64(%r30)
 ; NARROW-NEXT:    stw %r9, -60(%r30)
 ; NARROW-NEXT:    stw %r8, -56(%r30)
 ; NARROW-NEXT:    bl __eqtf2, %r2
 ; NARROW-NEXT:    stw %r7, -52(%r30)
-; NARROW-NEXT:    copy %r11, %r19
+; NARROW-NEXT:    ldw -160(%r30), %r19
 ; NARROW-NEXT:    ldo 1(%r0), %r11
 ; NARROW-NEXT:    copy %r11, %r12
 ; NARROW-NEXT:    comb,=,n %r28, %r0, .LBB16_2

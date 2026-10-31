@@ -21,41 +21,38 @@ define i32 @spills_without_fp(i32 %a, i32 %b, i32 %c) "frame-pointer"="none" {
 ; CHECK-LABEL: spills_without_fp:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
-; CHECK-NEXT:    ldo 192(%r30), %r30
-; CHECK-NEXT:    .cfi_def_cfa_offset -192
-; CHECK-NEXT:    stw %r3, -176(%r30)
-; CHECK-NEXT:    stw %r4, -180(%r30)
-; CHECK-NEXT:    stw %r5, -184(%r30)
-; CHECK-NEXT:    stw %r6, -188(%r30)
-; CHECK-NEXT:    stw %r7, -192(%r30)
+; CHECK-NEXT:    stw %r19, -32(%r30)
+; CHECK-NEXT:    ldo 128(%r30), %r30
+; CHECK-NEXT:    .cfi_def_cfa_offset -128
+; CHECK-NEXT:    stw %r3, -116(%r30)
+; CHECK-NEXT:    stw %r4, -120(%r30)
+; CHECK-NEXT:    stw %r5, -124(%r30)
+; CHECK-NEXT:    stw %r6, -128(%r30)
 ; CHECK-NEXT:    .cfi_offset 2, -20
-; CHECK-NEXT:    .cfi_offset 3, 16
-; CHECK-NEXT:    .cfi_offset 4, 12
-; CHECK-NEXT:    .cfi_offset 5, 8
-; CHECK-NEXT:    .cfi_offset 6, 4
-; CHECK-NEXT:    .cfi_offset 7, 0
+; CHECK-NEXT:    .cfi_offset 3, 12
+; CHECK-NEXT:    .cfi_offset 4, 8
+; CHECK-NEXT:    .cfi_offset 5, 4
+; CHECK-NEXT:    .cfi_offset 6, 0
 ; CHECK-NEXT:    copy %r24, %r3
 ; CHECK-NEXT:    copy %r25, %r4
 ; CHECK-NEXT:    copy %r26, %r5
-; CHECK-NEXT:    copy %r19, %r7
-; CHECK-NEXT:    ldo -172(%r30), %r6
+; CHECK-NEXT:    ldo -112(%r30), %r6
 ; CHECK-NEXT:    copy %r6, %r26
 ; CHECK-NEXT:    bl use, %r2
 ; CHECK-NEXT:    copy %r5, %r25
-; CHECK-NEXT:    copy %r7, %r19
+; CHECK-NEXT:    ldw -160(%r30), %r19
 ; CHECK-NEXT:    copy %r6, %r26
 ; CHECK-NEXT:    bl use, %r2
 ; CHECK-NEXT:    copy %r4, %r25
 ; CHECK-NEXT:    add %r5, %r4, %r20
 ; CHECK-NEXT:    add %r20, %r3, %r28
-; CHECK-NEXT:    ldw -192(%r30), %r7
-; CHECK-NEXT:    ldw -188(%r30), %r6
-; CHECK-NEXT:    ldw -184(%r30), %r5
-; CHECK-NEXT:    ldw -180(%r30), %r4
-; CHECK-NEXT:    ldw -176(%r30), %r3
-; CHECK-NEXT:    ldw -212(%r30), %r2
+; CHECK-NEXT:    ldw -128(%r30), %r6
+; CHECK-NEXT:    ldw -124(%r30), %r5
+; CHECK-NEXT:    ldw -120(%r30), %r4
+; CHECK-NEXT:    ldw -116(%r30), %r3
+; CHECK-NEXT:    ldw -148(%r30), %r2
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldo -192(%r30), %r30
+; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
 ; WIDE-LABEL: spills_without_fp:
 ; WIDE:       ; %bb.0:

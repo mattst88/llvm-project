@@ -510,10 +510,10 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-LABEL: vfma:
 ; NDAG:       ; %bb.0:
 ; NDAG-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; NDAG-NEXT:    stw %r19, -32(%r30)
 ; NDAG-NEXT:    ldo 128(%r30), %r30
 ; NDAG-NEXT:    .cfi_def_cfa_offset -128
-; NDAG-NEXT:    stw %r3, -100(%r30)
-; NDAG-NEXT:    stw %r4, -104(%r30)
+; NDAG-NEXT:    stw %r3, -104(%r30)
 ; NDAG-NEXT:    ldo -112(%r30), %r1
 ; NDAG-NEXT:    fstds %fr12, 0(%r1)
 ; NDAG-NEXT:    ldo -120(%r30), %r1
@@ -521,8 +521,7 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-NEXT:    ldo -128(%r30), %r1
 ; NDAG-NEXT:    fstds %fr14, 0(%r1)
 ; NDAG-NEXT:    .cfi_offset 2, -20
-; NDAG-NEXT:    .cfi_offset 3, 28
-; NDAG-NEXT:    .cfi_offset 4, 24
+; NDAG-NEXT:    .cfi_offset 3, 24
 ; NDAG-NEXT:    .cfi_offset 48, 16
 ; NDAG-NEXT:    .cfi_offset 49, 20
 ; NDAG-NEXT:    .cfi_offset 50, 8
@@ -534,11 +533,10 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-NEXT:    fldds 8(%r25), %fr13
 ; NDAG-NEXT:    fldds 0(%r25), %fr7
 ; NDAG-NEXT:    copy %r24, %r3
-; NDAG-NEXT:    copy %r19, %r4
 ; NDAG-NEXT:    ldo -56(%r30), %r20
 ; NDAG-NEXT:    bl fma, %r2
 ; NDAG-NEXT:    fstds %fr5, 0(%r20)
-; NDAG-NEXT:    copy %r4, %r19
+; NDAG-NEXT:    ldw -160(%r30), %r19
 ; NDAG-NEXT:    fcpy,dbl %fr4, %fr14
 ; NDAG-NEXT:    ldo -56(%r30), %r20
 ; NDAG-NEXT:    fstds %fr12, 0(%r20)
@@ -553,8 +551,7 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-NEXT:    fldds 0(%r1), %fr13
 ; NDAG-NEXT:    ldo -112(%r30), %r1
 ; NDAG-NEXT:    fldds 0(%r1), %fr12
-; NDAG-NEXT:    ldw -104(%r30), %r4
-; NDAG-NEXT:    ldw -100(%r30), %r3
+; NDAG-NEXT:    ldw -104(%r30), %r3
 ; NDAG-NEXT:    ldw -148(%r30), %r2
 ; NDAG-NEXT:    bv %r0(%r2)
 ; NDAG-NEXT:    ldo -128(%r30), %r30
@@ -562,10 +559,10 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NGISEL-LABEL: vfma:
 ; NGISEL:       ; %bb.0:
 ; NGISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; NGISEL-NEXT:    stw %r19, -32(%r30)
 ; NGISEL-NEXT:    ldo 128(%r30), %r30
 ; NGISEL-NEXT:    .cfi_def_cfa_offset -128
-; NGISEL-NEXT:    stw %r3, -100(%r30)
-; NGISEL-NEXT:    stw %r4, -104(%r30)
+; NGISEL-NEXT:    stw %r3, -104(%r30)
 ; NGISEL-NEXT:    ldo -112(%r30), %r1
 ; NGISEL-NEXT:    fstds %fr12, 0(%r1)
 ; NGISEL-NEXT:    ldo -120(%r30), %r1
@@ -573,8 +570,7 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NGISEL-NEXT:    ldo -128(%r30), %r1
 ; NGISEL-NEXT:    fstds %fr14, 0(%r1)
 ; NGISEL-NEXT:    .cfi_offset 2, -20
-; NGISEL-NEXT:    .cfi_offset 3, 28
-; NGISEL-NEXT:    .cfi_offset 4, 24
+; NGISEL-NEXT:    .cfi_offset 3, 24
 ; NGISEL-NEXT:    .cfi_offset 48, 16
 ; NGISEL-NEXT:    .cfi_offset 49, 20
 ; NGISEL-NEXT:    .cfi_offset 50, 8
@@ -586,15 +582,14 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NGISEL-NEXT:    fldds 0(%r25), %fr7
 ; NGISEL-NEXT:    fldds 8(%r25), %fr13
 ; NGISEL-NEXT:    copy %r24, %r3
-; NGISEL-NEXT:    copy %r19, %r4
 ; NGISEL-NEXT:    fstds %fr5, -16(%r30)
 ; NGISEL-NEXT:    ldw -12(%r30), %r20
 ; NGISEL-NEXT:    ldw -16(%r30), %r21
 ; NGISEL-NEXT:    stw %r20, -52(%r30)
 ; NGISEL-NEXT:    bl fma, %r2
 ; NGISEL-NEXT:    stw %r21, -56(%r30)
+; NGISEL-NEXT:    ldw -160(%r30), %r19
 ; NGISEL-NEXT:    fcpy,dbl %fr4, %fr14
-; NGISEL-NEXT:    copy %r4, %r19
 ; NGISEL-NEXT:    fstds %fr12, -16(%r30)
 ; NGISEL-NEXT:    ldw -12(%r30), %r20
 ; NGISEL-NEXT:    ldw -16(%r30), %r21
@@ -611,8 +606,7 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NGISEL-NEXT:    fldds 0(%r1), %fr13
 ; NGISEL-NEXT:    ldo -112(%r30), %r1
 ; NGISEL-NEXT:    fldds 0(%r1), %fr12
-; NGISEL-NEXT:    ldw -104(%r30), %r4
-; NGISEL-NEXT:    ldw -100(%r30), %r3
+; NGISEL-NEXT:    ldw -104(%r30), %r3
 ; NGISEL-NEXT:    ldw -148(%r30), %r2
 ; NGISEL-NEXT:    bv %r0(%r2)
 ; NGISEL-NEXT:    ldo -128(%r30), %r30

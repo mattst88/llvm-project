@@ -69,6 +69,7 @@
 
 ; GISEL-DWARF:       DW_AT_location
 ; GISEL-DWARF-NEXT:    [0x{{0+}}, 0x{{[0-9a-f]+}}): DW_OP_reg25 R25, DW_OP_piece 0x4, DW_OP_reg26 R26, DW_OP_piece 0x4
+; GISEL-DWARF-NEXT:    DW_OP_reg25 R25, DW_OP_piece 0x4, DW_OP_reg3 R3, DW_OP_piece 0x4
 ; GISEL-DWARF-NEXT:    DW_OP_reg4 R4, DW_OP_piece 0x4, DW_OP_reg3 R3, DW_OP_piece 0x4
 ; GISEL-DWARF:       DW_AT_name ("x")
 ; GISEL-DWARF:       DW_AT_low_pc (0x[[TWICE:[0-9a-f]+]])

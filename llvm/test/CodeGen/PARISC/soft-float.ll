@@ -83,33 +83,31 @@ define double @mix(i32 %i, double %d, float %f) {
 ; NARROW-LABEL: mix:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r19, -32(%r30)
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
-; NARROW-NEXT:    stw %r3, -104(%r30)
-; NARROW-NEXT:    stw %r4, -108(%r30)
-; NARROW-NEXT:    stw %r5, -112(%r30)
-; NARROW-NEXT:    stw %r6, -116(%r30)
-; NARROW-NEXT:    stw %r7, -120(%r30)
-; NARROW-NEXT:    stw %r8, -124(%r30)
-; NARROW-NEXT:    stw %r9, -128(%r30)
+; NARROW-NEXT:    stw %r3, -108(%r30)
+; NARROW-NEXT:    stw %r4, -112(%r30)
+; NARROW-NEXT:    stw %r5, -116(%r30)
+; NARROW-NEXT:    stw %r6, -120(%r30)
+; NARROW-NEXT:    stw %r7, -124(%r30)
+; NARROW-NEXT:    stw %r8, -128(%r30)
 ; NARROW-NEXT:    .cfi_offset 2, -20
-; NARROW-NEXT:    .cfi_offset 3, 24
-; NARROW-NEXT:    .cfi_offset 4, 20
-; NARROW-NEXT:    .cfi_offset 5, 16
-; NARROW-NEXT:    .cfi_offset 6, 12
-; NARROW-NEXT:    .cfi_offset 7, 8
-; NARROW-NEXT:    .cfi_offset 8, 4
-; NARROW-NEXT:    .cfi_offset 9, 0
+; NARROW-NEXT:    .cfi_offset 3, 20
+; NARROW-NEXT:    .cfi_offset 4, 16
+; NARROW-NEXT:    .cfi_offset 5, 12
+; NARROW-NEXT:    .cfi_offset 6, 8
+; NARROW-NEXT:    .cfi_offset 7, 4
+; NARROW-NEXT:    .cfi_offset 8, 0
 ; NARROW-NEXT:    copy %r24, %r3
-; NARROW-NEXT:    copy %r23, %r4
 ; NARROW-NEXT:    bl __floatsidf, %r2
-; NARROW-NEXT:    copy %r19, %r9
-; NARROW-NEXT:    copy %r9, %r19
+; NARROW-NEXT:    copy %r23, %r4
+; NARROW-NEXT:    ldw -160(%r30), %r19
 ; NARROW-NEXT:    copy %r28, %r5
 ; NARROW-NEXT:    copy %r29, %r6
 ; NARROW-NEXT:    bl __extendsfdf2, %r2
 ; NARROW-NEXT:    ldw -180(%r30), %r26
-; NARROW-NEXT:    copy %r9, %r19
+; NARROW-NEXT:    ldw -160(%r30), %r19
 ; NARROW-NEXT:    copy %r28, %r7
 ; NARROW-NEXT:    copy %r29, %r8
 ; NARROW-NEXT:    copy %r5, %r25
@@ -117,19 +115,18 @@ define double @mix(i32 %i, double %d, float %f) {
 ; NARROW-NEXT:    copy %r4, %r23
 ; NARROW-NEXT:    bl __adddf3, %r2
 ; NARROW-NEXT:    copy %r3, %r24
-; NARROW-NEXT:    copy %r9, %r19
+; NARROW-NEXT:    ldw -160(%r30), %r19
 ; NARROW-NEXT:    copy %r28, %r25
 ; NARROW-NEXT:    copy %r29, %r26
 ; NARROW-NEXT:    copy %r7, %r23
 ; NARROW-NEXT:    bl __adddf3, %r2
 ; NARROW-NEXT:    copy %r8, %r24
-; NARROW-NEXT:    ldw -128(%r30), %r9
-; NARROW-NEXT:    ldw -124(%r30), %r8
-; NARROW-NEXT:    ldw -120(%r30), %r7
-; NARROW-NEXT:    ldw -116(%r30), %r6
-; NARROW-NEXT:    ldw -112(%r30), %r5
-; NARROW-NEXT:    ldw -108(%r30), %r4
-; NARROW-NEXT:    ldw -104(%r30), %r3
+; NARROW-NEXT:    ldw -128(%r30), %r8
+; NARROW-NEXT:    ldw -124(%r30), %r7
+; NARROW-NEXT:    ldw -120(%r30), %r6
+; NARROW-NEXT:    ldw -116(%r30), %r5
+; NARROW-NEXT:    ldw -112(%r30), %r4
+; NARROW-NEXT:    ldw -108(%r30), %r3
 ; NARROW-NEXT:    ldw -148(%r30), %r2
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30

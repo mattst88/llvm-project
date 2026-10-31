@@ -388,7 +388,8 @@ void PARISCFrameLowering::emitCalleeSavedCFI(MachineFunction &MF,
     unsigned CFIIdx = MF.addFrameInst(
         MCCFIInstruction::createOffset(nullptr, DwarfReg, Offset));
     BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
-        .addCFIIndex(CFIIdx);
+        .addCFIIndex(CFIIdx)
+        .setMIFlag(MachineInstr::FrameSetup);
 
     // A DWARF floating-point register on PA-RISC is a 32-bit *half* of an FP
     // register: %frNL is 24 + 2*N and %frNR is 25 + 2*N.  Spilling a 64-bit
@@ -404,7 +405,8 @@ void PARISCFrameLowering::emitCalleeSavedCFI(MachineFunction &MF,
       unsigned CFIIdxLow = MF.addFrameInst(
           MCCFIInstruction::createOffset(nullptr, DwarfReg + 1, Offset + 4));
       BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
-          .addCFIIndex(CFIIdxLow);
+          .addCFIIndex(CFIIdxLow)
+        .setMIFlag(MachineInstr::FrameSetup);
     }
   }
 }
@@ -429,6 +431,15 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
       MBBI->mayStore() && MBBI->getOperand(0).getReg() == PARISC::R2)
     ++MBBI;
 
+  // So is %r19's, into the frame marker's slot for it.
+  auto *LinkageInfo = MF.getInfo<PARISCMachineFunctionInfo>();
+  if (LinkageInfo->getLinkageSaveFI() != INT_MAX)
+    BuildMI(MBB, MBBI, DL, TII.get(PARISC::STW))
+        .addReg(PARISC::R19)
+        .addReg(PARISC::R30)
+        .addImm(-32)
+        .setMIFlag(MachineInstr::FrameSetup);
+
   if (StackSize == 0) {
     // Without a frame, %r2 may still be saved, in the caller's frame marker.
     if (MF.needsFrameMoves())
@@ -446,7 +457,8 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
     unsigned CFIIndex = MF.addFrameInst(
         MCCFIInstruction::cfiDefCfaOffset(nullptr, -(int64_t)StackSize));
     BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
-        .addCFIIndex(CFIIndex);
+        .addCFIIndex(CFIIndex)
+        .setMIFlag(MachineInstr::FrameSetup);
   }
 
   // Save R3 (callee-saved) before overwriting it with the frame pointer value.
@@ -467,7 +479,8 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
       unsigned CFIIdx = MF.addFrameInst(
           MCCFIInstruction::createOffset(nullptr, DwarfFP, FPOffset));
       BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
-          .addCFIIndex(CFIIdx);
+          .addCFIIndex(CFIIdx)
+        .setMIFlag(MachineInstr::FrameSetup);
     }
 
     if (isInt<14>(-(int64_t)StackSize)) {
@@ -488,7 +501,8 @@ void PARISCFrameLowering::emitPrologue(MachineFunction &MF,
       unsigned CFIIdx =
           MF.addFrameInst(MCCFIInstruction::cfiDefCfa(nullptr, DwarfFP, 0));
       BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
-          .addCFIIndex(CFIIdx);
+          .addCFIIndex(CFIIdx)
+        .setMIFlag(MachineInstr::FrameSetup);
     }
   }
 
@@ -506,8 +520,9 @@ void PARISCFrameLowering::emitEpilogue(MachineFunction &MF,
   const PARISCInstrInfo &TII =
       *MF.getSubtarget<PARISCSubtarget>().getInstrInfo();
 
-  MachineBasicBlock::iterator MBBI = MBB.getLastNonDebugInstr();
-  DebugLoc DL = MBBI->getDebugLoc();
+  // A shrink-wrapped restore block need not end in a return, or in anything.
+  MachineBasicBlock::iterator MBBI = MBB.getFirstTerminator();
+  DebugLoc DL = MBBI != MBB.end() ? MBBI->getDebugLoc() : DebugLoc();
 
   // In wide mode R3 is 64-bit and must be reloaded with ldd.
   bool Wide = MF.getSubtarget<PARISCSubtarget>().isWide();

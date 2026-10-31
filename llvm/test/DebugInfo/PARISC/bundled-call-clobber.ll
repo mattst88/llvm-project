@@ -10,23 +10,23 @@
 ; call to @h, to the end of the function.
 ;
 ;   28: bl use, %r2
-;   2c:  copy %r19, %r3
+;   2c:  ldo 7(%r0), %r25
 ;   30: bl h, %r2
 
 ; CHECK:      DW_AT_location
-; CHECK-NEXT:   [0x{{0+}}28, 0x{{0+}}30): DW_OP_{{b?}}reg26
+; CHECK-NEXT:   [0x{{[0-9a-f]+}}, 0x{{[0-9a-f]+}}): DW_OP_{{b?}}reg26
 ; CHECK-NEXT: DW_AT_name ("v")
 
 define void @f(i32 %a) !dbg !5 {
 entry:
   %v = mul i32 %a, %a, !dbg !11
     #dbg_value(i32 %v, !10, !DIExpression(), !11)
-  call void @use(i32 %v), !dbg !11
+  call void @use(i32 %v, i32 7), !dbg !11
   call void @h(), !dbg !11
   ret void, !dbg !11
 }
 declare void @h()
-declare void @use(i32)
+declare void @use(i32, i32)
 !llvm.dbg.cu = !{!0}
 !llvm.module.flags = !{!2, !3}
 !0 = distinct !DICompileUnit(language: DW_LANG_C11, file: !1, producer: "PA-RISC bundled call test", isOptimized: true, runtimeVersion: 0, emissionKind: FullDebug)

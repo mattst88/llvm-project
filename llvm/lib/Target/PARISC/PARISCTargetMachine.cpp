@@ -121,6 +121,9 @@ PARISCTargetMachine::PARISCTargetMachine(const Target &T, const Triple &TT,
                                getEffectiveCodeModel(CM, CodeModel::Small), OL),
       TLOF(std::make_unique<PARISCELFTargetObjectFile>()) {
   initAsmInfo();
+  // A shrink-wrapped frame's CFI starts part way through the function, so the
+  // blocks laid out ahead of it need theirs fixed up.
+  setCFIFixup(true);
   // Describe a parameter by its value on entry (DW_OP_entry_value) once its
   // register is reused, and each call's register arguments, as gcc does.
   setSupportsDebugEntryValues(true);

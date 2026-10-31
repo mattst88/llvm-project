@@ -1,7 +1,7 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -O2 -filetype=obj < %s \
 ; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s --check-prefixes=CHECK,NARROW
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -O2 -filetype=obj < %s \
-; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s
+; RUN:   | llvm-dwarfdump --debug-info - | FileCheck %s --check-prefixes=CHECK,WIDE
 
 ; The delay-slot filler moves an instruction past the DBG_VALUEs that follow
 ; it into the slot of the branch after them, where it runs after the branch.
@@ -9,12 +9,14 @@
 ;
 ; In @k, `copy %r3, %r26` moves into the slot of the call to @use: a is still
 ; in %r3, the copy's source, until the epilogue reloads %r3, rather than in
-; %r26 from the call before %r26 is written.
+; %r26 from the call before %r26 is written.  In narrow mode the copy of a into
+; %r3 is in the slot of the call to @h, and LiveDebugValues does not look inside
+; a bundle for it, so a has no entry value after the reload.
 
 ; CHECK:      DW_AT_location
 ; CHECK-NEXT:   [0x{{0+}}, 0x{{[0-9a-f]+}}): DW_OP_reg26 R26
 ; CHECK-NEXT:   [0x{{[0-9a-f]+}}, 0x{{[0-9a-f]+}}): DW_OP_reg3 R3
-; CHECK-NEXT:   [0x{{[0-9a-f]+}}, 0x{{[0-9a-f]+}}): DW_OP_entry_value(DW_OP_reg26 R26), DW_OP_stack_value)
+; WIDE-NEXT:    [0x{{[0-9a-f]+}}, 0x{{[0-9a-f]+}}): DW_OP_entry_value(DW_OP_reg26 R26), DW_OP_stack_value)
 ; CHECK-NEXT: DW_AT_name ("a")
 
 ; In @m, narrow `ldo 1(%r3), %r26` moves into the slot of the call to @use,

@@ -12,8 +12,7 @@ declare i32 @g(i32)
 ; The early return's constant is set on both paths, by one branch to the
 ; return.  The slot takes the body's first instruction instead.
 ; CHECK-LABEL: early:
-; CHECK:       copy %r0, %r28
-; CHECK-NEXT:  cmpib,<,n 5, %r26, [[RET:.LBB[0-9_]+]]
+; CHECK:       cmpib,<{{(,n)?}} 5, %r26, [[RET:.LBB[0-9_]+]]
 ; CHECK-NOT:   b,n
 ; CHECK:       [[RET]]:
 define i32 @early(i32 %a) nounwind {

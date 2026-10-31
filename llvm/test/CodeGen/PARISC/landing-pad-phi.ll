@@ -17,7 +17,7 @@ declare i32 @__gxx_personality_v0(...)
 ; CHECK:       bb.2.lpad (landing-pad):
 ; CHECK:         {{^ *}}%{{[0-9]+}}:gprc = PHI
 ; CHECK-NEXT:    EH_LABEL
-; CHECK-NEXT:    $r19 = COPY
+; CHECK-NEXT:    $r19 = LDW
 
 ; ASM-LABEL: two_invokes:
 define void @two_invokes() personality ptr @__gxx_personality_v0 {

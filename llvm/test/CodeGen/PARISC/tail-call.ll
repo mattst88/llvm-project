@@ -36,13 +36,12 @@ define i32 @tail_after_call(i32 %x) nounwind {
 ; CHECK-LABEL: tail_after_call:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r19, -32(%r30)
 ; CHECK-NEXT:    ldo 64(%r30), %r30
-; CHECK-NEXT:    stw %r3, -64(%r30)
 ; CHECK-NEXT:    bl callee, %r2
-; CHECK-NEXT:    copy %r19, %r3
-; CHECK-NEXT:    copy %r3, %r19
+; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldw -96(%r30), %r19
 ; CHECK-NEXT:    copy %r28, %r26
-; CHECK-NEXT:    ldw -64(%r30), %r3
 ; CHECK-NEXT:    ldw -84(%r30), %r2
 ; CHECK-NEXT:    bl callee, %r0
 ; CHECK-NEXT:    ldo -64(%r30), %r30

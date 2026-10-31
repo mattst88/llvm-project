@@ -2198,6 +2198,31 @@ void PARISCTargetLowering::finalizeLowering(MachineFunction &MF) const {
       MI->eraseFromParent();
     if (MRI.use_nodbg_empty(LinkageVReg))
       MRI.getVRegDef(LinkageVReg)->eraseFromParent();
+    // Narrow, keep it where gcc does, the frame marker's slot at -32(%sp),
+    // saved by the prologue, rather than tying up a callee-saved register: that
+    // register costs a save and restore on every path, and its copy in the
+    // entry block would pin the frame there against shrink wrapping.
+    else if (!Subtarget.isWide() &&
+             getTargetMachine().getOptLevel() != CodeGenOptLevel::None &&
+             llvm::all_of(MRI.use_nodbg_instructions(LinkageVReg),
+                          [&](const MachineInstr &MI) {
+                            return MI.isCopy() &&
+                                   MI.getOperand(0).getReg() == LinkageReg;
+                          })) {
+      MachineFrameInfo &MFI = MF.getFrameInfo();
+      int FI = MFI.CreateFixedObject(4, -32, /*IsImmutable=*/false);
+      FuncInfo->setLinkageSaveFI(FI);
+      SmallVector<MachineInstr *, 8> Uses;
+      for (MachineInstr &UseMI : MRI.use_nodbg_instructions(LinkageVReg))
+        Uses.push_back(&UseMI);
+      for (MachineInstr *UseMI : Uses) {
+        TII->loadRegFromStackSlot(*UseMI->getParent(), UseMI->getIterator(),
+                                  LinkageReg, FI, &PARISC::GPRCRegClass,
+                                  Register());
+        UseMI->eraseFromParent();
+      }
+      MRI.getVRegDef(LinkageVReg)->eraseFromParent();
+    }
   }
   TargetLowering::finalizeLowering(MF);
 }

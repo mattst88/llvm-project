@@ -35,10 +35,10 @@ declare void @use(ptr)
 ; CHECK-LABEL: f:
 ; CHECK:         .cfi_personality 155, DW.ref.__gxx_personality_v0
 ; CHECK-NEXT:    .cfi_lsda 27, .Lexception0
-; CHECK:         copy %r19, [[R:%r[0-9]+]]
+; CHECK:         stw %r19, -32(%r30)
 ; CHECK:       %lpad
 ; CHECK-NEXT:  .Ltmp{{[0-9]+}}:
-; CHECK-NEXT:    copy [[R]], %r19
+; CHECK-NEXT:    ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; CHECK-NEXT:    bl __cxa_begin_catch, %r2
 ; CHECK-NEXT:    copy %r20, %r26
 ;
@@ -63,10 +63,9 @@ lpad:
 ; CHECK-LABEL: dyn:
 ; CHECK:         ldo 128(%r30), %r30
 ; CHECK:         ldo -128(%r30), %r3
-; CHECK:         copy %r19, [[R:%r[0-9]+]]
 ; CHECK:       %lpad
 ; CHECK-NEXT:  .Ltmp{{[0-9]+}}:
-; CHECK-NEXT:    copy [[R]], %r19
+; CHECK-NEXT:    ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; CHECK-NEXT:    bl __cxa_begin_catch, %r2
 ; CHECK-NEXT:    copy %r20, %r26
 ;

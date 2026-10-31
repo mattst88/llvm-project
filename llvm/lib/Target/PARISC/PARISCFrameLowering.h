@@ -19,6 +19,10 @@ class MachineFrameInfo;
 
 class PARISCFrameLowering : public TargetFrameLowering {
 public:
+  bool enableShrinkWrapping(const MachineFunction &MF) const override {
+    return true;
+  }
+
   // ABI minimum frame size for non-leaf functions.
   static constexpr uint64_t MinFrameSize = 64;
 

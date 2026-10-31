@@ -24,29 +24,26 @@ define i32 @with_cleanup(i32 %x) personality ptr @__gxx_personality_v0 {
 ; CHECK-NEXT:    .cfi_lsda 27, .Lexception0
 ; CHECK-NEXT:  ; %bb.0: ; %entry
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r19, -32(%r30)
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -64
-; CHECK-NEXT:    stw %r3, -60(%r30)
-; CHECK-NEXT:    stw %r4, -64(%r30)
+; CHECK-NEXT:    stw %r3, -64(%r30)
 ; CHECK-NEXT:    .cfi_offset 2, -20
-; CHECK-NEXT:    .cfi_offset 3, 4
-; CHECK-NEXT:    .cfi_offset 4, 0
+; CHECK-NEXT:    .cfi_offset 3, 0
 ; CHECK-NEXT:    copy %r26, %r3
-; CHECK-NEXT:    copy %r19, %r4
 ; CHECK-NEXT:  .Ltmp0: ; EH_LABEL
 ; CHECK-NEXT:    bl may_throw, %r2
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .Ltmp1: ; EH_LABEL
 ; CHECK-NEXT:  ; %bb.1: ; %cont
 ; CHECK-NEXT:    copy %r3, %r28
-; CHECK-NEXT:    ldw -64(%r30), %r4
-; CHECK-NEXT:    ldw -60(%r30), %r3
+; CHECK-NEXT:    ldw -64(%r30), %r3
 ; CHECK-NEXT:    ldw -84(%r30), %r2
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ; CHECK-NEXT:  .LBB0_2: ; %lpad
 ; CHECK-NEXT:  .Ltmp2: ; EH_LABEL
-; CHECK-NEXT:    copy %r4, %r19
+; CHECK-NEXT:    ldw -96(%r30), %r19
 ; CHECK-NEXT:    bl _Unwind_Resume, %r2
 ; CHECK-NEXT:    copy %r20, %r26
 ;
