@@ -66,6 +66,27 @@ public:
       : BaseT(TM, F.getDataLayout()), ST(TM->getSubtargetImpl(F)),
         TLI(ST->getTargetLowering()) {}
 
+  // There are no vector registers, and the default of eight in every class
+  // would let the SLP vectorizer build vectors that selection takes apart
+  // again, and make LSR count a loop as out of registers far too early.
+  enum { GPRClass, VectorClass, FPRClass };
+  unsigned getNumberOfRegisters(unsigned ClassID) const override {
+    switch (ClassID) {
+    case VectorClass:
+      return 0;
+    case FPRClass:
+      return 28; // %fr4 to %fr31
+    default:
+      return 25; // Less %r0, %r2, %r27, %r30, and %r19 or %r1 in code models.
+    }
+  }
+  unsigned getRegisterClassForType(bool Vector,
+                                   Type *Ty = nullptr) const override {
+    if (Vector)
+      return VectorClass;
+    return Ty && Ty->isFPOrFPVectorTy() ? FPRClass : GPRClass;
+  }
+
   // PARISCBaseModify folds a pointer's step into an access to it, in narrow
   // mode, so a pointer stepped through a loop costs no add of its own.
   TTI::AddressingModeKind
