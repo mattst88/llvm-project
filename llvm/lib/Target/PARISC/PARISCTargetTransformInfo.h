@@ -87,6 +87,29 @@ public:
     return Ty && Ty->isFPOrFPVectorTy() ? FPRClass : GPRClass;
   }
 
+  // A taken branch ends a fetch group, and the PA-8000 family is limited by
+  // fetch in a small loop: jacobi-2d's twelve instructions take 6.85 cycles an
+  // element, 6.03 unrolled twice.  So unroll a loop with no call in it up to
+  // this size, partially, or at runtime with a remainder loop.  -unroll-threshold
+  // and -unroll-partial-threshold override it.
+  void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
+                               TTI::UnrollingPreferences &UP,
+                               OptimizationRemarkEmitter *ORE) const override {
+    BaseT::getUnrollingPreferences(L, SE, UP, ORE);
+    for (const BasicBlock *BB : L->blocks())
+      for (const Instruction &I : *BB)
+        if (const auto *Call = dyn_cast<CallBase>(&I)) {
+          const Function *F = Call->getCalledFunction();
+          if (!F || isLoweredToCall(F))
+            return;
+        }
+    UP.Partial = UP.Runtime = UP.UpperBound = true;
+    UP.PartialThreshold = 160;
+    UP.OptSizeThreshold = 0;
+    UP.PartialOptSizeThreshold = 0;
+    UP.BEInsns = 2;
+  }
+
   // PARISCBaseModify folds a pointer's step into an access to it, in narrow
   // mode, so a pointer stepped through a loop costs no add of its own.
   TTI::AddressingModeKind
