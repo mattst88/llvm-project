@@ -109,3 +109,17 @@ loop:
 exit:
   ret double %d
 }
+
+; The second divide takes the first's result and this is no loop: no nop, though
+; the pair is an even number of slots apart.
+; CHECK-LABEL: straight_chain:
+; CHECK: fdiv,dbl
+; CHECK-NEXT: fsub,dbl
+; CHECK-NEXT: bv
+; CHECK-NEXT: fdiv,dbl
+define double @straight_chain(double %x, double %y, double %z) {
+  %a = fdiv double %x, %y
+  %b = fsub double %z, %a
+  %c = fdiv double %b, %y
+  ret double %c
+}

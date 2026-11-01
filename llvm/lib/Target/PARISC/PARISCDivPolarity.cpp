@@ -23,7 +23,9 @@
 // is the exception.  They run one at a time, so the nop only costs: dropping it
 // took 2.4% off seidel2d.  One divide taking another's result is not enough:
 // nbody's fdiv follows its fsqrt, but overlaps the next iteration's, and letting
-// that take the pair's polarity cost 17%.
+// that take the pair's polarity cost 17%.  In a block that is not a loop there
+// is no next iteration, so a divide taking the result of the divide before it
+// needs no nop: that took 0.9% off bh.
 //
 // The count needs the delay slots filled, but a nop added after branch
 // relaxation could put a branch out of range.  So the pass runs twice: before
@@ -112,6 +114,33 @@ bool dividesAreSerial(const MachineBasicBlock &MBB,
   return Divides && Dependent.size() == Divides;
 }
 
+// The divides of MBB that take the result of the divide before them, and so
+// start only once it has finished.
+void findWaitingDivides(const MachineBasicBlock &MBB,
+                        const TargetRegisterInfo &TRI,
+                        SmallPtrSetImpl<const MachineInstr *> &Waiting) {
+  BitVector Tainted(TRI.getNumRegUnits());
+  for (const MachineInstr &MI : MBB.instrs()) {
+    if (MI.isBundle())
+      continue;
+    bool Uses = false;
+    if (!MI.mayLoadOrStore())
+      for (const MachineOperand &MO : MI.operands())
+        if (MO.isReg() && MO.getReg().isPhysical() && MO.isUse())
+          for (MCRegUnit U : TRI.regunits(MO.getReg().asMCReg()))
+            Uses |= Tainted.test(static_cast<unsigned>(U));
+    if (isDivide(MI)) {
+      if (Uses)
+        Waiting.insert(&MI);
+      Tainted.reset();
+    }
+    for (const MachineOperand &MO : MI.operands())
+      if (MO.isReg() && MO.getReg().isPhysical() && MO.isDef())
+        for (MCRegUnit U : TRI.regunits(MO.getReg().asMCReg()))
+          Tainted[static_cast<unsigned>(U)] = Uses || isDivide(MI);
+  }
+}
+
 class PARISCDivPolarity : public MachineFunctionPass {
   bool Reserve;
 
@@ -148,13 +177,20 @@ bool PARISCDivPolarity::runOnMachineFunction(MachineFunction &MF) {
     // Walk the block, deciding each reserved nop but the first by the
     // polarity of the divide after it.
     bool Serial = dividesAreSerial(MBB, TRI);
+    SmallPtrSet<const MachineInstr *, 4> Waiting;
+    if (!MBB.isSuccessor(&MBB))
+      findWaitingDivides(MBB, TRI, Waiting);
     unsigned Slot = 0, Divides = 0, LastDivide = 0;
     MachineInstr *First = nullptr;
     SmallVector<MachineInstr *, 4> Dead;
     for (MachineInstr &MI : MBB.instrs()) {
       if (MI.getOpcode() == PARISC::NOP && MI.getFlag(Reserved) &&
           !MI.isBundled()) {
-        if (Serial)
+        auto Next = std::find_if(std::next(MI.getIterator()),
+                                 MBB.instr_end(), [](const MachineInstr &I) {
+                                   return isDivide(I);
+                                 });
+        if (Serial || (Next != MBB.instr_end() && Waiting.count(&*Next)))
           Dead.push_back(&MI);
         else if (!Divides && !First)
           First = &MI;
