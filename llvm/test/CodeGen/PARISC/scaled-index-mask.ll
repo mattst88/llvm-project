@@ -110,9 +110,8 @@ define double @dword(i32 %x) {
 define i32 @unaligned(i32 %x) {
 ; NARROW-LABEL: unaligned:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extru %r26, 23, 24, %r20
-; NARROW-NEXT:    ldo 1022(%r0), %r21
-; NARROW-NEXT:    and %r20, %r21, %r20
+; NARROW-NEXT:    extru %r26, 22, 9, %r20
+; NARROW-NEXT:    zdep %r20, 30, 9, %r20
 ; NARROW-NEXT:    addil LT't, %r19
 ; NARROW-NEXT:    ldw RT't(%r1), %r21
 ; NARROW-NEXT:    bv %r0(%r2)
@@ -120,9 +119,8 @@ define i32 @unaligned(i32 %x) {
 ;
 ; WIDE-LABEL: unaligned:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    extru %r26, 23, 24, %r19
-; WIDE-NEXT:    ldo 1022(%r0), %r20
-; WIDE-NEXT:    and %r19, %r20, %r19
+; WIDE-NEXT:    extru %r26, 22, 9, %r19
+; WIDE-NEXT:    zdep %r19, 30, 9, %r19
 ; WIDE-NEXT:    extrd,u %r19, 63, 32, %r19
 ; WIDE-NEXT:    addil LT't, %r27
 ; WIDE-NEXT:    ldd RT't(%r1), %r20

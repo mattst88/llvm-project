@@ -969,6 +969,24 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     uint64_t M = MC->getZExtValue();
     unsigned Pos = llvm::countr_zero(M), Len = llvm::popcount(M);
     uint64_t C = Src.getConstantOperandVal(1);
+    // A field moved down, but not to the bottom: extract it and deposit it
+    // where it goes, rather than shift, materialize the mask and and.
+    if (Src.getOpcode() == ISD::SRL && Pos != 0 && C != 0 &&
+        C + Pos + Len <= Bits && Src.hasOneUse()) {
+      SDValue ExOps[] = {Src.getOperand(0),
+                         CurDAG->getTargetConstant(Bits - 1 - (C + Pos), DL,
+                                                   MVT::i32),
+                         CurDAG->getTargetConstant(Len, DL, MVT::i32)};
+      SDNode *Ex = CurDAG->getMachineNode(
+          Wide ? PARISC::EXTRDU64 : PARISC::EXTRU, DL, VT, ExOps);
+      SDValue DepOps[] = {SDValue(Ex, 0),
+                          CurDAG->getTargetConstant(Bits - 1 - Pos, DL,
+                                                    MVT::i32),
+                          CurDAG->getTargetConstant(Len, DL, MVT::i32)};
+      CurDAG->SelectNodeTo(Node, Wide ? PARISC::DEPDZ64 : PARISC::ZDEP, VT,
+                           DepOps);
+      return;
+    }
     unsigned NewOpc;
     if ((Src.getOpcode() == ISD::SRL || Src.getOpcode() == ISD::SRA) &&
         Pos == 0)

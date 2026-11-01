@@ -388,6 +388,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // A multiply by a constant is shifts and adds, when few enough.
   setTargetDAGCombine(ISD::MUL);
   setTargetDAGCombine(ISD::FMA);
+  setTargetDAGCombine(ISD::BR_CC);
   // The high word of the same product, which is what a divide by a constant
   // becomes, as gcc does it; the signed one is corrected from the unsigned.
   // Both words of one product make a doubleword multiply.
@@ -677,10 +678,51 @@ static SDValue combineFMANegatedProduct(SDNode *N, SelectionDAG &DAG) {
   return SDValue();
 }
 
+// Whether (and x, M) is zero does not depend on where the field sits, and a
+// field at the bottom of a word is one extract, where a mask anywhere else has
+// to be materialized first.  Returns the replacement for And, or nothing.  A
+// single bit tested by a branch is left for bb.
+static SDValue extractTestedField(SDValue And, SDValue RHS, ISD::CondCode CC,
+                                  bool IsBranch, SelectionDAG &DAG) {
+  if ((CC != ISD::SETEQ && CC != ISD::SETNE) || !isNullConstant(RHS) ||
+      And.getOpcode() != ISD::AND || !And.hasOneUse())
+    return SDValue();
+  auto *C = dyn_cast<ConstantSDNode>(And.getOperand(1));
+  if (!C)
+    return SDValue();
+  uint64_t M = C->getZExtValue();
+  if (!isShiftedMask_64(M) || (M & 1) || (IsBranch && llvm::has_single_bit(M)))
+    return SDValue();
+  SDLoc DL(And);
+  EVT VT = And.getValueType();
+  unsigned Pos = llvm::countr_zero(M);
+  SDValue Field = DAG.getNode(ISD::SRL, DL, VT, And.getOperand(0),
+                              DAG.getShiftAmountConstant(Pos, VT, DL));
+  return DAG.getNode(ISD::AND, DL, VT, Field,
+                     DAG.getConstant(M >> Pos, DL, VT));
+}
+
 SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
                                                 DAGCombinerInfo &DCI) const {
   if (N->getOpcode() == ISD::FMA)
     return combineFMANegatedProduct(N, DCI.DAG);
+  if (N->getOpcode() == ISD::BR_CC || N->getOpcode() == PARISCISD::SELECT_CC) {
+    // Late, so nothing folds the shift back into the mask.
+    if (!DCI.isAfterLegalizeDAG())
+      return SDValue();
+    bool IsBranch = N->getOpcode() == ISD::BR_CC;
+    unsigned LHSIdx = IsBranch ? 2 : 0;
+    unsigned CCIdx = IsBranch ? 1 : 4;
+    ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(CCIdx))->get();
+    SDValue Field = extractTestedField(N->getOperand(LHSIdx),
+                                       N->getOperand(LHSIdx + 1), CC, IsBranch,
+                                       DCI.DAG);
+    if (!Field)
+      return SDValue();
+    SmallVector<SDValue, 5> Ops(N->ops());
+    Ops[LHSIdx] = Field;
+    return SDValue(DCI.DAG.UpdateNodeOperands(N, Ops), 0);
+  }
   if (N->getOpcode() != ISD::MUL)
     return SDValue();
   // The combiner has already made shifts of a multiply by 2^N.
