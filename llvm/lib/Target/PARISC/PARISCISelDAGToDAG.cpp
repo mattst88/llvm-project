@@ -118,10 +118,22 @@ public:
   /// shifted left by Shift, or with Shift 0 any two registers.  A constant
   /// addend belongs to the displacement forms.  A sum something else uses
   /// stays one: an sh3addl feeding two word loads of a doubleword is shorter
-  /// than a separate shift for one and an indexed load.
+  /// than a separate shift for one and an indexed load.  A load and an FP
+  /// store of the same element are different: each takes the sum as an
+  /// indexed address, and the add goes away.
   template <unsigned Shift>
   bool selectAddrIndexed(SDValue Addr, SDValue &Base, SDValue &Index) {
-    if (Addr.getOpcode() != ISD::ADD || !Addr.hasOneUse())
+    if (Addr.getOpcode() != ISD::ADD ||
+        !all_of(Addr->users(), [&](const SDNode *U) {
+          if (Addr.hasOneUse())
+            return true;
+          if (const auto *L = dyn_cast<LoadSDNode>(U))
+            return L->getBasePtr() == Addr;
+          const auto *S = dyn_cast<StoreSDNode>(U);
+          return S && S->getBasePtr() == Addr &&
+                 S->getValue() != Addr &&
+                 S->getValue().getValueType().isFloatingPoint();
+        }))
       return false;
     for (unsigned I = 0; I != 2; ++I) {
       SDValue X = Addr.getOperand(I);
