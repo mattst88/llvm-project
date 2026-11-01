@@ -430,6 +430,10 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setOperationAction(ISD::SRA_PARTS, VT, Expand);
     setOperationAction(ISD::SRL_PARTS, VT, Expand);
   }
+  // Inline on narrow, where the libcall is the cost of its branches.
+  if (!Subtarget.isWide())
+    setOperationAction({ISD::SHL_PARTS, ISD::SRA_PARTS, ISD::SRL_PARTS},
+                       MVT::i32, Custom);
 
   // Atomics as gcc does them, so the two interoperate on the same object.
   // PA-RISC's only atomic read-modify-write is ldcw, so an aligned load of up
@@ -782,6 +786,13 @@ SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
 SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
+  case ISD::SHL_PARTS:
+  case ISD::SRA_PARTS:
+  case ISD::SRL_PARTS: {
+    SDValue Lo, Hi;
+    expandShiftParts(Op.getNode(), Lo, Hi, DAG);
+    return DAG.getMergeValues({Lo, Hi}, SDLoc(Op));
+  }
   case ISD::GlobalAddress:
     return LowerGlobalAddress(Op, DAG);
   case ISD::ExternalSymbol:
