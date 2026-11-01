@@ -40,6 +40,8 @@ void initializePARISCFoldAddressPhisPass(PassRegistry &);
 // FP-conditioned selects become one branch per compare.
 FunctionPass *createPARISCFPSelectBranchPass();
 void initializePARISCFPSelectBranchPass(PassRegistry &);
+FunctionPass *createPARISCWideShiftBranchPass();
+void initializePARISCWideShiftBranchPass(PassRegistry &);
 
 FunctionPass *createPARISCPreLegalizerCombiner();
 void initializePARISCPreLegalizerCombinerPass(PassRegistry &);

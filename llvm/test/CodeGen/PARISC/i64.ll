@@ -145,28 +145,24 @@ define i64 @mul_i64(i64 %a, i64 %b) nounwind {
 define i64 @shl_i64(i64 %a, i64 %b) nounwind {
 ; CHECK-LABEL: shl_i64:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    copy %r0, %r29
-; CHECK-NEXT:    ldo 32(%r0), %r20
-; CHECK-NEXT:    and %r24, %r20, %r20
-; CHECK-NEXT:    extru %r24, 31, 5, %r21
-; CHECK-NEXT:    subi 31, %r21, %r21
-; CHECK-NEXT:    mtsar %r21
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB6_2
-; CHECK-NEXT:    zvdep %r26, 32, %r28
+; CHECK-NEXT:    bb,>= %r24, 26, .LBB6_2
+; CHECK-NEXT:    extru %r24, 31, 5, %r20
 ; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    copy %r28, %r29
+; CHECK-NEXT:    copy %r0, %r29
+; CHECK-NEXT:    subi 31, %r20, %r20
+; CHECK-NEXT:    mtsar %r20
+; CHECK-NEXT:    bv %r0(%r2)
+; CHECK-NEXT:    zvdep %r26, 32, %r28
 ; CHECK-NEXT:  .LBB6_2:
-; CHECK-NEXT:    ldo 31(%r0), %r22
-; CHECK-NEXT:    andcm %r22, %r24, %r22
-; CHECK-NEXT:    extru %r26, 30, 31, %r23
-; CHECK-NEXT:    mtsar %r22
-; CHECK-NEXT:    vshd %r0, %r23, %r22
+; CHECK-NEXT:    uaddcm %r0, %r20, %r21
+; CHECK-NEXT:    shd %r25, %r26, 1, %r22
+; CHECK-NEXT:    subi 31, %r20, %r20
+; CHECK-NEXT:    mtsar %r20
+; CHECK-NEXT:    zvdep %r26, 32, %r29
+; CHECK-NEXT:    extru %r25, 30, 31, %r20
 ; CHECK-NEXT:    mtsar %r21
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB6_4
-; CHECK-NEXT:    zvdep %r25, 32, %r21
+; CHECK-NEXT:    vshd %r20, %r22, %r28
 ; CHECK-NEXT:  ; %bb.3:
-; CHECK-NEXT:    or %r21, %r22, %r28
-; CHECK-NEXT:  .LBB6_4:
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: shl_i64:
@@ -181,22 +177,18 @@ define i64 @shl_i64(i64 %a, i64 %b) nounwind {
 define i64 @lshr_i64(i64 %a, i64 %b) nounwind {
 ; CHECK-LABEL: lshr_i64:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    copy %r0, %r28
-; CHECK-NEXT:    ldo 32(%r0), %r20
-; CHECK-NEXT:    and %r24, %r20, %r20
-; CHECK-NEXT:    extru %r24, 31, 5, %r21
-; CHECK-NEXT:    mtsar %r21
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB7_2
-; CHECK-NEXT:    vshd %r0, %r25, %r29
+; CHECK-NEXT:    bb,>= %r24, 26, .LBB7_2
+; CHECK-NEXT:    extru %r24, 31, 5, %r20
 ; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    copy %r29, %r28
+; CHECK-NEXT:    copy %r0, %r28
+; CHECK-NEXT:    mtsar %r20
+; CHECK-NEXT:    bv %r0(%r2)
+; CHECK-NEXT:    vshd %r0, %r25, %r29
 ; CHECK-NEXT:  .LBB7_2:
-; CHECK-NEXT:    mtsar %r24
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB7_4
-; CHECK-NEXT:    vshd %r25, %r26, %r21
+; CHECK-NEXT:    mtsar %r20
+; CHECK-NEXT:    vshd %r25, %r26, %r29
+; CHECK-NEXT:    vshd %r0, %r25, %r28
 ; CHECK-NEXT:  ; %bb.3:
-; CHECK-NEXT:    copy %r21, %r29
-; CHECK-NEXT:  .LBB7_4:
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: lshr_i64:
@@ -211,26 +203,22 @@ define i64 @lshr_i64(i64 %a, i64 %b) nounwind {
 define i64 @ashr_i64(i64 %a, i64 %b) nounwind {
 ; CHECK-LABEL: ashr_i64:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldo 32(%r0), %r20
-; CHECK-NEXT:    and %r24, %r20, %r20
-; CHECK-NEXT:    extru %r24, 31, 5, %r21
-; CHECK-NEXT:    subi 31, %r21, %r21
-; CHECK-NEXT:    mtsar %r21
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB8_5
-; CHECK-NEXT:    vextrs %r25, 32, %r29
+; CHECK-NEXT:    bb,>= %r24, 26, .LBB8_2
+; CHECK-NEXT:    extru %r24, 31, 5, %r20
 ; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    copy %r29, %r28
-; CHECK-NEXT:  .LBB8_2:
-; CHECK-NEXT:    mtsar %r24
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB8_4
-; CHECK-NEXT:    vshd %r25, %r26, %r21
-; CHECK-NEXT:  ; %bb.3:
-; CHECK-NEXT:    copy %r21, %r29
-; CHECK-NEXT:  .LBB8_4:
-; CHECK-NEXT:    bv,n %r0(%r2)
-; CHECK-NEXT:  .LBB8_5:
-; CHECK-NEXT:    b .LBB8_2
+; CHECK-NEXT:    subi 31, %r20, %r20
+; CHECK-NEXT:    mtsar %r20
+; CHECK-NEXT:    vextrs %r25, 32, %r29
+; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    extrs %r25, 0, 1, %r28
+; CHECK-NEXT:  .LBB8_2:
+; CHECK-NEXT:    mtsar %r20
+; CHECK-NEXT:    vshd %r25, %r26, %r29
+; CHECK-NEXT:    subi 31, %r20, %r20
+; CHECK-NEXT:    mtsar %r20
+; CHECK-NEXT:    vextrs %r25, 32, %r28
+; CHECK-NEXT:  ; %bb.3:
+; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: ashr_i64:
 ; WIDE:       ; %bb.0:

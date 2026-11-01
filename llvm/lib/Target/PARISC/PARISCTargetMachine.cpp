@@ -106,6 +106,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCEarlyReturnPass(PR);
   initializePARISCFoldAddressPhisPass(PR);
   initializePARISCFPSelectBranchPass(PR);
+  initializePARISCWideShiftBranchPass(PR);
   initializePARISCPreLegalizerCombinerPass(PR);
   initializePARISCPostLegalizerCombinerPass(PR);
 }
@@ -195,6 +196,11 @@ static cl::opt<bool> EnableStrengthReduceMul(
     "parisc-enable-strength-reduce-mul", cl::Hidden, cl::init(true),
     cl::desc("Derive multiplies from a nearby one by adding"));
 
+static cl::opt<bool>
+    EnableWideShiftBranch("parisc-enable-wide-shift-branch", cl::Hidden,
+                          cl::init(true),
+                          cl::desc("Branch once on a doubleword shift"));
+
 static cl::opt<bool> EnableFPSelectBranch(
     "parisc-enable-fp-select-branch", cl::Hidden, cl::init(true),
     cl::desc("Give selects sharing an FP compare one branch"));
@@ -215,6 +221,8 @@ void PARISCPassConfig::addIRPasses() {
       addPass(createPARISCFoldAddressPhisPass());
     if (EnableFPSelectBranch)
       addPass(createPARISCFPSelectBranchPass());
+    if (EnableWideShiftBranch)
+      addPass(createPARISCWideShiftBranchPass());
   }
 }
 
