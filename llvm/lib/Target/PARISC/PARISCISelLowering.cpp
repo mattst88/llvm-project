@@ -424,6 +424,10 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::CTTZ, MVT::i32, Expand);
   setOperationAction(ISD::CTPOP, MVT::i32, Custom);
 
+  // Signed division by a constant becomes unsigned; see ReplaceNodeResults.
+  if (!Subtarget.isWide() && !Subtarget.useSoftFloat())
+    setOperationAction({ISD::SDIV, ISD::SREM}, MVT::i64, Custom);
+
   // Shifts of a register pair: i64 on narrow, i128 on wide.
   for (MVT VT : {MVT::i32, MVT::i64}) {
     setOperationAction(ISD::SHL_PARTS, VT, Expand);
@@ -2665,6 +2669,31 @@ void PARISCTargetLowering::ReplaceNodeResults(SDNode *N,
   case ISD::FP_TO_SINT:
     Results.push_back(LowerFP_TO_SINT(SDValue(N, 0), DAG));
     return;
+  case ISD::SDIV:
+  case ISD::SREM: {
+    // __divdi3 takes about 400 cycles and the type legalizer can open-code an
+    // unsigned division by a constant with xmpyu, but not a signed one.  Divide
+    // the magnitude and restore the sign.  An i64 result, so that goes on to be
+    // expanded as any other; leaving Results empty takes the libcall.
+    auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
+    if (!C || C->isZero() || DAG.shouldOptForSize())
+      return;
+    EVT VT = N->getValueType(0);
+    bool IsDiv = N->getOpcode() == ISD::SDIV;
+    SDValue X = N->getOperand(0);
+    SDValue Sign = DAG.getNode(ISD::SRA, DL, VT, X,
+                               DAG.getShiftAmountConstant(63, VT, DL));
+    SDValue Abs = DAG.getNode(ISD::SUB, DL, VT,
+                              DAG.getNode(ISD::XOR, DL, VT, X, Sign), Sign);
+    SDValue Divisor = DAG.getConstant(C->getAPIntValue().abs(), DL, VT);
+    SDValue U = DAG.getNode(IsDiv ? ISD::UDIV : ISD::UREM, DL, VT, Abs, Divisor);
+    // A remainder takes the sign of the dividend, a quotient of both operands.
+    if (IsDiv && C->getAPIntValue().isNegative())
+      Sign = DAG.getNOT(DL, Sign, VT);
+    Results.push_back(DAG.getNode(
+        ISD::SUB, DL, VT, DAG.getNode(ISD::XOR, DL, VT, U, Sign), Sign));
+    return;
+  }
   case ISD::VAARG: {
     if (N->getValueType(0) != MVT::i64)
       return;
