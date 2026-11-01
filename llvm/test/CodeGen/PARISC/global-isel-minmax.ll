@@ -13,7 +13,7 @@ define i32 @smin32(i32 %a, i32 %b) {
 ; NARROW-LABEL: smin32:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    comb,<,n %r26, %r25, .LBB0_2
-; NARROW-NEXT:    copy %r25, %r26
+; NARROW-NEXT:    ldo 0(%r25), %r26
 ; NARROW-NEXT:  ; %bb.1:
 ; NARROW-NEXT:  .LBB0_2:
 ; NARROW-NEXT:    bv %r0(%r2)
@@ -37,7 +37,7 @@ define i32 @umax32(i32 %a, i32 %b) {
 ; NARROW-LABEL: umax32:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    comb,<<,n %r25, %r26, .LBB1_2
-; NARROW-NEXT:    copy %r25, %r26
+; NARROW-NEXT:    ldo 0(%r25), %r26
 ; NARROW-NEXT:  ; %bb.1:
 ; NARROW-NEXT:  .LBB1_2:
 ; NARROW-NEXT:    bv %r0(%r2)
@@ -67,19 +67,19 @@ define i64 @smax64(i64 %a, i64 %b) {
 ; NARROW-NEXT:    copy %r0, %r20
 ; NARROW-NEXT:  .LBB2_2:
 ; NARROW-NEXT:    comb,<,n %r23, %r25, .LBB2_4
-; NARROW-NEXT:    copy %r0, %r21
+; NARROW-NEXT:    ldo 0(%r0), %r21
 ; NARROW-NEXT:  ; %bb.3:
 ; NARROW-NEXT:  .LBB2_4:
 ; NARROW-NEXT:    comb,=,n %r25, %r23, .LBB2_6
-; NARROW-NEXT:    copy %r21, %r20
+; NARROW-NEXT:    ldo 0(%r21), %r20
 ; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:  .LBB2_6:
 ; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB2_8
-; NARROW-NEXT:    copy %r24, %r26
+; NARROW-NEXT:    ldo 0(%r24), %r26
 ; NARROW-NEXT:  ; %bb.7:
 ; NARROW-NEXT:  .LBB2_8:
 ; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB2_10
-; NARROW-NEXT:    copy %r23, %r25
+; NARROW-NEXT:    ldo 0(%r23), %r25
 ; NARROW-NEXT:  ; %bb.9:
 ; NARROW-NEXT:  .LBB2_10:
 ; NARROW-NEXT:    copy %r26, %r29
@@ -89,7 +89,7 @@ define i64 @smax64(i64 %a, i64 %b) {
 ; WIDE-LABEL: smax64:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    cmpb,*<,n %r25, %r26, .LBB2_2
-; WIDE-NEXT:    copy %r25, %r26
+; WIDE-NEXT:    ldo 0(%r25), %r26
 ; WIDE-NEXT:  ; %bb.1:
 ; WIDE-NEXT:  .LBB2_2:
 ; WIDE-NEXT:    bve (%r2)
@@ -108,19 +108,19 @@ define i64 @umin64(i64 %a, i64 %b) {
 ; NARROW-NEXT:    copy %r0, %r20
 ; NARROW-NEXT:  .LBB3_2:
 ; NARROW-NEXT:    comb,<<,n %r25, %r23, .LBB3_4
-; NARROW-NEXT:    copy %r0, %r21
+; NARROW-NEXT:    ldo 0(%r0), %r21
 ; NARROW-NEXT:  ; %bb.3:
 ; NARROW-NEXT:  .LBB3_4:
 ; NARROW-NEXT:    comb,=,n %r25, %r23, .LBB3_6
-; NARROW-NEXT:    copy %r21, %r20
+; NARROW-NEXT:    ldo 0(%r21), %r20
 ; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:  .LBB3_6:
 ; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB3_8
-; NARROW-NEXT:    copy %r24, %r26
+; NARROW-NEXT:    ldo 0(%r24), %r26
 ; NARROW-NEXT:  ; %bb.7:
 ; NARROW-NEXT:  .LBB3_8:
 ; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB3_10
-; NARROW-NEXT:    copy %r23, %r25
+; NARROW-NEXT:    ldo 0(%r23), %r25
 ; NARROW-NEXT:  ; %bb.9:
 ; NARROW-NEXT:  .LBB3_10:
 ; NARROW-NEXT:    copy %r26, %r29
@@ -130,7 +130,7 @@ define i64 @umin64(i64 %a, i64 %b) {
 ; WIDE-LABEL: umin64:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    cmpb,*<<,n %r26, %r25, .LBB3_2
-; WIDE-NEXT:    copy %r25, %r26
+; WIDE-NEXT:    ldo 0(%r25), %r26
 ; WIDE-NEXT:  ; %bb.1:
 ; WIDE-NEXT:  .LBB3_2:
 ; WIDE-NEXT:    bve (%r2)
@@ -145,7 +145,7 @@ define i16 @umin16(i16 %a, i16 %b) {
 ; NARROW-NEXT:    extru %r26, 31, 16, %r28
 ; NARROW-NEXT:    extru %r25, 31, 16, %r20
 ; NARROW-NEXT:    comb,<<,n %r28, %r20, .LBB4_2
-; NARROW-NEXT:    copy %r20, %r28
+; NARROW-NEXT:    ldo 0(%r20), %r28
 ; NARROW-NEXT:  ; %bb.1:
 ; NARROW-NEXT:  .LBB4_2:
 ; NARROW-NEXT:    bv,n %r0(%r2)
@@ -155,7 +155,7 @@ define i16 @umin16(i16 %a, i16 %b) {
 ; WIDE-NEXT:    extrd,u %r26, 63, 16, %r28
 ; WIDE-NEXT:    extrd,u %r25, 63, 16, %r19
 ; WIDE-NEXT:    cmpb,*<<,n %r28, %r19, .LBB4_2
-; WIDE-NEXT:    copy %r19, %r28
+; WIDE-NEXT:    ldo 0(%r19), %r28
 ; WIDE-NEXT:  ; %bb.1:
 ; WIDE-NEXT:  .LBB4_2:
 ; WIDE-NEXT:    bve,n (%r2)
@@ -169,7 +169,7 @@ define i8 @smax8(i8 %a, i8 %b) {
 ; NARROW-NEXT:    extrs %r26, 31, 8, %r28
 ; NARROW-NEXT:    extrs %r25, 31, 8, %r20
 ; NARROW-NEXT:    comb,<,n %r20, %r28, .LBB5_2
-; NARROW-NEXT:    copy %r20, %r28
+; NARROW-NEXT:    ldo 0(%r20), %r28
 ; NARROW-NEXT:  ; %bb.1:
 ; NARROW-NEXT:  .LBB5_2:
 ; NARROW-NEXT:    bv,n %r0(%r2)
@@ -179,7 +179,7 @@ define i8 @smax8(i8 %a, i8 %b) {
 ; WIDE-NEXT:    extrd,s %r26, 63, 8, %r28
 ; WIDE-NEXT:    extrd,s %r25, 63, 8, %r19
 ; WIDE-NEXT:    cmpb,*<,n %r19, %r28, .LBB5_2
-; WIDE-NEXT:    copy %r19, %r28
+; WIDE-NEXT:    ldo 0(%r19), %r28
 ; WIDE-NEXT:  ; %bb.1:
 ; WIDE-NEXT:  .LBB5_2:
 ; WIDE-NEXT:    bve,n (%r2)

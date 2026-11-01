@@ -923,7 +923,7 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; GISEL-NEXT:    bl __sync_val_compare_and_swap_4, %r2
 ; GISEL-NEXT:    copy %r25, %r3
 ; GISEL-NEXT:    comb,=,n %r28, %r3, .LBB14_3
-; GISEL-NEXT:    copy %r0, %r28
+; GISEL-NEXT:    ldo 0(%r0), %r28
 ; GISEL-NEXT:  ; %bb.1:
 ; GISEL-NEXT:  .LBB14_2:
 ; GISEL-NEXT:    ldw -64(%r30), %r3
@@ -945,7 +945,7 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; GISEL-WIDE-NEXT:    b,l __sync_val_compare_and_swap_4, %r2
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
 ; GISEL-WIDE-NEXT:    comb,=,n %r28, %r3, .LBB14_3
-; GISEL-WIDE-NEXT:    copy %r0, %r28
+; GISEL-WIDE-NEXT:    ldo 0(%r0), %r28
 ; GISEL-WIDE-NEXT:  ; %bb.1:
 ; GISEL-WIDE-NEXT:  .LBB14_2:
 ; GISEL-WIDE-NEXT:    ldd -128(%r30), %r3

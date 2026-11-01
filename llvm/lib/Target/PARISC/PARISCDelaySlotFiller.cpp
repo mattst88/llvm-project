@@ -454,6 +454,16 @@ unsigned PARISCDelaySlotFiller::nullifyCost(const MachineInstr &MI) const {
   }
 }
 
+// A copy nullified in a slot is `ldo 0(src), dst`: a PA-8900 nullifies an ldo
+// for nothing, and an or for a little over a cycle.
+static void makeCopyFreeToNullify(MachineInstr &MI, MachineFunction &MF,
+                                  const TargetInstrInfo *TII) {
+  if (MI.getOpcode() != PARISC::COPY_I32)
+    return;
+  MI.setDesc(TII->get(PARISC::LDO));
+  MI.addOperand(MF, MachineOperand::CreateImm(0));
+}
+
 // Is it worth putting MI in the slot of Br, nullified when Br goes to Skipped?
 // A filled slot saves 0.8 cycles over a nop on the path that runs it, but
 // probabilities here are static guesses: asking for half of that took 1.4% off
@@ -520,6 +530,7 @@ bool PARISCDelaySlotFiller::trySuccessorNullifyFill(
   else
     MI->getOperand(3).setImm(1);
   MachineInstr *AMI = &*A;
+  makeCopyFreeToNullify(*AMI, *MBB.getParent(), TII);
   // The instruction now runs (on the not-taken path) in MBB, so any register it
   // defines is defined in MBB and live into FT -- record that so liveness stays
   // consistent.  A dead definition is not live out of anywhere, and saying it
@@ -680,6 +691,7 @@ bool PARISCDelaySlotFiller::tryTargetFill(MachineInstr &MI,
       MI.setDesc(TII->get(NOpc));
     else
       MI.getOperand(3).setImm(1);
+    makeCopyFreeToNullify(*Copy, MF, TII);
   }
   MI.getOperand(TargetOp).setMBB(Rest);
   MBB->replaceSuccessor(Target, Rest);

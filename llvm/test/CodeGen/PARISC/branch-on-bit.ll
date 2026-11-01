@@ -232,7 +232,7 @@ define i32 @half_sign(ptr %p) nounwind {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    ldh 0(%r26), %r20
 ; CHECK-NEXT:    bb,<,n %r20, 16, .LBB6_2
-; CHECK-NEXT:    copy %r0, %r28
+; CHECK-NEXT:    ldo 0(%r0), %r28
 ; CHECK-NEXT:  ; %bb.1: ; %r
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ; CHECK-NEXT:  .LBB6_2: ; %t
@@ -244,7 +244,7 @@ define i32 @half_sign(ptr %p) nounwind {
 ; WIDE-NEXT:    ldh 0(%r26), %r19
 ; WIDE-NEXT:    extrd,s %r19, 63, 16, %r19
 ; WIDE-NEXT:    cmpib,>=,n -1, %r19, .LBB6_2
-; WIDE-NEXT:    copy %r0, %r28
+; WIDE-NEXT:    ldo 0(%r0), %r28
 ; WIDE-NEXT:  ; %bb.1: ; %r
 ; WIDE-NEXT:    bve,n (%r2)
 ; WIDE-NEXT:  .LBB6_2: ; %t
