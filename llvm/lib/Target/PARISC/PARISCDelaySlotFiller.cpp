@@ -19,7 +19,10 @@
 //     the slot and set the ,n bit -- taken skips it, not-taken runs it;
 //   * target: copy the target's first instruction into the slot and branch
 //     past it.  A backward branch's ,n bit nullifies the slot when not taken; a
-//     forward branch's slot runs both ways, so the fall-through must not see it.
+//     forward branch's slot runs both ways, so the fall-through must not see it;
+//   * fall-through: move the first instruction of a block entered only from
+//     here into the slot when what it writes is dead at the target, for a slot
+//     nothing else would fill.
 //
 // It runs after branch relaxation, at pre-emit.  A fill never changes the
 // function's size (a real instruction replaces the NOP), so relaxation stays
@@ -93,6 +96,8 @@ private:
   MachineBasicBlock *splitAfter(MachineBasicBlock *Target, MachineInstr &A,
                                 SlotState &State) const;
   bool isSpeculable(const MachineInstr &A, const MachineBasicBlock &FT) const;
+  bool tryFallThroughFill(MachineBasicBlock &MBB,
+                          MachineBasicBlock::instr_iterator MI) const;
   bool tryTargetFill(MachineInstr &MI, SlotState &State) const;
   void collectRegs(const MachineInstr &MI, SmallVectorImpl<Register> &Defs,
                    SmallVectorImpl<Register> &Uses) const;
@@ -631,6 +636,45 @@ bool PARISCDelaySlotFiller::isSpeculable(const MachineInstr &A,
   return true;
 }
 
+// Move the first instruction of the fall-through into the slot of a conditional
+// branch, whichever way it points, if the taken path cannot tell.  Going either
+// way the slot does work or does no harm, where a nullified one costs the
+// taken path; an interpreter's range check, taken never, has this shape.
+bool PARISCDelaySlotFiller::tryFallThroughFill(
+    MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI) const {
+  if (!MI->isConditionalBranch() || std::next(MI) != MBB.instr_end() ||
+      MBB.succ_size() != 2)
+    return false;
+  MachineBasicBlock *FT = MBB.getFallThrough();
+  if (!FT || FT->pred_size() != 1)
+    return false;
+  MachineBasicBlock *Target = *MBB.succ_begin();
+  if (Target == FT)
+    Target = *std::next(MBB.succ_begin());
+  // On a path that takes the branch it is work thrown away, which competes for
+  // a launch as a nop does not.
+  if (MBB.getSuccProbability(find(MBB.successors(), Target)) >=
+      BranchProbability(1, 2))
+    return false;
+  MachineBasicBlock::instr_iterator A = FT->instr_begin();
+  while (A != FT->instr_end() && A->isDebugInstr())
+    ++A;
+  if (A == FT->instr_end() || A->isBundled() || !isStealable(*A) ||
+      !isSpeculable(*A, *Target))
+    return false;
+  MachineInstr *AMI = &*A;
+  for (const MachineOperand &MO : AMI->operands())
+    if (MO.isReg() && MO.isDef() && !MO.isDead() && MO.getReg() &&
+        MO.getReg().isPhysical() && !FT->isLiveIn(MO.getReg()))
+      FT->addLiveIn(MO.getReg());
+  // What it read may be live into the target.
+  AMI->clearKillInfo();
+  AMI->removeFromParent();
+  MBB.insertAfter(MI, AMI);
+  finalizeBundle(MBB, MI, std::next(AMI->getIterator()));
+  return true;
+}
+
 // Fill the empty slot of a conditional branch with the first instruction of its
 // target, and aim the branch past that instruction.  Backward, the ,n bit
 // nullifies the slot when the branch is not taken, so any instruction will do,
@@ -833,7 +877,8 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
     SlotState State;
     State.Pos = std::move(Pos);
     for (MachineInstr *MI : Empty)
-      if (tryTargetFill(*MI, State)) {
+      if (tryTargetFill(*MI, State) ||
+          tryFallThroughFill(*MI->getParent(), MI->getIterator())) {
         ++FilledSlots;
         Changed = true;
       }
