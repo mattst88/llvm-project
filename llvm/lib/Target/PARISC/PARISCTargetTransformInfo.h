@@ -115,6 +115,19 @@ public:
   // element, 6.03 unrolled twice.  So unroll a loop with no call in it up to
   // this size, partially, or at runtime with a remainder loop.  -unroll-threshold
   // and -unroll-partial-threshold override it.
+  static bool hasLoadedBound(const Loop *L, ScalarEvolution &SE) {
+    const Loop *Parent = L->getParentLoop();
+    if (!Parent)
+      return false;
+    const SCEV *BTC = SE.getBackedgeTakenCount(L);
+    if (isa<SCEVCouldNotCompute>(BTC))
+      return false;
+    return SCEVExprContains(BTC, [&](const SCEV *S) {
+      const auto *U = dyn_cast<SCEVUnknown>(S);
+      const auto *LI = U ? dyn_cast<LoadInst>(U->getValue()) : nullptr;
+      return LI && Parent->contains(LI);
+    });
+  }
   void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
                                TTI::UnrollingPreferences &UP,
                                OptimizationRemarkEmitter *ORE) const override {
@@ -139,6 +152,12 @@ public:
     // often, and scimark's sparse product gains from the second copy of its
     // inner loop.
     UP.Runtime = !L->isInnermost() || Size * 4 <= UP.PartialThreshold;
+    // A bound read from memory inside the parent loop is a trip count that
+    // changes with the data, as in a sparse row, and is often short: scimark's
+    // rows hold five entries, and every one of them paid for the guard of a
+    // kernel that never ran.
+    if (L->isInnermost() && hasLoadedBound(L, SE))
+      UP.Runtime = false;
     UP.OptSizeThreshold = 0;
     UP.PartialOptSizeThreshold = 0;
     UP.BEInsns = 2;
