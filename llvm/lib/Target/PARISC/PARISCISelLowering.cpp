@@ -309,7 +309,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     // No bit-count hardware for i64; expand like the i32 forms.
     setOperationAction(ISD::CTLZ, MVT::i64, Expand);
     setOperationAction(ISD::CTTZ, MVT::i64, Expand);
-    setOperationAction(ISD::CTPOP, MVT::i64, Expand);
+    setOperationAction(ISD::CTPOP, MVT::i64, Custom);
 
     // No byte-swap hardware for i64; expand to shift/mask/or.  Rotates and
     // funnel shifts are shrpd, as for i32 below.
@@ -422,7 +422,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // No bit-counting instructions in PA-RISC 1.x; expand to bit-twiddling.
   setOperationAction(ISD::CTLZ, MVT::i32, Expand);
   setOperationAction(ISD::CTTZ, MVT::i32, Expand);
-  setOperationAction(ISD::CTPOP, MVT::i32, Expand);
+  setOperationAction(ISD::CTPOP, MVT::i32, Custom);
 
   // Shifts of a register pair: i64 on narrow, i128 on wide.
   for (MVT VT : {MVT::i32, MVT::i64}) {
@@ -813,6 +813,8 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
     return LowerEH_SJLJ_SETJMP(Op, DAG);
   case ISD::EH_SJLJ_LONGJMP:
     return LowerEH_SJLJ_LONGJMP(Op, DAG);
+  case ISD::CTPOP:
+    return lowerCTPOP(Op, DAG);
   case ISD::ROTL:
   case ISD::FSHL:
     return lowerLeftFunnelShift(Op, DAG);
@@ -911,6 +913,23 @@ SDValue PARISCTargetLowering::lowerLeftFunnelShift(SDValue Op,
   return DAG.getNode(
       ISD::ROTR, DL, VT, A,
       DAG.getNode(ISD::SUB, DL, AmtVT, DAG.getConstant(0, DL, AmtVT), Amt));
+}
+
+// The generic expansion sums its bytes with a multiply where one is legal, and
+// here that goes through memory and the FP unit: 20 cycles, more than the rest
+// of the expansion.  Sum them with shifts and adds.
+SDValue PARISCTargetLowering::lowerCTPOP(SDValue Op, SelectionDAG &DAG) const {
+  SDValue R = expandCTPOP(Op.getNode(), DAG);
+  if (R.getOpcode() != ISD::SRL || R.getOperand(0).getOpcode() != ISD::MUL)
+    return R;
+  SDLoc DL(Op);
+  EVT VT = Op.getValueType();
+  SDValue V = R.getOperand(0).getOperand(0);
+  for (unsigned Shift = 8; Shift < VT.getSizeInBits(); Shift *= 2)
+    V = DAG.getNode(ISD::ADD, DL, VT, V,
+                    DAG.getNode(ISD::SHL, DL, VT, V,
+                                DAG.getShiftAmountConstant(Shift, VT, DL)));
+  return DAG.getNode(ISD::SRL, DL, VT, V, R.getOperand(1));
 }
 
 SDValue PARISCTargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {
