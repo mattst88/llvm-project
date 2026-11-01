@@ -45,6 +45,7 @@ void initializePARISCPostLegalizerCombinerPass(PassRegistry &);
 
 std::unique_ptr<ScheduleDAGMutation> createPARISCStoreOrderMutation();
 std::unique_ptr<ScheduleDAGMutation> createPARISCDivideOrderMutation();
+std::unique_ptr<ScheduleDAGMutation> createPARISCMulBatchMutation();
 
 // Whether \p GV's address is a function pointer, which in this ABI is a plabel:
 // a function's, or an alias's or ifunc's of one, as C++ complete-object
@@ -98,6 +99,8 @@ class PARISCMachineFunctionInfo : public MachineFunctionInfo {
   // accesses allow it share once registers are allocated (see
   // PARISCFrameLowering::processFunctionBeforeFrameFinalized), if any.
   SmallVector<int, 4> TransferFIs;
+  // The transfer slots of multiplies, which PARISCMulBatch runs side by side.
+  SmallVector<int, 4> MulFIs;
   std::optional<int> TransferSlotFI;
   // Whether llvm.get.dynamic.area.offset was lowered, leaving a DYNALLOC_ADDR
   // to expand even if the function has no variable-sized objects.
@@ -136,6 +139,8 @@ public:
   void addTransferFI(int FI) { TransferFIs.push_back(FI); }
   bool isTransferFI(int FI) const { return is_contained(TransferFIs, FI); }
   ArrayRef<int> getTransferFIs() const { return TransferFIs; }
+  void addMulFI(int FI) { MulFIs.push_back(FI); }
+  bool isMulFI(int FI) const { return is_contained(MulFIs, FI); }
   std::optional<int> getTransferSlotFI() const { return TransferSlotFI; }
   void setTransferSlotFI(int FI) { TransferSlotFI = FI; }
   bool hasDynAllocAddr() const { return HasDynAllocAddr; }

@@ -123,15 +123,15 @@ define i64 @mul_i64(i64 %a, i64 %b) nounwind {
 ; WIDE-NEXT:    fldw -36(%r30), %fr4L
 ; WIDE-NEXT:    fldw -28(%r30), %fr5L
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr5
-; WIDE-NEXT:    fstd %fr5, -64(%r30)
+; WIDE-NEXT:    fstd %fr5, -64(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    fldw -40(%r30), %fr5L
 ; WIDE-NEXT:    fldw -32(%r30), %fr6L
 ; WIDE-NEXT:    xmpyu %fr6L, %fr5L, %fr6
-; WIDE-NEXT:    fstd %fr6, -56(%r30)
 ; WIDE-NEXT:    xmpyu %fr4L, %fr5L, %fr4
+; WIDE-NEXT:    fstd %fr6, -56(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    fstd %fr4, -48(%r30)
-; WIDE-NEXT:    ldw -60(%r30), %r19
-; WIDE-NEXT:    ldw -52(%r30), %r20
+; WIDE-NEXT:    ldw -60(%r30), %r19 ; 4-byte Folded Reload
+; WIDE-NEXT:    ldw -52(%r30), %r20 ; 4-byte Folded Reload
 ; WIDE-NEXT:    ldd -48(%r30), %r21
 ; WIDE-NEXT:    add,l %r20, %r19, %r19
 ; WIDE-NEXT:    depd,z %r19, 31, 32, %r19

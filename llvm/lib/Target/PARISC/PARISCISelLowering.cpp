@@ -1162,8 +1162,17 @@ SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
 SDValue PARISCTargetLowering::LowerMUL(SDValue Op, SelectionDAG &DAG) const {
   SDLoc DL(Op);
   MachineFunction &MF = DAG.getMachineFunction();
-  int FI = MF.getFrameInfo().CreateStackObject(8, Align(8), false);
+  // Where the scheduler runs multiplies side by side (PARISCMulBatch), each has
+  // a spill slot, which aliases no IR value: nothing else can reach it, and the
+  // scheduler can move it past other memory.  Elsewhere the slots chain through
+  // one location and need no frame, an order that holds only if they may alias.
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  bool Batch = Subtarget.hasPA20Insns();
+  int FI = Batch ? MFI.CreateSpillStackObject(8, Align(8))
+                 : MFI.CreateStackObject(8, Align(8), false);
   MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
+  if (Batch)
+    MF.getInfo<PARISCMachineFunctionInfo>()->addMulFI(FI);
   MVT PtrVT = getPointerTy(DAG.getDataLayout());
   SDValue FIPtr = DAG.getFrameIndex(FI, PtrVT);
   // Big-endian: the high word is at offset 0, so the low word is at +4.

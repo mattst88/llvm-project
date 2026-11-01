@@ -275,6 +275,7 @@ PARISCTargetMachine::createMachineScheduler(MachineSchedContext *C) const {
   if (C->MF->getSubtarget<PARISCSubtarget>().hasPA20Insns()) {
     DAG->addMutation(createPARISCStoreOrderMutation());
     DAG->addMutation(createPARISCDivideOrderMutation());
+    DAG->addMutation(createPARISCMulBatchMutation());
   }
   return DAG;
 }

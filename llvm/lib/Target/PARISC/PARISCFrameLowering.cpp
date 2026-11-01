@@ -173,7 +173,9 @@ PARISCFrameLowering::getCallScratchSize(const MachineFrameInfo &MFI) const {
 // the stack pointer among them, and no other moved slot's among them either.
 // A leaf with nothing else on the stack then needs no frame, as gcc's does.
 // Narrow only: the wide ABI keeps the return pointer at -16.  And not with a
-// dynamic allocation, whose block can run up to the stack pointer.
+// dynamic allocation, whose block can run up to the stack pointer.  The slots
+// left over, multiplies running side by side, share frame slots by colouring
+// their ranges, or a block of them would take 8 bytes each.
 static void collapseTransferSlots(MachineFunction &MF) {
   auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -229,30 +231,52 @@ static void collapseTransferSlots(MachineFunction &MF) {
       return A.second.MBB->getNumber() < B.second.MBB->getNumber();
     return A.second.First < B.second.First;
   });
+  // Where each slot goes: the fixed slot, or another frame slot that is free
+  // for its range.
   SmallDenseMap<int, int, 8> Moved;
+  struct Colour {
+    int FI;
+    const MachineBasicBlock *MBB;
+    unsigned Last;
+  };
+  SmallVector<Colour, 8> Colours;
+  int SlotFI = INT_MAX;
   const MachineBasicBlock *PrevMBB = nullptr;
   unsigned PrevLast = 0;
   for (auto &[FI, R] : Cands) {
-    if (R.MBB == PrevMBB && R.First <= PrevLast)
+    if ((R.MBB != PrevMBB || R.First > PrevLast) &&
+        llvm::none_of(Barriers.lookup(R.MBB), [&, &R = R](unsigned B) {
+          return B > R.First && B < R.Last;
+        })) {
+      if (SlotFI == INT_MAX) {
+        SlotFI = MFI.CreateFixedObject(8, -16, /*IsImmutable=*/false);
+        FuncInfo->setTransferSlotFI(SlotFI);
+      }
+      Moved[FI] = SlotFI;
+      PrevMBB = R.MBB;
+      PrevLast = R.Last;
       continue;
-    if (llvm::any_of(Barriers.lookup(R.MBB),
-                     [&](unsigned B) { return B > R.First && B < R.Last; }))
+    }
+    auto Free = llvm::find_if(Colours, [&, &R = R](const Colour &C) {
+      return C.MBB != R.MBB || C.Last < R.First;
+    });
+    if (Free == Colours.end()) {
+      Colours.push_back({FI, R.MBB, R.Last});
       continue;
-    Moved[FI] = 0;
-    PrevMBB = R.MBB;
-    PrevLast = R.Last;
+    }
+    Moved[FI] = Free->FI;
+    Free->MBB = R.MBB;
+    Free->Last = R.Last;
   }
   if (Moved.empty())
     return;
 
-  int SlotFI = MFI.CreateFixedObject(8, -16, /*IsImmutable=*/false);
-  FuncInfo->setTransferSlotFI(SlotFI);
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : MBB) {
       bool Changed = false;
       for (MachineOperand &MO : MI.operands()) {
         if (MO.isFI() && Moved.count(MO.getIndex())) {
-          MO.setIndex(SlotFI);
+          MO.setIndex(Moved.lookup(MO.getIndex()));
           Changed = true;
         }
       }
@@ -267,7 +291,8 @@ static void collapseTransferSlots(MachineFunction &MF) {
         if (PSV && Moved.count(PSV->getFrameIndex()))
           MMO = MF.getMachineMemOperand(
               MMO,
-              MachinePointerInfo::getFixedStack(MF, SlotFI, MMO->getOffset()),
+              MachinePointerInfo::getFixedStack(
+                  MF, Moved.lookup(PSV->getFrameIndex()), MMO->getOffset()),
               MMO->getMemoryType());
         MMOs.push_back(MMO);
       }

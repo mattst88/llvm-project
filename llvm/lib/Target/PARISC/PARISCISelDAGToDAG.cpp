@@ -225,7 +225,8 @@ static std::pair<unsigned, unsigned> getFCMPOpcodes(ISD::CondCode CC) {
 // collapseTransferSlots).  Each hangs off the entry chain, so the scheduler
 // interleaves them, and only one gets there.  Chain each slot's first stores
 // after the previous slot's loads, as gcc's one slot orders them, unless that
-// would make a cycle.
+// would make a cycle.  A multiply's slot stays out of this: PARISCMulBatch
+// orders those, side by side.
 void PARISCDAGToDAGISel::chainTransferSlots() {
   auto *FuncInfo = MF->getInfo<PARISCMachineFunctionInfo>();
   if (Subtarget->isWide() || FuncInfo->getTransferFIs().empty())
@@ -244,7 +245,8 @@ void PARISCDAGToDAGISel::chainTransferSlots() {
     if (CurDAG->isBaseWithConstantOffset(Ptr))
       Ptr = Ptr.getOperand(0);
     auto *FIN = dyn_cast<FrameIndexSDNode>(Ptr);
-    if (FIN && FuncInfo->isTransferFI(FIN->getIndex()))
+    if (FIN && FuncInfo->isTransferFI(FIN->getIndex()) &&
+        !FuncInfo->isMulFI(FIN->getIndex()))
       Slots[FIN->getIndex()].Nodes.push_back(&N);
   }
   if (Slots.size() < 2)
