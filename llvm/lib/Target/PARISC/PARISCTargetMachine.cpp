@@ -104,6 +104,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCSpeculateArmPass(PR);
   initializePARISCEarlyReturnPass(PR);
   initializePARISCFoldAddressPhisPass(PR);
+  initializePARISCFPSelectBranchPass(PR);
   initializePARISCPreLegalizerCombinerPass(PR);
   initializePARISCPostLegalizerCombinerPass(PR);
 }
@@ -189,6 +190,10 @@ static cl::opt<bool>
                           cl::init(true),
                           cl::desc("Recompute pointer phis of one address"));
 
+static cl::opt<bool> EnableFPSelectBranch(
+    "parisc-enable-fp-select-branch", cl::Hidden, cl::init(true),
+    cl::desc("Give selects sharing an FP compare one branch"));
+
 void PARISCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
@@ -197,6 +202,8 @@ void PARISCPassConfig::addIRPasses() {
       addPass(createPARISCEarlyReturnPass());
     if (EnableFoldAddressPhis)
       addPass(createPARISCFoldAddressPhisPass());
+    if (EnableFPSelectBranch)
+      addPass(createPARISCFPSelectBranchPass());
   }
 }
 

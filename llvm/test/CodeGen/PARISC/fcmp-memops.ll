@@ -48,33 +48,29 @@ f:
 define i32 @fcmp_sel(double %a, double %b, i32 %x, i32 %y) nounwind {
 ; CHECK-LABEL: fcmp_sel:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldo 1(%r0), %r20
 ; CHECK-NEXT:    fcmp,dbl,= %fr5, %fr7
 ; CHECK-NEXT:    ftest
-; CHECK-NEXT:    ldo 0(%r0), %r20
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB1_3
-; CHECK-NEXT:    ldo -56(%r30), %r20
-; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:  ; %bb.2:
-; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldw 0(%r20), %r28
+; CHECK-NEXT:    b .LBB1_3
+; CHECK-NEXT:    nop
+; CHECK-NEXT:  ; %bb.1: ; %select.then
+; CHECK-NEXT:    ldw -52(%r30), %r28
+; CHECK-NEXT:  ; %bb.2: ; %select.end
+; CHECK-NEXT:    bv,n %r0(%r2)
 ; CHECK-NEXT:  .LBB1_3:
-; CHECK-NEXT:    ldo -52(%r30), %r20
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldw 0(%r20), %r28
+; CHECK-NEXT:    ldw -56(%r30), %r28
 ;
 ; WIDE-LABEL: fcmp_sel:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    fcmp,dbl,= %fr4, %fr5
 ; WIDE-NEXT:    ftest
-; WIDE-NEXT:    ldo 0(%r0), %r19
-; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB1_2
-; WIDE-NEXT:    copy %r23, %r24
-; WIDE-NEXT:  ; %bb.1:
-; WIDE-NEXT:  .LBB1_2:
+; WIDE-NEXT:    b .LBB1_2
+; WIDE-NEXT:    nop
+; WIDE-NEXT:  ; %bb.1: ; %select.then
+; WIDE-NEXT:    copy %r24, %r23
+; WIDE-NEXT:  .LBB1_2: ; %select.end
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    copy %r24, %r28
+; WIDE-NEXT:    copy %r23, %r28
   %c = fcmp oeq double %a, %b
   %r = select i1 %c, i32 %x, i32 %y
   ret i32 %r
