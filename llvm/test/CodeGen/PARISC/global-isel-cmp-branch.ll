@@ -316,13 +316,15 @@ define i64 @sel64_eq(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-NEXT:    xor %r26, %r24, %r20
 ; NARROW-NEXT:    xor %r25, %r23, %r21
 ; NARROW-NEXT:    or %r20, %r21, %r20
-; NARROW-NEXT:    comb,=,n %r20, %r0, .LBB11_5
-; NARROW-NEXT:    ldw -60(%r30), %r29
+; NARROW-NEXT:    comb,= %r20, %r0, .LBB11_5
+; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.1:
+; NARROW-NEXT:    ldw -60(%r30), %r29
 ; NARROW-NEXT:  .LBB11_2:
-; NARROW-NEXT:    comb,=,n %r20, %r0, .LBB11_6
-; NARROW-NEXT:    ldw -64(%r30), %r28
+; NARROW-NEXT:    comb,= %r20, %r0, .LBB11_6
+; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.3:
+; NARROW-NEXT:    ldw -64(%r30), %r28
 ; NARROW-NEXT:  ; %bb.4:
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ; NARROW-NEXT:  .LBB11_5:
@@ -386,13 +388,15 @@ define i64 @sel64_slt(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-NEXT:    copy %r21, %r20
 ; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:  .LBB13_6:
-; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB13_11
-; NARROW-NEXT:    ldw -60(%r30), %r29
+; NARROW-NEXT:    comb,<> %r20, %r0, .LBB13_11
+; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.7:
+; NARROW-NEXT:    ldw -60(%r30), %r29
 ; NARROW-NEXT:  .LBB13_8:
-; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB13_12
-; NARROW-NEXT:    ldw -64(%r30), %r28
+; NARROW-NEXT:    comb,<> %r20, %r0, .LBB13_12
+; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.9:
+; NARROW-NEXT:    ldw -64(%r30), %r28
 ; NARROW-NEXT:  ; %bb.10:
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ; NARROW-NEXT:  .LBB13_11:
@@ -456,13 +460,15 @@ define i64 @sel64_ult(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-NEXT:    copy %r21, %r20
 ; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:  .LBB15_6:
-; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB15_11
-; NARROW-NEXT:    ldw -60(%r30), %r29
+; NARROW-NEXT:    comb,<> %r20, %r0, .LBB15_11
+; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.7:
+; NARROW-NEXT:    ldw -60(%r30), %r29
 ; NARROW-NEXT:  .LBB15_8:
-; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB15_12
-; NARROW-NEXT:    ldw -64(%r30), %r28
+; NARROW-NEXT:    comb,<> %r20, %r0, .LBB15_12
+; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.9:
+; NARROW-NEXT:    ldw -64(%r30), %r28
 ; NARROW-NEXT:  ; %bb.10:
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ; NARROW-NEXT:  .LBB15_11:
@@ -526,13 +532,15 @@ define i64 @sel64_sgt(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-NEXT:    copy %r21, %r20
 ; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:  .LBB17_6:
-; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB17_11
-; NARROW-NEXT:    ldw -60(%r30), %r29
+; NARROW-NEXT:    comb,<> %r20, %r0, .LBB17_11
+; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.7:
+; NARROW-NEXT:    ldw -60(%r30), %r29
 ; NARROW-NEXT:  .LBB17_8:
-; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB17_12
-; NARROW-NEXT:    ldw -64(%r30), %r28
+; NARROW-NEXT:    comb,<> %r20, %r0, .LBB17_12
+; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.9:
+; NARROW-NEXT:    ldw -64(%r30), %r28
 ; NARROW-NEXT:  ; %bb.10:
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ; NARROW-NEXT:  .LBB17_11:
@@ -621,10 +629,10 @@ define double @self(i32 %a, i32 %b, double %x, double %y) {
 ;
 ; WIDE-LABEL: self:
 ; WIDE:       ; %bb.0:
+; WIDE-NEXT:    comb,< %r26, %r25, .LBB20_2
 ; WIDE-NEXT:    fcpy,dbl %fr6, %fr4
-; WIDE-NEXT:    comb,<,n %r26, %r25, .LBB20_2
-; WIDE-NEXT:    fcpy,dbl %fr7, %fr4
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    fcpy,dbl %fr7, %fr4
 ; WIDE-NEXT:  .LBB20_2:
 ; WIDE-NEXT:    bve,n (%r2)
   %c = icmp slt i32 %a, %b

@@ -75,20 +75,22 @@ define i32 @select_ult(i32 %a, i32 %b, i32 %t, i32 %f) nounwind {
 define i32 @if_else(i32 %a, i32 %b) nounwind {
 ; CHECK-LABEL: if_else:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    comb,<=,n %r26, %r25, .LBB3_2
-; CHECK-NEXT:    sub %r26, %r25, %r28
+; CHECK-NEXT:    comb,<= %r26, %r25, .LBB3_2
+; CHECK-NEXT:    nop
 ; CHECK-NEXT:  ; %bb.1: ; %then
-; CHECK-NEXT:    bv,n %r0(%r2)
+; CHECK-NEXT:    bv %r0(%r2)
+; CHECK-NEXT:    sub %r26, %r25, %r28
 ; CHECK-NEXT:  .LBB3_2: ; %else
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    add,l %r26, %r25, %r28
 ;
 ; WIDE-LABEL: if_else:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    comb,<=,n %r26, %r25, .LBB3_2
-; WIDE-NEXT:    sub %r26, %r25, %r28
+; WIDE-NEXT:    comb,<= %r26, %r25, .LBB3_2
+; WIDE-NEXT:    nop
 ; WIDE-NEXT:  ; %bb.1: ; %then
-; WIDE-NEXT:    bve,n (%r2)
+; WIDE-NEXT:    bve (%r2)
+; WIDE-NEXT:    sub %r26, %r25, %r28
 ; WIDE-NEXT:  .LBB3_2: ; %else
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    add,l %r26, %r25, %r28

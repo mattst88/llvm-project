@@ -76,6 +76,9 @@ private:
   bool needsDelaySlot(const MachineInstr &MI) const;
   bool isMovable(const MachineInstr &MI, bool ForReturn) const;
   bool isStealable(const MachineInstr &MI) const;
+  unsigned nullifyCost(const MachineInstr &MI) const;
+  bool worthNullifying(const MachineInstr &MI, const MachineBasicBlock &MBB,
+                       const MachineBasicBlock &Skipped) const;
   bool trySuccessorNullifyFill(
       MachineBasicBlock &MBB, MachineBasicBlock::instr_iterator MI,
       const DenseMap<const MachineBasicBlock *, unsigned> &Pos) const;
@@ -409,6 +412,55 @@ bool PARISCDelaySlotFiller::isStealable(const MachineInstr &MI) const {
   return true;
 }
 
+// What nullifying MI costs on the PA-8900 when the slot is skipped, in tenths
+// of a cycle.  ldo, ldi, ldil, the shift-merge operations, stores and nop cost
+// nothing; add,l and the logical operations pass an operand along; anything
+// that writes the carry bits, loads and FP operations cost a good deal more.
+unsigned PARISCDelaySlotFiller::nullifyCost(const MachineInstr &MI) const {
+  if (MI.mayLoad())
+    return 40;
+  if (MI.mayStore())
+    return 0;
+  for (const MachineOperand &MO : MI.all_defs()) {
+    Register R = MO.getReg();
+    if (R == PARISC::CARRY)
+      return 30;
+    if (PARISC::FPR64RegClass.contains(R) ||
+        PARISC::FPR32LRRegClass.contains(R))
+      return 43;
+  }
+  switch (MI.getOpcode()) {
+  case PARISC::ADDL:
+  case PARISC::ADDL64:
+  case PARISC::OR:
+  case PARISC::OR64:
+  case PARISC::XOR:
+  case PARISC::XOR64:
+  case PARISC::AND:
+  case PARISC::AND64:
+  case PARISC::ANDCM:
+  case PARISC::UADDCM:
+  case PARISC::SHLADD_L:
+  case PARISC::SHLADD_L64:
+  case PARISC::ADDIL:
+    return 12;
+  default:
+    return 0;
+  }
+}
+
+// Is it worth putting MI in the slot of Br, nullified when Br goes to Skipped?
+// A filled slot saves 0.8 cycles over a nop on the path that runs it.
+bool PARISCDelaySlotFiller::worthNullifying(
+    const MachineInstr &MI, const MachineBasicBlock &MBB,
+    const MachineBasicBlock &Skipped) const {
+  auto Succ = find(MBB.successors(), &Skipped);
+  if (Succ == MBB.succ_end())
+    return false;
+  BranchProbability P = MBB.getSuccProbability(Succ);
+  return P.scale(nullifyCost(MI)) <= P.getCompl().scale(8);
+}
+
 // For a forward conditional branch whose not-taken (fall-through) successor is
 // entered only from here, move that successor's first instruction into the
 // delay slot and nullify the branch: taken skips it (we jump to the target),
@@ -439,7 +491,8 @@ bool PARISCDelaySlotFiller::trySuccessorNullifyFill(
   MachineBasicBlock::instr_iterator A = FT->instr_begin();
   while (A != FT->instr_end() && A->isDebugInstr())
     ++A;
-  if (A == FT->instr_end() || !isStealable(*A))
+  if (A == FT->instr_end() || !isStealable(*A) ||
+      !worthNullifying(*A, MBB, *Target))
     return false;
 
   if (NOpc)
@@ -579,6 +632,8 @@ bool PARISCDelaySlotFiller::tryTargetFill(MachineInstr &MI,
   if (!Backward) {
     if (!FT || !isSpeculable(*A, *FT))
       return false;
+  } else if (FT && !worthNullifying(*A, *MBB, *FT)) {
+    return false;
   } else if (A->mayLoad() && FT) {
     // A nullified load is not free: 4 cycles on the PA-8900, 7 when its target
     // is read next.  A backward branch that falls into a use of the register is

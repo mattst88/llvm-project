@@ -122,10 +122,10 @@ define void @branch_on_carry(ptr %p, ptr %q) nounwind {
 ; CHECK-NEXT:    copy %r0, %r21
 ; CHECK-NEXT:  ; %bb.1: ; %entry
 ; CHECK-NEXT:  .LBB5_2: ; %entry
+; CHECK-NEXT:    cmpib,<> 1, %r21, .LBB5_4
 ; CHECK-NEXT:    stw %r20, 0(%r26)
-; CHECK-NEXT:    cmpib,<>,n 1, %r21, .LBB5_4
-; CHECK-NEXT:    ldw 0(%r25), %r20
 ; CHECK-NEXT:  ; %bb.3: ; %t
+; CHECK-NEXT:    ldw 0(%r25), %r20
 ; CHECK-NEXT:    ldo 1(%r20), %r20
 ; CHECK-NEXT:    stw %r20, 0(%r25)
 ; CHECK-NEXT:  .LBB5_4: ; %e
@@ -144,10 +144,10 @@ define void @branch_on_carry(ptr %p, ptr %q) nounwind {
 ; WIDE-NEXT:    copy %r0, %r20
 ; WIDE-NEXT:  ; %bb.1: ; %entry
 ; WIDE-NEXT:  .LBB5_2: ; %entry
+; WIDE-NEXT:    cmpib,<> 1, %r20, .LBB5_4
 ; WIDE-NEXT:    stw %r19, 0(%r26)
-; WIDE-NEXT:    cmpib,<>,n 1, %r20, .LBB5_4
-; WIDE-NEXT:    ldw 0(%r25), %r19
 ; WIDE-NEXT:  ; %bb.3: ; %t
+; WIDE-NEXT:    ldw 0(%r25), %r19
 ; WIDE-NEXT:    ldo 1(%r19), %r19
 ; WIDE-NEXT:    stw %r19, 0(%r25)
 ; WIDE-NEXT:  .LBB5_4: ; %e

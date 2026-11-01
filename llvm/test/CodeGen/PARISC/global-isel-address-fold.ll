@@ -197,10 +197,11 @@ define i32 @across(ptr %p, i1 %c) {
 ; NARROW-NEXT:    ldo 1(%r0), %r20
 ; NARROW-NEXT:    xor %r25, %r20, %r20
 ; NARROW-NEXT:    extru %r20, 31, 1, %r20
-; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB11_2
-; NARROW-NEXT:    ldw 40(%r26), %r28
+; NARROW-NEXT:    comb,<> %r20, %r0, .LBB11_2
+; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.1: ; %a
-; NARROW-NEXT:    bv,n %r0(%r2)
+; NARROW-NEXT:    bv %r0(%r2)
+; NARROW-NEXT:    ldw 40(%r26), %r28
 ; NARROW-NEXT:  .LBB11_2: ; %b
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    copy %r0, %r28
@@ -210,10 +211,11 @@ define i32 @across(ptr %p, i1 %c) {
 ; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    xor %r25, %r19, %r19
 ; WIDE-NEXT:    extrd,u %r19, 63, 1, %r19
-; WIDE-NEXT:    cmpb,*<>,n %r19, %r0, .LBB11_2
-; WIDE-NEXT:    ldw 40(%r26), %r28
+; WIDE-NEXT:    cmpb,*<> %r19, %r0, .LBB11_2
+; WIDE-NEXT:    nop
 ; WIDE-NEXT:  ; %bb.1: ; %a
-; WIDE-NEXT:    bve,n (%r2)
+; WIDE-NEXT:    bve (%r2)
+; WIDE-NEXT:    ldw 40(%r26), %r28
 ; WIDE-NEXT:  .LBB11_2: ; %b
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    copy %r0, %r28

@@ -20,9 +20,10 @@ define double @u64_to_f64(i64 %x) {
 ; CHECK-NEXT:    fldd -64(%r30), %fr5
 ; CHECK-NEXT:    cmpclr,*>= %r26, %r0, %r19
 ; CHECK-NEXT:    ldo 1(%r0), %r19
-; CHECK-NEXT:    comb,<>,n %r19, %r0, .LBB0_3
-; CHECK-NEXT:    fcnvxf,dbl,dbl %fr4, %fr4
+; CHECK-NEXT:    comb,<> %r19, %r0, .LBB0_3
+; CHECK-NEXT:    nop
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    fcnvxf,dbl,dbl %fr4, %fr4
 ; CHECK-NEXT:  ; %bb.2:
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
@@ -49,9 +50,10 @@ define float @u64_to_f32(i64 %x) {
 ; CHECK-NEXT:    fldd -64(%r30), %fr5
 ; CHECK-NEXT:    cmpclr,*>= %r26, %r0, %r19
 ; CHECK-NEXT:    ldo 1(%r0), %r19
-; CHECK-NEXT:    comb,<>,n %r19, %r0, .LBB1_3
-; CHECK-NEXT:    fcnvxf,dbl,sgl %fr4, %fr4L
+; CHECK-NEXT:    comb,<> %r19, %r0, .LBB1_3
+; CHECK-NEXT:    nop
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    fcnvxf,dbl,sgl %fr4, %fr4L
 ; CHECK-NEXT:  ; %bb.2:
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
@@ -69,10 +71,10 @@ define double @fsel_i64_cond(i64 %a, i64 %b, double %t, double %f) {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    cmpclr,*>>= %r26, %r25, %r19
 ; CHECK-NEXT:    ldo 1(%r0), %r19
+; CHECK-NEXT:    comb,<> %r19, %r0, .LBB2_2
 ; CHECK-NEXT:    fcpy,dbl %fr6, %fr4
-; CHECK-NEXT:    comb,<>,n %r19, %r0, .LBB2_2
-; CHECK-NEXT:    fcpy,dbl %fr7, %fr4
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    fcpy,dbl %fr7, %fr4
 ; CHECK-NEXT:  .LBB2_2:
 ; CHECK-NEXT:    bve,n (%r2)
   %c = icmp ult i64 %a, %b

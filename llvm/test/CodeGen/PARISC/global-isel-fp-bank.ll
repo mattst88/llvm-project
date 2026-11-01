@@ -16,19 +16,19 @@
 define float @phi(i32 %c, float %a, float %b) {
 ; CHECK-LABEL: phi:
 ; CHECK:       ; %bb.0: ; %entry
+; CHECK-NEXT:    comb,= %r26, %r0, .LBB0_2
 ; CHECK-NEXT:    fcpy,sgl %fr5L, %fr4L
-; CHECK-NEXT:    comb,=,n %r26, %r0, .LBB0_2
-; CHECK-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; CHECK-NEXT:  ; %bb.1: ; %then
+; CHECK-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; CHECK-NEXT:  .LBB0_2: ; %join
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: phi:
 ; WIDE:       ; %bb.0: ; %entry
+; WIDE-NEXT:    comb,= %r26, %r0, .LBB0_2
 ; WIDE-NEXT:    fcpy,sgl %fr5L, %fr4L
-; WIDE-NEXT:    comb,=,n %r26, %r0, .LBB0_2
-; WIDE-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; WIDE-NEXT:  ; %bb.1: ; %then
+; WIDE-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; WIDE-NEXT:  .LBB0_2: ; %join
 ; WIDE-NEXT:    bve,n (%r2)
 entry:
@@ -44,19 +44,19 @@ join:
 define float @select(i32 %c, float %a, float %b) {
 ; CHECK-LABEL: select:
 ; CHECK:       ; %bb.0:
+; CHECK-NEXT:    comb,<> %r26, %r0, .LBB1_2
 ; CHECK-NEXT:    fcpy,sgl %fr5L, %fr4L
-; CHECK-NEXT:    comb,<>,n %r26, %r0, .LBB1_2
-; CHECK-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; CHECK-NEXT:  .LBB1_2:
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: select:
 ; WIDE:       ; %bb.0:
+; WIDE-NEXT:    comb,<> %r26, %r0, .LBB1_2
 ; WIDE-NEXT:    fcpy,sgl %fr5L, %fr4L
-; WIDE-NEXT:    comb,<>,n %r26, %r0, .LBB1_2
-; WIDE-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; WIDE-NEXT:  .LBB1_2:
 ; WIDE-NEXT:    bve,n (%r2)
   %t = icmp ne i32 %c, 0

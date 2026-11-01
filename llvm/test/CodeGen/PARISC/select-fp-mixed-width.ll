@@ -19,10 +19,10 @@ define float @sel_f32_on_f64(double %x, float %a, float %b) {
 ; CHECK-NEXT:    fcmp,dbl,!>= %fr5, %fr4
 ; CHECK-NEXT:    ftest
 ; CHECK-NEXT:    ldo 0(%r0), %r20
+; CHECK-NEXT:    comb,<> %r20, %r0, .LBB0_2
 ; CHECK-NEXT:    fcpy,sgl %fr6L, %fr4L
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB0_2
-; CHECK-NEXT:    fcpy,sgl %fr7L, %fr4L
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    fcpy,sgl %fr7L, %fr4L
 ; CHECK-NEXT:  .LBB0_2:
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
@@ -35,10 +35,10 @@ define float @sel_f32_on_f64(double %x, float %a, float %b) {
 ; WIDE-NEXT:    fcmp,dbl,!>= %fr4, %fr7
 ; WIDE-NEXT:    ftest
 ; WIDE-NEXT:    ldo 0(%r0), %r19
+; WIDE-NEXT:    comb,<> %r19, %r0, .LBB0_2
 ; WIDE-NEXT:    fcpy,sgl %fr5L, %fr4L
-; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB0_2
-; WIDE-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; WIDE-NEXT:  .LBB0_2:
 ; WIDE-NEXT:    bve,n (%r2)
   %c = fcmp ult double %x, 1.0
@@ -73,10 +73,10 @@ define double @sel_f64_on_f32(float %x, double %a, double %b) {
 ; WIDE-NEXT:    fcmp,sgl,< %fr4L, %fr7L
 ; WIDE-NEXT:    ftest
 ; WIDE-NEXT:    ldo 0(%r0), %r19
+; WIDE-NEXT:    comb,<> %r19, %r0, .LBB1_2
 ; WIDE-NEXT:    fcpy,dbl %fr5, %fr4
-; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB1_2
-; WIDE-NEXT:    fcpy,dbl %fr6, %fr4
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    fcpy,dbl %fr6, %fr4
 ; WIDE-NEXT:  .LBB1_2:
 ; WIDE-NEXT:    bve,n (%r2)
   %c = fcmp olt float %x, 1.0

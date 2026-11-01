@@ -21,10 +21,10 @@ define double @sel_f64(i32 %c, double %a, double %b) {
 ;
 ; WIDE-LABEL: sel_f64:
 ; WIDE:       ; %bb.0:
+; WIDE-NEXT:    comb,<> %r26, %r0, .LBB0_2
 ; WIDE-NEXT:    fcpy,dbl %fr5, %fr4
-; WIDE-NEXT:    comb,<>,n %r26, %r0, .LBB0_2
-; WIDE-NEXT:    fcpy,dbl %fr6, %fr4
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    fcpy,dbl %fr6, %fr4
 ; WIDE-NEXT:  .LBB0_2:
 ; WIDE-NEXT:    bve,n (%r2)
   %t = icmp ne i32 %c, 0
@@ -35,19 +35,19 @@ define double @sel_f64(i32 %c, double %a, double %b) {
 define float @sel_f32(i32 %c, float %a, float %b) {
 ; CHECK-LABEL: sel_f32:
 ; CHECK:       ; %bb.0:
+; CHECK-NEXT:    comb,<> %r26, %r0, .LBB1_2
 ; CHECK-NEXT:    fcpy,sgl %fr5L, %fr4L
-; CHECK-NEXT:    comb,<>,n %r26, %r0, .LBB1_2
-; CHECK-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; CHECK-NEXT:  .LBB1_2:
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: sel_f32:
 ; WIDE:       ; %bb.0:
+; WIDE-NEXT:    comb,<> %r26, %r0, .LBB1_2
 ; WIDE-NEXT:    fcpy,sgl %fr5L, %fr4L
-; WIDE-NEXT:    comb,<>,n %r26, %r0, .LBB1_2
-; WIDE-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; WIDE-NEXT:  .LBB1_2:
 ; WIDE-NEXT:    bve,n (%r2)
   %t = icmp ne i32 %c, 0
@@ -68,10 +68,10 @@ define double @sel_f64_cmp(i32 %x, i32 %y, double %a, double %b) {
 ;
 ; WIDE-LABEL: sel_f64_cmp:
 ; WIDE:       ; %bb.0:
+; WIDE-NEXT:    comb,< %r26, %r25, .LBB2_2
 ; WIDE-NEXT:    fcpy,dbl %fr6, %fr4
-; WIDE-NEXT:    comb,<,n %r26, %r25, .LBB2_2
-; WIDE-NEXT:    fcpy,dbl %fr7, %fr4
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    fcpy,dbl %fr7, %fr4
 ; WIDE-NEXT:  .LBB2_2:
 ; WIDE-NEXT:    bve,n (%r2)
   %t = icmp slt i32 %x, %y
