@@ -35,7 +35,9 @@ FunctionPass *createPARISCEarlyReturnPass();
 void initializePARISCEarlyReturnPass(PassRegistry &);
 
 FunctionPass *createPARISCFoldAddressPhisPass();
+FunctionPass *createPARISCSplitZeroMulPass();
 void initializePARISCFoldAddressPhisPass(PassRegistry &);
+void initializePARISCSplitZeroMulPass(PassRegistry &);
 
 // FP-conditioned selects become one branch per compare.
 FunctionPass *createPARISCFPSelectBranchPass();
