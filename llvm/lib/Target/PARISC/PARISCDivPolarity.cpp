@@ -19,6 +19,12 @@
 // Optimizations for the PA-8000", section 3.6, describes the same thing in HP's
 // compilers).
 //
+// A loop whose divides all take the result of another, round the back edge,
+// is the exception.  They run one at a time, so the nop only costs: dropping it
+// took 2.4% off seidel2d.  One divide taking another's result is not enough:
+// nbody's fdiv follows its fsqrt, but overlaps the next iteration's, and letting
+// that take the pair's polarity cost 17%.
+//
 // The count needs the delay slots filled, but a nop added after branch
 // relaxation could put a branch out of range.  So the pass runs twice: before
 // relaxation it reserves a nop ahead of each divide, and after the delay slots
@@ -29,8 +35,11 @@
 #include "PARISC.h"
 #include "PARISCInstrInfo.h"
 #include "PARISCSubtarget.h"
+#include "llvm/ADT/BitVector.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/TargetRegisterInfo.h"
 
 using namespace llvm;
 
@@ -67,6 +76,42 @@ unsigned aluSlots(const MachineInstr &MI) {
   return PARISC::hasDelaySlot(MI) && !MI.isBundledWithSucc() ? 2 : 1;
 }
 
+// Whether the divides of a loop MBB all take the result of another, so that
+// they run one at a time.  Memory is not followed: a load's result and a
+// post-incremented pointer carry no taint, and the store data of a modifying
+// fstd,ma must not reach its pointer.
+bool dividesAreSerial(const MachineBasicBlock &MBB,
+                      const TargetRegisterInfo &TRI) {
+  if (!MBB.isSuccessor(&MBB))
+    return false;
+  SmallPtrSet<const MachineInstr *, 4> Dependent;
+  unsigned Divides = 0;
+  BitVector Tainted(TRI.getNumRegUnits());
+  auto Walk = [&] {
+    for (const MachineInstr &MI : MBB.instrs()) {
+      if (MI.isBundle())
+        continue;
+      bool Uses = false;
+      if (!MI.mayLoadOrStore())
+        for (const MachineOperand &MO : MI.operands())
+          if (MO.isReg() && MO.getReg().isPhysical() && MO.isUse())
+            for (MCRegUnit U : TRI.regunits(MO.getReg().asMCReg()))
+              Uses |= Tainted.test(static_cast<unsigned>(U));
+      if (isDivide(MI) && Uses)
+        Dependent.insert(&MI);
+      for (const MachineOperand &MO : MI.operands())
+        if (MO.isReg() && MO.getReg().isPhysical() && MO.isDef())
+          for (MCRegUnit U : TRI.regunits(MO.getReg().asMCReg()))
+            Tainted[static_cast<unsigned>(U)] = Uses || isDivide(MI);
+    }
+  };
+  Walk();
+  Walk();
+  for (const MachineInstr &MI : MBB.instrs())
+    Divides += !MI.isBundle() && isDivide(MI);
+  return Divides && Dependent.size() == Divides;
+}
+
 class PARISCDivPolarity : public MachineFunctionPass {
   bool Reserve;
 
@@ -86,6 +131,7 @@ bool PARISCDivPolarity::runOnMachineFunction(MachineFunction &MF) {
   if (!ST.hasPA20Insns() || MF.getFunction().hasOptSize())
     return false;
   const TargetInstrInfo &TII = *ST.getInstrInfo();
+  const TargetRegisterInfo &TRI = *ST.getRegisterInfo();
   bool Changed = false;
 
   for (MachineBasicBlock &MBB : MF) {
@@ -101,13 +147,16 @@ bool PARISCDivPolarity::runOnMachineFunction(MachineFunction &MF) {
 
     // Walk the block, deciding each reserved nop but the first by the
     // polarity of the divide after it.
+    bool Serial = dividesAreSerial(MBB, TRI);
     unsigned Slot = 0, Divides = 0, LastDivide = 0;
     MachineInstr *First = nullptr;
     SmallVector<MachineInstr *, 4> Dead;
     for (MachineInstr &MI : MBB.instrs()) {
       if (MI.getOpcode() == PARISC::NOP && MI.getFlag(Reserved) &&
           !MI.isBundled()) {
-        if (!Divides && !First)
+        if (Serial)
+          Dead.push_back(&MI);
+        else if (!Divides && !First)
           First = &MI;
         else if (Divides && (Slot ^ LastDivide) & 1)
           Dead.push_back(&MI); // already at the opposite polarity

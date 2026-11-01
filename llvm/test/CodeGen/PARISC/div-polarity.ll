@@ -56,7 +56,56 @@ define double @two_apart(double %x, double %y, double %z) {
 ; CHECK-NEXT:  fdiv,dbl
   %a = fdiv double %x, %y
   %s = fadd double %a, %z
-  %b = fdiv double %s, %x
-  %c = fmul double %a, %b
+  %b = fdiv double %y, %x
+  %c = fmul double %s, %b
   ret double %c
+}
+
+; The fdiv takes the fsqrt's result but overlaps the next iteration's fsqrt, so
+; the two still want opposite polarities.
+define void @sqrt_then_div(i32 %n, double %x) {
+; CHECK-LABEL: sqrt_then_div:
+; CHECK:       nop
+; CHECK-NEXT:  fsqrt,dbl
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]
+  %p = getelementptr double, ptr @b, i32 %i
+  %v = load double, ptr %p
+  %s = call double @llvm.sqrt.f64(double %v)
+  %t = fmul double %s, %x
+  %u = fadd double %t, %x
+  %d = fdiv double %x, %u
+  %q = getelementptr double, ptr @a, i32 %i
+  store double %d, ptr %q
+  %i1 = add i32 %i, 1
+  %e = icmp eq i32 %i1, %n
+  br i1 %e, label %exit, label %loop
+exit:
+  ret void
+}
+
+declare double @llvm.sqrt.f64(double)
+
+; A divide of the last result, round the loop, starts after that one is done.
+; The two never want the units together, so no nop, whatever the loop's length.
+define double @chained(i32 %n, double %x, double %y) {
+; CHECK-LABEL: chained:
+; CHECK-NOT:   nop
+; CHECK:       addib
+; CHECK-NEXT:  fdiv,dbl
+; CHECK-NOT:   nop
+; CHECK:       .Lfunc_end
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]
+  %v = phi double [ %x, %entry ], [ %d, %loop ]
+  %d = fdiv double %v, %y
+  %i1 = add i32 %i, 1
+  %e = icmp eq i32 %i1, %n
+  br i1 %e, label %exit, label %loop
+exit:
+  ret double %d
 }
