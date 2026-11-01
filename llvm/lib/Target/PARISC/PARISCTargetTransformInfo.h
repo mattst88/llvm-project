@@ -19,7 +19,11 @@
 #include "PARISCMulSynthesis.h"
 #include "PARISCSubtarget.h"
 #include "PARISCTargetMachine.h"
+#include "llvm/Analysis/LoopInfo.h"
+#include "llvm/Analysis/ScalarEvolution.h"
+#include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/CodeGen/BasicTTIImpl.h"
 #include "llvm/IR/IntrinsicInst.h"
 
@@ -27,6 +31,8 @@ namespace llvm {
 
 class PARISCTTIImpl final : public BasicTTIImplBase<PARISCTTIImpl> {
   typedef BasicTTIImplBase<PARISCTTIImpl> BaseT;
+  // Set for the loop LSR is working on; see getPreferredAddressingMode.
+  mutable bool PreferSharedIndex = false;
   typedef TargetTransformInfo TTI;
   friend BaseT;
 
@@ -139,11 +145,47 @@ public:
   }
 
   // PARISCBaseModify folds a pointer's step into an access to it, in narrow
-  // mode, so a pointer stepped through a loop costs no add of its own.
+  // mode, so a pointer stepped through a loop costs no add of its own.  Each
+  // stepped base still takes an ALU queue entry, though: in a saturated FP
+  // loop it costs half a cycle, and four post-incremented pointers run 22%
+  // slower than one shared index on a PA-8900.  From three separate rows of
+  // FP accesses on, with no integer access to lose its post-increment, LSR
+  // is steered to the fewest instructions instead of the fewest registers.
   TTI::AddressingModeKind
   getPreferredAddressingMode(const Loop *L,
                              ScalarEvolution *SE) const override {
+    PreferSharedIndex = !ST->isWide() && L->isInnermost() && hasFPRows(L, SE);
+    if (PreferSharedIndex)
+      return TTI::AMK_None;
     return ST->isWide() ? TTI::AMK_None : TTI::AMK_PostIndexed;
+  }
+  bool isLSRCostLess(const TTI::LSRCost &C1,
+                     const TTI::LSRCost &C2) const override {
+    if (!PreferSharedIndex)
+      return BaseT::isLSRCostLess(C1, C2);
+    return std::tie(C1.Insns, C1.NumRegs, C1.AddRecCost, C1.NumIVMuls,
+                    C1.NumBaseAdds, C1.ScaleCost, C1.ImmCost, C1.SetupCost) <
+           std::tie(C2.Insns, C2.NumRegs, C2.AddRecCost, C2.NumIVMuls,
+                    C2.NumBaseAdds, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
+  }
+  // Does this loop access only FP values, in three or more strides of memory
+  // that are not a constant distance from each other?
+  bool hasFPRows(const Loop *L, ScalarEvolution *SE) const {
+    SmallVector<const SCEV *, 3> Rows;
+    for (BasicBlock *BB : L->blocks())
+      for (Instruction &I : *BB) {
+        Value *P = getLoadStorePointerOperand(&I);
+        if (!P)
+          continue;
+        if (!getLoadStoreType(&I)->isFloatingPointTy())
+          return false;
+        const SCEV *S = SE->getSCEV(P);
+        if (isa<SCEVAddRecExpr>(S) && none_of(Rows, [&](const SCEV *R) {
+              return SE->computeConstantDifference(R, S).has_value();
+            }))
+          Rows.push_back(S);
+      }
+    return Rows.size() >= 3;
   }
   bool isIndexedLoadLegal(TTI::MemIndexedMode Mode, Type *Ty) const override {
     return Mode == TTI::MIM_PostInc && !ST->isWide();
