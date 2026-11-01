@@ -4725,6 +4725,13 @@ static Value* tryEmitFMulAdd(const BinOpInfo &op,
   // We have a potentially fusable op. Look for a mul on one of the operands.
   // Also, make sure that the mul result isn't used directly. In that case,
   // there's no point creating a muladd operation.
+  if (isSub && !NegLHS && !NegRHS &&
+      CGF.CGM.getTargetCodeGenInfo().preferFMulAddOfSubtrahend())
+    if (auto *RHSBinOp = dyn_cast<llvm::BinaryOperator>(RHS))
+      if (RHSBinOp->getOpcode() == llvm::Instruction::FMul &&
+          RHSBinOp->use_empty())
+        return buildFMulAdd(RHSBinOp, op.LHS, CGF, Builder, true, false);
+
   if (auto *LHSBinOp = dyn_cast<llvm::BinaryOperator>(LHS)) {
     if (LHSBinOp->getOpcode() == llvm::Instruction::FMul &&
         (LHSBinOp->use_empty() || NegLHS)) {

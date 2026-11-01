@@ -287,6 +287,11 @@ public:
     return llvm::ConstantInt::get(CGM.Int32Ty, 0xc105cafe);
   }
 
+  /// Whether a * b - c * d, when only one product can be fused under
+  /// -ffp-contract=on, should fuse c * d rather than a * b.  True where the
+  /// target can negate a fused product but cannot subtract from one.
+  virtual bool preferFMulAddOfSubtrahend() const { return false; }
+
   /// Determine whether a call to an unprototyped functions under
   /// the given calling convention should use the variadic
   /// convention or the non-variadic convention.

@@ -205,6 +205,10 @@ public:
       : TargetCodeGenInfo(std::make_unique<PARISCABIInfo>(CGT, IsWide)),
         IsWide(IsWide) {}
 
+  // fmpynfadd computes -(a * b) + c and nothing computes a * b - c, so fusing
+  // the left product of a * b - c * d leaves a separate fneg.
+  bool preferFMulAddOfSubtrahend() const override { return true; }
+
   // The low two bits of a return pointer hold the privilege level the caller
   // runs at, 3 in user mode, and are not part of the address.  GCC's
   // __builtin_extract_return_addr clears them; its __builtin_frob_return_addr
