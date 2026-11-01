@@ -1,4 +1,4 @@
-; RUN: llc < %s -mtriple=hppa2.0-unknown-linux-gnu -mcpu=hppa2.0 | FileCheck %s
+; RUN: llc < %s -mtriple=hppa2.0-unknown-linux-gnu | FileCheck %s
 
 ; A signed doubleword division by a constant divides the magnitude inline.
 
@@ -40,5 +40,15 @@ define i64 @var(i64 %x, i64 %y) {
 ; CHECK: __divdi3
 define i64 @small(i64 %x) minsize optsize {
   %r = sdiv i64 %x, 127773
+  ret i64 %r
+}
+
+; Operands that turn out to fit a word skip the doubleword libcall.
+
+; CHECK-LABEL: bypass:
+; CHECK: __moddi3
+; CHECK: $$remU
+define i64 @bypass(i64 %x, i64 %y) {
+  %r = srem i64 %x, %y
   ret i64 %r
 }

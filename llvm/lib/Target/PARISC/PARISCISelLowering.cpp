@@ -427,6 +427,9 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // Signed division by a constant becomes unsigned; see ReplaceNodeResults.
   if (!Subtarget.isWide() && !Subtarget.useSoftFloat())
     setOperationAction({ISD::SDIV, ISD::SREM}, MVT::i64, Custom);
+  // __divdi3 costs five millicode calls; operands that fit a word need one.
+  if (!Subtarget.isWide())
+    addBypassSlowDiv(64, 32);
 
   // Shifts of a register pair: i64 on narrow, i128 on wide.
   for (MVT VT : {MVT::i32, MVT::i64}) {
