@@ -78,7 +78,8 @@ define i1 @lt(fp128 %x, fp128 %y) {
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ; CHECK-NEXT:  .LBB1_3:
 ; CHECK-NEXT:    ldo 1(%r0), %r28
-; CHECK-NEXT:    b,n .LBB1_2
+; CHECK-NEXT:    b .LBB1_2
+; CHECK-NEXT:    nop
 ;
 ; NARROW-LABEL: lt:
 ; NARROW:       ; %bb.0:
@@ -104,7 +105,8 @@ define i1 @lt(fp128 %x, fp128 %y) {
 ; NARROW-NEXT:    ldo -64(%r30), %r30
 ; NARROW-NEXT:  .LBB1_3:
 ; NARROW-NEXT:    ldo 1(%r0), %r28
-; NARROW-NEXT:    b,n .LBB1_2
+; NARROW-NEXT:    b .LBB1_2
+; NARROW-NEXT:    nop
   %r = fcmp olt fp128 %x, %y
   ret i1 %r
 }
@@ -563,7 +565,8 @@ define i1 @une(fp128 %a, fp128 %b) {
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ; CHECK-NEXT:  .LBB15_3:
 ; CHECK-NEXT:    ldo 1(%r0), %r28
-; CHECK-NEXT:    b,n .LBB15_2
+; CHECK-NEXT:    b .LBB15_2
+; CHECK-NEXT:    nop
 ;
 ; NARROW-LABEL: une:
 ; NARROW:       ; %bb.0:
@@ -589,7 +592,8 @@ define i1 @une(fp128 %a, fp128 %b) {
 ; NARROW-NEXT:    ldo -64(%r30), %r30
 ; NARROW-NEXT:  .LBB15_3:
 ; NARROW-NEXT:    ldo 1(%r0), %r28
-; NARROW-NEXT:    b,n .LBB15_2
+; NARROW-NEXT:    b .LBB15_2
+; NARROW-NEXT:    nop
   %r = fcmp une fp128 %a, %b
   ret i1 %r
 }

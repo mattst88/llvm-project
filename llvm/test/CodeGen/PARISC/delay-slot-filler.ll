@@ -17,7 +17,7 @@ define i32 @sum(ptr %p, i32 %n) {
 ; CHECK-NEXT:    ldw,ma 4(%r26), %r20
 ; CHECK-NEXT:    addib,<> -1, %r25, .LBB0_1
 ; CHECK-NEXT:    add %r28, %r20, %r28
-; CHECK-NEXT:  .LBB0_2: ; %exit
+; CHECK-NEXT:  .LBB0_2: ; %exit.early
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: sum:
@@ -30,7 +30,7 @@ define i32 @sum(ptr %p, i32 %n) {
 ; WIDE-NEXT:    add %r28, %r19, %r28
 ; WIDE-NEXT:    addib,<> -1, %r25, .LBB0_1
 ; WIDE-NEXT:    ldo 4(%r26), %r26
-; WIDE-NEXT:  .LBB0_2: ; %exit
+; WIDE-NEXT:  .LBB0_2: ; %exit.early
 ; WIDE-NEXT:    bve,n (%r2)
 entry:
   %c = icmp sgt i32 %n, 0
@@ -74,7 +74,8 @@ define i32 @latch(ptr %p, i32 %n, i32 %m) {
 ; CHECK-NEXT:    ldo -1(%r21), %r21
 ; CHECK-NEXT:    comb,< %r0, %r21, .LBB1_3
 ; CHECK-NEXT:    add %r28, %r23, %r28
-; CHECK-NEXT:    b,n .LBB1_1
+; CHECK-NEXT:    b .LBB1_1
+; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .LBB1_4: ; %exit
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
@@ -99,7 +100,8 @@ define i32 @latch(ptr %p, i32 %n, i32 %m) {
 ; WIDE-NEXT:    ldo -1(%r20), %r20
 ; WIDE-NEXT:    comb,< %r0, %r20, .LBB1_3
 ; WIDE-NEXT:    ldo 4(%r21), %r21
-; WIDE-NEXT:    b,n .LBB1_1
+; WIDE-NEXT:    b .LBB1_1
+; WIDE-NEXT:    nop
 ; WIDE-NEXT:  .LBB1_4: ; %exit
 ; WIDE-NEXT:    bve,n (%r2)
 entry:

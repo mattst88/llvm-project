@@ -810,6 +810,8 @@ class BranchForm<bit nullify, list<dag> pattern>
   let isBarrier = 1;
 }
 
+// Printed as b,n in the slot of a comb,n; the AsmPrinter gives any other a
+// nop in its slot.
 def BRANCH : BranchForm<1, [(br bb:$dst)]> { let AsmString = "b,n\t$dst"; }
 
 // Plain `b $dst` -- unconditional branch, execute the delay slot (no nullify).
@@ -5229,19 +5231,19 @@ def FTEST : PARISCInst<(outs), (ins), "ftest", []> {
   let hasSideEffects = 1;
 }
 
-// FTESTBR: `ftest` followed by `b,n $dst`, emitted as a single unit.
+// FTESTBR: `ftest` followed by `b $dst` and a nop, emitted as a single unit.
 //
 // FTEST nullifies the branch when the FP condition is true, so control falls
 // through to the next block; when the condition is false the branch to $dst is
 // taken.  That makes the pair behave as a conditional branch, so it must be
-// modeled as one non-barrier terminator: describing the `b,n` on its own as an
+// modeled as one non-barrier terminator: describing the `b` on its own as an
 // unconditional barrier leaves the fall-through successor unreachable in the
 // CFG, and the resulting bogus liveness lets the register allocator reuse
 // registers that are still live across the diamond.
 //
 // Keeping the two in one instruction also guarantees nothing is ever scheduled
-// between the ftest and the branch it nullifies.  The b,n form nullifies its
-// own delay slot, so the AsmPrinter emits no delay-slot nop after it.
+// between the ftest and the branch it nullifies.  The AsmPrinter emits the
+// nop in the branch's slot.
 def FTESTBR : PARISCInst<(outs), (ins brtarget:$dst), "", []> {
   let Uses = [FPSR];
   let isBranch = 1;
@@ -5249,17 +5251,17 @@ def FTESTBR : PARISCInst<(outs), (ins brtarget:$dst), "", []> {
   let isBarrier = 0;
   let hasSideEffects = 1;
   let isCodeGenOnly = 1;
-  let Size = 8;                 // ftest + b,n
+  let Size = 12;                // ftest + b + nop
   let Inst = 0;                 // expanded by the AsmPrinter
 }
 
-// FCMPBR32/64: `fcmp,$cmp_opc $lhs, $rhs`, `ftest` and `b,n $dst`.  The branch
+// FCMPBR32/64: `fcmp,$cmp_opc $lhs, $rhs`, `ftest` and `b $dst`.  The branch
 // is taken when the comparison is false, so a branch on a condition compares
 // with its inverse.  One terminator, as FTESTBR, and carrying its compare, so
 // that analyzeBranch can reverse it and the compare cannot be separated from
 // the test.
 let isBranch = 1, isTerminator = 1, isBarrier = 0, isCodeGenOnly = 1,
-    Defs = [FPSR], Size = 12, Inst = 0 in {
+    Defs = [FPSR], Size = 16, Inst = 0 in {
 def FCMPBR32 : PARISCInst<(outs),
     (ins FPR32:$lhs, FPR32:$rhs, brtarget:$dst, i32imm:$cmp_opc), "", []>;
 def FCMPBR64 : PARISCInst<(outs),

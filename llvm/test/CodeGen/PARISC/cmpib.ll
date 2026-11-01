@@ -176,7 +176,8 @@ define void @ule64(i64 %a) {
 ; DAG-NARROW-NEXT:  .LBB3_5:
 ; DAG-NARROW-NEXT:    cmpiclr,>>= 9, %r26, %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b,n .LBB3_2
+; DAG-NARROW-NEXT:    b .LBB3_2
+; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: ule64:
 ; WIDE:       ; %bb.0:
@@ -246,7 +247,8 @@ define void @ugt64(i64 %a) {
 ; DAG-NARROW-NEXT:  .LBB4_5:
 ; DAG-NARROW-NEXT:    cmpiclr,<<= -2, %r26, %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b,n .LBB4_2
+; DAG-NARROW-NEXT:    b .LBB4_2
+; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: ugt64:
 ; WIDE:       ; %bb.0:
@@ -316,7 +318,8 @@ define void @ule64_min(i64 %a) {
 ; DAG-NARROW-NEXT:  .LBB5_5:
 ; DAG-NARROW-NEXT:    cmpiclr,>>= -16, %r26, %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b,n .LBB5_2
+; DAG-NARROW-NEXT:    b .LBB5_2
+; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: ule64_min:
 ; WIDE:       ; %bb.0:
@@ -430,7 +433,8 @@ define void @uge64(i64 %a) {
 ; DAG-NARROW-NEXT:  .LBB7_5:
 ; DAG-NARROW-NEXT:    cmpiclr,<<= 5, %r26, %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b,n .LBB7_2
+; DAG-NARROW-NEXT:    b .LBB7_2
+; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: uge64:
 ; WIDE:       ; %bb.0:
@@ -498,7 +502,8 @@ define void @ult64(i64 %a) {
 ; DAG-NARROW-NEXT:  .LBB8_5:
 ; DAG-NARROW-NEXT:    cmpiclr,>>= -5, %r26, %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b,n .LBB8_2
+; DAG-NARROW-NEXT:    b .LBB8_2
+; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: ult64:
 ; WIDE:       ; %bb.0:

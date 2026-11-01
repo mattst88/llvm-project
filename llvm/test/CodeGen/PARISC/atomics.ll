@@ -554,10 +554,12 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; CHECK-NEXT:    ; in Loop: Header=BB12_1 Depth=1
 ; CHECK-NEXT:    cmpib,<> 1, %r20, .LBB12_1
 ; CHECK-NEXT:    copy %r28, %r5
-; CHECK-NEXT:    b,n .LBB12_7
+; CHECK-NEXT:    b .LBB12_7
+; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .LBB12_6: ; in Loop: Header=BB12_1 Depth=1
 ; CHECK-NEXT:    ldo 1(%r0), %r20
-; CHECK-NEXT:    b,n .LBB12_5
+; CHECK-NEXT:    b .LBB12_5
+; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .LBB12_7: ; %atomicrmw.end
 ; CHECK-NEXT:    ldw -64(%r30), %r5
 ; CHECK-NEXT:    ldw -60(%r30), %r4
@@ -603,10 +605,12 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; WIDE-NEXT:    ; in Loop: Header=BB12_1 Depth=1
 ; WIDE-NEXT:    cmpib,<> 1, %r19, .LBB12_1
 ; WIDE-NEXT:    copy %r28, %r6
-; WIDE-NEXT:    b,n .LBB12_7
+; WIDE-NEXT:    b .LBB12_7
+; WIDE-NEXT:    nop
 ; WIDE-NEXT:  .LBB12_6: ; in Loop: Header=BB12_1 Depth=1
 ; WIDE-NEXT:    ldo 1(%r0), %r19
-; WIDE-NEXT:    b,n .LBB12_5
+; WIDE-NEXT:    b .LBB12_5
+; WIDE-NEXT:    nop
 ; WIDE-NEXT:  .LBB12_7: ; %atomicrmw.end
 ; WIDE-NEXT:    ldd -192(%r30), %r6
 ; WIDE-NEXT:    ldd -184(%r30), %r5
@@ -746,10 +750,12 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; CHECK-NEXT:    stw %r28, -16(%r30)
 ; CHECK-NEXT:    cmpib,<> 1, %r20, .LBB13_1
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
-; CHECK-NEXT:    b,n .LBB13_5
+; CHECK-NEXT:    b .LBB13_5
+; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .LBB13_4: ; in Loop: Header=BB13_1 Depth=1
 ; CHECK-NEXT:    ldo 1(%r0), %r20
-; CHECK-NEXT:    b,n .LBB13_3
+; CHECK-NEXT:    b .LBB13_3
+; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .LBB13_5: ; %atomicrmw.end
 ; CHECK-NEXT:    ldo -64(%r30), %r1
 ; CHECK-NEXT:    fldds 0(%r1), %fr12
@@ -796,10 +802,12 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; WIDE-NEXT:    stw %r28, -156(%r30)
 ; WIDE-NEXT:    cmpib,<> 1, %r19, .LBB13_1
 ; WIDE-NEXT:    fldw -156(%r30), %fr4L
-; WIDE-NEXT:    b,n .LBB13_5
+; WIDE-NEXT:    b .LBB13_5
+; WIDE-NEXT:    nop
 ; WIDE-NEXT:  .LBB13_4: ; in Loop: Header=BB13_1 Depth=1
 ; WIDE-NEXT:    ldo 1(%r0), %r19
-; WIDE-NEXT:    b,n .LBB13_3
+; WIDE-NEXT:    b .LBB13_3
+; WIDE-NEXT:    nop
 ; WIDE-NEXT:  .LBB13_5: ; %atomicrmw.end
 ; WIDE-NEXT:    fldd -192(%r30), %fr12
 ; WIDE-NEXT:    ldd -184(%r30), %r5
@@ -962,7 +970,8 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ; GISEL-NEXT:  .LBB14_3:
 ; GISEL-NEXT:    ldo 1(%r0), %r28
-; GISEL-NEXT:    b,n .LBB14_2
+; GISEL-NEXT:    b .LBB14_2
+; GISEL-NEXT:    nop
 ;
 ; GISEL-WIDE-LABEL: cmpxchg_i32:
 ; GISEL-WIDE:       ; %bb.0:
@@ -984,7 +993,8 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
 ; GISEL-WIDE-NEXT:  .LBB14_3:
 ; GISEL-WIDE-NEXT:    ldo 1(%r0), %r28
-; GISEL-WIDE-NEXT:    b,n .LBB14_2
+; GISEL-WIDE-NEXT:    b .LBB14_2
+; GISEL-WIDE-NEXT:    nop
   %r = cmpxchg ptr %p, i32 %old, i32 %new seq_cst seq_cst
   %ok = extractvalue { i32, i1 } %r, 1
   ret i1 %ok

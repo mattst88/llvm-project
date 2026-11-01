@@ -76,6 +76,7 @@ private:
   void lowerMachineInstrToMCInst(const MachineInstr *MI, MCInst &OutMI) const;
   // Emit Inst, a load or store in the short form when it has one.
   void emitMC(MCInst Inst);
+  void emitBranchAndNop(const MCOperand &Target);
   // Load the plabel of the function FnMO names into Dst, through a slot
   // emitted after the function.
   void emitPlabelLoad(const MachineOperand &FnMO, Register Dst, bool Wide);
@@ -284,6 +285,16 @@ void PARISCAsmPrinter::lowerMachineInstrToMCInst(const MachineInstr *MI,
     if (lowerOperand(MO, MCOp))
       OutMI.addOperand(MCOp);
   }
+}
+
+void PARISCAsmPrinter::emitBranchAndNop(const MCOperand &Target) {
+  MCInst Br;
+  Br.setOpcode(PARISC::BRANCH_NN);
+  Br.addOperand(Target);
+  emitMC(Br);
+  MCInst Nop;
+  Nop.setOpcode(PARISC::NOP);
+  emitMC(Nop);
 }
 
 void PARISCAsmPrinter::emitMC(MCInst Inst) {
@@ -865,21 +876,27 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
 
-  // FTESTBR carries the ftest and the b,n it nullifies as one instruction so
-  // that nothing can be scheduled between them; expand it here.  The b,n
-  // nullifies its own delay slot, so no delay-slot nop follows.
+  // An unconditional branch has a nop in its slot, not ,n: the word after a
+  // branch is real code, and on the PA-8900 nullifying it there costs 1 to 4
+  // cycles where a nop costs nothing.  A branch in the slot of a comb,n has no
+  // room for one.
+  if (MI->getOpcode() == PARISC::BRANCH && !MI->isInsideBundle()) {
+    MCOperand Target;
+    if (lowerOperand(MI->getOperand(0), Target))
+      emitBranchAndNop(Target);
+    return;
+  }
+
+  // FTESTBR carries the ftest and the branch it nullifies as one instruction
+  // so that nothing can be scheduled between them; expand it here.
   if (MI->getOpcode() == PARISC::FTESTBR) {
     MCInst Test;
     Test.setOpcode(PARISC::FTEST);
     emitMC(Test);
 
     MCOperand Target;
-    if (lowerOperand(MI->getOperand(0), Target)) {
-      MCInst Br;
-      Br.setOpcode(PARISC::BRANCH);
-      Br.addOperand(Target);
-      emitMC(Br);
-    }
+    if (lowerOperand(MI->getOperand(0), Target))
+      emitBranchAndNop(Target);
     return;
   }
 
@@ -896,12 +913,8 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     emitMC(Test);
 
     MCOperand Target;
-    if (lowerOperand(MI->getOperand(2), Target)) {
-      MCInst Br;
-      Br.setOpcode(PARISC::BRANCH);
-      Br.addOperand(Target);
-      emitMC(Br);
-    }
+    if (lowerOperand(MI->getOperand(2), Target))
+      emitBranchAndNop(Target);
     return;
   }
 

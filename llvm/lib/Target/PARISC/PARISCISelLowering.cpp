@@ -1553,8 +1553,8 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   // FP results.
   //
   // Diamond structure:
-  //   HeadMBB:    fcmp,cond lhs, rhs; ftest; b,n TailMBB
-  //   IfTrueMBB:  b,n TailMBB          (fall-through when T-bit=1, condition
+  //   HeadMBB:    fcmp,cond lhs, rhs; ftest; b TailMBB
+  //   IfTrueMBB:  b TailMBB            (fall-through when T-bit=1, condition
   //   TRUE) TailMBB:    dst = PHI [FalseV:HeadMBB, TrueV:IfTrueMBB]
   // -----------------------------------------------------------------------
   if (Opc == PARISC::PARISC_FSEL32 || Opc == PARISC::PARISC_FSEL64) {
@@ -1583,7 +1583,7 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
 
     // PA-RISC ftest nullifies the next instruction when T-bit=1 (condition
     // TRUE). So:
-    //   HeadMBB:  fcmp LHS, RHS; ftest; b,n TailMBB
+    //   HeadMBB:  fcmp LHS, RHS; ftest; b TailMBB
     //   If condition TRUE  (T-bit=1): ftest nullifies branch -> fall through to
     //   IfTrueMBB If condition FALSE (T-bit=0): branch taken -> jump to TailMBB
     //
@@ -1592,7 +1592,7 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     // block (condition TRUE).
     MachineBasicBlock *IfTrueMBB = IfFalseMBB; // reuse allocated block
 
-    // FTESTBR is the ftest and the b,n it nullifies as one non-barrier
+    // FTESTBR is the ftest and the branch it nullifies as one non-barrier
     // terminator, so the CFG below (branch target plus fall-through) matches
     // what the block actually does.
     BuildMI(HeadMBB, DL, TII.get(CmpOpc)).addReg(LHS).addReg(RHS);
@@ -1662,7 +1662,7 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   HeadMBB->addSuccessor(IfFalseMBB);
   HeadMBB->addSuccessor(TailMBB);
 
-  // IfFalseMBB: unconditional branch to TailMBB (b,n = no delay slot).
+  // IfFalseMBB: unconditional branch to TailMBB.
   BuildMI(IfFalseMBB, DL, TII.get(PARISC::BRANCH)).addMBB(TailMBB);
   IfFalseMBB->addSuccessor(TailMBB);
 

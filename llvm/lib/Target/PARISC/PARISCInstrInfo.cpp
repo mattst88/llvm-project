@@ -716,7 +716,11 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     return 16; // ldo; fcmp; ftest; ldo
   case PARISC::FCMPBR32:
   case PARISC::FCMPBR64:
-    return 12; // fcmp; ftest; b,n
+    return 16; // fcmp; ftest; b; nop
+  case PARISC::FTESTBR:
+    return 12; // ftest; b; nop
+  case PARISC::BRANCH:
+    return MI.isInsideBundle() ? 4 : 8; // b; nop, or b,n in the slot of a comb,n
   case PARISC::PARISC_CLR_SETI:
   case PARISC::PARISC_ICLR_SETI:
   case PARISC::PARISC_CLR_ALU:
@@ -784,12 +788,12 @@ bool PARISCInstrInfo::isBranchOffsetInRange(unsigned BranchOpc,
                                             int64_t BrOffset) const {
   switch (BranchOpc) {
   case PARISC::BRANCH:
-    // b,n has a 17-bit word displacement (+/-256 KiB).  Keep a small margin.
+    // b has a 17-bit word displacement (+/-256 KiB).  Keep a small margin.
     return BrOffset >= -(1 << 18) + 8 && BrOffset <= (1 << 18) - 8;
   case PARISC::FTESTBR:
   case PARISC::FCMPBR32:
   case PARISC::FCMPBR64:
-    // The b,n is at most two instructions into the pseudo.
+    // The b is at most two instructions into the pseudo.
     return BrOffset >= -(1 << 18) + 16 && BrOffset <= (1 << 18) - 16;
   default:
     // comb has a 12-bit word displacement (+/-8 KiB).  Keep a small margin.

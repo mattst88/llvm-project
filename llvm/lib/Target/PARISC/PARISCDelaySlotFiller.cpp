@@ -163,8 +163,8 @@ static bool isDyncall(const MachineInstr &MI) {
 
 bool PARISCDelaySlotFiller::needsDelaySlot(const MachineInstr &MI) const {
   // Mirror the AsmPrinter: calls and non-barrier branches synthesize a NOP.
-  // FTESTBR expands to a b,n, which nullifies its own delay slot, so the
-  // AsmPrinter emits no NOP for it and there is no slot to fill.
+  // FTESTBR and FCMPBR expand to a branch with a nop in its slot.  There is
+  // nothing to fill it with yet.
   if (MI.getOpcode() == PARISC::FTESTBR ||
       MI.getOpcode() == PARISC::FCMPBR32 || MI.getOpcode() == PARISC::FCMPBR64)
     return false;

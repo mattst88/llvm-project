@@ -16,7 +16,8 @@ define i32 @fcmp_br(float %a, float %b) nounwind {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fcmp,sgl,< %fr4L, %fr5L
 ; CHECK-NEXT:    ftest
-; CHECK-NEXT:    b,n .LBB0_2
+; CHECK-NEXT:    b .LBB0_2
+; CHECK-NEXT:    nop
 ; CHECK-NEXT:  ; %bb.1: ; %t
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo 1(%r0), %r28
@@ -28,7 +29,8 @@ define i32 @fcmp_br(float %a, float %b) nounwind {
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    fcmp,sgl,< %fr4L, %fr5L
 ; WIDE-NEXT:    ftest
-; WIDE-NEXT:    b,n .LBB0_2
+; WIDE-NEXT:    b .LBB0_2
+; WIDE-NEXT:    nop
 ; WIDE-NEXT:  ; %bb.1: ; %t
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo 1(%r0), %r28

@@ -142,7 +142,8 @@ define i32 @sj(ptr %buf) {
 ; CHECK-NEXT:    ldo -192(%r30), %r30
 ; CHECK-NEXT:  .LBB0_3: ; Block address taken
 ; CHECK-NEXT:    ldo 1(%r0), %r28
-; CHECK-NEXT:    b,n .LBB0_2
+; CHECK-NEXT:    b .LBB0_2
+; CHECK-NEXT:    nop
 ;
 ; WIDE-LABEL: sj:
 ; WIDE:       ; %bb.0:
@@ -239,7 +240,8 @@ define i32 @sj(ptr %buf) {
 ; WIDE-NEXT:    ldo -256(%r30), %r30
 ; WIDE-NEXT:  .LBB0_3: ; Block address taken
 ; WIDE-NEXT:    ldo 1(%r0), %r28
-; WIDE-NEXT:    b,n .LBB0_2
+; WIDE-NEXT:    b .LBB0_2
+; WIDE-NEXT:    nop
 ; A DWARF floating-point register is a 32-bit half, so each spilled %frN is
 ; described by a pair: %frNL at 24 + 2*N and %frNR four bytes above it.
   %r = call i32 @llvm.eh.sjlj.setjmp(ptr %buf)
