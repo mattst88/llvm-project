@@ -28,6 +28,7 @@
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Transforms/Scalar.h"
 
 using namespace llvm;
 
@@ -190,6 +191,10 @@ static cl::opt<bool>
                           cl::init(true),
                           cl::desc("Recompute pointer phis of one address"));
 
+static cl::opt<bool> EnableStrengthReduceMul(
+    "parisc-enable-strength-reduce-mul", cl::Hidden, cl::init(true),
+    cl::desc("Derive multiplies from a nearby one by adding"));
+
 static cl::opt<bool> EnableFPSelectBranch(
     "parisc-enable-fp-select-branch", cl::Hidden, cl::init(true),
     cl::desc("Give selects sharing an FP compare one branch"));
@@ -198,6 +203,12 @@ void PARISCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
   if (getOptLevel() != CodeGenOptLevel::None) {
+    // A variable multiply goes through the FP unit and back through the stack,
+    // which costs tens of cycles: (i + 1) * s is much cheaper as i * s + s.
+    if (EnableStrengthReduceMul) {
+      addPass(createStraightLineStrengthReducePass());
+      addPass(createEarlyCSEPass());
+    }
     if (EnableEarlyReturn)
       addPass(createPARISCEarlyReturnPass());
     if (EnableFoldAddressPhis)

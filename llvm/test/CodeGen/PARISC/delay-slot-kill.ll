@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=hppa1.1-unknown-linux-gnu -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=hppa1.1-unknown-linux-gnu -O2 -parisc-enable-strength-reduce-mul=false -verify-machineinstrs < %s | FileCheck %s
 
 ; The fall-through block's first instruction reads the shift amount register
 ; set before the branch and is pulled into the branch's nullified delay slot.

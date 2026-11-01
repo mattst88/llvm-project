@@ -1,6 +1,8 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -O2 \
+; RUN:   -parisc-enable-strength-reduce-mul=false \
 ; RUN:   -stop-after=parisc-fold-address-phis < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -O2 \
+; RUN:   -parisc-enable-strength-reduce-mul=false \
 ; RUN:   -stop-after=parisc-fold-address-phis < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -O2 \
 ; RUN:   -parisc-enable-fold-address-phis=false \
