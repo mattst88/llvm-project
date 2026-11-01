@@ -125,9 +125,8 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; DAG-NEXT:  .LBB1_3: ; %lpad
 ; DAG-NEXT:  .Ltmp5: ; EH_LABEL
 ; DAG-NEXT:    stw %r20, 0(%r3)
-; DAG-NEXT:    copy %r21, %r28
 ; DAG-NEXT:    b .LBB1_2
-; DAG-NEXT:    nop
+; DAG-NEXT:    copy %r21, %r28
 ;
 ; GISEL-LABEL: with_catch:
 ; GISEL:       .Lfunc_begin1:
@@ -160,9 +159,8 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; GISEL-NEXT:  .LBB1_3: ; %lpad
 ; GISEL-NEXT:  .Ltmp5: ; EH_LABEL
 ; GISEL-NEXT:    stw %r20, 0(%r3)
-; GISEL-NEXT:    copy %r21, %r28
 ; GISEL-NEXT:    b .LBB1_2
-; GISEL-NEXT:    nop
+; GISEL-NEXT:    copy %r21, %r28
 ;
 ; WDAG-LABEL: with_catch:
 ; WDAG:       .Lfunc_begin1:
@@ -195,9 +193,8 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; WDAG-NEXT:  .LBB1_3: ; %lpad
 ; WDAG-NEXT:  .Ltmp5: ; EH_LABEL
 ; WDAG-NEXT:    std %r20, 0(%r3)
-; WDAG-NEXT:    copy %r21, %r28
 ; WDAG-NEXT:    b .LBB1_2
-; WDAG-NEXT:    nop
+; WDAG-NEXT:    copy %r21, %r28
 ;
 ; WGISEL-LABEL: with_catch:
 ; WGISEL:       .Lfunc_begin1:
@@ -230,9 +227,8 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; WGISEL-NEXT:  .LBB1_3: ; %lpad
 ; WGISEL-NEXT:  .Ltmp5: ; EH_LABEL
 ; WGISEL-NEXT:    std %r20, 0(%r3)
-; WGISEL-NEXT:    copy %r21, %r28
 ; WGISEL-NEXT:    b .LBB1_2
-; WGISEL-NEXT:    nop
+; WGISEL-NEXT:    copy %r21, %r28
 entry:
   invoke void @may_throw()
           to label %cont unwind label %lpad

@@ -16,7 +16,6 @@ define void @olt_likely(double %x, double %y) nounwind {
 ; CHECK:       fcmp,dbl,< %fr5, %fr7
 ; CHECK-NEXT:  ftest
 ; CHECK-NEXT:  b .LBB0_
-; CHECK-NEXT:  nop
   %c = fcmp olt double %x, %y
   br i1 %c, label %t, label %f, !prof !0
 t:
@@ -32,7 +31,6 @@ define void @olt_unlikely(double %x, double %y) nounwind {
 ; CHECK:       fcmp,dbl,!< %fr5, %fr7
 ; CHECK-NEXT:  ftest
 ; CHECK-NEXT:  b .LBB1_
-; CHECK-NEXT:  nop
   %c = fcmp olt double %x, %y
   br i1 %c, label %t, label %f, !prof !1
 t:
@@ -48,7 +46,6 @@ define void @oeq(double %x, double %y) nounwind {
 ; CHECK:       fcmp,dbl,!= %fr5, %fr7
 ; CHECK-NEXT:  ftest
 ; CHECK-NEXT:  b .LBB2_
-; CHECK-NEXT:  nop
   %c = fcmp oeq double %x, %y
   br i1 %c, label %t, label %f, !prof !1
 t:
@@ -64,7 +61,6 @@ define void @one(float %x, float %y) nounwind {
 ; CHECK:       fcmp,sgl,!<> %fr4L, %fr5L
 ; CHECK-NEXT:  ftest
 ; CHECK-NEXT:  b .LBB3_
-; CHECK-NEXT:  nop
   %c = fcmp one float %x, %y
   br i1 %c, label %t, label %f, !prof !1
 t:

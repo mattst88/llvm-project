@@ -131,9 +131,8 @@ define void @branch_on_carry(ptr %p, ptr %q) nounwind {
 ; CHECK-NEXT:  .LBB5_4: ; %e
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ; CHECK-NEXT:  .LBB5_5:
-; CHECK-NEXT:    ldo 1(%r0), %r21
 ; CHECK-NEXT:    b .LBB5_2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldo 1(%r0), %r21
 ;
 ; WIDE-LABEL: branch_on_carry:
 ; WIDE:       ; %bb.0: ; %entry
@@ -153,9 +152,8 @@ define void @branch_on_carry(ptr %p, ptr %q) nounwind {
 ; WIDE-NEXT:  .LBB5_4: ; %e
 ; WIDE-NEXT:    bve,n (%r2)
 ; WIDE-NEXT:  .LBB5_5:
-; WIDE-NEXT:    ldo 1(%r0), %r20
 ; WIDE-NEXT:    b .LBB5_2
-; WIDE-NEXT:    nop
+; WIDE-NEXT:    ldo 1(%r0), %r20
 entry:
   %v = load i32, ptr %p
   %inc = add i32 %v, 1

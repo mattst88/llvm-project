@@ -37,9 +37,8 @@ define void @narrow_args(i1 %c) {
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ; CHECK-NEXT:  .LBB0_3:
-; CHECK-NEXT:    ldo 43(%r0), %r25
 ; CHECK-NEXT:    b .LBB0_2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldo 43(%r0), %r25
 ;
 ; WIDE-LABEL: narrow_args:
 ; WIDE:       ; %bb.0:
@@ -63,9 +62,8 @@ define void @narrow_args(i1 %c) {
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB0_3:
-; WIDE-NEXT:    ldo 43(%r0), %r25
 ; WIDE-NEXT:    b .LBB0_2
-; WIDE-NEXT:    nop
+; WIDE-NEXT:    ldo 43(%r0), %r25
   %v = select i1 %c, i8 43, i8 1
   call void @h(ptr null, i8 %v, i64 0, i64 0, i64 0, i32 0)
   ret void
@@ -104,9 +102,8 @@ define void @wide_args(i1 %c) {
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ; CHECK-NEXT:  .LBB1_3:
-; CHECK-NEXT:    ldo 43(%r0), %r25
 ; CHECK-NEXT:    b .LBB1_2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    ldo 43(%r0), %r25
 ;
 ; WIDE-LABEL: wide_args:
 ; WIDE:       ; %bb.0:
@@ -134,9 +131,8 @@ define void @wide_args(i1 %c) {
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB1_3:
-; WIDE-NEXT:    ldo 43(%r0), %r25
 ; WIDE-NEXT:    b .LBB1_2
-; WIDE-NEXT:    nop
+; WIDE-NEXT:    ldo 43(%r0), %r25
   %v = select i1 %c, i8 43, i8 1
   call void @hw(ptr null, i8 %v, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i32 0)
   ret void

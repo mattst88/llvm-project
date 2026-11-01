@@ -592,9 +592,8 @@ define i32 @sjlj(ptr %buf) {
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
 ; NARROW-NEXT:  .LBB16_3: ; Block address taken
-; NARROW-NEXT:    ldo 1(%r0), %r28
 ; NARROW-NEXT:    b .LBB16_2
-; NARROW-NEXT:    nop
+; NARROW-NEXT:    ldo 1(%r0), %r28
 ;
 ; WIDE-LABEL: sjlj:
 ; WIDE:       ; %bb.0:
@@ -660,9 +659,8 @@ define i32 @sjlj(ptr %buf) {
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB16_3: ; Block address taken
-; WIDE-NEXT:    ldo 1(%r0), %r28
 ; WIDE-NEXT:    b .LBB16_2
-; WIDE-NEXT:    nop
+; WIDE-NEXT:    ldo 1(%r0), %r28
   %r = call i32 @llvm.eh.sjlj.setjmp(ptr %buf)
   ret i32 %r
 }

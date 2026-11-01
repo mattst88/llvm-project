@@ -328,9 +328,8 @@ define i64 @sel64_eq(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-NEXT:  ; %bb.4:
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ; NARROW-NEXT:  .LBB11_5:
-; NARROW-NEXT:    ldw -52(%r30), %r29
 ; NARROW-NEXT:    b .LBB11_2
-; NARROW-NEXT:    nop
+; NARROW-NEXT:    ldw -52(%r30), %r29
 ; NARROW-NEXT:  .LBB11_6:
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldw -56(%r30), %r28
@@ -400,9 +399,8 @@ define i64 @sel64_slt(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-NEXT:  ; %bb.10:
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ; NARROW-NEXT:  .LBB13_11:
-; NARROW-NEXT:    ldw -52(%r30), %r29
 ; NARROW-NEXT:    b .LBB13_8
-; NARROW-NEXT:    nop
+; NARROW-NEXT:    ldw -52(%r30), %r29
 ; NARROW-NEXT:  .LBB13_12:
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldw -56(%r30), %r28
@@ -472,9 +470,8 @@ define i64 @sel64_ult(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-NEXT:  ; %bb.10:
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ; NARROW-NEXT:  .LBB15_11:
-; NARROW-NEXT:    ldw -52(%r30), %r29
 ; NARROW-NEXT:    b .LBB15_8
-; NARROW-NEXT:    nop
+; NARROW-NEXT:    ldw -52(%r30), %r29
 ; NARROW-NEXT:  .LBB15_12:
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldw -56(%r30), %r28
@@ -544,9 +541,8 @@ define i64 @sel64_sgt(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-NEXT:  ; %bb.10:
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ; NARROW-NEXT:  .LBB17_11:
-; NARROW-NEXT:    ldw -52(%r30), %r29
 ; NARROW-NEXT:    b .LBB17_8
-; NARROW-NEXT:    nop
+; NARROW-NEXT:    ldw -52(%r30), %r29
 ; NARROW-NEXT:  .LBB17_12:
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldw -56(%r30), %r28

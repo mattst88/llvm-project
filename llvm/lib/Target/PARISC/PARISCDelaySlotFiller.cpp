@@ -164,12 +164,17 @@ static bool isDyncall(const MachineInstr &MI) {
          StringRef(MI.getOperand(0).getSymbolName()) == "$$dyncall";
 }
 
+static bool isFPBranch(const MachineInstr &MI) {
+  return MI.getOpcode() == PARISC::FTESTBR ||
+         MI.getOpcode() == PARISC::FCMPBR32 ||
+         MI.getOpcode() == PARISC::FCMPBR64;
+}
+
 bool PARISCDelaySlotFiller::needsDelaySlot(const MachineInstr &MI) const {
   // Mirror the AsmPrinter: calls and non-barrier branches synthesize a NOP.
-  // FTESTBR and FCMPBR expand to a branch with a nop in its slot.  There is
-  // nothing to fill it with yet.
-  if (MI.getOpcode() == PARISC::FTESTBR ||
-      MI.getOpcode() == PARISC::FCMPBR32 || MI.getOpcode() == PARISC::FCMPBR64)
+  // FTESTBR and FCMPBR have a slot of their own, in their expansion; the main
+  // loop fills it.
+  if (isFPBranch(MI))
     return false;
   // CALLR_LONG owns its delay slot: the AsmPrinter emits the %dp switch
   // (ldd 24(desc),%r27) there so the callee runs with its own data pointer.
@@ -611,12 +616,14 @@ bool PARISCDelaySlotFiller::tryTargetFill(MachineInstr &MI,
   unsigned NOpc = nullifiedComb(MI.getOpcode());
   bool NullifyOperand = PARISC::isCompareImmBranch(MI.getOpcode()) ||
                         PARISC::isAddImmBranch(MI.getOpcode());
-  if (!NOpc && !NullifyOperand)
+  bool Uncond = MI.getOpcode() == PARISC::BRANCH;
+  if (!NOpc && !NullifyOperand && !Uncond)
     return false;
   MachineBasicBlock *MBB = MI.getParent();
   if (std::next(MI.getIterator()) != MBB->instr_end())
     return false;
-  MachineBasicBlock *Target = MI.getOperand(2).getMBB();
+  unsigned TargetOp = Uncond ? 0 : 2;
+  MachineBasicBlock *Target = MI.getOperand(TargetOp).getMBB();
   auto PMBB = State.Pos.find(MBB), PT = State.Pos.find(Target);
   if (PMBB == State.Pos.end() || PT == State.Pos.end())
     return false;
@@ -629,7 +636,9 @@ bool PARISCDelaySlotFiller::tryTargetFill(MachineInstr &MI,
       &*A == &MI)
     return false;
   MachineBasicBlock *FT = MBB->getFallThrough();
-  if (!Backward) {
+  if (Uncond) {
+    // The slot runs whenever the branch does.
+  } else if (!Backward) {
     if (!FT || !isSpeculable(*A, *FT))
       return false;
   } else if (FT && !worthNullifying(*A, *MBB, *FT)) {
@@ -649,13 +658,15 @@ bool PARISCDelaySlotFiller::tryTargetFill(MachineInstr &MI,
   // The split may have taken the branch with it.
   MBB = MI.getParent();
   MachineInstr *Copy = MF.CloneMachineInstr(&*A);
-  if (Backward) {
+  if (Uncond) {
+    MI.setDesc(TII->get(PARISC::BRANCH_NN));
+  } else if (Backward) {
     if (NOpc)
       MI.setDesc(TII->get(NOpc));
     else
       MI.getOperand(3).setImm(1);
   }
-  MI.getOperand(2).setMBB(Rest);
+  MI.getOperand(TargetOp).setMBB(Rest);
   MBB->replaceSuccessor(Target, Rest);
   MBB->insertAfter(MI.getIterator(), Copy);
   finalizeBundle(*MBB, MI.getIterator(), std::next(Copy->getIterator()));
@@ -705,6 +716,27 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
             MI->removeOperand(OpI);
         }
         moveIntoSlot(MBB, *CandMI, MI);
+        ++FilledSlots;
+        Changed = true;
+        continue;
+      }
+
+      // An unconditional branch and an FP branch have a slot that nothing
+      // nullifies, so an earlier instruction can go there as into a comb's.
+      // A b in the slot of a comb,n is already where it belongs.
+      if (MF.getTarget().getOptLevel() != CodeGenOptLevel::None &&
+          (MI->getOpcode() == PARISC::BRANCH || isFPBranch(*MI)) &&
+          !MI->isBundled()) {
+        if (std::next(MI) != MBB.instr_end() &&
+            (std::next(MI)->getOpcode() != PARISC::BRANCH ||
+             std::next(MI, 2) != MBB.instr_end()))
+          continue;
+        MachineBasicBlock::instr_iterator Cand = findCandidate(MBB, MI, false);
+        if (Cand == MBB.instr_end())
+          continue;
+        if (MI->getOpcode() == PARISC::BRANCH)
+          MI->setDesc(TII->get(PARISC::BRANCH_NN));
+        moveIntoSlot(MBB, *Cand, MI);
         ++FilledSlots;
         Changed = true;
         continue;
@@ -765,7 +797,8 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
     SmallVector<MachineInstr *, 16> Empty;
     for (MachineBasicBlock &MBB : MF)
       for (MachineInstr &MI : MBB.instrs())
-        if (needsDelaySlot(MI) && !MI.isBundledWithSucc())
+        if ((needsDelaySlot(MI) || MI.getOpcode() == PARISC::BRANCH) &&
+            !MI.isBundled())
           Empty.push_back(&MI);
     SlotState State;
     State.Pos = std::move(Pos);

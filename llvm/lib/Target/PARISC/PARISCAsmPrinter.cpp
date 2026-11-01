@@ -76,7 +76,8 @@ private:
   void lowerMachineInstrToMCInst(const MachineInstr *MI, MCInst &OutMI) const;
   // Emit Inst, a load or store in the short form when it has one.
   void emitMC(MCInst Inst);
-  void emitBranchAndNop(const MCOperand &Target);
+  // Emit an unconditional branch.  A slot the filler left empty gets a nop.
+  void emitBranch(const MachineInstr &MI, const MCOperand &Target);
   // Load the plabel of the function FnMO names into Dst, through a slot
   // emitted after the function.
   void emitPlabelLoad(const MachineOperand &FnMO, Register Dst, bool Wide);
@@ -287,11 +288,14 @@ void PARISCAsmPrinter::lowerMachineInstrToMCInst(const MachineInstr *MI,
   }
 }
 
-void PARISCAsmPrinter::emitBranchAndNop(const MCOperand &Target) {
+void PARISCAsmPrinter::emitBranch(const MachineInstr &MI,
+                                  const MCOperand &Target) {
   MCInst Br;
   Br.setOpcode(PARISC::BRANCH_NN);
   Br.addOperand(Target);
   emitMC(Br);
+  if (MI.isBundledWithSucc())
+    return;
   MCInst Nop;
   Nop.setOpcode(PARISC::NOP);
   emitMC(Nop);
@@ -883,7 +887,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   if (MI->getOpcode() == PARISC::BRANCH && !MI->isInsideBundle()) {
     MCOperand Target;
     if (lowerOperand(MI->getOperand(0), Target))
-      emitBranchAndNop(Target);
+      emitBranch(*MI, Target);
     return;
   }
 
@@ -896,7 +900,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
 
     MCOperand Target;
     if (lowerOperand(MI->getOperand(0), Target))
-      emitBranchAndNop(Target);
+      emitBranch(*MI, Target);
     return;
   }
 
@@ -914,7 +918,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
 
     MCOperand Target;
     if (lowerOperand(MI->getOperand(2), Target))
-      emitBranchAndNop(Target);
+      emitBranch(*MI, Target);
     return;
   }
 

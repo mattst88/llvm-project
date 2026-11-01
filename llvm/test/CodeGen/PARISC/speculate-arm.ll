@@ -35,7 +35,6 @@ ret:
 ; CHECK:       cmpib,{{>|>=}},n
 ; CHECK-NEXT:  stw %r0, 0(%r25)
 ; CHECK:       b .LBB
-; CHECK-NEXT:  nop
 define i32 @store(i32 %a, ptr %p) nounwind {
 entry:
   %c = icmp sgt i32 %a, 5
