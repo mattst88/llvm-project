@@ -4,8 +4,10 @@
 ; RUN:   -disable-output < %s 2>&1 | FileCheck %s --check-prefixes=CHECK,WIDE
 
 ; There is no integer multiply or divide instruction.  A word multiply is
-; xmpyu, reached through memory; a doubleword multiply and every divide or
-; remainder by anything but a power of two are calls.
+; xmpyu, reached through memory; a doubleword multiply is a shift-add chain
+; on the register pair, two cycles a step, when the constant allows one, and
+; otherwise it and every divide or remainder by anything but a power of two
+; are calls.
 
 ; CHECK-LABEL: 'add'
 ; CHECK: cost of 1 for instruction:   %r = add i32
@@ -88,7 +90,7 @@ define i32 @mul_123456789(i32 %a) {
 }
 
 ; CHECK-LABEL: 'mul_i64_9'
-; NARROW: cost of 4 for instruction:   %r = mul i64
+; NARROW: cost of 2 for instruction:   %r = mul i64
 ; WIDE:   cost of 1 for instruction:   %r = mul i64
 define i64 @mul_i64_9(i64 %a) {
   %r = mul i64 %a, 9
@@ -96,7 +98,7 @@ define i64 @mul_i64_9(i64 %a) {
 }
 
 ; CHECK-LABEL: 'mul_i64_12345'
-; NARROW: cost of 64 for instruction:   %r = mul i64
+; NARROW: cost of 10 for instruction:   %r = mul i64
 ; WIDE:   cost of 5 for instruction:   %r = mul i64
 define i64 @mul_i64_12345(i64 %a) {
   %r = mul i64 %a, 12345

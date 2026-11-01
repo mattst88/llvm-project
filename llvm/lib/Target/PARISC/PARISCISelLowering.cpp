@@ -766,11 +766,22 @@ SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
   };
   if (!isTypeLegal(VT)) {
     const APInt &CV = C->getAPIntValue();
-    if (!isPairNeg3(CV))
+    if (isPairNeg3(CV)) {
+      SDValue X = N->getOperand(0);
+      SDValue P = Sub(X, Shl(X, 2));
+      return CV.countr_zero() ? Shl(P, CV.countr_zero()) : P;
+    }
+    if (VT != MVT::i64 || Subtarget.useSoftFloat())
       return SDValue();
-    SDValue X = N->getOperand(0);
-    SDValue P = Sub(X, Shl(X, 2));
-    return CV.countr_zero() ? Shl(P, CV.countr_zero()) : P;
+    PARISCMulSynthesis Synth(64);
+    if (Synth.cost(C->getZExtValue()) > PARISCMulSynthesis::maxPairCost())
+      return SDValue();
+    return Synth.build<SDValue>(
+        N->getOperand(0), Shl,
+        [&](SDValue A, SDValue B) {
+          return DAG.getNode(ISD::ADD, DL, VT, A, B);
+        },
+        Sub, [&](SDValue A) { return Sub(DAG.getConstant(0, DL, VT), A); });
   }
   unsigned Bits = VT.getSizeInBits();
   PARISCMulSynthesis Synth(Bits);

@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // PA-RISC has no integer multiply: a word goes through memory to the FP unit's
-// xmpyu, and a doubleword is a call.  A multiply by a constant is cheaper as a
-// chain of shladd (a shift by 1, 2 or 3 and an add in one instruction), add,
+// xmpyu, and a doubleword is that plus its cross products.  A multiply by a
+// constant is cheaper as a chain of shladd (a shift by 1, 2 or 3 and an add in one instruction), add,
 // sub and shift, as gcc's synth_mult builds it.  This finds a short chain; the
 // DAG and GlobalISel each build it from the steps.
 //
@@ -56,6 +56,10 @@ public:
 
   // The most instructions worth spending instead of a Bits-wide multiply.
   static unsigned maxCost(unsigned Bits);
+
+  // The same for a doubleword in a register pair, in steps of the chain cost()
+  // finds for 64 bits.
+  static unsigned maxPairCost();
 
   // After cost(C), builds C * X from MkShl(T, Sh), MkAdd(A, B), MkSub(A, B) and
   // MkNeg(A).

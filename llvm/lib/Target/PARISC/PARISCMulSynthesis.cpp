@@ -290,7 +290,11 @@ bool PARISCMulSynthesis::subBelowShifts(uint64_t N) const {
 
 // A word's multiply is two stores, two FP loads, xmpyu, a store and a load,
 // the loads waiting on the stores; gcc spends up to ten instructions instead.
-// A doubleword's is a call to __muldi3.
 unsigned PARISCMulSynthesis::maxCost(unsigned Bits) {
   return Bits <= 32 ? 10 : 20;
 }
+
+// A step on a pair is two shifts, an add and an addc, two cycles on a PA-8900,
+// where the doubleword xmpyu sequence takes about 23.  Eleven steps still win,
+// by 4.5 cycles, but cost 44 instructions.
+unsigned PARISCMulSynthesis::maxPairCost() { return 10; }

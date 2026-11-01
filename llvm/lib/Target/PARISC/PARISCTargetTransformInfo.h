@@ -242,8 +242,8 @@ public:
       return Cost;
     case ISD::MUL: {
       // Selection turns a multiply by a constant into shifts and adds, when
-      // few enough.  One wider than a register is split first, and only one
-      // by (2^N +/- 1) * 2^M is, as the DAG combiner does it.
+      // few enough.  One wider than a register is split first: each step
+      // of the chain is then four instructions.
       InstructionCost Mul = Word ? 7 : 32 * Parts;
       if (Args.size() == 2)
         if (auto *C = dyn_cast<ConstantInt>(Args[1])) {
@@ -254,6 +254,12 @@ public:
             if (Steps <= PARISCMulSynthesis::maxCost(Bits))
               return std::min<InstructionCost>(Steps, Mul);
             return Mul;
+          }
+          if (Parts == 2 && C->getBitWidth() == 64) {
+            PARISCMulSynthesis Synth(64);
+            unsigned Steps = Synth.cost(C->getSExtValue());
+            if (Steps <= PARISCMulSynthesis::maxPairCost())
+              return std::min<InstructionCost>(2 * Steps, Mul);
           }
           APInt M = C->getValue().abs();
           M.lshrInPlace(M == 2 ? 0 : M.countr_zero());

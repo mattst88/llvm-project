@@ -1206,8 +1206,8 @@ bool PARISCLegalizerInfo::legalizeCustom(
   case TargetOpcode::G_UMULH: {
     // A multiply by a constant is shifts and adds, when few enough, as in the
     // DAG.  Narrow, where a doubleword is two registers and has no shladd,
-    // each shift and add is two instructions, so it is only what the DAG's
-    // combiner makes: +/-(2^N +/- 1) * 2^M, one add or subtract and a shift
+    // each shift and add is two instructions, so it is only the shortest of
+    // the DAG's chains: +/-(2^N +/- 1) * 2^M, one add or subtract and a shift
     // either side of it.  The legalizer also makes these itself, scaling a
     // vector element's index, after the combiner has run.
     Register Src2 = MI.getOperand(2).getReg();
