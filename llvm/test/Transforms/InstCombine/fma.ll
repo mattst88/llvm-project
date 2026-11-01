@@ -436,6 +436,33 @@ define float @fmuladd_x_y_0(float %x, float %y) {
   ret float %fma
 }
 
+define float @fma_x_x_0(float %x) {
+; CHECK-LABEL: @fma_x_x_0(
+; CHECK-NEXT:    [[FMA:%.*]] = fmul float [[X:%.*]], [[X]]
+; CHECK-NEXT:    ret float [[FMA]]
+;
+  %fma = call float @llvm.fma.f32(float %x, float %x, float 0.0)
+  ret float %fma
+}
+
+define double @fmuladd_x_x_0(double %x) {
+; CHECK-LABEL: @fmuladd_x_x_0(
+; CHECK-NEXT:    [[R:%.*]] = fmul double [[X:%.*]], [[X]]
+; CHECK-NEXT:    ret double [[R]]
+;
+  %r = call double @llvm.fmuladd.f64(double %x, double %x, double 0.0)
+  ret double %r
+}
+
+define <2 x float> @fmuladd_x_x_0_v(<2 x float> %x) {
+; CHECK-LABEL: @fmuladd_x_x_0_v(
+; CHECK-NEXT:    [[R:%.*]] = fmul <2 x float> [[X:%.*]], [[X]]
+; CHECK-NEXT:    ret <2 x float> [[R]]
+;
+  %r = call <2 x float> @llvm.fmuladd.v2f32(<2 x float> %x, <2 x float> %x, <2 x float> zeroinitializer)
+  ret <2 x float> %r
+}
+
 define float @fmuladd_x_y_0_nsz(float %x, float %y) {
 ; CHECK-LABEL: @fmuladd_x_y_0_nsz(
 ; CHECK-NEXT:    [[FMA:%.*]] = fmul nsz float [[X:%.*]], [[Y:%.*]]

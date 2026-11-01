@@ -3250,9 +3250,11 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
 
     // fma x, y, 0 -> fmul x, y
     // This is always valid for -0.0, but requires nsz for +0.0 as
-    // -0.0 + 0.0 = 0.0, which would not be the same as the fmul on its own.
+    // -0.0 + 0.0 = 0.0, which would not be the same as the fmul on its own. A
+    // square is never -0.0, so it needs no flag.
     if (match(Src2, m_NegZeroFP()) ||
-        (match(Src2, m_PosZeroFP()) && II->getFastMathFlags().noSignedZeros()))
+        (match(Src2, m_PosZeroFP()) &&
+         (II->getFastMathFlags().noSignedZeros() || Src0 == Src1)))
       return BinaryOperator::CreateFMulFMF(Src0, Src1, II);
 
     // fma x, -1.0, y -> fsub y, x
