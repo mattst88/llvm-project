@@ -84,8 +84,7 @@ define i32 @shl_i32(i32 %a, i32 %b) nounwind {
 ; WIDE-LABEL: shl_i32:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r25, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdep %r26, 32, %r28
   %r = shl i32 %a, %b
@@ -120,8 +119,7 @@ define i32 @ashr_i32(i32 %a, i32 %b) nounwind {
 ; WIDE-LABEL: ashr_i32:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r25, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    vextrs %r26, 32, %r28
   %r = ashr i32 %a, %b
@@ -148,8 +146,8 @@ define i32 @mul_i32(i32 %a, i32 %b) nounwind {
 ; WIDE-NEXT:    fldw -56(%r30), %fr4L
 ; WIDE-NEXT:    fldw -52(%r30), %fr5L
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr4
-; WIDE-NEXT:    fstd %fr4, -64(%r30)
-; WIDE-NEXT:    ldw -60(%r30), %r28
+; WIDE-NEXT:    fstd %fr4, -64(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    ldw -60(%r30), %r28 ; 4-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
   %r = mul i32 %a, %b

@@ -3963,6 +3963,17 @@ def EXTR  : ExtractW<1, "extrs">;   // extract signed (arithmetic right shift)
 // Variable shift instructions (use SAR = shift amount register)
 //===----------------------------------------------------------------------===//
 
+// mtsarcm rs  -- move the complement of rs to SAR, PA 2.0 only.  The low five
+// bits are then 31 - rs, which the narrow left shifts want.
+let isCodeGenOnly = 1 in
+def MTSARCM32 : PARISCInst<(outs), (ins GPRC:$rs), "mtsarcm\t$rs", []> {
+  let hasSideEffects = 0;
+  bits<5> rs;
+  let Inst = 0x016018c0;
+  let Inst{20-16} = rs;
+  let Defs = [SAR];
+}
+
 // mtsar rs  -- move rs to SAR (CR11).  Used before variable-shift ops.
 def MTSAR : PARISCInst<(outs), (ins GPRC:$rs), "mtsar\t$rs", []> {
   let hasSideEffects = 0;

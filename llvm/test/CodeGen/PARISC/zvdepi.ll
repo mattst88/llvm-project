@@ -18,8 +18,7 @@ define i32 @one(i32 %n) {
 ; WIDE-LABEL: one:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdepi 1, 32, %r28
   %r = shl i32 1, %n
@@ -37,8 +36,7 @@ define i32 @minus5(i32 %n) {
 ; WIDE-LABEL: minus5:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdepi -5, 32, %r28
   %r = shl i32 -5, %n
@@ -57,8 +55,7 @@ define i32 @seventeen(i32 %n) {
 ; WIDE-LABEL: seventeen:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdepi -15, 5, %r28
   %r = shl i32 17, %n
@@ -77,8 +74,7 @@ define i32 @sixteen(i32 %n) {
 ; WIDE-LABEL: sixteen:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdepi -16, 5, %r28
   %r = shl i32 16, %n
@@ -96,8 +92,7 @@ define i32 @xf0(i32 %n) {
 ; WIDE-LABEL: xf0:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdepi -16, 8, %r28
   %r = shl i32 240, %n
@@ -115,8 +110,7 @@ define i32 @xff(i32 %n) {
 ; WIDE-LABEL: xff:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdepi -1, 8, %r28
   %r = shl i32 255, %n
@@ -134,8 +128,7 @@ define i32 @intmax(i32 %n) {
 ; WIDE-LABEL: intmax:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdepi -1, 31, %r28
   %r = shl i32 2147483647, %n
@@ -156,9 +149,8 @@ define i32 @thirtytwo(i32 %n) {
 ; WIDE-LABEL: thirtytwo:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
 ; WIDE-NEXT:    ldo 32(%r0), %r20
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdep %r20, 32, %r28
   %r = shl i32 32, %n
@@ -178,10 +170,9 @@ define i32 @x12345(i32 %n) {
 ; WIDE-LABEL: x12345:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    subi 31, %r19, %r19
 ; WIDE-NEXT:    ldil 36, %r20
 ; WIDE-NEXT:    ldo 837(%r20), %r20
-; WIDE-NEXT:    mtsar %r19
+; WIDE-NEXT:    mtsarcm %r19
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    zvdep %r20, 32, %r28
   %r = shl i32 74565, %n

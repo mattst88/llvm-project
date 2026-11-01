@@ -293,17 +293,13 @@ define void @vbinop(ptr %pa, ptr %pb, ptr %out) {
 ; WDAG-NEXT:    xor %r20, %r5, %r20
 ; WDAG-NEXT:    xor %r21, %r4, %r21
 ; WDAG-NEXT:    xor %r22, %r3, %r22
-; WDAG-NEXT:    subi 31, %r29, %r25
-; WDAG-NEXT:    mtsar %r25
+; WDAG-NEXT:    mtsarcm %r29
 ; WDAG-NEXT:    vextrs %r22, 32, %r22
-; WDAG-NEXT:    subi 31, %r28, %r25
-; WDAG-NEXT:    mtsar %r25
+; WDAG-NEXT:    mtsarcm %r28
 ; WDAG-NEXT:    vextrs %r21, 32, %r21
-; WDAG-NEXT:    subi 31, %r26, %r25
-; WDAG-NEXT:    mtsar %r25
+; WDAG-NEXT:    mtsarcm %r26
 ; WDAG-NEXT:    vextrs %r20, 32, %r20
-; WDAG-NEXT:    subi 31, %r23, %r23
-; WDAG-NEXT:    mtsar %r23
+; WDAG-NEXT:    mtsarcm %r23
 ; WDAG-NEXT:    vextrs %r19, 32, %r19
 ; WDAG-NEXT:    stw %r19, 12(%r24)
 ; WDAG-NEXT:    stw %r20, 8(%r24)

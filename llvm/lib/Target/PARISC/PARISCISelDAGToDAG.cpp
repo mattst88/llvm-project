@@ -46,6 +46,7 @@ public:
   bool selectConditionalOp(SDNode *Node);
   bool selectFieldImm(SDNode *Node);
   bool selectFieldInsert(SDNode *Node);
+  SDNode *selectComplementSAR(SDValue Amt, const SDLoc &DL);
 
   /// %r0 when \p V is the constant zero, which a comparison can read without
   /// a register of its own; otherwise \p V.
@@ -486,6 +487,17 @@ bool PARISCDAGToDAGISel::selectCompareClear(SDNode *Node) {
           : (ImmA ? PARISC::PARISC_ICLR_SETI : PARISC::PARISC_CLR_SETI);
   CurDAG->SelectNodeTo(Node, Opc, VT, {AOp, BOp, TOp, CondOp});
   return true;
+}
+
+// Set SAR to 31 - Amt for a variable zvdep or vextrs.  PA 2.0 complements in one
+// instruction; the narrow shifts read only the low five bits of SAR.
+SDNode *PARISCDAGToDAGISel::selectComplementSAR(SDValue Amt, const SDLoc &DL) {
+  if (Subtarget->hasPA20Insns())
+    return CurDAG->getMachineNode(PARISC::MTSARCM32, DL, MVT::Glue, Amt);
+  SDNode *Sub = CurDAG->getMachineNode(
+      PARISC::SUBI, DL, MVT::i32, CurDAG->getTargetConstant(31, DL, MVT::i32),
+      Amt);
+  return CurDAG->getMachineNode(PARISC::MTSAR, DL, MVT::Glue, SDValue(Sub, 0));
 }
 
 // x & ~M and x | M, for a contiguous field M, are depi 0 and depi -1 into the
@@ -1054,11 +1066,7 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
       return;
     }
     // Variable: subi 31, amt, tmp; mtsar tmp; zvdep val, 32, rd
-    SDNode *Sub = CurDAG->getMachineNode(
-        PARISC::SUBI, DL, MVT::i32, CurDAG->getTargetConstant(31, DL, MVT::i32),
-        Amt);
-    SDNode *Mts =
-        CurDAG->getMachineNode(PARISC::MTSAR, DL, MVT::Glue, SDValue(Sub, 0));
+    SDNode *Mts = selectComplementSAR(Amt, DL);
     // A constant that is the low bits of a sign-extended 5-bit immediate is
     // deposited as one, as gcc does: 1 << n is zvdepi 1,32 and 17 << n is
     // zvdepi -15,5.  The field starts at bit 0; one moved up past trailing
@@ -1262,11 +1270,7 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
       return;
     }
     // Variable: subi 31, amt, tmp; mtsar tmp; vextrs val, 32, rd
-    SDNode *Sub = CurDAG->getMachineNode(
-        PARISC::SUBI, DL, MVT::i32, CurDAG->getTargetConstant(31, DL, MVT::i32),
-        Amt);
-    SDNode *Mts =
-        CurDAG->getMachineNode(PARISC::MTSAR, DL, MVT::Glue, SDValue(Sub, 0));
+    SDNode *Mts = selectComplementSAR(Amt, DL);
     SDValue VeOps[] = {Val, SDValue(Mts, 0)};
     ReplaceNode(Node,
                 CurDAG->getMachineNode(PARISC::VEXTRS, DL, MVT::i32, VeOps));
