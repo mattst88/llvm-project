@@ -12,19 +12,15 @@ define i64 @f(i1 %c, i64 %a, i64 %b) {
 ; CHECK-NEXT:    ldw -52(%r30), %r21
 ; CHECK-NEXT:    ldw -56(%r30), %r22
 ; CHECK-NEXT:    ldo 1(%r0), %r25
-; CHECK-NEXT:    add %r24, %r25, %r29
-; CHECK-NEXT:    addc %r23, %r0, %r28
-; CHECK-NEXT:    add %r21, %r25, %r21
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB0_2
-; CHECK-NEXT:    addc %r22, %r0, %r22
-; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    copy %r22, %r28
-; CHECK-NEXT:  .LBB0_2:
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB0_4
-; CHECK-NEXT:    depi 0, 31, 2, %r21
-; CHECK-NEXT:  ; %bb.3:
-; CHECK-NEXT:    copy %r21, %r29
-; CHECK-NEXT:  .LBB0_4:
+; CHECK-NEXT:    add %r24, %r25, %r24
+; CHECK-NEXT:    addc %r23, %r0, %r23
+; CHECK-NEXT:    add %r21, %r25, %r29
+; CHECK-NEXT:    addc %r22, %r0, %r28
+; CHECK-NEXT:    depi 0, 31, 2, %r29
+; CHECK-NEXT:    cmpclr,= %r20, %r0, %r0
+; CHECK-NEXT:    ldo 0(%r23), %r28
+; CHECK-NEXT:    cmpclr,= %r20, %r0, %r0
+; CHECK-NEXT:    ldo 0(%r24), %r29
 ; CHECK-NEXT:    bv,n %r0(%r2)
   %a1 = add i64 %a, 1
   %b1 = add i64 %b, 1

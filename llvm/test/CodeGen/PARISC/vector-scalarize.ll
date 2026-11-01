@@ -19,35 +19,27 @@
 define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-LABEL: vcmp:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    ldw 12(%r26), %r23
-; NDAG-NEXT:    ldw 8(%r26), %r22
-; NDAG-NEXT:    ldw 4(%r26), %r21
-; NDAG-NEXT:    ldw 0(%r26), %r20
-; NDAG-NEXT:    ldw 12(%r25), %r26
-; NDAG-NEXT:    ldw 8(%r25), %r28
-; NDAG-NEXT:    ldw 0(%r25), %r29
-; NDAG-NEXT:    comb,< %r20, %r29, .LBB0_2
-; NDAG-NEXT:    ldw 4(%r25), %r25
-; NDAG-NEXT:  ; %bb.1:
-; NDAG-NEXT:    copy %r29, %r20
-; NDAG-NEXT:  .LBB0_2:
-; NDAG-NEXT:    comb,<,n %r21, %r25, .LBB0_4
-; NDAG-NEXT:    copy %r25, %r21
-; NDAG-NEXT:  ; %bb.3:
-; NDAG-NEXT:  .LBB0_4:
-; NDAG-NEXT:    comb,<,n %r22, %r28, .LBB0_6
-; NDAG-NEXT:    copy %r28, %r22
-; NDAG-NEXT:  ; %bb.5:
-; NDAG-NEXT:  .LBB0_6:
-; NDAG-NEXT:    comb,<,n %r23, %r26, .LBB0_8
-; NDAG-NEXT:    copy %r26, %r23
-; NDAG-NEXT:  ; %bb.7:
-; NDAG-NEXT:  .LBB0_8:
-; NDAG-NEXT:    stw %r23, 12(%r24)
-; NDAG-NEXT:    stw %r22, 8(%r24)
-; NDAG-NEXT:    stw %r21, 4(%r24)
+; NDAG-NEXT:    ldw 12(%r26), %r20
+; NDAG-NEXT:    ldw 8(%r26), %r21
+; NDAG-NEXT:    ldw 4(%r26), %r22
+; NDAG-NEXT:    ldw 0(%r26), %r23
+; NDAG-NEXT:    ldw 0(%r25), %r26
+; NDAG-NEXT:    ldw 4(%r25), %r28
+; NDAG-NEXT:    ldw 8(%r25), %r29
+; NDAG-NEXT:    ldw 12(%r25), %r25
+; NDAG-NEXT:    cmpclr,>= %r23, %r26, %r0
+; NDAG-NEXT:    ldo 0(%r23), %r26
+; NDAG-NEXT:    cmpclr,>= %r22, %r28, %r0
+; NDAG-NEXT:    ldo 0(%r22), %r28
+; NDAG-NEXT:    cmpclr,>= %r21, %r29, %r0
+; NDAG-NEXT:    ldo 0(%r21), %r29
+; NDAG-NEXT:    cmpclr,>= %r20, %r25, %r0
+; NDAG-NEXT:    ldo 0(%r20), %r25
+; NDAG-NEXT:    stw %r25, 12(%r24)
+; NDAG-NEXT:    stw %r29, 8(%r24)
+; NDAG-NEXT:    stw %r28, 4(%r24)
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    stw %r20, 0(%r24)
+; NDAG-NEXT:    stw %r26, 0(%r24)
 ;
 ; NGISEL-LABEL: vcmp:
 ; NGISEL:       ; %bb.0:
@@ -83,35 +75,27 @@ define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ;
 ; WDAG-LABEL: vcmp:
 ; WDAG:       ; %bb.0:
-; WDAG-NEXT:    ldw 12(%r26), %r22
-; WDAG-NEXT:    ldw 8(%r26), %r21
-; WDAG-NEXT:    ldw 4(%r26), %r20
-; WDAG-NEXT:    ldw 0(%r26), %r19
-; WDAG-NEXT:    ldw 12(%r25), %r23
-; WDAG-NEXT:    ldw 8(%r25), %r26
-; WDAG-NEXT:    ldw 0(%r25), %r28
-; WDAG-NEXT:    comb,< %r19, %r28, .LBB0_2
-; WDAG-NEXT:    ldw 4(%r25), %r25
-; WDAG-NEXT:  ; %bb.1:
-; WDAG-NEXT:    copy %r28, %r19
-; WDAG-NEXT:  .LBB0_2:
-; WDAG-NEXT:    comb,<,n %r20, %r25, .LBB0_4
-; WDAG-NEXT:    copy %r25, %r20
-; WDAG-NEXT:  ; %bb.3:
-; WDAG-NEXT:  .LBB0_4:
-; WDAG-NEXT:    comb,<,n %r21, %r26, .LBB0_6
-; WDAG-NEXT:    copy %r26, %r21
-; WDAG-NEXT:  ; %bb.5:
-; WDAG-NEXT:  .LBB0_6:
-; WDAG-NEXT:    comb,<,n %r22, %r23, .LBB0_8
-; WDAG-NEXT:    copy %r23, %r22
-; WDAG-NEXT:  ; %bb.7:
-; WDAG-NEXT:  .LBB0_8:
-; WDAG-NEXT:    stw %r22, 12(%r24)
-; WDAG-NEXT:    stw %r21, 8(%r24)
-; WDAG-NEXT:    stw %r20, 4(%r24)
+; WDAG-NEXT:    ldw 12(%r26), %r19
+; WDAG-NEXT:    ldw 8(%r26), %r20
+; WDAG-NEXT:    ldw 4(%r26), %r21
+; WDAG-NEXT:    ldw 0(%r26), %r22
+; WDAG-NEXT:    ldw 0(%r25), %r23
+; WDAG-NEXT:    ldw 4(%r25), %r26
+; WDAG-NEXT:    ldw 8(%r25), %r28
+; WDAG-NEXT:    ldw 12(%r25), %r25
+; WDAG-NEXT:    cmpclr,>= %r22, %r23, %r0
+; WDAG-NEXT:    ldo 0(%r22), %r23
+; WDAG-NEXT:    cmpclr,>= %r21, %r26, %r0
+; WDAG-NEXT:    ldo 0(%r21), %r26
+; WDAG-NEXT:    cmpclr,>= %r20, %r28, %r0
+; WDAG-NEXT:    ldo 0(%r20), %r28
+; WDAG-NEXT:    cmpclr,>= %r19, %r25, %r0
+; WDAG-NEXT:    ldo 0(%r19), %r25
+; WDAG-NEXT:    stw %r25, 12(%r24)
+; WDAG-NEXT:    stw %r28, 8(%r24)
+; WDAG-NEXT:    stw %r26, 4(%r24)
 ; WDAG-NEXT:    bve (%r2)
-; WDAG-NEXT:    stw %r19, 0(%r24)
+; WDAG-NEXT:    stw %r23, 0(%r24)
 ;
 ; WGISEL-LABEL: vcmp:
 ; WGISEL:       ; %bb.0:

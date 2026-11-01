@@ -6,11 +6,12 @@
 
 ; A select computing an argument of a call with stack arguments can be
 ; scheduled after the call's frame setup, and is then expanded into branches
-; inside it: the blocks it makes start with the frame already set up.
+; inside it: the blocks it makes start with the frame already set up.  Integer
+; selects no longer branch; a select of floating-point constants still does.
 ; Narrow, @narrow_args puts its select there; wide, @wide_args does.
 
-declare void @h(ptr, i8, i64, i64, i64, i32)
-declare void @hw(ptr, i8, i64, i64, i64, i64, i64, i64, i64, i32)
+declare void @h(ptr, double, i64, i64, i64, i32)
+declare void @hw(ptr, double, i64, i64, i64, i64, i64, i64, i64, i32)
 
 define void @narrow_args(i1 %c) {
 ; CHECK-LABEL: narrow_args:
@@ -20,25 +21,29 @@ define void @narrow_args(i1 %c) {
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -20
 ; CHECK-NEXT:    extru %r26, 31, 1, %r20
+; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB0_4
+; CHECK-NEXT:    ldil L%.LCPI0_0, %r20
+; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    ldo R%.LCPI0_0(%r20), %r20
+; CHECK-NEXT:  .LBB0_2:
+; CHECK-NEXT:    fldds 0(%r20), %fr7
+; CHECK-NEXT:  ; %bb.3:
+; CHECK-NEXT:    stw %r0, -76(%r30)
 ; CHECK-NEXT:    stw %r0, -68(%r30)
+; CHECK-NEXT:    stw %r0, -72(%r30)
 ; CHECK-NEXT:    stw %r0, -60(%r30)
 ; CHECK-NEXT:    stw %r0, -64(%r30)
 ; CHECK-NEXT:    stw %r0, -52(%r30)
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB0_3
 ; CHECK-NEXT:    stw %r0, -56(%r30)
-; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    ldo 1(%r0), %r25
-; CHECK-NEXT:  .LBB0_2:
-; CHECK-NEXT:    copy %r0, %r26
-; CHECK-NEXT:    copy %r0, %r23
 ; CHECK-NEXT:    bl h, %r2
-; CHECK-NEXT:    copy %r0, %r24
+; CHECK-NEXT:    copy %r0, %r26
 ; CHECK-NEXT:    ldw -148(%r30), %r2
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
-; CHECK-NEXT:  .LBB0_3:
+; CHECK-NEXT:  .LBB0_4:
+; CHECK-NEXT:    ldil L%.LCPI0_1, %r20
 ; CHECK-NEXT:    b .LBB0_2
-; CHECK-NEXT:    ldo 43(%r0), %r25
+; CHECK-NEXT:    ldo R%.LCPI0_1(%r20), %r20
 ;
 ; WIDE-LABEL: narrow_args:
 ; WIDE:       ; %bb.0:
@@ -47,10 +52,15 @@ define void @narrow_args(i1 %c) {
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    extrd,u %r26, 63, 1, %r19
-; WIDE-NEXT:    cmpb,*<>,n %r19, %r0, .LBB0_3
-; WIDE-NEXT:    ldo 1(%r0), %r25
+; WIDE-NEXT:    cmpclr,*= %r19, %r0, %r19
+; WIDE-NEXT:    ldo 1(%r0), %r19
+; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB0_4
+; WIDE-NEXT:    ldil L%.LCPI0_0, %r19
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    ldo R%.LCPI0_0(%r19), %r19
 ; WIDE-NEXT:  .LBB0_2:
+; WIDE-NEXT:    fldds 0(%r19), %fr5
+; WIDE-NEXT:  ; %bb.3:
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    copy %r0, %r26
 ; WIDE-NEXT:    copy %r0, %r24
@@ -61,11 +71,12 @@ define void @narrow_args(i1 %c) {
 ; WIDE-NEXT:    ldd -144(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
-; WIDE-NEXT:  .LBB0_3:
+; WIDE-NEXT:  .LBB0_4:
+; WIDE-NEXT:    ldil L%.LCPI0_1, %r19
 ; WIDE-NEXT:    b .LBB0_2
-; WIDE-NEXT:    ldo 43(%r0), %r25
-  %v = select i1 %c, i8 43, i8 1
-  call void @h(ptr null, i8 %v, i64 0, i64 0, i64 0, i32 0)
+; WIDE-NEXT:    ldo R%.LCPI0_1(%r19), %r19
+  %v = select i1 %c, double 1.0, double 2.0
+  call void @h(ptr null, double %v, i64 0, i64 0, i64 0, i32 0)
   ret void
 }
 
@@ -77,7 +88,16 @@ define void @wide_args(i1 %c) {
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -20
 ; CHECK-NEXT:    extru %r26, 31, 1, %r20
+; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB1_4
+; CHECK-NEXT:    ldil L%.LCPI1_0, %r20
+; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    ldo R%.LCPI1_0(%r20), %r20
+; CHECK-NEXT:  .LBB1_2:
+; CHECK-NEXT:    fldds 0(%r20), %fr7
+; CHECK-NEXT:  ; %bb.3:
+; CHECK-NEXT:    stw %r0, -108(%r30)
 ; CHECK-NEXT:    stw %r0, -100(%r30)
+; CHECK-NEXT:    stw %r0, -104(%r30)
 ; CHECK-NEXT:    stw %r0, -92(%r30)
 ; CHECK-NEXT:    stw %r0, -96(%r30)
 ; CHECK-NEXT:    stw %r0, -84(%r30)
@@ -89,21 +109,16 @@ define void @wide_args(i1 %c) {
 ; CHECK-NEXT:    stw %r0, -60(%r30)
 ; CHECK-NEXT:    stw %r0, -64(%r30)
 ; CHECK-NEXT:    stw %r0, -52(%r30)
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB1_3
 ; CHECK-NEXT:    stw %r0, -56(%r30)
-; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    ldo 1(%r0), %r25
-; CHECK-NEXT:  .LBB1_2:
-; CHECK-NEXT:    copy %r0, %r26
-; CHECK-NEXT:    copy %r0, %r23
 ; CHECK-NEXT:    bl hw, %r2
-; CHECK-NEXT:    copy %r0, %r24
+; CHECK-NEXT:    copy %r0, %r26
 ; CHECK-NEXT:    ldw -148(%r30), %r2
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
-; CHECK-NEXT:  .LBB1_3:
+; CHECK-NEXT:  .LBB1_4:
+; CHECK-NEXT:    ldil L%.LCPI1_1, %r20
 ; CHECK-NEXT:    b .LBB1_2
-; CHECK-NEXT:    ldo 43(%r0), %r25
+; CHECK-NEXT:    ldo R%.LCPI1_1(%r20), %r20
 ;
 ; WIDE-LABEL: wide_args:
 ; WIDE:       ; %bb.0:
@@ -112,13 +127,18 @@ define void @wide_args(i1 %c) {
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    extrd,u %r26, 63, 1, %r19
-; WIDE-NEXT:    std %r0, -56(%r30)
-; WIDE-NEXT:    cmpb,*<> %r19, %r0, .LBB1_3
-; WIDE-NEXT:    std %r0, -64(%r30)
+; WIDE-NEXT:    cmpclr,*= %r19, %r0, %r19
+; WIDE-NEXT:    ldo 1(%r0), %r19
+; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB1_4
+; WIDE-NEXT:    ldil L%.LCPI1_0, %r19
 ; WIDE-NEXT:  ; %bb.1:
-; WIDE-NEXT:    ldo 1(%r0), %r25
+; WIDE-NEXT:    ldo R%.LCPI1_0(%r19), %r19
 ; WIDE-NEXT:  .LBB1_2:
+; WIDE-NEXT:    fldds 0(%r19), %fr5
+; WIDE-NEXT:  ; %bb.3:
+; WIDE-NEXT:    std %r0, -56(%r30)
 ; WIDE-NEXT:    ldo -64(%r30), %r29
+; WIDE-NEXT:    std %r0, -64(%r30)
 ; WIDE-NEXT:    copy %r0, %r26
 ; WIDE-NEXT:    copy %r0, %r24
 ; WIDE-NEXT:    copy %r0, %r23
@@ -130,10 +150,11 @@ define void @wide_args(i1 %c) {
 ; WIDE-NEXT:    ldd -144(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
-; WIDE-NEXT:  .LBB1_3:
+; WIDE-NEXT:  .LBB1_4:
+; WIDE-NEXT:    ldil L%.LCPI1_1, %r19
 ; WIDE-NEXT:    b .LBB1_2
-; WIDE-NEXT:    ldo 43(%r0), %r25
-  %v = select i1 %c, i8 43, i8 1
-  call void @hw(ptr null, i8 %v, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i32 0)
+; WIDE-NEXT:    ldo R%.LCPI1_1(%r19), %r19
+  %v = select i1 %c, double 1.0, double 2.0
+  call void @hw(ptr null, double %v, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i32 0)
   ret void
 }

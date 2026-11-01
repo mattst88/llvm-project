@@ -158,26 +158,21 @@ e:
 define void @ule64(i64 %a) {
 ; DAG-NARROW-LABEL: ule64:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    comb,= %r25, %r0, .LBB3_5
-; DAG-NARROW-NEXT:    nop
-; DAG-NARROW-NEXT:  ; %bb.1:
-; DAG-NARROW-NEXT:    cmpclr,= %r25, %r0, %r20
+; DAG-NARROW-NEXT:    cmpiclr,>>= 9, %r26, %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:  .LBB3_2:
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB3_4
+; DAG-NARROW-NEXT:    cmpclr,= %r25, %r0, %r21
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
+; DAG-NARROW-NEXT:    cmpclr,<> %r25, %r0, %r0
+; DAG-NARROW-NEXT:    ldo 0(%r20), %r21
+; DAG-NARROW-NEXT:    comb,<> %r21, %r0, .LBB3_2
 ; DAG-NARROW-NEXT:    nop
-; DAG-NARROW-NEXT:  ; %bb.3: ; %t
+; DAG-NARROW-NEXT:  ; %bb.1: ; %t
 ; DAG-NARROW-NEXT:    addil LT'g, %r19
 ; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
 ; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
-; DAG-NARROW-NEXT:  .LBB3_4: ; %e
+; DAG-NARROW-NEXT:  .LBB3_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
-; DAG-NARROW-NEXT:  .LBB3_5:
-; DAG-NARROW-NEXT:    cmpiclr,>>= 9, %r26, %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b .LBB3_2
-; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: ule64:
 ; WIDE:       ; %bb.0:
@@ -228,27 +223,21 @@ e:
 define void @ugt64(i64 %a) {
 ; DAG-NARROW-LABEL: ugt64:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    ldo -1(%r0), %r20
-; DAG-NARROW-NEXT:    comb,= %r25, %r20, .LBB4_5
-; DAG-NARROW-NEXT:    nop
-; DAG-NARROW-NEXT:  ; %bb.1:
-; DAG-NARROW-NEXT:    cmpiclr,= -1, %r25, %r20
+; DAG-NARROW-NEXT:    cmpiclr,<<= -2, %r26, %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:  .LBB4_2:
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB4_4
+; DAG-NARROW-NEXT:    cmpiclr,= -1, %r25, %r21
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
+; DAG-NARROW-NEXT:    cmpiclr,<> -1, %r25, %r0
+; DAG-NARROW-NEXT:    ldo 0(%r20), %r21
+; DAG-NARROW-NEXT:    comb,<> %r21, %r0, .LBB4_2
 ; DAG-NARROW-NEXT:    nop
-; DAG-NARROW-NEXT:  ; %bb.3: ; %t
+; DAG-NARROW-NEXT:  ; %bb.1: ; %t
 ; DAG-NARROW-NEXT:    addil LT'g, %r19
 ; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
 ; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
-; DAG-NARROW-NEXT:  .LBB4_4: ; %e
+; DAG-NARROW-NEXT:  .LBB4_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
-; DAG-NARROW-NEXT:  .LBB4_5:
-; DAG-NARROW-NEXT:    cmpiclr,<<= -2, %r26, %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b .LBB4_2
-; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: ugt64:
 ; WIDE:       ; %bb.0:
@@ -301,25 +290,19 @@ e:
 define void @ule64_min(i64 %a) {
 ; DAG-NARROW-LABEL: ule64_min:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    ldo -1(%r0), %r20
-; DAG-NARROW-NEXT:    comb,=,n %r25, %r20, .LBB5_5
-; DAG-NARROW-NEXT:    copy %r0, %r20
-; DAG-NARROW-NEXT:  ; %bb.1:
-; DAG-NARROW-NEXT:  .LBB5_2:
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB5_4
+; DAG-NARROW-NEXT:    cmpiclr,>>= -16, %r26, %r20
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    cmpiclr,= -1, %r25, %r0
+; DAG-NARROW-NEXT:    ldo 0(%r0), %r20
+; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB5_2
 ; DAG-NARROW-NEXT:    nop
-; DAG-NARROW-NEXT:  ; %bb.3: ; %t
+; DAG-NARROW-NEXT:  ; %bb.1: ; %t
 ; DAG-NARROW-NEXT:    addil LT'g, %r19
 ; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
 ; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
-; DAG-NARROW-NEXT:  .LBB5_4: ; %e
+; DAG-NARROW-NEXT:  .LBB5_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
-; DAG-NARROW-NEXT:  .LBB5_5:
-; DAG-NARROW-NEXT:    cmpiclr,>>= -16, %r26, %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b .LBB5_2
-; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: ule64_min:
 ; WIDE:       ; %bb.0:
@@ -417,24 +400,19 @@ e:
 define void @uge64(i64 %a) {
 ; DAG-NARROW-LABEL: uge64:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    comb,=,n %r25, %r0, .LBB7_5
-; DAG-NARROW-NEXT:    copy %r0, %r20
-; DAG-NARROW-NEXT:  ; %bb.1:
-; DAG-NARROW-NEXT:  .LBB7_2:
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB7_4
+; DAG-NARROW-NEXT:    cmpiclr,<<= 5, %r26, %r20
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    cmpclr,= %r25, %r0, %r0
+; DAG-NARROW-NEXT:    ldo 0(%r0), %r20
+; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB7_2
 ; DAG-NARROW-NEXT:    nop
-; DAG-NARROW-NEXT:  ; %bb.3: ; %t
+; DAG-NARROW-NEXT:  ; %bb.1: ; %t
 ; DAG-NARROW-NEXT:    addil LT'g, %r19
 ; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
 ; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
-; DAG-NARROW-NEXT:  .LBB7_4: ; %e
+; DAG-NARROW-NEXT:  .LBB7_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
-; DAG-NARROW-NEXT:  .LBB7_5:
-; DAG-NARROW-NEXT:    cmpiclr,<<= 5, %r26, %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b .LBB7_2
-; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: uge64:
 ; WIDE:       ; %bb.0:
@@ -485,25 +463,19 @@ e:
 define void @ult64(i64 %a) {
 ; DAG-NARROW-LABEL: ult64:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    ldo -1(%r0), %r20
-; DAG-NARROW-NEXT:    comb,=,n %r25, %r20, .LBB8_5
-; DAG-NARROW-NEXT:    copy %r0, %r20
-; DAG-NARROW-NEXT:  ; %bb.1:
-; DAG-NARROW-NEXT:  .LBB8_2:
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB8_4
+; DAG-NARROW-NEXT:    cmpiclr,>>= -5, %r26, %r20
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    cmpiclr,= -1, %r25, %r0
+; DAG-NARROW-NEXT:    ldo 0(%r0), %r20
+; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB8_2
 ; DAG-NARROW-NEXT:    nop
-; DAG-NARROW-NEXT:  ; %bb.3: ; %t
+; DAG-NARROW-NEXT:  ; %bb.1: ; %t
 ; DAG-NARROW-NEXT:    addil LT'g, %r19
 ; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
 ; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
-; DAG-NARROW-NEXT:  .LBB8_4: ; %e
+; DAG-NARROW-NEXT:  .LBB8_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
-; DAG-NARROW-NEXT:  .LBB8_5:
-; DAG-NARROW-NEXT:    cmpiclr,>>= -5, %r26, %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
-; DAG-NARROW-NEXT:    b .LBB8_2
-; DAG-NARROW-NEXT:    nop
 ;
 ; WIDE-LABEL: ult64:
 ; WIDE:       ; %bb.0:

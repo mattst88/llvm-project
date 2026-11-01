@@ -44,6 +44,7 @@ public:
                        SDValue Dest, SDValue Chain);
   bool selectCompareClear(SDNode *Node);
   bool selectConditionalOp(SDNode *Node);
+  bool selectConditionalMove(SDNode *Node);
   bool selectFieldImm(SDNode *Node);
   bool selectFieldInsert(SDNode *Node);
   SDNode *selectComplementSAR(SDValue Amt, const SDLoc &DL);
@@ -680,6 +681,91 @@ bool PARISCDAGToDAGISel::selectConditionalOp(SDNode *Node) {
     return true;
   }
   return false;
+}
+
+// a CC b ? y : x, of two values both already computed, as a compare-and-clear
+// nullifying the copy of y, as gcc's: the branch around the copy is no shorter,
+// and a select's condition is often one no predictor can follow.  When y is x
+// op z, for an op of which z is cheap, the op replaces the copy.
+bool PARISCDAGToDAGISel::selectConditionalMove(SDNode *Node) {
+  SDLoc DL(Node);
+  EVT VT = Node->getValueType(0);
+  bool D = VT == MVT::i64;
+  SDValue Y = Node->getOperand(2), X = Node->getOperand(3);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Node->getOperand(4))->get();
+  auto IsImm14 = [](SDValue V) {
+    auto *C = dyn_cast<ConstantSDNode>(V);
+    return C && isInt<14>(C->getSExtValue());
+  };
+  auto IsOpOf = [](SDValue V, SDValue Of) {
+    unsigned Opc = V.getOpcode();
+    if (!V.hasOneUse() ||
+        (Opc != ISD::ADD && Opc != ISD::SUB && Opc != ISD::OR &&
+         Opc != ISD::XOR))
+      return false;
+    return V.getOperand(0) == Of ||
+           (Opc != ISD::SUB && V.getOperand(1) == Of);
+  };
+  // Keep in the instruction nullified whichever arm saves the most.
+  if (!IsOpOf(Y, X) &&
+      (IsOpOf(X, Y) || (IsImm14(X) && !IsImm14(Y)))) {
+    std::swap(Y, X);
+    CC = ISD::getSetCCInverse(CC, MVT::i32);
+  }
+
+  SDValue AOp, BOp, CondOp;
+  bool ImmA;
+  if (!clrOperands(Node->getOperand(0), Node->getOperand(1), CC, DL, AOp, BOp,
+                   CondOp, ImmA))
+    return false;
+
+  if (IsOpOf(Y, X)) {
+    unsigned Opc = Y.getOpcode();
+    SDValue Z = Y.getOperand(Y.getOperand(0) == X ? 1 : 0);
+    auto *ZC = dyn_cast<ConstantSDNode>(Z);
+    if (ZC && (Opc == ISD::ADD || Opc == ISD::SUB)) {
+      int64_t K = Opc == ISD::ADD ? ZC->getSExtValue() : -ZC->getSExtValue();
+      if (isInt<14>(K)) {
+        unsigned LdoOpc =
+            D ? (ImmA ? PARISC::PARISC_ICLR_LDO_D : PARISC::PARISC_CLR_LDO_D)
+              : (ImmA ? PARISC::PARISC_ICLR_LDO : PARISC::PARISC_CLR_LDO);
+        CurDAG->SelectNodeTo(Node, LdoOpc, VT,
+                             {X, AOp, BOp,
+                              CurDAG->getSignedTargetConstant(K, DL, MVT::i32),
+                              CondOp});
+        return true;
+      }
+    }
+    unsigned MCOpc = Opc == ISD::ADD   ? (D ? PARISC::ADDL64 : PARISC::ADDL)
+                     : Opc == ISD::SUB ? (D ? PARISC::SUB64 : PARISC::SUB)
+                     : Opc == ISD::OR  ? (D ? PARISC::OR64 : PARISC::OR)
+                                       : (D ? PARISC::XOR64 : PARISC::XOR);
+    unsigned AluOpc =
+        D ? (ImmA ? PARISC::PARISC_ICLR_ALU_D : PARISC::PARISC_CLR_ALU_D)
+          : (ImmA ? PARISC::PARISC_ICLR_ALU : PARISC::PARISC_CLR_ALU);
+    CurDAG->SelectNodeTo(Node, AluOpc, VT,
+                         {X, AOp, BOp, Z, CondOp,
+                          CurDAG->getTargetConstant(MCOpc, DL, MVT::i32)});
+    return true;
+  }
+
+  if (IsImm14(Y)) {
+    unsigned LdiOpc =
+        D ? (ImmA ? PARISC::PARISC_ICLR_LDI_D : PARISC::PARISC_CLR_LDI_D)
+          : (ImmA ? PARISC::PARISC_ICLR_LDI : PARISC::PARISC_CLR_LDI);
+    CurDAG->SelectNodeTo(
+        Node, LdiOpc, VT,
+        {X, AOp, BOp,
+         CurDAG->getSignedTargetConstant(
+             cast<ConstantSDNode>(Y)->getSExtValue(), DL, MVT::i32),
+         CondOp});
+    return true;
+  }
+  unsigned MovOpc =
+      D ? (ImmA ? PARISC::PARISC_ICLR_MOV_D : PARISC::PARISC_CLR_MOV_D)
+        : (ImmA ? PARISC::PARISC_ICLR_MOV : PARISC::PARISC_CLR_MOV);
+  CurDAG->SelectNodeTo(Node, MovOpc, VT, {X, AOp, BOp, Y, CondOp});
+  return true;
 }
 
 /// A test of one bit branches on the bit, with no mask to build and no field to
@@ -1370,7 +1456,8 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
 
     if ((Node->getSimpleValueType(0) == MVT::i32 ||
          Node->getSimpleValueType(0) == MVT::i64) &&
-        LHS.getValueType() == Node->getValueType(0) && selectCompareClear(Node))
+        LHS.getValueType() == Node->getValueType(0) &&
+        (selectCompareClear(Node) || selectConditionalMove(Node)))
       return;
 
     unsigned CombOpc;

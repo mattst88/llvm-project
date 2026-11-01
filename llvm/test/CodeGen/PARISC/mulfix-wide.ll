@@ -36,10 +36,8 @@ define i32 @umulfix(i32 %a, i32 %b) {
 ; CHECK-LABEL: smulfixsat:
 ; CHECK:       xmpyu
 ; CHECK-NOT:   xmpyu
-; CHECK:       ldo 7(%r0), [[MAX:%r[0-9]+]]
-; CHECK-NEXT:  comb,< [[MAX]], [[HI:%r[0-9]+]],
-; CHECK:       ldo -8(%r0), [[MIN:%r[0-9]+]]
-; CHECK-NEXT:  comb,>=,n [[HI]], [[MIN]],
+; CHECK:       cmpiclr,>= 7, [[HI:%r[0-9]+]], %r0
+; CHECK:       cmpiclr,<= -8, [[HI]], %r0
 ; CHECK:       .Lfunc_end2:
 define i32 @smulfixsat(i32 %a, i32 %b) {
   %r = call i32 @llvm.smul.fix.sat.i32(i32 %a, i32 %b, i32 4)
@@ -49,8 +47,7 @@ define i32 @smulfixsat(i32 %a, i32 %b) {
 ; CHECK-LABEL: umulfixsat:
 ; CHECK:       xmpyu
 ; CHECK:       ldw -64(%r30), [[HI:%r[0-9]+]]
-; CHECK:       ldo 15(%r0), [[MAX:%r[0-9]+]]
-; CHECK-NEXT:  comb,<< [[MAX]], [[HI]],
+; CHECK:       cmpiclr,>>= 15, [[HI]], %r0
 ; CHECK:       .Lfunc_end3:
 define i32 @umulfixsat(i32 %a, i32 %b) {
   %r = call i32 @llvm.umul.fix.sat.i32(i32 %a, i32 %b, i32 4)

@@ -149,20 +149,16 @@ define i64 @rotr64_var(i64 %x, i64 %n) {
 ; NARROW-LABEL: rotr64_var:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    ldo 32(%r0), %r20
-; NARROW-NEXT:    and %r24, %r20, %r21
-; NARROW-NEXT:    comb,= %r21, %r0, .LBB9_2
-; NARROW-NEXT:    copy %r25, %r20
-; NARROW-NEXT:  ; %bb.1:
-; NARROW-NEXT:    copy %r26, %r20
-; NARROW-NEXT:  .LBB9_2:
-; NARROW-NEXT:    comb,=,n %r21, %r0, .LBB9_4
-; NARROW-NEXT:    copy %r25, %r26
-; NARROW-NEXT:  ; %bb.3:
-; NARROW-NEXT:  .LBB9_4:
+; NARROW-NEXT:    and %r24, %r20, %r20
+; NARROW-NEXT:    copy %r26, %r21
+; NARROW-NEXT:    cmpclr,<> %r20, %r0, %r0
+; NARROW-NEXT:    ldo 0(%r25), %r21
+; NARROW-NEXT:    cmpclr,<> %r20, %r0, %r0
+; NARROW-NEXT:    ldo 0(%r26), %r25
 ; NARROW-NEXT:    mtsar %r24
-; NARROW-NEXT:    vshd %r26, %r20, %r28
+; NARROW-NEXT:    vshd %r25, %r21, %r28
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    vshd %r20, %r26, %r29
+; NARROW-NEXT:    vshd %r21, %r25, %r29
 ;
 ; WIDE-LABEL: rotr64_var:
 ; WIDE:       ; %bb.0:

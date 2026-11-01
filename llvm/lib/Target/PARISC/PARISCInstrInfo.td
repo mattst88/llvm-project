@@ -520,6 +520,16 @@ def CLR_LDO#D : PARISCInst<(outs RC:$dst),
     (ins RC:$x, RC:$a, RC:$b, i32imm:$k, i32imm:$cond), "", []>;
 def ICLR_LDO#D : PARISCInst<(outs RC:$dst),
     (ins RC:$x, i32imm:$a, RC:$b, i32imm:$k, i32imm:$cond), "", []>;
+
+// a CC b ? y : x, or a CC b ? $k : x, nullifying the copy or the ldi.
+def CLR_MOV#D : PARISCInst<(outs RC:$dst),
+    (ins RC:$x, RC:$a, RC:$b, RC:$y, i32imm:$cond), "", []>;
+def ICLR_MOV#D : PARISCInst<(outs RC:$dst),
+    (ins RC:$x, i32imm:$a, RC:$b, RC:$y, i32imm:$cond), "", []>;
+def CLR_LDI#D : PARISCInst<(outs RC:$dst),
+    (ins RC:$x, RC:$a, RC:$b, i32imm:$k, i32imm:$cond), "", []>;
+def ICLR_LDI#D : PARISCInst<(outs RC:$dst),
+    (ins RC:$x, i32imm:$a, RC:$b, i32imm:$k, i32imm:$cond), "", []>;
 }
 }
 

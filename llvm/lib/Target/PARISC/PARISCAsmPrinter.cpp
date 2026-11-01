@@ -734,7 +734,15 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
   case PARISC::PARISC_CLR_ALU_D:
   case PARISC::PARISC_ICLR_ALU_D:
   case PARISC::PARISC_CLR_LDO_D:
-  case PARISC::PARISC_ICLR_LDO_D: {
+  case PARISC::PARISC_ICLR_LDO_D:
+  case PARISC::PARISC_CLR_MOV:
+  case PARISC::PARISC_ICLR_MOV:
+  case PARISC::PARISC_CLR_LDI:
+  case PARISC::PARISC_ICLR_LDI:
+  case PARISC::PARISC_CLR_MOV_D:
+  case PARISC::PARISC_ICLR_MOV_D:
+  case PARISC::PARISC_CLR_LDI_D:
+  case PARISC::PARISC_ICLR_LDI_D: {
     unsigned Opc = MI->getOpcode();
     bool Set =
         Opc == PARISC::PARISC_CLR_SETI || Opc == PARISC::PARISC_ICLR_SETI ||
@@ -742,7 +750,15 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     bool ImmA =
         Opc == PARISC::PARISC_ICLR_SETI || Opc == PARISC::PARISC_ICLR_ALU ||
         Opc == PARISC::PARISC_ICLR_LDO || Opc == PARISC::PARISC_ICLR_SETI_D ||
-        Opc == PARISC::PARISC_ICLR_ALU_D || Opc == PARISC::PARISC_ICLR_LDO_D;
+        Opc == PARISC::PARISC_ICLR_ALU_D || Opc == PARISC::PARISC_ICLR_LDO_D ||
+        Opc == PARISC::PARISC_ICLR_MOV || Opc == PARISC::PARISC_ICLR_LDI ||
+        Opc == PARISC::PARISC_ICLR_MOV_D || Opc == PARISC::PARISC_ICLR_LDI_D;
+    bool Mov =
+        Opc == PARISC::PARISC_CLR_MOV || Opc == PARISC::PARISC_ICLR_MOV ||
+        Opc == PARISC::PARISC_CLR_MOV_D || Opc == PARISC::PARISC_ICLR_MOV_D;
+    bool Ldi =
+        Opc == PARISC::PARISC_CLR_LDI || Opc == PARISC::PARISC_ICLR_LDI ||
+        Opc == PARISC::PARISC_CLR_LDI_D || Opc == PARISC::PARISC_ICLR_LDI_D;
     bool ALU =
         Opc == PARISC::PARISC_CLR_ALU || Opc == PARISC::PARISC_ICLR_ALU ||
         Opc == PARISC::PARISC_CLR_ALU_D || Opc == PARISC::PARISC_ICLR_ALU_D;
@@ -772,7 +788,14 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     emitMC(Cmp);
 
     MCInst Op;
-    if (ALU) {
+    if (Mov) {
+      // ldo 0(y), dst, which a PA-8900 nullifies for nothing, as it does not
+      // the or of a copy.
+      Op.setOpcode(PARISC::LDO);
+      Op.addOperand(MCOperand::createReg(Dst));
+      Op.addOperand(MCOperand::createReg(MI->getOperand(4).getReg()));
+      Op.addOperand(MCOperand::createImm(0));
+    } else if (ALU) {
       // op x, y, dst
       Op.setOpcode(MI->getOperand(6).getImm());
       Op.addOperand(MCOperand::createReg(Dst));
@@ -782,7 +805,8 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
       // ldi t, dst or ldo k(x), dst
       Op.setOpcode(PARISC::LDO);
       Op.addOperand(MCOperand::createReg(Dst));
-      Op.addOperand(MCOperand::createReg(Set ? Register(PARISC::R0)
+      Op.addOperand(MCOperand::createReg(Set || Ldi
+                                             ? Register(PARISC::R0)
                                              : MI->getOperand(1).getReg()));
       Op.addOperand(MCOperand::createImm(MI->getOperand(Set ? 3 : 4).getImm()));
     }

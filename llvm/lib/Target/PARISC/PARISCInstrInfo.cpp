@@ -733,6 +733,14 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   case PARISC::PARISC_ICLR_ALU_D:
   case PARISC::PARISC_CLR_LDO_D:
   case PARISC::PARISC_ICLR_LDO_D:
+  case PARISC::PARISC_CLR_MOV:
+  case PARISC::PARISC_ICLR_MOV:
+  case PARISC::PARISC_CLR_LDI:
+  case PARISC::PARISC_ICLR_LDI:
+  case PARISC::PARISC_CLR_MOV_D:
+  case PARISC::PARISC_ICLR_MOV_D:
+  case PARISC::PARISC_CLR_LDI_D:
+  case PARISC::PARISC_ICLR_LDI_D:
     return 8; // cmpclr/cmpiclr; ldi/op/ldo
   case PARISC::LOAD_FUNC_PLABEL:
   case PARISC::LOAD_FUNC_PLABEL64:

@@ -6,21 +6,17 @@
 define i32 @select_eq(i32 %a, i32 %b, i32 %t, i32 %f) nounwind {
 ; CHECK-LABEL: select_eq:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    comb,=,n %r26, %r25, .LBB0_2
-; CHECK-NEXT:    copy %r23, %r24
-; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:  .LBB0_2:
+; CHECK-NEXT:    cmpclr,<> %r26, %r25, %r0
+; CHECK-NEXT:    ldo 0(%r24), %r23
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    copy %r24, %r28
+; CHECK-NEXT:    copy %r23, %r28
 ;
 ; WIDE-LABEL: select_eq:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    comb,=,n %r26, %r25, .LBB0_2
-; WIDE-NEXT:    copy %r23, %r24
-; WIDE-NEXT:  ; %bb.1:
-; WIDE-NEXT:  .LBB0_2:
+; WIDE-NEXT:    cmpclr,<> %r26, %r25, %r0
+; WIDE-NEXT:    ldo 0(%r24), %r23
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    copy %r24, %r28
+; WIDE-NEXT:    copy %r23, %r28
   %c = icmp eq i32 %a, %b
   %r = select i1 %c, i32 %t, i32 %f
   ret i32 %r
@@ -29,21 +25,17 @@ define i32 @select_eq(i32 %a, i32 %b, i32 %t, i32 %f) nounwind {
 define i32 @select_slt(i32 %a, i32 %b, i32 %t, i32 %f) nounwind {
 ; CHECK-LABEL: select_slt:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    comb,<,n %r26, %r25, .LBB1_2
-; CHECK-NEXT:    copy %r23, %r24
-; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:  .LBB1_2:
+; CHECK-NEXT:    cmpclr,>= %r26, %r25, %r0
+; CHECK-NEXT:    ldo 0(%r24), %r23
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    copy %r24, %r28
+; CHECK-NEXT:    copy %r23, %r28
 ;
 ; WIDE-LABEL: select_slt:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    comb,<,n %r26, %r25, .LBB1_2
-; WIDE-NEXT:    copy %r23, %r24
-; WIDE-NEXT:  ; %bb.1:
-; WIDE-NEXT:  .LBB1_2:
+; WIDE-NEXT:    cmpclr,>= %r26, %r25, %r0
+; WIDE-NEXT:    ldo 0(%r24), %r23
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    copy %r24, %r28
+; WIDE-NEXT:    copy %r23, %r28
   %c = icmp slt i32 %a, %b
   %r = select i1 %c, i32 %t, i32 %f
   ret i32 %r
@@ -52,21 +44,17 @@ define i32 @select_slt(i32 %a, i32 %b, i32 %t, i32 %f) nounwind {
 define i32 @select_ult(i32 %a, i32 %b, i32 %t, i32 %f) nounwind {
 ; CHECK-LABEL: select_ult:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    comb,<<,n %r26, %r25, .LBB2_2
-; CHECK-NEXT:    copy %r23, %r24
-; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:  .LBB2_2:
+; CHECK-NEXT:    cmpclr,>>= %r26, %r25, %r0
+; CHECK-NEXT:    ldo 0(%r24), %r23
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    copy %r24, %r28
+; CHECK-NEXT:    copy %r23, %r28
 ;
 ; WIDE-LABEL: select_ult:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    comb,<<,n %r26, %r25, .LBB2_2
-; WIDE-NEXT:    copy %r23, %r24
-; WIDE-NEXT:  ; %bb.1:
-; WIDE-NEXT:  .LBB2_2:
+; WIDE-NEXT:    cmpclr,>>= %r26, %r25, %r0
+; WIDE-NEXT:    ldo 0(%r24), %r23
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    copy %r24, %r28
+; WIDE-NEXT:    copy %r23, %r28
   %c = icmp ult i32 %a, %b
   %r = select i1 %c, i32 %t, i32 %f
   ret i32 %r
