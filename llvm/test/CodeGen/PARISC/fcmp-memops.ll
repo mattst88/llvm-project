@@ -14,28 +14,24 @@ declare ptr @llvm.frameaddress(i32)
 define i32 @fcmp_br(float %a, float %b) nounwind {
 ; CHECK-LABEL: fcmp_br:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldo 1(%r0), %r20
-; CHECK-NEXT:    fcmp,sgl,!< %fr4L, %fr5L
+; CHECK-NEXT:    fcmp,sgl,< %fr4L, %fr5L
 ; CHECK-NEXT:    ftest
-; CHECK-NEXT:    ldo 0(%r0), %r20
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB0_2
-; CHECK-NEXT:    ldo 1(%r0), %r28
+; CHECK-NEXT:    b,n .LBB0_2
 ; CHECK-NEXT:  ; %bb.1: ; %t
-; CHECK-NEXT:    bv,n %r0(%r2)
+; CHECK-NEXT:    bv %r0(%r2)
+; CHECK-NEXT:    ldo 1(%r0), %r28
 ; CHECK-NEXT:  .LBB0_2: ; %f
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    copy %r0, %r28
 ;
 ; WIDE-LABEL: fcmp_br:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    ldo 1(%r0), %r19
-; WIDE-NEXT:    fcmp,sgl,!< %fr4L, %fr5L
+; WIDE-NEXT:    fcmp,sgl,< %fr4L, %fr5L
 ; WIDE-NEXT:    ftest
-; WIDE-NEXT:    ldo 0(%r0), %r19
-; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB0_2
-; WIDE-NEXT:    ldo 1(%r0), %r28
+; WIDE-NEXT:    b,n .LBB0_2
 ; WIDE-NEXT:  ; %bb.1: ; %t
-; WIDE-NEXT:    bve,n (%r2)
+; WIDE-NEXT:    bve (%r2)
+; WIDE-NEXT:    ldo 1(%r0), %r28
 ; WIDE-NEXT:  .LBB0_2: ; %f
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    copy %r0, %r28

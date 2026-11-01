@@ -883,6 +883,28 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
 
+  if (MI->getOpcode() == PARISC::FCMPBR32 ||
+      MI->getOpcode() == PARISC::FCMPBR64) {
+    MCInst FCmp;
+    FCmp.setOpcode(MI->getOperand(3).getImm());
+    FCmp.addOperand(MCOperand::createReg(MI->getOperand(0).getReg()));
+    FCmp.addOperand(MCOperand::createReg(MI->getOperand(1).getReg()));
+    emitMC(FCmp);
+
+    MCInst Test;
+    Test.setOpcode(PARISC::FTEST);
+    emitMC(Test);
+
+    MCOperand Target;
+    if (lowerOperand(MI->getOperand(2), Target)) {
+      MCInst Br;
+      Br.setOpcode(PARISC::BRANCH);
+      Br.addOperand(Target);
+      emitMC(Br);
+    }
+    return;
+  }
+
   if (MI->getOpcode() == PARISC::LOAD_TLS_IE) {
     // TLS Initial-Exec: addil LT'sym, %r19 ; ldw RT'sym(%r1), rd
     // The GOT entry holds the thread-pointer-relative offset of the variable.

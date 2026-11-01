@@ -602,6 +602,8 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::GOT_ADDR";
   case PARISCISD::FP_SETCC:
     return "PARISCISD::FP_SETCC";
+  case PARISCISD::FP_BRCC:
+    return "PARISCISD::FP_BRCC";
   case PARISCISD::FP_SELECT:
     return "PARISCISD::FP_SELECT";
   case PARISCISD::SINT_TO_FP32_D:
@@ -983,7 +985,7 @@ SDValue PARISCTargetLowering::LowerFPSELECT_CC(SDValue Op,
                      DAG.getCondCode(ISD::SETNE));
 }
 
-// Lower FP BR_CC to FP_SETCC + BRCOND.
+// Lower FP BR_CC to a compare and branch, with no boolean in a register.
 SDValue PARISCTargetLowering::LowerFPBR_CC(SDValue Op,
                                            SelectionDAG &DAG) const {
   SDLoc DL(Op);
@@ -993,21 +995,8 @@ SDValue PARISCTargetLowering::LowerFPBR_CC(SDValue Op,
   SDValue RHS = Op.getOperand(3);
   SDValue Dest = Op.getOperand(4);
 
-  bool Invert = false;
-  if (CC == ISD::SETUNE) {
-    CC = ISD::SETOEQ;
-    Invert = true;
-  } else if (CC == ISD::SETUEQ) {
-    CC = ISD::SETONE;
-    Invert = true;
-  }
-
-  SDValue FPCmp = DAG.getNode(PARISCISD::FP_SETCC, DL, MVT::i32, LHS, RHS,
-                              DAG.getCondCode(CC));
-  if (Invert)
-    FPCmp = DAG.getNode(ISD::XOR, DL, MVT::i32, FPCmp,
-                        DAG.getConstant(1, DL, MVT::i32));
-  return DAG.getNode(ISD::BRCOND, DL, MVT::Other, Chain, FPCmp, Dest);
+  return DAG.getNode(PARISCISD::FP_BRCC, DL, MVT::Other, Chain, LHS, RHS,
+                     DAG.getCondCode(CC), Dest);
 }
 
 // Narrow, a word \p V as an f32 without a trip through a general register,

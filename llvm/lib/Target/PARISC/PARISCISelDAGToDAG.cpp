@@ -211,6 +211,10 @@ static std::pair<unsigned, unsigned> getFCMPOpcodes(ISD::CondCode CC) {
     return {PARISC::FCMP_NOT_GE_SGL, PARISC::FCMP_NOT_GE_DBL};
   case ISD::SETUGT:
     return {PARISC::FCMP_NOT_LE_SGL, PARISC::FCMP_NOT_LE_DBL};
+  case ISD::SETUNE:
+    return {PARISC::FCMP_UNE_SGL, PARISC::FCMP_UNE_DBL};
+  case ISD::SETUEQ:
+    return {PARISC::FCMP_UEQ_SGL, PARISC::FCMP_UEQ_DBL};
   default:
     llvm_unreachable("Unhandled FP condition code in getFCMPOpcodes");
   }
@@ -1256,6 +1260,28 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
 
     SDValue Ops[] = {LHS, RHS, CurDAG->getTargetConstant(CmpOpc, DL, MVT::i32)};
     CurDAG->SelectNodeTo(Node, SetccOpc, MVT::i32, Ops);
+    return;
+  }
+
+  // -----------------------------------------------------------------------
+  // FP branch: PARISCISD::FP_BRCC -> PARISC::FCMPBR32/64 pseudo, which branches
+  // when its compare is false, so it compares with the inverse condition.
+  // Operands: chain, lhs, rhs, CondCode, dest
+  // -----------------------------------------------------------------------
+  case PARISCISD::FP_BRCC: {
+    SDValue LHS = Node->getOperand(1);
+    SDValue RHS = Node->getOperand(2);
+    ISD::CondCode CC = cast<CondCodeSDNode>(Node->getOperand(3))->get();
+    EVT VT = LHS.getValueType();
+    bool IsF32 = VT == MVT::f32;
+
+    auto [SglOpc, DblOpc] = getFCMPOpcodes(ISD::getSetCCInverse(CC, VT));
+    SDValue Ops[] = {LHS, RHS, Node->getOperand(4),
+                     CurDAG->getTargetConstant(IsF32 ? SglOpc : DblOpc, DL,
+                                               MVT::i32),
+                     Node->getOperand(0)};
+    CurDAG->SelectNodeTo(Node, IsF32 ? PARISC::FCMPBR32 : PARISC::FCMPBR64,
+                         MVT::Other, Ops);
     return;
   }
 

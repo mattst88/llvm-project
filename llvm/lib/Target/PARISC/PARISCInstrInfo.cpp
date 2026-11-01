@@ -397,11 +397,45 @@ static bool isCOMB(unsigned Opc) {
   case PARISC::CMPB_D_GT:
   case PARISC::CMPB_D_UGE:
   case PARISC::CMPB_D_UGT:
+  // An FP compare and branch: its fourth operand, the compare, is condition too.
+  case PARISC::FCMPBR32:
+  case PARISC::FCMPBR64:
     return true;
   default:
     // Same leading operands, with the first an immediate.
     return PARISC::isCompareImmBranch(Opc);
   }
+}
+
+static bool isFCmpBr(unsigned Opc) {
+  return Opc == PARISC::FCMPBR32 || Opc == PARISC::FCMPBR64;
+}
+
+// The compare true exactly when \p Opc is not, with NaNs.
+static unsigned getInverseFCmp(unsigned Opc) {
+  static const std::pair<unsigned, unsigned> Pairs[] = {
+      {PARISC::FCMP_EQ_SGL, PARISC::FCMP_UNE_SGL},
+      {PARISC::FCMP_EQ_DBL, PARISC::FCMP_UNE_DBL},
+      {PARISC::FCMP_NE_SGL, PARISC::FCMP_UEQ_SGL},
+      {PARISC::FCMP_NE_DBL, PARISC::FCMP_UEQ_DBL},
+      {PARISC::FCMP_LT_SGL, PARISC::FCMP_NOT_LT_SGL},
+      {PARISC::FCMP_LT_DBL, PARISC::FCMP_NOT_LT_DBL},
+      {PARISC::FCMP_LE_SGL, PARISC::FCMP_NOT_LE_SGL},
+      {PARISC::FCMP_LE_DBL, PARISC::FCMP_NOT_LE_DBL},
+      {PARISC::FCMP_GT_SGL, PARISC::FCMP_NOT_GT_SGL},
+      {PARISC::FCMP_GT_DBL, PARISC::FCMP_NOT_GT_DBL},
+      {PARISC::FCMP_GE_SGL, PARISC::FCMP_NOT_GE_SGL},
+      {PARISC::FCMP_GE_DBL, PARISC::FCMP_NOT_GE_DBL},
+      {PARISC::FCMP_ORD_SGL, PARISC::FCMP_UNO_SGL},
+      {PARISC::FCMP_ORD_DBL, PARISC::FCMP_UNO_DBL},
+  };
+  for (auto [A, B] : Pairs) {
+    if (Opc == A)
+      return B;
+    if (Opc == B)
+      return A;
+  }
+  llvm_unreachable("FP compare without an inverse");
 }
 
 bool PARISCInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
@@ -421,6 +455,8 @@ bool PARISCInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
     Cond.push_back(MachineOperand::CreateImm(LastOpc));
     Cond.push_back(I->getOperand(0));
     Cond.push_back(I->getOperand(1));
+    if (isFCmpBr(LastOpc))
+      Cond.push_back(I->getOperand(3));
     return false;
   }
 
@@ -453,6 +489,8 @@ bool PARISCInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
   Cond.push_back(MachineOperand::CreateImm(PrevOpc));
   Cond.push_back(I->getOperand(0));
   Cond.push_back(I->getOperand(1));
+  if (isFCmpBr(PrevOpc))
+    Cond.push_back(I->getOperand(3));
   return false;
 }
 
@@ -497,6 +535,8 @@ unsigned PARISCInstrInfo::insertBranch(
       BuildMI(&MBB, DL, get(Opc)).add(Cond[1]).add(Cond[2]).addMBB(TBB);
   if (PARISC::isCompareImmBranch(Opc))
     CondMI.addImm(0); // not nullified
+  else if (isFCmpBr(Opc))
+    CondMI.add(Cond[3]);
   if (BytesAdded)
     *BytesAdded += getInstSizeInBytes(*CondMI);
   if (!FBB)
@@ -509,8 +549,13 @@ unsigned PARISCInstrInfo::insertBranch(
 
 bool PARISCInstrInfo::reverseBranchCondition(
     SmallVectorImpl<MachineOperand> &Cond) const {
-  assert(Cond.size() == 3 && "Invalid PA-RISC branch condition!");
   unsigned Opc = Cond[0].getImm();
+  if (isFCmpBr(Opc)) {
+    assert(Cond.size() == 4 && "Invalid PA-RISC FP branch condition!");
+    Cond[3].setImm(getInverseFCmp(Cond[3].getImm()));
+    return false;
+  }
+  assert(Cond.size() == 3 && "Invalid PA-RISC branch condition!");
   unsigned Rev;
   switch (Opc) {
   case PARISC::COMB_EQ:
@@ -669,6 +714,9 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   case PARISC::PARISC_FSETCC32:
   case PARISC::PARISC_FSETCC64:
     return 16; // ldo; fcmp; ftest; ldo
+  case PARISC::FCMPBR32:
+  case PARISC::FCMPBR64:
+    return 12; // fcmp; ftest; b,n
   case PARISC::PARISC_CLR_SETI:
   case PARISC::PARISC_ICLR_SETI:
   case PARISC::PARISC_CLR_ALU:
@@ -739,7 +787,9 @@ bool PARISCInstrInfo::isBranchOffsetInRange(unsigned BranchOpc,
     // b,n has a 17-bit word displacement (+/-256 KiB).  Keep a small margin.
     return BrOffset >= -(1 << 18) + 8 && BrOffset <= (1 << 18) - 8;
   case PARISC::FTESTBR:
-    // The b,n is one instruction into the pseudo.
+  case PARISC::FCMPBR32:
+  case PARISC::FCMPBR64:
+    // The b,n is at most two instructions into the pseudo.
     return BrOffset >= -(1 << 18) + 16 && BrOffset <= (1 << 18) - 16;
   default:
     // comb has a 12-bit word displacement (+/-8 KiB).  Keep a small margin.

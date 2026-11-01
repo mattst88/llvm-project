@@ -92,6 +92,10 @@ enum NodeType : unsigned {
   // Lowered to PARISC_FSETCC32/64 pseudo via ISelDAGToDAG.
   FP_SETCC,
 
+  // FP branch: (chain, lhs, rhs, CondCodeSDNode, dest).
+  // Lowered to the FCMPBR32/64 pseudo via ISelDAGToDAG.
+  FP_BRCC,
+
   // FP conditional select: (lhs, rhs, trueV, falseV, CondCodeSDNode) -> VT.
   // Lowered to PARISC_FSEL32/64 pseudo via ISelDAGToDAG.
   FP_SELECT,

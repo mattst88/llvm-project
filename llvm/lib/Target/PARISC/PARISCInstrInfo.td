@@ -4984,6 +4984,11 @@ def FCMP_NOT_GT_SGL : FCMP32<"!>",  15>; def FCMP_NOT_GT_DBL : FCMP64<"!>",  15>
 def FCMP_NOT_LT_SGL : FCMP32<"!<",  23>; def FCMP_NOT_LT_DBL : FCMP64<"!<",  23>;
 def FCMP_NOT_GE_SGL : FCMP32<"!>=", 11>; def FCMP_NOT_GE_DBL : FCMP64<"!>=", 11>;
 def FCMP_NOT_LE_SGL : FCMP32<"!<=", 19>; def FCMP_NOT_LE_DBL : FCMP64<"!<=", 19>;
+// The inverses of = and <>, for a compare whose branch is taken when it fails.
+let isCodeGenOnly = 1 in {
+def FCMP_UNE_SGL : FCMP32<"!=", 26>;  def FCMP_UNE_DBL : FCMP64<"!=", 26>;
+def FCMP_UEQ_SGL : FCMP32<"!<>", 7>;  def FCMP_UEQ_DBL : FCMP64<"!<>", 7>;
+}
 // Their 0x0e twins, which take either half.
 def FCMP_EQ_SGL_E : FCMP32E<"=", 4>;
 def FCMP_NE_SGL_E : FCMP32E<"<>", 25>;
@@ -5246,6 +5251,19 @@ def FTESTBR : PARISCInst<(outs), (ins brtarget:$dst), "", []> {
   let isCodeGenOnly = 1;
   let Size = 8;                 // ftest + b,n
   let Inst = 0;                 // expanded by the AsmPrinter
+}
+
+// FCMPBR32/64: `fcmp,$cmp_opc $lhs, $rhs`, `ftest` and `b,n $dst`.  The branch
+// is taken when the comparison is false, so a branch on a condition compares
+// with its inverse.  One terminator, as FTESTBR, and carrying its compare, so
+// that analyzeBranch can reverse it and the compare cannot be separated from
+// the test.
+let isBranch = 1, isTerminator = 1, isBarrier = 0, isCodeGenOnly = 1,
+    Defs = [FPSR], Size = 12, Inst = 0 in {
+def FCMPBR32 : PARISCInst<(outs),
+    (ins FPR32:$lhs, FPR32:$rhs, brtarget:$dst, i32imm:$cmp_opc), "", []>;
+def FCMPBR64 : PARISCInst<(outs),
+    (ins FPR64:$lhs, FPR64:$rhs, brtarget:$dst, i32imm:$cmp_opc), "", []>;
 }
 
 // PARISC_FSEL32/64: FP select pseudo -- compare two FP values using an FP
