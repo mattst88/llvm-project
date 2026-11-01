@@ -21,6 +21,7 @@
 #include "PARISCTargetMachine.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/CodeGen/BasicTTIImpl.h"
+#include "llvm/IR/IntrinsicInst.h"
 
 namespace llvm {
 
@@ -70,6 +71,22 @@ public:
   // would let the SLP vectorizer build vectors that selection takes apart
   // again, and make LSR count a loop as out of registers far too early.
   enum { GPRClass, VectorClass, FPRClass };
+  // A call saves registers and reloads the gp, and a body behind a call hides
+  // its strides from LICM and LSR.  That only pays for a callee that takes the
+  // call away: one that still calls keeps the frame, and from a cold path it
+  // puts its live ranges into the prologue of the caller's hot one.
+  unsigned adjustInliningThreshold(const CallBase *CB) const override {
+    const Function *Callee = CB->getCalledFunction();
+    if (!Callee || Callee->isDeclaration() || CB->getFunction()->hasOptSize())
+      return 0;
+    for (const BasicBlock &BB : *Callee)
+      for (const Instruction &I : BB)
+        if (auto *Call = dyn_cast<CallBase>(&I))
+          if (!isa<IntrinsicInst>(Call) && !Call->doesNotReturn())
+            return 0;
+    return 900;
+  }
+
   unsigned getNumberOfRegisters(unsigned ClassID) const override {
     switch (ClassID) {
     case VectorClass:
