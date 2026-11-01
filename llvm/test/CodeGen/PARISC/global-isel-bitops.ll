@@ -32,7 +32,8 @@ define i64 @ctpop64(i64 %a) {
 }
 
 ; CHECK-LABEL: ctlz32:
-; CHECK:       comb,=,n %r26, %r0,
+; NARROW:      comb,= %r26, %r0,
+; WIDE:        comb,=,n %r26, %r0,
 ; CHECK-NOT:   xmpyu
 ; CHECK:       .Lfunc_end2:
 define i32 @ctlz32(i32 %a) {
@@ -78,7 +79,7 @@ define i32 @rotl32(i32 %a, i32 %c) {
 ; NARROW:       ldw -52(%r30), [[AMT:%r[0-9]+]]
 ; NARROW-NEXT:  ldo 32(%r0), [[B5:%r[0-9]+]]
 ; NARROW-NEXT:  and [[AMT]], [[B5]], [[LONG:%r[0-9]+]]
-; NARROW-COUNT-3: comb,<>,n [[LONG]], %r0,
+; NARROW-COUNT-3: comb,<>{{(,n)?}} [[LONG]], %r0,
 ; NARROW-COUNT-2: vshd
 ; NARROW-NOT:   comb
 ; Wide, the left shift is a right one by the complement of a pair already
@@ -131,7 +132,7 @@ define i64 @fshl64_35(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL:    rotr64:
-; NARROW-COUNT-3: comb,<>,n
+; NARROW-COUNT-3: comb,<>{{(,n)?}} %r21, %r0,
 ; NARROW-COUNT-2: vshd
 ; WIDE:           mtsar %r25
 ; WIDE-NEXT:      bve (%r2)

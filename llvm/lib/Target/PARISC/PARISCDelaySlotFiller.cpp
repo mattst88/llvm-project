@@ -455,7 +455,9 @@ unsigned PARISCDelaySlotFiller::nullifyCost(const MachineInstr &MI) const {
 }
 
 // Is it worth putting MI in the slot of Br, nullified when Br goes to Skipped?
-// A filled slot saves 0.8 cycles over a nop on the path that runs it.
+// A filled slot saves 0.8 cycles over a nop on the path that runs it, but
+// probabilities here are static guesses: asking for half of that took 1.4% off
+// sqlite and did not move the rest of the suite.
 bool PARISCDelaySlotFiller::worthNullifying(
     const MachineInstr &MI, const MachineBasicBlock &MBB,
     const MachineBasicBlock &Skipped) const {
@@ -463,7 +465,7 @@ bool PARISCDelaySlotFiller::worthNullifying(
   if (Succ == MBB.succ_end())
     return false;
   BranchProbability P = MBB.getSuccProbability(Succ);
-  return P.scale(nullifyCost(MI)) <= P.getCompl().scale(8);
+  return P.scale(nullifyCost(MI)) <= P.getCompl().scale(4);
 }
 
 // For a forward conditional branch whose not-taken (fall-through) successor is
@@ -499,6 +501,19 @@ bool PARISCDelaySlotFiller::trySuccessorNullifyFill(
   if (A == FT->instr_end() || !isStealable(*A) ||
       !worthNullifying(*A, MBB, *Target))
     return false;
+  // The target's first instruction may be able to run on both paths instead.
+  // That saves 0.8 when the branch is taken and costs nothing when it is not,
+  // which a slot nullified on the taken path must beat.
+  MachineBasicBlock::instr_iterator T = Target->instr_begin();
+  while (T != Target->instr_end() && T->isDebugInstr())
+    ++T;
+  if (T != Target->instr_end() && !T->isBundled() && isStealable(*T) &&
+      isSpeculable(*T, *FT)) {
+    BranchProbability P =
+        MBB.getSuccProbability(find(MBB.successors(), Target));
+    if (P.getCompl().scale(8) < P.scale(nullifyCost(*A) + 8))
+      return false;
+  }
 
   if (NOpc)
     MI->setDesc(TII->get(NOpc));
@@ -751,9 +766,12 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
         continue;
       }
 
-      // Preferred: pull the fall-through successor's first instruction into a
-      // nullified slot (reaches the common conditional-branch case).
-      if (trySuccessorNullifyFill(MBB, MI, Pos)) {
+      // Pull the fall-through successor's first instruction into a nullified
+      // slot, unless an earlier instruction can go there: that one saves a nop
+      // on both paths, and nothing is ever nullified.
+      bool Earlier = std::next(MI) == MBB.instr_end() &&
+                     findCandidate(MBB, MI, false) != MBB.instr_end();
+      if (!Earlier && trySuccessorNullifyFill(MBB, MI, Pos)) {
         ++FilledSlots;
         Changed = true;
         continue;

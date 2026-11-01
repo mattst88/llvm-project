@@ -26,10 +26,10 @@ define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-NEXT:    ldw 12(%r25), %r26
 ; NDAG-NEXT:    ldw 8(%r25), %r28
 ; NDAG-NEXT:    ldw 0(%r25), %r29
+; NDAG-NEXT:    comb,< %r20, %r29, .LBB0_2
 ; NDAG-NEXT:    ldw 4(%r25), %r25
-; NDAG-NEXT:    comb,<,n %r20, %r29, .LBB0_2
-; NDAG-NEXT:    copy %r29, %r20
 ; NDAG-NEXT:  ; %bb.1:
+; NDAG-NEXT:    copy %r29, %r20
 ; NDAG-NEXT:  .LBB0_2:
 ; NDAG-NEXT:    comb,<,n %r21, %r25, .LBB0_4
 ; NDAG-NEXT:    copy %r25, %r21
@@ -58,10 +58,10 @@ define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ; NGISEL-NEXT:    ldw 0(%r25), %r29
 ; NGISEL-NEXT:    ldw 4(%r25), %r28
 ; NGISEL-NEXT:    ldw 8(%r25), %r26
+; NGISEL-NEXT:    comb,< %r20, %r29, .LBB0_2
 ; NGISEL-NEXT:    ldw 12(%r25), %r25
-; NGISEL-NEXT:    comb,<,n %r20, %r29, .LBB0_2
-; NGISEL-NEXT:    copy %r29, %r20
 ; NGISEL-NEXT:  ; %bb.1:
+; NGISEL-NEXT:    copy %r29, %r20
 ; NGISEL-NEXT:  .LBB0_2:
 ; NGISEL-NEXT:    comb,<,n %r21, %r28, .LBB0_4
 ; NGISEL-NEXT:    copy %r28, %r21
@@ -90,10 +90,10 @@ define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ; WDAG-NEXT:    ldw 12(%r25), %r23
 ; WDAG-NEXT:    ldw 8(%r25), %r26
 ; WDAG-NEXT:    ldw 0(%r25), %r28
+; WDAG-NEXT:    comb,< %r19, %r28, .LBB0_2
 ; WDAG-NEXT:    ldw 4(%r25), %r25
-; WDAG-NEXT:    comb,<,n %r19, %r28, .LBB0_2
-; WDAG-NEXT:    copy %r28, %r19
 ; WDAG-NEXT:  ; %bb.1:
+; WDAG-NEXT:    copy %r28, %r19
 ; WDAG-NEXT:  .LBB0_2:
 ; WDAG-NEXT:    comb,<,n %r20, %r25, .LBB0_4
 ; WDAG-NEXT:    copy %r25, %r20
@@ -126,22 +126,22 @@ define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ; WGISEL-NEXT:    ldw 12(%r25), %r23
 ; WGISEL-NEXT:    extrd,s %r20, 63, 32, %r20
 ; WGISEL-NEXT:    extrd,s %r26, 63, 32, %r25
+; WGISEL-NEXT:    cmpb,*< %r19, %r25, .LBB0_2
 ; WGISEL-NEXT:    extrd,s %r29, 63, 32, %r26
-; WGISEL-NEXT:    cmpb,*<,n %r19, %r25, .LBB0_2
-; WGISEL-NEXT:    copy %r25, %r19
 ; WGISEL-NEXT:  ; %bb.1:
+; WGISEL-NEXT:    copy %r25, %r19
 ; WGISEL-NEXT:  .LBB0_2:
 ; WGISEL-NEXT:    extrd,s %r21, 63, 32, %r21
+; WGISEL-NEXT:    cmpb,*< %r20, %r26, .LBB0_4
 ; WGISEL-NEXT:    extrd,s %r28, 63, 32, %r25
-; WGISEL-NEXT:    cmpb,*<,n %r20, %r26, .LBB0_4
-; WGISEL-NEXT:    copy %r26, %r20
 ; WGISEL-NEXT:  ; %bb.3:
+; WGISEL-NEXT:    copy %r26, %r20
 ; WGISEL-NEXT:  .LBB0_4:
 ; WGISEL-NEXT:    extrd,s %r22, 63, 32, %r22
+; WGISEL-NEXT:    cmpb,*< %r21, %r25, .LBB0_6
 ; WGISEL-NEXT:    extrd,s %r23, 63, 32, %r23
-; WGISEL-NEXT:    cmpb,*<,n %r21, %r25, .LBB0_6
-; WGISEL-NEXT:    copy %r25, %r21
 ; WGISEL-NEXT:  ; %bb.5:
+; WGISEL-NEXT:    copy %r25, %r21
 ; WGISEL-NEXT:  .LBB0_6:
 ; WGISEL-NEXT:    cmpb,*<,n %r22, %r23, .LBB0_8
 ; WGISEL-NEXT:    copy %r23, %r22

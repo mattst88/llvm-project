@@ -622,10 +622,10 @@ define i1 @ueq(fp128 %a, fp128 %b) {
 ; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    copy %r7, %r27
 ; CHECK-NEXT:    ldo 1(%r0), %r7
+; CHECK-NEXT:    comb,= %r28, %r0, .LBB16_2
 ; CHECK-NEXT:    copy %r7, %r8
-; CHECK-NEXT:    comb,=,n %r28, %r0, .LBB16_2
-; CHECK-NEXT:    copy %r0, %r8
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    copy %r0, %r8
 ; CHECK-NEXT:  .LBB16_2:
 ; CHECK-NEXT:    ldo -48(%r30), %r29
 ; CHECK-NEXT:    copy %r3, %r25
@@ -690,10 +690,10 @@ define i1 @ueq(fp128 %a, fp128 %b) {
 ; NARROW-NEXT:    stw %r7, -52(%r30)
 ; NARROW-NEXT:    ldw -160(%r30), %r19
 ; NARROW-NEXT:    ldo 1(%r0), %r11
+; NARROW-NEXT:    comb,= %r28, %r0, .LBB16_2
 ; NARROW-NEXT:    copy %r11, %r12
-; NARROW-NEXT:    comb,=,n %r28, %r0, .LBB16_2
-; NARROW-NEXT:    copy %r0, %r12
 ; NARROW-NEXT:  ; %bb.1:
+; NARROW-NEXT:    copy %r0, %r12
 ; NARROW-NEXT:  .LBB16_2:
 ; NARROW-NEXT:    stw %r10, -64(%r30)
 ; NARROW-NEXT:    stw %r9, -60(%r30)

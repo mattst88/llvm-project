@@ -11,10 +11,10 @@
 define double @sel_f64(i32 %c, double %a, double %b) {
 ; CHECK-LABEL: sel_f64:
 ; CHECK:       ; %bb.0:
+; CHECK-NEXT:    comb,<> %r26, %r0, .LBB0_2
 ; CHECK-NEXT:    fcpy,dbl %fr7, %fr4
-; CHECK-NEXT:    comb,<>,n %r26, %r0, .LBB0_2
-; CHECK-NEXT:    ldo -56(%r30), %r20
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    ldo -56(%r30), %r20
 ; CHECK-NEXT:    fldds 0(%r20), %fr4
 ; CHECK-NEXT:  .LBB0_2:
 ; CHECK-NEXT:    bv,n %r0(%r2)
@@ -58,10 +58,10 @@ define float @sel_f32(i32 %c, float %a, float %b) {
 define double @sel_f64_cmp(i32 %x, i32 %y, double %a, double %b) {
 ; CHECK-LABEL: sel_f64_cmp:
 ; CHECK:       ; %bb.0:
+; CHECK-NEXT:    comb,< %r26, %r25, .LBB2_2
 ; CHECK-NEXT:    fcpy,dbl %fr7, %fr4
-; CHECK-NEXT:    comb,<,n %r26, %r25, .LBB2_2
-; CHECK-NEXT:    ldo -56(%r30), %r20
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    ldo -56(%r30), %r20
 ; CHECK-NEXT:    fldds 0(%r20), %fr4
 ; CHECK-NEXT:  .LBB2_2:
 ; CHECK-NEXT:    bv,n %r0(%r2)

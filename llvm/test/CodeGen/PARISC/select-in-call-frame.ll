@@ -24,10 +24,10 @@ define void @narrow_args(i1 %c) {
 ; CHECK-NEXT:    stw %r0, -60(%r30)
 ; CHECK-NEXT:    stw %r0, -64(%r30)
 ; CHECK-NEXT:    stw %r0, -52(%r30)
+; CHECK-NEXT:    comb,<> %r20, %r0, .LBB0_3
 ; CHECK-NEXT:    stw %r0, -56(%r30)
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB0_3
-; CHECK-NEXT:    ldo 1(%r0), %r25
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    ldo 1(%r0), %r25
 ; CHECK-NEXT:  .LBB0_2:
 ; CHECK-NEXT:    copy %r0, %r26
 ; CHECK-NEXT:    copy %r0, %r23
@@ -89,10 +89,10 @@ define void @wide_args(i1 %c) {
 ; CHECK-NEXT:    stw %r0, -60(%r30)
 ; CHECK-NEXT:    stw %r0, -64(%r30)
 ; CHECK-NEXT:    stw %r0, -52(%r30)
+; CHECK-NEXT:    comb,<> %r20, %r0, .LBB1_3
 ; CHECK-NEXT:    stw %r0, -56(%r30)
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB1_3
-; CHECK-NEXT:    ldo 1(%r0), %r25
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    ldo 1(%r0), %r25
 ; CHECK-NEXT:  .LBB1_2:
 ; CHECK-NEXT:    copy %r0, %r26
 ; CHECK-NEXT:    copy %r0, %r23
@@ -113,10 +113,10 @@ define void @wide_args(i1 %c) {
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    extrd,u %r26, 63, 1, %r19
 ; WIDE-NEXT:    std %r0, -56(%r30)
+; WIDE-NEXT:    cmpb,*<> %r19, %r0, .LBB1_3
 ; WIDE-NEXT:    std %r0, -64(%r30)
-; WIDE-NEXT:    cmpb,*<>,n %r19, %r0, .LBB1_3
-; WIDE-NEXT:    ldo 1(%r0), %r25
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    ldo 1(%r0), %r25
 ; WIDE-NEXT:  .LBB1_2:
 ; WIDE-NEXT:    ldo -64(%r30), %r29
 ; WIDE-NEXT:    copy %r0, %r26

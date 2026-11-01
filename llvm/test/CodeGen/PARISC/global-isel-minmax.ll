@@ -61,10 +61,10 @@ define i64 @smax64(i64 %a, i64 %b) {
 ; NARROW-LABEL: smax64:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    ldo 1(%r0), %r21
+; NARROW-NEXT:    comb,<< %r24, %r26, .LBB2_2
 ; NARROW-NEXT:    copy %r21, %r20
-; NARROW-NEXT:    comb,<<,n %r24, %r26, .LBB2_2
-; NARROW-NEXT:    copy %r0, %r20
 ; NARROW-NEXT:  ; %bb.1:
+; NARROW-NEXT:    copy %r0, %r20
 ; NARROW-NEXT:  .LBB2_2:
 ; NARROW-NEXT:    comb,<,n %r23, %r25, .LBB2_4
 ; NARROW-NEXT:    copy %r0, %r21
@@ -102,10 +102,10 @@ define i64 @umin64(i64 %a, i64 %b) {
 ; NARROW-LABEL: umin64:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    ldo 1(%r0), %r21
+; NARROW-NEXT:    comb,<< %r26, %r24, .LBB3_2
 ; NARROW-NEXT:    copy %r21, %r20
-; NARROW-NEXT:    comb,<<,n %r26, %r24, .LBB3_2
-; NARROW-NEXT:    copy %r0, %r20
 ; NARROW-NEXT:  ; %bb.1:
+; NARROW-NEXT:    copy %r0, %r20
 ; NARROW-NEXT:  .LBB3_2:
 ; NARROW-NEXT:    comb,<<,n %r25, %r23, .LBB3_4
 ; NARROW-NEXT:    copy %r0, %r21

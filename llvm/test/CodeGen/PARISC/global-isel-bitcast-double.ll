@@ -65,6 +65,7 @@ define double @sel_bitcast(i32 %c, i64 %x, double %b) {
 ; NARROW-LABEL: sel_bitcast:
 ; NARROW:         stw %r23, -16(%r30)
 ; NARROW-NEXT:    stw %r24, -12(%r30)
+; NARROW-NEXT:    comb,<> %r26, %r0,
 ; NARROW-NEXT:    fldds -16(%r30), %fr4
 ;
 ; WIDE-LABEL: sel_bitcast:
@@ -83,6 +84,7 @@ define void @sel_store_const(i32 %c, ptr %p, ptr %d) {
 ; NARROW:         fldds 0(%r25), [[D:%fr[0-9]+]]
 ; NARROW-NEXT:    fstds [[D]], -16(%r30)
 ; NARROW-NEXT:    ldw -16(%r30), {{%r[0-9]+}}
+; NARROW-NEXT:    comb,<> %r26, %r0,
 ; NARROW-NEXT:    ldw -12(%r30), {{%r[0-9]+}}
 ;
 ; Wide, the whole select stays in the general registers.

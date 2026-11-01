@@ -1,7 +1,7 @@
-; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -O2 < %s | FileCheck %s
-; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa64-unknown-linux-gnu -O2 < %s | FileCheck %s
-; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s
-; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa64-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -O2 < %s | FileCheck %s --check-prefixes=CHECK,NARROW
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa64-unknown-linux-gnu -O2 < %s | FileCheck %s --check-prefixes=CHECK,WIDE
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s --check-prefixes=CHECK,NARROW
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa64-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s --check-prefixes=CHECK,WIDE
 
 ; An arm of one instruction that jumps on is not branched around: when its
 ; result is dead where the branch goes, it runs on both paths, in the delay
@@ -10,9 +10,10 @@
 declare i32 @g(i32)
 
 ; The early return's constant is set on both paths, by one branch to the
-; return.  The slot takes the body's first instruction instead.
+; return.  The constant goes in that branch's slot, so nothing is nullified.
 ; CHECK-LABEL: early:
-; CHECK:       cmpib,<{{(,n)?}} 5, %r26, [[RET:.LBB[0-9_]+]]
+; CHECK:       cmpib,< 5, %r26, [[RET:.LBB[0-9_]+]]
+; CHECK-NEXT:  copy %r0, %r28
 ; CHECK-NOT:   b,n
 ; CHECK:       [[RET]]:
 define i32 @early(i32 %a) nounwind {
@@ -53,11 +54,18 @@ ret:
 }
 
 ; The arm sets the register the branch compares, which the branch needs as it
-; was.
+; was.  Narrow, the arm's constant fills the slot, nullified on the taken path.
+; Wide, the global pointer's restore after the call fills it for both paths,
+; and the constant stays in the arm.
 ; CHECK-LABEL: compared:
 ; CHECK-NOT:   ldo -2(%r0)
-; CHECK:       comb,=,n %r28, %r0,
-; CHECK-NEXT:  ldo -2(%r0), %r{{19|28}}
+; NARROW:      comb,=,n %r28, %r0,
+; NARROW-NEXT: ldo -2(%r0), %r28
+; WIDE:        comb,= %r28, %r0, [[BODY:.LBB[0-9_]+]]
+; WIDE-NEXT:   copy {{%r[0-9]+}}, %r27
+; WIDE-NEXT:   ; %bb.1:
+; WIDE:        ldo -2(%r0), %r{{19|28}}
+; WIDE:        [[BODY]]:
 define i32 @compared(i32 %a) nounwind {
 entry:
   %x = call i32 @g(i32 %a)

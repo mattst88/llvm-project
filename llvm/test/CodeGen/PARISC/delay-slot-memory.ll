@@ -82,12 +82,11 @@ define void @fill(ptr %p, i32 %v, i32 %n) {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
+; WIDE-NEXT:    comb,<> %r25, %r24, .LBB1_2
 ; WIDE-NEXT:    stw %r25, 0(%r26)
-; WIDE-NEXT:    comb,<>,n %r25, %r24, .LBB1_2
-; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:  ; %bb.1: ; %a
 ; WIDE-NEXT:    b,l f, %r2
-; WIDE-NEXT:    nop
+; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:  .LBB1_2: ; %b
 ; WIDE-NEXT:    ldd -144(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)

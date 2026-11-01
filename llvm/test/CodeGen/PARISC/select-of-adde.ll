@@ -15,10 +15,10 @@ define i64 @f(i1 %c, i64 %a, i64 %b) {
 ; CHECK-NEXT:    add %r24, %r25, %r29
 ; CHECK-NEXT:    addc %r23, %r0, %r28
 ; CHECK-NEXT:    add %r21, %r25, %r21
+; CHECK-NEXT:    comb,<> %r20, %r0, .LBB0_2
 ; CHECK-NEXT:    addc %r22, %r0, %r22
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB0_2
-; CHECK-NEXT:    copy %r22, %r28
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    copy %r22, %r28
 ; CHECK-NEXT:  .LBB0_2:
 ; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB0_4
 ; CHECK-NEXT:    depi 0, 31, 2, %r21

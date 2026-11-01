@@ -56,10 +56,10 @@ define double @sel_f64_on_f32(float %x, double %a, double %b) {
 ; CHECK-NEXT:    fcmp,sgl,< %fr4L, %fr5L
 ; CHECK-NEXT:    ftest
 ; CHECK-NEXT:    ldo 0(%r0), %r20
+; CHECK-NEXT:    comb,<> %r20, %r0, .LBB1_2
 ; CHECK-NEXT:    fcpy,dbl %fr7, %fr4
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB1_2
-; CHECK-NEXT:    ldo -56(%r30), %r20
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    ldo -56(%r30), %r20
 ; CHECK-NEXT:    fldds 0(%r20), %fr4
 ; CHECK-NEXT:  .LBB1_2:
 ; CHECK-NEXT:    bv,n %r0(%r2)

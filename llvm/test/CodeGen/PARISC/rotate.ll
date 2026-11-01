@@ -150,10 +150,10 @@ define i64 @rotr64_var(i64 %x, i64 %n) {
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    ldo 32(%r0), %r20
 ; NARROW-NEXT:    and %r24, %r20, %r21
+; NARROW-NEXT:    comb,= %r21, %r0, .LBB9_2
 ; NARROW-NEXT:    copy %r25, %r20
-; NARROW-NEXT:    comb,=,n %r21, %r0, .LBB9_2
-; NARROW-NEXT:    copy %r26, %r20
 ; NARROW-NEXT:  ; %bb.1:
+; NARROW-NEXT:    copy %r26, %r20
 ; NARROW-NEXT:  .LBB9_2:
 ; NARROW-NEXT:    comb,=,n %r21, %r0, .LBB9_4
 ; NARROW-NEXT:    copy %r25, %r26
