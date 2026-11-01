@@ -748,6 +748,16 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
       CurDAG->SelectNodeTo(Node, PARISC::PARISC_FENCE, MVT::Other,
                            Node->getOperand(0));
     return;
+  case PARISCISD::STORE_UNALIGNED: {
+    SDValue Ops[] = {Node->getOperand(1), Node->getOperand(2),
+                     Node->getOperand(0)};
+    MachineSDNode *St = CurDAG->getMachineNode(
+        PARISC::PARISC_STORE_UNALIGNED, DL, MVT::i32, MVT::Other, Ops);
+    CurDAG->setNodeMemRefs(St, {cast<MemSDNode>(Node)->getMemOperand()});
+    ReplaceUses(SDValue(Node, 0), SDValue(St, 1));
+    CurDAG->RemoveDeadNode(Node);
+    return;
+  }
   // -----------------------------------------------------------------------
   // Standalone FrameIndex: compute stack-slot address via LDO 0(FI).
   // eliminateFrameIndex will rewrite FI -> SP and adjust the immediate.

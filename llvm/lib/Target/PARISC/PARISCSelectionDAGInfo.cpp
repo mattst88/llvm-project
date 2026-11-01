@@ -17,6 +17,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "PARISCSelectionDAGInfo.h"
+#include "PARISCISelLowering.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/SelectionDAG.h"
@@ -133,4 +134,8 @@ SDValue PARISCSelectionDAGInfo::EmitTargetCodeForMemmove(
     Chain = storePiece(DAG, DL, Chain, Load, Dst, P, DstAlign, IsVolatile,
                        DstPtrInfo);
   return Chain;
+}
+
+bool PARISCSelectionDAGInfo::isTargetMemoryOpcode(unsigned Opcode) const {
+  return Opcode == PARISCISD::STORE_UNALIGNED;
 }

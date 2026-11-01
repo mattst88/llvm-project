@@ -3155,6 +3155,14 @@ let isCodeGenOnly = 1, isPseudo = 1, hasSideEffects = 1, mayLoad = 1,
     mayStore = 1, Defs = [R1], Uses = [R30] in
 def PARISC_FENCE : PARISCInst<(outs), (ins), "", []>;
 
+// A word store to any address; see the AsmPrinter.  ISel adds $tmp, which
+// holds the rotated value.
+let isCodeGenOnly = 1, isPseudo = 1, hasSideEffects = 0, mayStore = 1,
+    Defs = [SAR], Constraints = "@earlyclobber $tmp",
+    SchedRW = [WriteStore] in
+def PARISC_STORE_UNALIGNED : PARISCInst<(outs GPRC:$tmp),
+                                        (ins GPRC:$val, GPRC:$ptr), "", []>;
+
 // Word load/store with base modify (,ma = post, ,mb = pre) -- 0x03 short form.
 def LDW_MA : LoadWordShortM<0, "ldw,ma">;
 def LDW_MB : LoadWordShortM<1, "ldw,mb">;

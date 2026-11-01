@@ -110,6 +110,10 @@ enum NodeType : unsigned {
   // a store and a load by PARISCExpandWordToFP.
   WORD_TO_FP,
 
+  // A word store to an address of unknown alignment; stby,b and stby,e.
+  // Operands: chain, value, pointer.
+  STORE_UNALIGNED,
+
   // SINT_TO_FP via memory: i32 bits already in FP reg -> float/double.
   // The operand is an f32 holding the integer bit pattern.
   SINT_TO_FP32, // f32(int-bits) -> f32

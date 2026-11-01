@@ -685,6 +685,44 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
                .addImm(0));
     return;
   }
+  case PARISC::PARISC_STORE_UNALIGNED: {
+    // depw,z ptr,28,2,tmp; mtsar tmp; shrpw val,val,%sar,tmp
+    // stby,b tmp,0(ptr); extrw,u,= ptr,31,2,%r0; stby,e tmp,4(ptr)
+    //
+    // Rotating right by the byte offset puts the bytes before the word
+    // boundary at the right, where stby,b takes them, and those after it at
+    // the left, where stby,e does.  An aligned pointer has none after it, and
+    // stby,e stores nothing there but still checks the next word, which may
+    // be on a page that is not mapped: the extrw nullifies it.
+    Register Tmp = MI->getOperand(0).getReg();
+    Register Val = MI->getOperand(1).getReg();
+    Register Ptr = MI->getOperand(2).getReg();
+    emitMC(
+        MCInstBuilder(PARISC::ZDEP).addReg(Tmp).addReg(Ptr).addImm(28).addImm(2));
+    emitMC(MCInstBuilder(PARISC::MTSAR).addReg(Tmp));
+    emitMC(MCInstBuilder(PARISC::SHRPW_SAR)
+               .addReg(Tmp)
+               .addReg(Val)
+               .addReg(Val)
+               .addImm(0));
+    auto StoreBytes = [&](bool End, int Off) {
+      emitMC(MCInstBuilder(PARISC::STORE_SHORT)
+                 .addReg(Tmp)
+                 .addImm(0)
+                 .addReg(Ptr)
+                 .addImm(Off)
+                 .addImm((End ? 1 << 13 : 0) | 1 << 12 | 1 << 9 | 1 << 8));
+    };
+    StoreBytes(/*End=*/false, 0);
+    emitMC(MCInstBuilder(PARISC::EXTRU_CC)
+               .addReg(PARISC::R0)
+               .addReg(Ptr)
+               .addImm(31)
+               .addImm(2)
+               .addImm(1));
+    StoreBytes(/*End=*/true, 4);
+    return;
+  }
   case PARISC::PARISC_CLR_SETI:
   case PARISC::PARISC_ICLR_SETI:
   case PARISC::PARISC_CLR_ALU:

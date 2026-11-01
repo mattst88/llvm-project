@@ -739,6 +739,8 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     return 12; // addil; ldw/ldd; ldw/ldd
   case PARISC::PARISC_FENCE:
     return 12; // ldo; dep/depd; ldcw/ldcw,co
+  case PARISC::PARISC_STORE_UNALIGNED:
+    return 24; // depw,z; mtsar; shrpw; stby,b; extrw,u,=; stby,e
   case TargetOpcode::PATCHABLE_FUNCTION_ENTER:
     return 4 * MI.getMF()->getFunction().getFnAttributeAsParsedInteger(
                    "patchable-function-entry");

@@ -389,6 +389,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setTargetDAGCombine(ISD::MUL);
   setTargetDAGCombine(ISD::FMA);
   setTargetDAGCombine(ISD::BR_CC);
+  setTargetDAGCombine(ISD::STORE);
   // The high word of the same product, which is what a divide by a constant
   // becomes, as gcc does it; the signed one is corrected from the unsigned.
   // Both words of one product make a doubleword multiply.
@@ -584,6 +585,8 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::CALL";
   case PARISCISD::WORD_TO_FP:
     return "PARISCISD::WORD_TO_FP";
+  case PARISCISD::STORE_UNALIGNED:
+    return "PARISCISD::STORE_UNALIGNED";
   case PARISCISD::HI:
     return "PARISCISD::HI";
   case PARISCISD::LO:
@@ -702,10 +705,28 @@ static SDValue extractTestedField(SDValue And, SDValue RHS, ISD::CondCode CC,
                      DAG.getConstant(M >> Pos, DL, VT));
 }
 
+// A word store of alignment one is two stores of bytes, stby,b and stby,e,
+// which on the PA-8900 cost what one stw does where four stb wait on each
+// other: 6 cycles against 14 to 20, whatever the stride of the pointer.
+static SDValue combineUnalignedStore(StoreSDNode *St, SelectionDAG &DAG,
+                                     const PARISCSubtarget &Subtarget) {
+  SDValue Val = St->getValue();
+  if (!Subtarget.hasPA20Insns() || Subtarget.isWide() || !St->isSimple() ||
+      St->isTruncatingStore() || !St->isUnindexed() ||
+      Val.getValueType() != MVT::i32 || St->getAlign() != Align(1))
+    return SDValue();
+  SDValue Ops[] = {St->getChain(), Val, St->getBasePtr()};
+  return DAG.getMemIntrinsicNode(PARISCISD::STORE_UNALIGNED, SDLoc(St),
+                                 DAG.getVTList(MVT::Other), Ops, MVT::i32,
+                                 St->getMemOperand());
+}
+
 SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
                                                 DAGCombinerInfo &DCI) const {
   if (N->getOpcode() == ISD::FMA)
     return combineFMANegatedProduct(N, DCI.DAG);
+  if (N->getOpcode() == ISD::STORE)
+    return combineUnalignedStore(cast<StoreSDNode>(N), DCI.DAG, Subtarget);
   if (N->getOpcode() == ISD::BR_CC || N->getOpcode() == PARISCISD::SELECT_CC) {
     // Late, so nothing folds the shift back into the mask.
     if (!DCI.isAfterLegalizeDAG())
