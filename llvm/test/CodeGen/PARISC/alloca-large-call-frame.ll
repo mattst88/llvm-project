@@ -12,7 +12,7 @@ declare void @use(ptr)
 
 define void @g(i32 %n) {
 ; NARROW-LABEL: g:
-; NARROW:       add %r30, %r20, %r20
+; NARROW:       add,l %r30, %r20, %r20
 ; NARROW-NEXT:  addil -4, %r30
 ; NARROW-NEXT:  copy %r20, %r30
 ; NARROW-NEXT:  bl use, %r2

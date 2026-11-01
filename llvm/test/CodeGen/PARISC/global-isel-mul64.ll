@@ -34,9 +34,9 @@ define i64 @mul64(i64 %a, i64 %b) nounwind {
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
 ; NARROW-NEXT:    ldw -12(%r30), %r22
-; NARROW-NEXT:    add %r21, %r22, %r21
+; NARROW-NEXT:    add,l %r21, %r22, %r21
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add %r20, %r21, %r28
+; NARROW-NEXT:    add,l %r20, %r21, %r28
 ;
 ; WIDE-LABEL: mul64:
 ; WIDE:       ; %bb.0:
@@ -92,7 +92,7 @@ define i64 @mul64_zext(i32 %a, i64 %b) nounwind {
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
 ; NARROW-NEXT:    ldw -12(%r30), %r21
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add %r20, %r21, %r28
+; NARROW-NEXT:    add,l %r20, %r21, %r28
 ;
 ; WIDE-LABEL: mul64_zext:
 ; WIDE:       ; %bb.0:
@@ -167,7 +167,7 @@ define i64 @mul64_sext_sext(i32 %a, i32 %b) nounwind {
 ; NARROW-NEXT:    and %r21, %r25, %r21
 ; NARROW-NEXT:    extrs %r25, 0, 1, %r22
 ; NARROW-NEXT:    and %r22, %r26, %r22
-; NARROW-NEXT:    add %r21, %r22, %r21
+; NARROW-NEXT:    add,l %r21, %r22, %r21
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    sub %r20, %r21, %r28
 ;

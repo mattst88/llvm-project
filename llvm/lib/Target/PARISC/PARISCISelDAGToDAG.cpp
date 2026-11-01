@@ -653,7 +653,7 @@ bool PARISCDAGToDAGISel::selectConditionalOp(SDNode *Node) {
         return true;
       }
     }
-    unsigned MCOpc = Opc == ISD::ADD   ? (D ? PARISC::ADDL64 : PARISC::ADD)
+    unsigned MCOpc = Opc == ISD::ADD   ? (D ? PARISC::ADDL64 : PARISC::ADDL)
                      : Opc == ISD::SUB ? (D ? PARISC::SUB64 : PARISC::SUB)
                      : Opc == ISD::OR  ? (D ? PARISC::OR64 : PARISC::OR)
                                        : (D ? PARISC::XOR64 : PARISC::XOR);

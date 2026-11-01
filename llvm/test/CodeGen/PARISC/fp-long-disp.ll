@@ -175,19 +175,12 @@ define double @ld_far(ptr %p) {
 ; W-NEXT:    bve (%r2)
 ; W-NEXT:    fldds 0(%r19), %fr4
 ;
-; NDAG-LABEL: ld_far:
-; NDAG:       ; %bb.0: ; %entry
-; NDAG-NEXT:    ldil 4, %r20
-; NDAG-NEXT:    add %r26, %r20, %r20
-; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    fldds 0(%r20), %fr4
-;
-; NGI-LABEL: ld_far:
-; NGI:       ; %bb.0: ; %entry
-; NGI-NEXT:    ldil 4, %r20
-; NGI-NEXT:    add,l %r26, %r20, %r20
-; NGI-NEXT:    bv %r0(%r2)
-; NGI-NEXT:    fldds 0(%r20), %fr4
+; N-LABEL: ld_far:
+; N:       ; %bb.0: ; %entry
+; N-NEXT:    ldil 4, %r20
+; N-NEXT:    add,l %r26, %r20, %r20
+; N-NEXT:    bv %r0(%r2)
+; N-NEXT:    fldds 0(%r20), %fr4
 entry:
   %a = getelementptr inbounds i8, ptr %p, i64 8192
   %v = load double, ptr %a, align 8

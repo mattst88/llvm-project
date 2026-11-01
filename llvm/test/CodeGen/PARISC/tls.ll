@@ -23,7 +23,7 @@ define void @store_tls(i32 %v) nounwind {
 ; DAG-NEXT:    mfctl %cr27, %r20
 ; DAG-NEXT:    addil LT'tls_var-$tls_ieoff$, %r19
 ; DAG-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r21
-; DAG-NEXT:    add %r21, %r20, %r20
+; DAG-NEXT:    add,l %r21, %r20, %r20
 ; DAG-NEXT:    bv %r0(%r2)
 ; DAG-NEXT:    stw %r26, 0(%r20)
 ;
@@ -46,7 +46,7 @@ define ptr @addr_tls() nounwind {
 ; DAG-NEXT:    addil LT'tls_var-$tls_ieoff$, %r19
 ; DAG-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r21
 ; DAG-NEXT:    bv %r0(%r2)
-; DAG-NEXT:    add %r21, %r20, %r28
+; DAG-NEXT:    add,l %r21, %r20, %r28
 ;
 ; GISEL-LABEL: addr_tls:
 ; GISEL:       ; %bb.0:

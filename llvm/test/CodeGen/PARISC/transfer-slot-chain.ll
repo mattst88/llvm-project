@@ -30,9 +30,9 @@ define i64 @mul64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    ldw -16(%r30), %r22
 ; CHECK-NEXT:    ldw -12(%r30), %r29
-; CHECK-NEXT:    add %r22, %r21, %r21
+; CHECK-NEXT:    add,l %r22, %r21, %r21
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    add %r21, %r20, %r28
+; CHECK-NEXT:    add,l %r21, %r20, %r28
   %r = mul i64 %a, %b
   ret i64 %r
 }

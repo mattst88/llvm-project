@@ -79,7 +79,7 @@ define i32 @leaf(i32 %a, i32 %b) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    stw %r3, -64(%r30)
 ; CHECK-NEXT:    ldo -64(%r30), %r3
-; CHECK-NEXT:    add %r26, %r25, %r28
+; CHECK-NEXT:    add,l %r26, %r25, %r28
 ; CHECK-NEXT:    ldw -64(%r30), %r3
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
@@ -87,14 +87,14 @@ define i32 @leaf(i32 %a, i32 %b) nounwind {
 ; NOFP-LABEL: leaf:
 ; NOFP:       ; %bb.0:
 ; NOFP-NEXT:    bv %r0(%r2)
-; NOFP-NEXT:    add %r26, %r25, %r28
+; NOFP-NEXT:    add,l %r26, %r25, %r28
 ;
 ; WIDE-LABEL: leaf:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
 ; WIDE-NEXT:    std %r3, -64(%r30)
 ; WIDE-NEXT:    ldo -64(%r30), %r3
-; WIDE-NEXT:    add %r26, %r25, %r28
+; WIDE-NEXT:    add,l %r26, %r25, %r28
 ; WIDE-NEXT:    ldd -64(%r30), %r3
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
@@ -102,7 +102,7 @@ define i32 @leaf(i32 %a, i32 %b) nounwind {
 ; WIDE-NOFP-LABEL: leaf:
 ; WIDE-NOFP:       ; %bb.0:
 ; WIDE-NOFP-NEXT:    bve (%r2)
-; WIDE-NOFP-NEXT:    add %r26, %r25, %r28
+; WIDE-NOFP-NEXT:    add,l %r26, %r25, %r28
   %r = add i32 %a, %b
   ret i32 %r
 }

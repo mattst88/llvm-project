@@ -33,7 +33,7 @@ define i32 @sum(i32 %n, ...) nounwind {
 ; CHECK-NEXT:    ldo -4(%r21), %r21
 ; CHECK-NEXT:    stw %r21, -64(%r30)
 ; CHECK-NEXT:    ldw 0(%r21), %r21
-; CHECK-NEXT:    add %r20, %r21, %r28
+; CHECK-NEXT:    add,l %r20, %r21, %r28
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -211,7 +211,7 @@ define i32 @copy(i32 %n, ...) nounwind {
 ; CHECK-NEXT:    ldo -4(%r21), %r21
 ; CHECK-NEXT:    stw %r21, -60(%r30)
 ; CHECK-NEXT:    ldw 0(%r21), %r21
-; CHECK-NEXT:    add %r20, %r21, %r28
+; CHECK-NEXT:    add,l %r20, %r21, %r28
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;

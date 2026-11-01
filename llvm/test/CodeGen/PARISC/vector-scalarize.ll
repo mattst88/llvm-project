@@ -654,10 +654,10 @@ define i32 @vextract(ptr %pa, i32 %i) {
 ; NDAG-NEXT:    ldw 4(%r26), %r22
 ; NDAG-NEXT:    ldw 8(%r26), %r23
 ; NDAG-NEXT:    ldw 12(%r26), %r24
-; NDAG-NEXT:    add %r21, %r21, %r21
-; NDAG-NEXT:    add %r22, %r22, %r22
-; NDAG-NEXT:    add %r23, %r23, %r23
-; NDAG-NEXT:    add %r24, %r24, %r24
+; NDAG-NEXT:    add,l %r21, %r21, %r21
+; NDAG-NEXT:    add,l %r22, %r22, %r22
+; NDAG-NEXT:    add,l %r23, %r23, %r23
+; NDAG-NEXT:    add,l %r24, %r24, %r24
 ; NDAG-NEXT:    stw %r24, -52(%r30)
 ; NDAG-NEXT:    stw %r23, -56(%r30)
 ; NDAG-NEXT:    stw %r22, -60(%r30)
@@ -674,10 +674,10 @@ define i32 @vextract(ptr %pa, i32 %i) {
 ; NGISEL-NEXT:    ldw 4(%r26), %r21
 ; NGISEL-NEXT:    ldw 8(%r26), %r22
 ; NGISEL-NEXT:    ldw 12(%r26), %r23
-; NGISEL-NEXT:    add %r20, %r20, %r20
-; NGISEL-NEXT:    add %r21, %r21, %r21
-; NGISEL-NEXT:    add %r22, %r22, %r22
-; NGISEL-NEXT:    add %r23, %r23, %r23
+; NGISEL-NEXT:    add,l %r20, %r20, %r20
+; NGISEL-NEXT:    add,l %r21, %r21, %r21
+; NGISEL-NEXT:    add,l %r22, %r22, %r22
+; NGISEL-NEXT:    add,l %r23, %r23, %r23
 ; NGISEL-NEXT:    ldo -64(%r30), %r24
 ; NGISEL-NEXT:    stw %r20, -64(%r30)
 ; NGISEL-NEXT:    stw %r21, -60(%r30)
@@ -696,10 +696,10 @@ define i32 @vextract(ptr %pa, i32 %i) {
 ; WDAG-NEXT:    ldw 4(%r26), %r20
 ; WDAG-NEXT:    ldw 8(%r26), %r21
 ; WDAG-NEXT:    ldw 12(%r26), %r22
-; WDAG-NEXT:    add %r19, %r19, %r19
-; WDAG-NEXT:    add %r20, %r20, %r20
-; WDAG-NEXT:    add %r21, %r21, %r21
-; WDAG-NEXT:    add %r22, %r22, %r22
+; WDAG-NEXT:    add,l %r19, %r19, %r19
+; WDAG-NEXT:    add,l %r20, %r20, %r20
+; WDAG-NEXT:    add,l %r21, %r21, %r21
+; WDAG-NEXT:    add,l %r22, %r22, %r22
 ; WDAG-NEXT:    stw %r22, -52(%r30)
 ; WDAG-NEXT:    stw %r21, -56(%r30)
 ; WDAG-NEXT:    stw %r20, -60(%r30)

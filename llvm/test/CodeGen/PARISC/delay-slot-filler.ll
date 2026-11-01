@@ -16,7 +16,7 @@ define i32 @sum(ptr %p, i32 %n) {
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    ldw,ma 4(%r26), %r20
 ; CHECK-NEXT:    addib,<> -1, %r25, .LBB0_1
-; CHECK-NEXT:    add %r28, %r20, %r28
+; CHECK-NEXT:    add,l %r28, %r20, %r28
 ; CHECK-NEXT:  .LBB0_2: ; %exit.early
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
@@ -27,7 +27,7 @@ define i32 @sum(ptr %p, i32 %n) {
 ; WIDE-NEXT:  .LBB0_1: ; %loop
 ; WIDE-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; WIDE-NEXT:    ldw 0(%r26), %r19
-; WIDE-NEXT:    add %r28, %r19, %r28
+; WIDE-NEXT:    add,l %r28, %r19, %r28
 ; WIDE-NEXT:    addib,<> -1, %r25, .LBB0_1
 ; WIDE-NEXT:    ldo 4(%r26), %r26
 ; WIDE-NEXT:  .LBB0_2: ; %exit.early
@@ -73,7 +73,7 @@ define i32 @latch(ptr %p, i32 %n, i32 %m) {
 ; CHECK-NEXT:    ldw,ma 4(%r22), %r23
 ; CHECK-NEXT:    ldo -1(%r21), %r21
 ; CHECK-NEXT:    comb,< %r0, %r21, .LBB1_3
-; CHECK-NEXT:    add %r28, %r23, %r28
+; CHECK-NEXT:    add,l %r28, %r23, %r28
 ; CHECK-NEXT:    b .LBB1_1
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .LBB1_4: ; %exit
@@ -96,7 +96,7 @@ define i32 @latch(ptr %p, i32 %n, i32 %m) {
 ; WIDE-NEXT:    ; Parent Loop BB1_1 Depth=1
 ; WIDE-NEXT:    ; => This Inner Loop Header: Depth=2
 ; WIDE-NEXT:    ldw 0(%r21), %r22
-; WIDE-NEXT:    add %r28, %r22, %r28
+; WIDE-NEXT:    add,l %r28, %r22, %r28
 ; WIDE-NEXT:    ldo -1(%r20), %r20
 ; WIDE-NEXT:    comb,< %r0, %r20, .LBB1_3
 ; WIDE-NEXT:    ldo 4(%r21), %r21

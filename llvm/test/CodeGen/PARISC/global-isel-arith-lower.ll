@@ -108,7 +108,7 @@ define i64 @ssubo_i64(i64 %a, i64 %b) {
 
 ; A signed saturation is the sign of the wrapped sum plus the minimum.
 ; CHECK-LABEL: saddsat_i32:
-; NARROW:      add %r26, %r25, %r28
+; NARROW:      add,l %r26, %r25, %r28
 ; WIDE:        add,l
 ; CHECK:       ldil 1048576,
 ; CHECK:       .Lfunc_end7:
@@ -158,7 +158,7 @@ define i64 @sshlsat_i64(i64 %a, i64 %b) {
 
 ; CHECK-LABEL: abs_i32:
 ; NARROW:      extrs %r26, 0, 1, [[S:%r[0-9]+]]
-; NARROW-NEXT: add %r26, [[S]], [[T:%r[0-9]+]]
+; NARROW-NEXT: add,l %r26, [[S]], [[T:%r[0-9]+]]
 ; NARROW-NEXT: bv %r0(%r2)
 ; NARROW-NEXT: xor [[T]], [[S]], %r28
 ; CHECK:       .Lfunc_end13:

@@ -13,7 +13,7 @@ define i32 @barrier32(i32 %x) {
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    ldil 149130, %r20
 ; NARROW-NEXT:    ldo 1656(%r20), %r20
-; NARROW-NEXT:    add %r26, %r20, %r21
+; NARROW-NEXT:    add,l %r26, %r20, %r21
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    xor %r21, %r20, %r28
 ;
@@ -74,10 +74,10 @@ define <4 x i32> @phi_v4i32(i1 %c, <4 x i32> %a, <4 x i32> %b) {
 ; NARROW-NEXT:    ldw -64(%r30), %r25
 ; NARROW-NEXT:    ldw -68(%r30), %r26
 ; NARROW-NEXT:    ldw -72(%r30), %r29
-; NARROW-NEXT:    add %r24, %r22, %r24
-; NARROW-NEXT:    add %r23, %r25, %r23
-; NARROW-NEXT:    add %r20, %r26, %r20
-; NARROW-NEXT:    add %r21, %r29, %r21
+; NARROW-NEXT:    add,l %r24, %r22, %r24
+; NARROW-NEXT:    add,l %r23, %r25, %r23
+; NARROW-NEXT:    add,l %r20, %r26, %r20
+; NARROW-NEXT:    add,l %r21, %r29, %r21
 ; NARROW-NEXT:  .LBB2_2: ; %join
 ; NARROW-NEXT:    stw %r24, 0(%r28)
 ; NARROW-NEXT:    stw %r23, 4(%r28)

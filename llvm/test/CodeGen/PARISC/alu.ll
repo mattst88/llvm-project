@@ -7,12 +7,12 @@ define i32 @add_i32(i32 %a, i32 %b) nounwind {
 ; CHECK-LABEL: add_i32:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    add %r26, %r25, %r28
+; CHECK-NEXT:    add,l %r26, %r25, %r28
 ;
 ; WIDE-LABEL: add_i32:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    add %r26, %r25, %r28
+; WIDE-NEXT:    add,l %r26, %r25, %r28
   %r = add i32 %a, %b
   ret i32 %r
 }

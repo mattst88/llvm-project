@@ -33,7 +33,7 @@ define void @f(i32 %n) {
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    ldo 63(%r26), %r20
 ; NARROW-NEXT:    depi 0, 31, 6, %r20
-; NARROW-NEXT:    add %r30, %r20, %r20
+; NARROW-NEXT:    add,l %r30, %r20, %r20
 ; NARROW-NEXT:    ldo -64(%r30), %r26
 ; NARROW-NEXT:    copy %r20, %r30
 ; NARROW-NEXT:    bl use, %r2
@@ -87,7 +87,7 @@ define void @stack_args(i32 %n) {
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    ldo 63(%r26), %r20
 ; NARROW-NEXT:    depi 0, 31, 6, %r20
-; NARROW-NEXT:    add %r30, %r20, %r20
+; NARROW-NEXT:    add,l %r30, %r20, %r20
 ; NARROW-NEXT:    ldo -192(%r30), %r26
 ; NARROW-NEXT:    copy %r20, %r30
 ; NARROW-NEXT:    ldo 29(%r0), %r20
@@ -243,7 +243,7 @@ define ptr @no_call(i32 %n) {
 ; NARROW-NEXT:    .cfi_def_cfa 3, 0
 ; NARROW-NEXT:    ldo 63(%r26), %r20
 ; NARROW-NEXT:    depi 0, 31, 6, %r20
-; NARROW-NEXT:    add %r30, %r20, %r20
+; NARROW-NEXT:    add,l %r30, %r20, %r20
 ; NARROW-NEXT:    copy %r30, %r28
 ; NARROW-NEXT:    copy %r20, %r30
 ; NARROW-NEXT:    stb %r0, 0(%r28)

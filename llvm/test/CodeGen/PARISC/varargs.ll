@@ -19,7 +19,7 @@ define i32 @sum(i32 %n, ...) nounwind {
 ; CHECK-NEXT:    stw %r24, -108(%r30)
 ; CHECK-NEXT:    ldo -100(%r30), %r20
 ; CHECK-NEXT:    ldo -8(%r20), %r20
-; CHECK-NEXT:    add %r25, %r24, %r28
+; CHECK-NEXT:    add,l %r25, %r24, %r28
 ; CHECK-NEXT:    stw %r20, -64(%r30)
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
@@ -40,7 +40,7 @@ define i32 @sum(i32 %n, ...) nounwind {
 ; WIDE-NEXT:    ldo -40(%r29), %r20
 ; WIDE-NEXT:    std %r20, -64(%r30)
 ; WIDE-NEXT:    ldw -44(%r29), %r20
-; WIDE-NEXT:    add %r19, %r20, %r28
+; WIDE-NEXT:    add,l %r19, %r20, %r28
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
 entry:

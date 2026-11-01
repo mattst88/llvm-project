@@ -66,7 +66,7 @@ define zeroext i16 @ur16(i16 zeroext %a, i16 zeroext %b) nounwind {
 ; CHECK-LABEL:  live:
 ; CHECK:          copy %r26, [[A:%r[0-9]+]]
 ; CHECK:          bl $$divI, %r31
-; CHECK:          add %r29, [[A]], %r28
+; CHECK:          add,l %r29, [[A]], %r28
 define i32 @live(i32 %a, i32 %b) nounwind {
   %q = sdiv i32 %a, %b
   %r = add i32 %q, %a

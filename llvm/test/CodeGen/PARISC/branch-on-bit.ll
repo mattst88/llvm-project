@@ -111,7 +111,7 @@ define void @shifted(i32 %x, i32 %y) nounwind {
 ; CHECK-LABEL: shifted:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    extru %r26, 27, 28, %r20
-; CHECK-NEXT:    add %r20, %r25, %r20
+; CHECK-NEXT:    add,l %r20, %r25, %r20
 ; CHECK-NEXT:    stw %r20, 0(%r0)
 ; CHECK-NEXT:    bb,>= %r26, 26, .LBB3_2
 ; CHECK-NEXT:    nop
@@ -124,7 +124,7 @@ define void @shifted(i32 %x, i32 %y) nounwind {
 ; WIDE-LABEL: shifted:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    extru %r26, 27, 28, %r19
-; WIDE-NEXT:    add %r19, %r25, %r19
+; WIDE-NEXT:    add,l %r19, %r25, %r19
 ; WIDE-NEXT:    stw %r19, 0(%r0)
 ; WIDE-NEXT:    bb,>= %r26, 26, .LBB3_2
 ; WIDE-NEXT:    nop

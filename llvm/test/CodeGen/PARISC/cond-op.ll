@@ -32,14 +32,14 @@ define i32 @add_eq(i32 %a, i32 %b, i32 %x, i32 %y) nounwind {
 ; CHECK-LABEL: add_eq:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    cmpclr,<> %r26, %r25, %r0
-; CHECK-NEXT:    add %r24, %r23, %r24
+; CHECK-NEXT:    add,l %r24, %r23, %r24
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    copy %r24, %r28
 ;
 ; WIDE-LABEL: add_eq:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    cmpclr,<> %r26, %r25, %r0
-; WIDE-NEXT:    add %r24, %r23, %r24
+; WIDE-NEXT:    add,l %r24, %r23, %r24
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    copy %r24, %r28
   %c = icmp eq i32 %a, %b
@@ -145,7 +145,7 @@ define i32 @count(i32 %a, i32 %b, i32 %x) nounwind {
 ; WIDE-NEXT:    cmpclr,*>= %r20, %r19, %r19
 ; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    add %r24, %r19, %r28
+; WIDE-NEXT:    add,l %r24, %r19, %r28
   %c = icmp slt i32 %a, %b
   %z = zext i1 %c to i32
   %r = add i32 %x, %z

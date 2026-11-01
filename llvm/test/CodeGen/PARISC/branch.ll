@@ -81,7 +81,7 @@ define i32 @if_else(i32 %a, i32 %b) nounwind {
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ; CHECK-NEXT:  .LBB3_2: ; %else
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    add %r26, %r25, %r28
+; CHECK-NEXT:    add,l %r26, %r25, %r28
 ;
 ; WIDE-LABEL: if_else:
 ; WIDE:       ; %bb.0:
@@ -91,7 +91,7 @@ define i32 @if_else(i32 %a, i32 %b) nounwind {
 ; WIDE-NEXT:    bve,n (%r2)
 ; WIDE-NEXT:  .LBB3_2: ; %else
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    add %r26, %r25, %r28
+; WIDE-NEXT:    add,l %r26, %r25, %r28
   %c = icmp sgt i32 %a, %b
   br i1 %c, label %then, label %else
 then:
@@ -108,12 +108,12 @@ define i32 @loop_count(i32 %n) nounwind {
 ; CHECK-NEXT:    copy %r0, %r20
 ; CHECK-NEXT:    copy %r0, %r28
 ; CHECK-NEXT:  ; %bb.1: ; %loop
-; CHECK-NEXT:    add %r28, %r20, %r28
+; CHECK-NEXT:    add,l %r28, %r20, %r28
 ; CHECK-NEXT:  .LBB4_3: ; %loop
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    ldo 1(%r20), %r20
 ; CHECK-NEXT:    comb,<,n %r20, %r26, .LBB4_3
-; CHECK-NEXT:    add %r28, %r20, %r28
+; CHECK-NEXT:    add,l %r28, %r20, %r28
 ; CHECK-NEXT:  ; %bb.2: ; %exit
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
@@ -122,12 +122,12 @@ define i32 @loop_count(i32 %n) nounwind {
 ; WIDE-NEXT:    copy %r0, %r19
 ; WIDE-NEXT:    copy %r0, %r28
 ; WIDE-NEXT:  ; %bb.1: ; %loop
-; WIDE-NEXT:    add %r28, %r19, %r28
+; WIDE-NEXT:    add,l %r28, %r19, %r28
 ; WIDE-NEXT:  .LBB4_3: ; %loop
 ; WIDE-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; WIDE-NEXT:    ldo 1(%r19), %r19
 ; WIDE-NEXT:    comb,<,n %r19, %r26, .LBB4_3
-; WIDE-NEXT:    add %r28, %r19, %r28
+; WIDE-NEXT:    add,l %r28, %r19, %r28
 ; WIDE-NEXT:  ; %bb.2: ; %exit
 ; WIDE-NEXT:    bve,n (%r2)
 entry:

@@ -6,7 +6,7 @@
 ; crossing to the general ones and back through the stack.
 
 ; CHECK-LABEL: fi32:
-; NARROW:      add %r26, %r26, %r28
+; NARROW:      add,l %r26, %r26, %r28
 ; WIDE:        add,l %r26, %r26, %r28
 define i32 @fi32(i32 %x) {
   %f = freeze i32 %x

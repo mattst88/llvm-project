@@ -63,7 +63,7 @@ define void @sub128(ptr %p, ptr %q) {
 ; NARROW-NEXT:    addc %r0, %r0, [[C:%r[0-9]+]]
 ; NARROW-NEXT:    extru [[C]], 31, 1, [[C1:%r[0-9]+]]
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add [[S]], [[C1]], %r28
+; NARROW-NEXT:    add,l [[S]], [[C1]], %r28
 define i32 @uaddo(i32 %a, i32 %b) {
   %s = call {i32, i1} @llvm.uadd.with.overflow.i32(i32 %a, i32 %b)
   %v = extractvalue {i32, i1} %s, 0
@@ -79,7 +79,7 @@ define i32 @uaddo(i32 %a, i32 %b) {
 ; NARROW-NEXT:    subi 1, [[C]], [[B:%r[0-9]+]]
 ; NARROW-NEXT:    extru [[B]], 31, 1, [[B1:%r[0-9]+]]
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add [[S]], [[B1]], %r28
+; NARROW-NEXT:    add,l [[S]], [[B1]], %r28
 define i32 @usubo(i32 %a, i32 %b) {
   %s = call {i32, i1} @llvm.usub.with.overflow.i32(i32 %a, i32 %b)
   %v = extractvalue {i32, i1} %s, 0

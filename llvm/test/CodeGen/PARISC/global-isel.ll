@@ -11,7 +11,7 @@
 define i32 @add(i32 %a, i32 %b) {
 ; CHECK-LABEL: add:
 ; CHECK:       bv %r0(%r2)
-; CHECK-NEXT:  add %r26, %r25, %r28
+; CHECK-NEXT:  add,l %r26, %r25, %r28
 ; WIDE-LABEL:  add:
 ; WIDE:        bve (%r2)
 ; WIDE-NEXT:   add,l %r26, %r25, %r28

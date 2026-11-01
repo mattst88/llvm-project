@@ -21,17 +21,17 @@ define i32 @ret_i32(i32 %a) nounwind {
 define i32 @add_args(i32 %a, i32 %b, i32 %c, i32 %d) nounwind {
 ; CHECK-LABEL: add_args:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    add %r26, %r25, %r20
-; CHECK-NEXT:    add %r20, %r24, %r20
+; CHECK-NEXT:    add,l %r26, %r25, %r20
+; CHECK-NEXT:    add,l %r20, %r24, %r20
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    add %r20, %r23, %r28
+; CHECK-NEXT:    add,l %r20, %r23, %r28
 ;
 ; WIDE-LABEL: add_args:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    add %r26, %r25, %r19
-; WIDE-NEXT:    add %r19, %r24, %r19
+; WIDE-NEXT:    add,l %r26, %r25, %r19
+; WIDE-NEXT:    add,l %r19, %r24, %r19
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    add %r19, %r23, %r28
+; WIDE-NEXT:    add,l %r19, %r23, %r28
   %t = add i32 %a, %b
   %t2 = add i32 %t, %c
   %r = add i32 %t2, %d
@@ -44,12 +44,12 @@ define i32 @five_args(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e) nounwind {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    ldw -52(%r30), %r20
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    add %r26, %r20, %r28
+; CHECK-NEXT:    add,l %r26, %r20, %r28
 ;
 ; WIDE-LABEL: five_args:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    add %r26, %r22, %r28
+; WIDE-NEXT:    add,l %r26, %r22, %r28
   %r = add i32 %a, %e
   ret i32 %r
 }

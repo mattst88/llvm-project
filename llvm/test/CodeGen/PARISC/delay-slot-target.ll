@@ -10,7 +10,7 @@ define i32 @chase(ptr %p, ptr %q) {
 ; CHECK-NEXT:    ldw 0(%r26), %r20
 ; CHECK-NEXT:  [[REST:\.LBB[0-9_]+]]: ; %loop
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    add %r28, %r20, %r28
+; CHECK-NEXT:    add,l %r28, %r20, %r28
 ; CHECK-NEXT:    ldw 0(%r25), %r20
 ; CHECK-NEXT:    comb,<>,n %r20, %r28, [[REST]]
 ; CHECK-NEXT:    ldw 0(%r26), %r20

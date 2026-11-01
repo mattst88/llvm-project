@@ -62,7 +62,7 @@ define i32 @urem65521(i32 %a) nounwind {
 ; NARROW-NEXT:    zdep %r20, 19, 20, %r21
 ; NARROW-NEXT:    sub %r21, %r20, %r21
 ; NARROW-NEXT:    zdep %r21, 27, 28, %r21
-; NARROW-NEXT:    add %r21, %r20, %r20
+; NARROW-NEXT:    add,l %r21, %r20, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    sub %r26, %r20, %r28
 ;
@@ -81,7 +81,7 @@ define i32 @urem65521(i32 %a) nounwind {
 ; WIDE-NEXT:    zdep %r19, 19, 20, %r20
 ; WIDE-NEXT:    sub %r20, %r19, %r20
 ; WIDE-NEXT:    zdep %r20, 27, 28, %r20
-; WIDE-NEXT:    add %r20, %r19, %r19
+; WIDE-NEXT:    add,l %r20, %r19, %r19
 ; WIDE-NEXT:    sub %r26, %r19, %r28
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
@@ -107,7 +107,7 @@ define i32 @sdiv7(i32 %a) nounwind {
 ; NARROW-NEXT:    extru %r20, 0, 1, %r21
 ; NARROW-NEXT:    extrs %r20, 29, 30, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add %r20, %r21, %r28
+; NARROW-NEXT:    add,l %r20, %r21, %r28
 ;
 ; WIDE-LABEL: sdiv7:
 ; WIDE:       ; %bb.0:
@@ -127,7 +127,7 @@ define i32 @sdiv7(i32 %a) nounwind {
 ; WIDE-NEXT:    sub %r20, %r19, %r19
 ; WIDE-NEXT:    extru %r19, 0, 1, %r20
 ; WIDE-NEXT:    extrs %r19, 29, 30, %r19
-; WIDE-NEXT:    add %r19, %r20, %r28
+; WIDE-NEXT:    add,l %r19, %r20, %r28
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
   %d = sdiv i32 %a, 7
@@ -151,7 +151,7 @@ define i32 @srem10(i32 %a) nounwind {
 ; NARROW-NEXT:    sub %r21, %r20, %r20
 ; NARROW-NEXT:    extru %r20, 0, 1, %r21
 ; NARROW-NEXT:    extrs %r20, 29, 30, %r20
-; NARROW-NEXT:    add %r20, %r21, %r20
+; NARROW-NEXT:    add,l %r20, %r21, %r20
 ; NARROW-NEXT:    sh2addl %r20, %r20, %r20
 ; NARROW-NEXT:    zdep %r20, 30, 31, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
@@ -175,7 +175,7 @@ define i32 @srem10(i32 %a) nounwind {
 ; WIDE-NEXT:    sub %r20, %r19, %r19
 ; WIDE-NEXT:    extru %r19, 0, 1, %r20
 ; WIDE-NEXT:    extrs %r19, 29, 30, %r19
-; WIDE-NEXT:    add %r19, %r20, %r19
+; WIDE-NEXT:    add,l %r19, %r20, %r19
 ; WIDE-NEXT:    sh2addl %r19, %r19, %r19
 ; WIDE-NEXT:    zdep %r19, 30, 31, %r19
 ; WIDE-NEXT:    sub %r26, %r19, %r28
@@ -325,7 +325,7 @@ define i64 @smul_lohi(i32 %a, i32 %b) nounwind {
 ; WIDE-NEXT:    extrs %r26, 0, 1, %r20
 ; WIDE-NEXT:    ldd -64(%r30), %r21
 ; WIDE-NEXT:    and %r20, %r25, %r20
-; WIDE-NEXT:    add %r20, %r19, %r19
+; WIDE-NEXT:    add,l %r20, %r19, %r19
 ; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
 ; WIDE-NEXT:    sub %r21, %r19, %r28
 ; WIDE-NEXT:    bve (%r2)
@@ -361,9 +361,9 @@ define i64 @mul64(i64 %a, i64 %b) nounwind {
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
 ; NARROW-NEXT:    ldw -16(%r30), %r22
 ; NARROW-NEXT:    ldw -12(%r30), %r29
-; NARROW-NEXT:    add %r22, %r21, %r21
+; NARROW-NEXT:    add,l %r22, %r21, %r21
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add %r21, %r20, %r28
+; NARROW-NEXT:    add,l %r21, %r20, %r28
 ;
 ; WIDE-LABEL: mul64:
 ; WIDE:       ; %bb.0:
@@ -387,7 +387,7 @@ define i64 @mul64(i64 %a, i64 %b) nounwind {
 ; WIDE-NEXT:    ldw -60(%r30), %r19
 ; WIDE-NEXT:    ldw -52(%r30), %r20
 ; WIDE-NEXT:    ldd -48(%r30), %r21
-; WIDE-NEXT:    add %r20, %r19, %r19
+; WIDE-NEXT:    add,l %r20, %r19, %r19
 ; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
 ; WIDE-NEXT:    add,l %r21, %r19, %r28
 ; WIDE-NEXT:    bve (%r2)
@@ -416,7 +416,7 @@ define i64 @mul64_zext_sext(i32 %a, i32 %b) nounwind {
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
 ; NARROW-NEXT:    ldw -12(%r30), %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add %r21, %r20, %r28
+; NARROW-NEXT:    add,l %r21, %r20, %r28
 ;
 ; WIDE-LABEL: mul64_zext_sext:
 ; WIDE:       ; %bb.0:
@@ -466,9 +466,9 @@ define i64 @mul64_sext(i64 %a, i32 %b) nounwind {
 ; NARROW-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
 ; NARROW-NEXT:    ldw -12(%r30), %r21
-; NARROW-NEXT:    add %r22, %r21, %r21
+; NARROW-NEXT:    add,l %r22, %r21, %r21
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add %r21, %r20, %r28
+; NARROW-NEXT:    add,l %r21, %r20, %r28
 ;
 ; WIDE-LABEL: mul64_sext:
 ; WIDE:       ; %bb.0:

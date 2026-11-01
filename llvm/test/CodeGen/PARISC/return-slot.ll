@@ -17,9 +17,9 @@
 
 ; NARROW-LABEL: add:
 ; NARROW:         bv %r0(%r2)
-; NARROW-NEXT:    add %r26, %r25, %r28
+; NARROW-NEXT:    add,l %r26, %r25, %r28
 ; WIDE-LABEL:   add:
-; WIDE:           add %r26, %r25, [[S:%r[0-9]+]]
+; WIDE:           add,l %r26, %r25, [[S:%r[0-9]+]]
 ; WIDE-NEXT:      bve (%r2)
 ; WIDE-NEXT:      extrd,s [[S]], 63, 32, %r28
 ; NOBJ-LABEL:   <add>:

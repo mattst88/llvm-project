@@ -62,13 +62,13 @@ define i32 @shl4_add(i32 %a, i32 %b) {
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    zdep %r26, 27, 28, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add %r20, %r25, %r28
+; NARROW-NEXT:    add,l %r20, %r25, %r28
 ;
 ; WDAG-LABEL: shl4_add:
 ; WDAG:       ; %bb.0:
 ; WDAG-NEXT:    zdep %r26, 27, 28, %r19
 ; WDAG-NEXT:    bve (%r2)
-; WDAG-NEXT:    add %r19, %r25, %r28
+; WDAG-NEXT:    add,l %r19, %r25, %r28
 ;
 ; WGISEL-LABEL: shl4_add:
 ; WGISEL:       ; %bb.0:

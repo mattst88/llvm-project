@@ -1575,7 +1575,7 @@ class ALUrrNbare<string op, bits<6> ext>
 // compare-and-branch and compare-and-clear instructions leave the bits alone;
 // verified against qemu-hppa one instruction at a time.
 let Defs = [CARRY] in
-def ADD : ALUrrC<"add", add, 0x18>;
+def ADD : ALUrrC<"add", add, 0x18> { let Pattern = []; }
 
 // Wide-mode 64-bit add.  In PA2.0 wide the ALU operates on full 64-bit
 // registers; add,l (logical add, no overflow trap) implements LLVM's wrapping
@@ -3329,8 +3329,13 @@ def MTSM  : PARISCInst<(outs), (ins GPRC:$rs), "mtsm\t$rs", []> {
 
 // Assembler-only 3-register ALU ops (and-complement, logical add, unit-add-cm).
 def ANDCM  : ALUrrNbare<"andcm",  0x00>;
+let isCommutable = 1 in
 def ADDL   : ALUrrNbare<"add,l",  0x28>;
 def UADDCM : ALUrrNbare<"uaddcm", 0x26>;
+
+// A plain add leaves the carry alone.  add,l does as well as add unless it is
+// nullified, where it costs 1 cycle to add's 3 on the PA-8900.
+def : Pat<(add i32:$r1, i32:$r2), (ADDL GPRC:$r1, GPRC:$r2)>;
 
 // andcm and uaddcm complement their b operand: x & ~y is andcm x,y and ~x is
 // uaddcm %r0,x, as gcc emits them, where ~x would otherwise be an ldo -1 and

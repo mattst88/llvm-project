@@ -107,9 +107,9 @@ define i64 @mul_i64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    ldw -16(%r30), %r22
 ; CHECK-NEXT:    ldw -12(%r30), %r29
-; CHECK-NEXT:    add %r22, %r21, %r21
+; CHECK-NEXT:    add,l %r22, %r21, %r21
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    add %r21, %r20, %r28
+; CHECK-NEXT:    add,l %r21, %r20, %r28
 ;
 ; WIDE-LABEL: mul_i64:
 ; WIDE:       ; %bb.0:
@@ -133,7 +133,7 @@ define i64 @mul_i64(i64 %a, i64 %b) nounwind {
 ; WIDE-NEXT:    ldw -60(%r30), %r19
 ; WIDE-NEXT:    ldw -52(%r30), %r20
 ; WIDE-NEXT:    ldd -48(%r30), %r21
-; WIDE-NEXT:    add %r20, %r19, %r19
+; WIDE-NEXT:    add,l %r20, %r19, %r19
 ; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
 ; WIDE-NEXT:    add,l %r21, %r19, %r28
 ; WIDE-NEXT:    bve (%r2)

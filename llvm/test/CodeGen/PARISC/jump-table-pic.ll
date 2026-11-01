@@ -22,7 +22,7 @@ define i32 @sw(i32 %x) {
 ; CHECK-NEXT:    addil LT'.LJTI0_0, %r19
 ; CHECK-NEXT:    ldw RT'.LJTI0_0(%r1), %r20
 ; CHECK-NEXT:    ldwx,s %r26(%r20), %r21
-; CHECK-NEXT:    add %r20, %r21, %r20
+; CHECK-NEXT:    add,l %r20, %r21, %r20
 ; CHECK-NEXT:    bv,n %r0(%r20)
 ; CHECK-NEXT:  .LBB0_2: ; %a
 ; CHECK-NEXT:    bv %r0(%r2)
