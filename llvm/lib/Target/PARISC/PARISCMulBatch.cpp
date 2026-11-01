@@ -20,6 +20,7 @@
 
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "PARISC.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineScheduler.h"
@@ -102,6 +103,49 @@ static void order(ScheduleDAGMI &DAG, const Multiply &A, const Multiply &B) {
           DAG.addEdge(To, SDep(From, SDep::Artificial));
 }
 
+// Whether \p SU loads into an FP register a word stored in this region.
+static bool isTransferLoad(const SUnit &SU) {
+  unsigned Opc = SU.getInstr()->getOpcode();
+  if ((Opc != PARISC::FLDW && Opc != PARISC::FLDWS) ||
+      slotOf(*SU.getInstr()) == -1)
+    return false;
+  return any_of(SU.Preds, [&](const SDep &P) {
+    const SUnit *S = P.getSUnit();
+    return !P.isArtificial() && P.getKind() != SDep::Data &&
+           !S->isBoundaryNode() && S->getInstr()->mayStore() &&
+           slotOf(*S->getInstr()) == slotOf(*SU.getInstr());
+  });
+}
+
+// Such a load waits for its store to retire, and retirement is in order, so
+// behind a divide it waits for the divide as well.  Move word to FP registers
+// first.  Eight conversions feeding eight divides lost 10% on a PA-8900 when
+// each transfer sat between two divides.
+static void orderTransfersBeforeDivides(ScheduleDAGMI &DAG) {
+  SmallVector<SUnit *, 4> Divides, Loads;
+  for (SUnit &SU : DAG.SUnits) {
+    switch (SU.getInstr()->getOpcode()) {
+    case PARISC::FDIV_SGL:
+    case PARISC::FDIV_DBL:
+    case PARISC::FSQRT_SGL:
+    case PARISC::FSQRT_DBL:
+    case PARISC::FDIV_SGL_E:
+    case PARISC::FDIV_DBL_E:
+    case PARISC::FSQRT_SGL_E:
+    case PARISC::FSQRT_DBL_E:
+      Divides.push_back(&SU);
+      break;
+    default:
+      if (isTransferLoad(SU))
+        Loads.push_back(&SU);
+    }
+  }
+  for (SUnit *D : Divides)
+    for (SUnit *L : Loads)
+      if (DAG.canAddEdge(D, L))
+        DAG.addEdge(D, SDep(L, SDep::Artificial));
+}
+
 void MulBatchMutation::apply(ScheduleDAGInstrs *DAG) {
   if (MulBatchLimit < 2)
     return;
@@ -127,6 +171,7 @@ void MulBatchMutation::apply(ScheduleDAGInstrs *DAG) {
     Group.push_back(std::move(M));
   }
   Flush();
+  orderTransfersBeforeDivides(MI);
 }
 
 std::unique_ptr<ScheduleDAGMutation> llvm::createPARISCMulBatchMutation() {

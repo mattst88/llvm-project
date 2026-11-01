@@ -62,3 +62,36 @@ define i32 @dependent(i32 %a, i32 %b, i32 %c) {
   %y = mul i32 %x, %c
   ret i32 %y
 }
+
+; A transfer behind a divide waits for the divide as well, so every word moves
+; to an FP register first.  Storing the quotients would pin them in order.
+define double @transfers_before_divides(i32 %a, i32 %b) {
+; CHECK-LABEL: transfers_before_divides:
+; CHECK-NOT: fdiv
+; CHECK: fldw
+; CHECK-NOT: fdiv
+; CHECK: fldw
+; CHECK-NOT: fdiv
+; CHECK: fldw
+; CHECK: fdiv,dbl
+; CHECK-NOT: fldw
+; CHECK: fdiv,dbl
+; CHECK-NOT: fldw
+; CHECK: fdiv,dbl
+  %x0 = add i32 %a, 1
+  %y0 = add i32 %x0, %b
+  %f0 = sitofp i32 %y0 to double
+  %q0 = fdiv double 1.0, %f0
+  %s0 = fadd double 0.0, %q0
+  %x1 = add i32 %a, 4
+  %y1 = add i32 %x1, %b
+  %f1 = sitofp i32 %y1 to double
+  %q1 = fdiv double 1.0, %f1
+  %s1 = fadd double %s0, %q1
+  %x2 = add i32 %a, 7
+  %y2 = add i32 %x2, %b
+  %f2 = sitofp i32 %y2 to double
+  %q2 = fdiv double 1.0, %f2
+  %s2 = fadd double %s1, %q2
+  ret double %s2
+}
