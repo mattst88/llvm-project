@@ -428,6 +428,8 @@ def PARISCtlstp : SDNode<"PARISCISD::TLSTP", SDT_PARISC_TLSTP, []>;
 def SDT_PARISCxmpyu : SDTypeProfile<1, 2,
     [SDTCisVT<0, f64>, SDTCisVT<1, f32>, SDTCisVT<2, f32>]>;
 def PARISCxmpyu : SDNode<"PARISCISD::XMPYU", SDT_PARISCxmpyu>;
+def PARISCword_to_fp : SDNode<"PARISCISD::WORD_TO_FP",
+    SDTypeProfile<1, 1, [SDTCisVT<0, f32>, SDTCisVT<1, i32>]>>;
 
 // __builtin_setjmp / __builtin_longjmp.  Expanded post-ISel by a custom
 // inserter; the buffer operand is a pointer (i32, or i64 in wide mode) into
@@ -526,6 +528,12 @@ let isCodeGenOnly = 1, isPseudo = 1, Size = 8, hasSideEffects = 0,
 defm PARISC_ : CompareClearPseudos<GPRC, "">;
 defm PARISC_ : CompareClearPseudos<GPRC64, "_D">;
 }
+
+// Expanded by PARISCExpandWordToFP once it has been hoisted and merged.
+let isCodeGenOnly = 1, isPseudo = 1, Size = 8, hasSideEffects = 0,
+    mayLoad = 0, mayStore = 0 in
+def PARISC_WORD_TO_FP : PARISCInst<(outs FPR32:$dst), (ins GPRC:$src), "",
+    [(set FPR32:$dst, (PARISCword_to_fp GPRC:$src))]>;
 
 let isCodeGenOnly = 1 in def PARISC_SELECT : PARISCInst<
     (outs GPRC:$dst),

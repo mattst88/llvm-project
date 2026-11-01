@@ -157,10 +157,12 @@ FunctionPass *createPARISCDelaySlotFillerPass();
 FunctionPass *createPARISCDivPolarityPass(bool Reserve);
 FunctionPass *createPARISCAddImmBranchPass();
 FunctionPass *createPARISCBaseModifyPass();
+FunctionPass *createPARISCExpandWordToFPPass();
 FunctionPass *createPARISCFarCallsPass();
 void initializePARISCFarCallsPass(PassRegistry &);
 void initializePARISCAddImmBranchPass(PassRegistry &);
 void initializePARISCBaseModifyPass(PassRegistry &);
+void initializePARISCExpandWordToFPPass(PassRegistry &);
 FunctionPass *createPARISCSpeculateArmPass();
 void initializePARISCSpeculateArmPass(PassRegistry &);
 

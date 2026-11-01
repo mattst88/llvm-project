@@ -25,9 +25,14 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/Support/Alignment.h"
 #include "llvm/Support/AtomicOrdering.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
+
+static cl::opt<bool> MulOperandInFPReg(
+    "parisc-mul-operand-in-fpreg", cl::Hidden, cl::init(true),
+    cl::desc("Let a multiply's operands stay in FP registers"));
 
 // PA-RISC 32-bit ABI: 64-bit integer arguments passed in registers must start
 // on an even-indexed slot (R26 or R24).  If the next free slot is R25 (odd),
@@ -576,6 +581,8 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::RET_GLUE";
   case PARISCISD::CALL:
     return "PARISCISD::CALL";
+  case PARISCISD::WORD_TO_FP:
+    return "PARISCISD::WORD_TO_FP";
   case PARISCISD::HI:
     return "PARISCISD::HI";
   case PARISCISD::LO:
@@ -1187,6 +1194,8 @@ SDValue PARISCTargetLowering::LowerMUL(SDValue Op, SelectionDAG &DAG) const {
     auto ToFP = [&](SDValue V, SDValue Ptr, unsigned Off) {
       if (SDValue F = wordAsF32(V, DAG))
         return F;
+      if (Batch && MulOperandInFPReg)
+        return DAG.getNode(PARISCISD::WORD_TO_FP, DL, MVT::f32, V);
       SDValue St = DAG.getStore(Chain, DL, V, Ptr,
                                 MachinePointerInfo::getFixedStack(MF, FI, Off));
       SDValue Ld = DAG.getLoad(MVT::f32, DL, St, Ptr,

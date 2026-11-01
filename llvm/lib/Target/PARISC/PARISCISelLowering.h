@@ -106,6 +106,10 @@ enum NodeType : unsigned {
   // i32 multiply without the $$mulI millicode call.
   XMPYU,
 
+  // An i32 moved to an FP register, as an f32 with the same bits.  Expanded to
+  // a store and a load by PARISCExpandWordToFP.
+  WORD_TO_FP,
+
   // SINT_TO_FP via memory: i32 bits already in FP reg -> float/double.
   // The operand is an f32 holding the integer bit pattern.
   SINT_TO_FP32, // f32(int-bits) -> f32

@@ -108,10 +108,11 @@ void MulBatchMutation::apply(ScheduleDAGInstrs *DAG) {
   auto &MI = *static_cast<ScheduleDAGMI *>(DAG);
   SmallVector<Multiply, 8> Group;
   auto Flush = [&] {
+    // A multiply with itself too: both of its operands are stored before
+    // either is loaded.
     for (const Multiply &A : Group)
       for (const Multiply &B : Group)
-        if (&A != &B)
-          order(MI, A, B);
+        order(MI, A, B);
     Group.clear();
   };
   for (SUnit &SU : DAG->SUnits) {

@@ -34,6 +34,7 @@ add_llvm_target(PARISCCodeGen
   PARISCDivPolarity.cpp
   PARISCEarlyReturn.cpp
   PARISCFarCalls.cpp
+  PARISCExpandWordToFP.cpp
   PARISCFoldAddressPhis.cpp
   PARISCFrameLowering.cpp
   PARISCInstrInfo.cpp
