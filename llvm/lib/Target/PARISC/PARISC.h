@@ -44,6 +44,7 @@ FunctionPass *createPARISCPostLegalizerCombiner();
 void initializePARISCPostLegalizerCombinerPass(PassRegistry &);
 
 std::unique_ptr<ScheduleDAGMutation> createPARISCStoreOrderMutation();
+std::unique_ptr<ScheduleDAGMutation> createPARISCDivideOrderMutation();
 
 // Whether \p GV's address is a function pointer, which in this ABI is a plabel:
 // a function's, or an alias's or ifunc's of one, as C++ complete-object

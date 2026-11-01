@@ -55,7 +55,7 @@ define double @two_apart(double %x, double %y, double %z) {
 ; CHECK-NEXT:  nop
 ; CHECK-NEXT:  fdiv,dbl
   %a = fdiv double %x, %y
-  %s = fadd double %y, %z
+  %s = fadd double %a, %z
   %b = fdiv double %s, %x
   %c = fmul double %a, %b
   ret double %c

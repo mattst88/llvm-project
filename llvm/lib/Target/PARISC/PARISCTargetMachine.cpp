@@ -272,8 +272,10 @@ PARISCTargetMachine::getTargetTransformInfo(const Function &F) const {
 ScheduleDAGInstrs *
 PARISCTargetMachine::createMachineScheduler(MachineSchedContext *C) const {
   ScheduleDAGMILive *DAG = createSchedLive(C);
-  if (C->MF->getSubtarget<PARISCSubtarget>().hasPA20Insns())
+  if (C->MF->getSubtarget<PARISCSubtarget>().hasPA20Insns()) {
     DAG->addMutation(createPARISCStoreOrderMutation());
+    DAG->addMutation(createPARISCDivideOrderMutation());
+  }
   return DAG;
 }
 
