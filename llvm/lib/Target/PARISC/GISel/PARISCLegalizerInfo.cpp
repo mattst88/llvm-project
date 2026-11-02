@@ -573,6 +573,10 @@ PARISCLegalizerInfo::PARISCLegalizerInfo(const PARISCSubtarget &ST) {
   getActionDefinitionsBuilder(G_GET_ROUNDING).customFor({s32});
   getActionDefinitionsBuilder(G_READCYCLECOUNTER).customFor({s64});
 
+  // A data prefetch is a load to %r0 in the narrow PA2.0 ABI, as on the other
+  // path; anything else is dropped.
+  getActionDefinitionsBuilder(G_PREFETCH).custom();
+
   // Narrow, a doubleword left whole is a double in a floating-point register,
   // so what the artifact combiner cannot fold away joins or splits the words
   // of one.  The selector takes them through memory.
@@ -1009,6 +1013,13 @@ bool PARISCLegalizerInfo::legalizeCustom(
     MIRBuilder.buildIntToPtr(
         Dst, MIRBuilder.buildAnd(MaskTy, MIRBuilder.buildPtrToInt(MaskTy, Src),
                                  Mask));
+    MI.eraseFromParent();
+    return true;
+  }
+  case TargetOpcode::G_PREFETCH: {
+    const auto &ST = MI.getMF()->getSubtarget<PARISCSubtarget>();
+    if (ST.hasPA20Insns() && !ST.isWide() && MI.getOperand(3).getImm() == 1)
+      return true;
     MI.eraseFromParent();
     return true;
   }

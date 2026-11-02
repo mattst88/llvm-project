@@ -3664,6 +3664,29 @@ def : Pat<(i32 (load (addr14 GPRC:$base, simm14:$off))),
 def : Pat<(i32 (load i32:$addr)),
           (LDW GPRC:$addr, 0)>;
 
+// PA 2.0 reads a load to %r0 as a prefetch, which never traps.  The memory
+// operands are what keep it from being a barrier to other accesses.  A PA-8900
+// gains the same from ldw and from ldd, the write prefetch, on both a read and
+// a fill, and ldw has the wider displacement, so both go to ldw.
+let SchedRW = [WriteLoad], isCodeGenOnly = 1, mayLoad = 1, mayStore = 1,
+    hasSideEffects = 0, Predicates = [NotWide, HasPA20Insns] in
+def PREFETCH : PARISCInst<(outs), (ins GPRC:$base, disp16:$off),
+                          "ldw\t$off($base), %r0", []> {
+  bits<5>  base;
+  bits<16> off;
+  let Inst{31-26} = 0b010010;
+  let Inst{25-21} = base;
+  let Inst{20-16} = 0;
+  let Inst{15-0}  = off;
+}
+
+let Predicates = [NotWide, HasPA20Insns] in {
+def : Pat<(prefetch (addr14 GPRC:$base, simm14:$off), timm, timm, (i32 1)),
+          (PREFETCH GPRC:$base, simm14:$off)>;
+def : Pat<(prefetch i32:$addr, timm, timm, (i32 1)),
+          (PREFETCH GPRC:$addr, 0)>;
+}
+
 // The stored value is named by its register class, not its type: GlobalISel
 // sees i32 and f32 alike as s32, and only a class makes the imported pattern
 // check which register bank the value is in.  Without it a float in a

@@ -408,6 +408,8 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
 
   // No byte-swap instruction, but shd, dep and shd reverse a word's bytes.
   setOperationAction(ISD::BSWAP, MVT::i32, Legal);
+  if (Subtarget.hasPA20Insns() && !Subtarget.isWide())
+    setOperationAction(ISD::PREFETCH, MVT::Other, Custom);
 
   // shd (shrpw) shifts a register pair right, which is a right rotate or
   // funnel shift, by a constant or by %sar.  The left forms are rewritten as
@@ -804,6 +806,9 @@ SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
 SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
+  case ISD::PREFETCH:
+    // There is no instruction prefetch to select, only a data one.
+    return Op.getConstantOperandVal(4) ? Op : Op.getOperand(0);
   case ISD::SHL_PARTS:
   case ISD::SRA_PARTS:
   case ISD::SRL_PARTS: {
