@@ -60,6 +60,7 @@ add_llvm_target(PARISCCodeGen
   GlobalISel
   CodeGenTypes
   Core
+  IPO
   MC
   Passes
   Scalar

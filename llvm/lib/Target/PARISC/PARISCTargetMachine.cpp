@@ -29,6 +29,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Transforms/IPO/PartialInlining.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Scalar/LICM.h"
 #include "llvm/Transforms/Scalar/LoopPassManager.h"
@@ -310,6 +311,9 @@ void PARISCPassConfig::addPreEmitPass() {
     addPass(createPARISCDivPolarityPass(/*Reserve=*/false));
 }
 
+// A call saves registers and reloads the gp, so a callee that usually returns at
+// once should test that in its caller: health's recursive sim, as gcc does at -O2.
+//
 // A hash's state lives in a struct behind a pointer, so its loop loads and
 // stores every field each pass, and the loads wait on the stores.  Versioning
 // the loop on those pointers lets LICM keep the state in registers: zstd's
@@ -320,6 +324,7 @@ void PARISCTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
                                          ThinOrFullLTOPhase) {
     if (Level != OptimizationLevel::O2 && Level != OptimizationLevel::O3)
       return;
+    MPM.addPass(PartialInlinerPass());
     FunctionPassManager FPM;
     FPM.addPass(createFunctionToLoopPassAdaptor(LoopVersioningLICMPass()));
     FPM.addPass(createFunctionToLoopPassAdaptor(LICMPass(LICMOptions()),
