@@ -218,6 +218,10 @@ static cl::opt<bool> EnableFPSelectBranch(
     "parisc-enable-fp-select-branch", cl::Hidden, cl::init(true),
     cl::desc("Give selects sharing an FP compare one branch"));
 
+static cl::opt<bool> EnableDeferMathErrno(
+    "parisc-defer-math-errno", cl::Hidden, cl::init(true),
+    cl::desc("Set errno for the sqrt calls of a loop after the loop"));
+
 void PARISCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
@@ -326,6 +330,20 @@ void PARISCPassConfig::addPreEmitPass() {
 // the loop on those pointers lets LICM keep the state in registers: zstd's
 // XXH64 runs 39% faster.
 void PARISCTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
+#define GET_PASS_REGISTRY "PARISCPassRegistry.def"
+#include "llvm/Passes/TargetPassRegistry.inc"
+
+  PB.registerVectorizerStartEPCallback(
+      [](FunctionPassManager &FPM, OptimizationLevel Level) {
+        if (!EnableDeferMathErrno || (Level != OptimizationLevel::O2 &&
+                                      Level != OptimizationLevel::O3))
+          return;
+        // LICM takes the loads that the calls kept in the loop.
+        FPM.addPass(PARISCDeferMathErrnoPass());
+        FPM.addPass(createFunctionToLoopPassAdaptor(LICMPass(LICMOptions()),
+                                                    /*UseMemorySSA=*/true));
+      });
+
   PB.registerOptimizerEarlyEPCallback([](ModulePassManager &MPM,
                                          OptimizationLevel Level,
                                          ThinOrFullLTOPhase) {

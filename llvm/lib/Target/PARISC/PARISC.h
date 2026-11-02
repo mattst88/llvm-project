@@ -15,6 +15,7 @@
 #include "MCTargetDesc/PARISCMCTargetDesc.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/PassManager.h"
 #include "llvm/Support/CodeGen.h"
 
 namespace llvm {
@@ -44,6 +45,12 @@ FunctionPass *createPARISCFPSelectBranchPass();
 void initializePARISCFPSelectBranchPass(PassRegistry &);
 FunctionPass *createPARISCWideShiftBranchPass();
 void initializePARISCWideShiftBranchPass(PassRegistry &);
+
+// New pass manager IR passes, run from registerPassBuilderCallbacks.
+struct PARISCDeferMathErrnoPass
+    : OptionalPassInfoMixin<PARISCDeferMathErrnoPass> {
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
 
 FunctionPass *createPARISCPreLegalizerCombiner();
 void initializePARISCPreLegalizerCombinerPass(PassRegistry &);
