@@ -1879,6 +1879,7 @@ def XOR : ALUrrC<"xor", xor, 0x0a>;
 //===----------------------------------------------------------------------===//
 
 // ldo imm14(base), dst   -- dst = base + sext(imm14)
+let isReMaterializable = 1, hasSideEffects = 0 in
 def LDO : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rb, disp16:$imm),
     "ldo\t$imm($rb), $rd", []> {
   bits<5>  rd;
@@ -1891,6 +1892,7 @@ def LDO : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rb, disp16:$imm),
 }
 
 // ldil imm21, dst   -- loads upper 21 bits
+let isReMaterializable = 1, hasSideEffects = 0 in
 def LDIL : PARISCInst<(outs GPRC:$rd), (ins simm21:$imm),
     "ldil\t$imm, $rd", []> {
   bits<5>  rd;
@@ -1904,7 +1906,7 @@ def LDIL : PARISCInst<(outs GPRC:$rd), (ins simm21:$imm),
 // as the 32-bit forms (in wide mode they operate on and sign-extend into the
 // full 64-bit register), but GPRC64 results.  isCodeGenOnly: bit-identical to
 // LDO/LDIL, so they must not enter the disassembler/asm-matcher tables.
-let isCodeGenOnly = 1 in {
+let isCodeGenOnly = 1, isReMaterializable = 1, hasSideEffects = 0 in {
 def LDO64 : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$rb, simm14_64:$imm),
     "ldo\t$imm($rb), $rd", []> {
   bits<5>  rd;
@@ -1919,7 +1921,6 @@ def LDO64 : PARISCInst<(outs GPRC64:$rd), (ins GPRC64:$rb, simm14_64:$imm),
 
 def LDIL64 : PARISCInst<(outs GPRC64:$rd), (ins simm21:$imm),
     "ldil\t$imm, $rd", []> {
-  let hasSideEffects = 0;
   bits<5>  rd;
   bits<21> imm;
   let Inst{31-26} = 0b001000;   // 0x08
@@ -3939,6 +3940,7 @@ let isCodeGenOnly = 1 in def ZDEP : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs, d
 // zeroed register: a constant that is a run of ones, or a small value,
 // shifted, as gcc materialises one.
 let isCodeGenOnly = 1, hasSideEffects = 0, SchedRW = [WriteShift] in {
+let isReMaterializable = 1, hasSideEffects = 0 in
 def ZDEPI : PARISCInst<(outs GPRC:$rd), (ins imm5:$im, deppos:$p, deplen:$len),
     "zdepi\t$im, $p, $len, $rd", []> {
   bits<5> rd; bits<5> im; bits<5> p; bits<5> len;
