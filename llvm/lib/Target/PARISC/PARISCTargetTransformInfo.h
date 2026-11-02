@@ -132,6 +132,30 @@ public:
       return LI && Parent->contains(LI);
     });
   }
+  static bool hasFPMath(const Loop *L) {
+    for (const BasicBlock *BB : L->blocks())
+      for (const Instruction &I : *BB)
+        if (isa<FPMathOperator>(I) && !isa<PHINode>(I))
+          return true;
+    return false;
+  }
+  // The largest constant stride of a memory access in L, in bytes.
+  static uint64_t getLargestStride(const Loop *L, ScalarEvolution &SE) {
+    uint64_t Largest = 0;
+    for (const BasicBlock *BB : L->blocks())
+      for (const Instruction &I : *BB) {
+        const Value *Ptr = getLoadStorePointerOperand(&I);
+        if (!Ptr)
+          continue;
+        const auto *AR = dyn_cast<SCEVAddRecExpr>(
+            SE.getSCEV(const_cast<Value *>(Ptr)));
+        if (!AR || AR->getLoop() != L)
+          continue;
+        if (const auto *C = dyn_cast<SCEVConstant>(AR->getStepRecurrence(SE)))
+          Largest = std::max(Largest, C->getAPInt().abs().getLimitedValue());
+      }
+    return Largest;
+  }
   void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
                                TTI::UnrollingPreferences &UP,
                                OptimizationRemarkEmitter *ORE) const override {
@@ -162,6 +186,14 @@ public:
     // kernel that never ran.
     if (L->isInnermost() && hasLoadedBound(L, SE))
       UP.Runtime = false;
+    // Short FP loops pay about a cycle a pass for their branch, and a saturated
+    // kernel has nothing else to give up.  Past what its displacements reach,
+    // though, every copy needs a few integer ops for its address.
+    if (L->isInnermost() && hasFPMath(L)) {
+      UP.PartialThreshold = 400;
+      if (uint64_t Stride = getLargestStride(L, SE))
+        UP.MaxCount = std::max<uint64_t>(1, (1u << 14) / Stride);
+    }
     UP.OptSizeThreshold = 0;
     UP.PartialOptSizeThreshold = 0;
     UP.BEInsns = 2;
