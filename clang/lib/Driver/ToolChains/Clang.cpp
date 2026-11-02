@@ -2957,13 +2957,17 @@ static void RenderFloatingPointOptions(const ToolChain &TC, const Driver &D,
 
   // CUDA and HIP don't rely on the frontend to pass an ffp-contract option.
   // If one wasn't given by the user, don't pass it here.
+  // PA-RISC follows GCC, which fuses across statements.  The PA-8900 traps on a
+  // product that underflows, and a fused one does not.
+  StringRef DefaultFPContract =
+      TC.getTriple().isHPPA() || TC.getTriple().isHPPA64() ? "fast" : "on";
   StringRef FPContract;
   StringRef LastSeenFfpContractOption;
   StringRef LastFpContractOverrideOption;
   bool SeenUnsafeMathModeOption = false;
   if (!JA.isDeviceOffloading(Action::OFK_Cuda) &&
       !JA.isOffloading(Action::OFK_HIP))
-    FPContract = "on";
+    FPContract = DefaultFPContract;
   bool StrictFPModel = false;
   StringRef Float16ExcessPrecision = "";
   StringRef BFloat16ExcessPrecision = "";
@@ -3011,7 +3015,7 @@ static void RenderFloatingPointOptions(const ToolChain &TC, const Driver &D,
       if (LastSeenFfpContractOption != "")
         FPContract = LastSeenFfpContractOption;
       else if (SeenUnsafeMathModeOption)
-        FPContract = "on";
+        FPContract = DefaultFPContract;
     }
     // In this case, we're reverting to the last explicit fp-contract option
     // or the platform default
