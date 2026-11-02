@@ -87,6 +87,7 @@ Register PARISCInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
   switch (MI.getOpcode()) {
   case PARISC::LDW:
   case PARISC::LDD:
+  case PARISC::FLDW:
   case PARISC::FLDWS:
   case PARISC::FLDDS:
   case PARISC::LDW_PAIR:
@@ -101,6 +102,7 @@ Register PARISCInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
   switch (MI.getOpcode()) {
   case PARISC::STW:
   case PARISC::STD:
+  case PARISC::FSTW:
   case PARISC::FSTWS:
   case PARISC::FSTDS:
   case PARISC::STW_PAIR:

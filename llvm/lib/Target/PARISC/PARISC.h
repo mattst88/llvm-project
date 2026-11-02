@@ -52,6 +52,7 @@ FunctionPass *createPARISCPostLegalizerCombiner();
 void initializePARISCPostLegalizerCombinerPass(PassRegistry &);
 
 std::unique_ptr<ScheduleDAGMutation> createPARISCStoreOrderMutation();
+std::unique_ptr<ScheduleDAGMutation> createPARISCFPReloadMutation();
 std::unique_ptr<ScheduleDAGMutation> createPARISCDivideOrderMutation();
 std::unique_ptr<ScheduleDAGMutation> createPARISCMulBatchMutation();
 

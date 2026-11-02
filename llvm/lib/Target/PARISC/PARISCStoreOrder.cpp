@@ -12,6 +12,10 @@
 // its turn, so stores whose values are not all ready before the first go in
 // doublewords, which takes eight registers at most, and the rest in quadwords.
 //
+// Separately, an integer stored to a stack slot and read back into an FP
+// register costs more the closer the load follows the store: the conversion
+// sequence stw;fldw takes other work from around it to run in between.
+//
 //===----------------------------------------------------------------------===//
 
 #include "PARISC.h"
@@ -21,9 +25,15 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineScheduler.h"
 #include "llvm/CodeGen/ScheduleDAGMutation.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
+
+static cl::opt<unsigned> FPReloadDistance(
+    "parisc-fp-reload-distance", cl::Hidden, cl::init(3),
+    cl::desc("Instructions to put between an integer store and the FP load "
+             "that reads it"));
 
 namespace {
 struct Store {
@@ -32,6 +42,10 @@ struct Store {
 };
 
 class StoreOrder : public ScheduleDAGMutation {
+  void apply(ScheduleDAGInstrs *DAG) override;
+};
+
+class FPReload : public ScheduleDAGMutation {
   void apply(ScheduleDAGInstrs *DAG) override;
 };
 } // namespace
@@ -86,6 +100,49 @@ void StoreOrder::apply(ScheduleDAGInstrs *DAG) {
   }
 }
 
+void FPReload::apply(ScheduleDAGInstrs *DAG) {
+  auto *MI = static_cast<ScheduleDAGMI *>(DAG);
+  const TargetInstrInfo *TII = DAG->TII;
+  for (SUnit &Load : DAG->SUnits) {
+    int LoadFI;
+    if (!TII->isLoadFromStackSlot(*Load.getInstr(), LoadFI))
+      continue;
+    Register Dst = Load.getInstr()->getOperand(0).getReg();
+    if (!Dst.isVirtual() ||
+        DAG->MRI.getRegClass(Dst) == &PARISC::GPRCRegClass)
+      continue;
+    SmallVector<SUnit *, 2> Stores;
+    for (const SDep &Pred : Load.Preds) {
+      int StoreFI;
+      SUnit *St = Pred.getSUnit();
+      if (Pred.getKind() != SDep::Order || St->isBoundaryNode() ||
+          !TII->isStoreToStackSlot(*St->getInstr(), StoreFI) ||
+          StoreFI != LoadFI)
+        continue;
+      Register Src = St->getInstr()->getOperand(0).getReg();
+      if (Src.isVirtual() &&
+          DAG->MRI.getRegClass(Src) == &PARISC::GPRCRegClass)
+        Stores.push_back(St);
+    }
+    // Run the store ahead of the work just before it.
+    for (SUnit *St : Stores) {
+      unsigned Moved = 0;
+      for (unsigned N = St->NodeNum; N > 0 && Moved < FPReloadDistance; --N) {
+        SUnit &Other = DAG->SUnits[N - 1];
+        const MachineInstr &OtherMI = *Other.getInstr();
+        if (OtherMI.isCopy() || OtherMI.mayStore())
+          continue;
+        if (MI->addEdge(&Other, SDep(St, SDep::Artificial)))
+          ++Moved;
+      }
+    }
+  }
+}
+
 std::unique_ptr<ScheduleDAGMutation> llvm::createPARISCStoreOrderMutation() {
   return std::make_unique<StoreOrder>();
+}
+
+std::unique_ptr<ScheduleDAGMutation> llvm::createPARISCFPReloadMutation() {
+  return std::make_unique<FPReload>();
 }

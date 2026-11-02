@@ -31,8 +31,8 @@ define i32 @udiv3(i32 %a) nounwind {
 ; WIDE-LABEL: udiv3:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r26, -56(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
+; WIDE-NEXT:    stw %r26, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
 ; WIDE-NEXT:    ldil L%.LCPI0_0, %r19
 ; WIDE-NEXT:    ldo R%.LCPI0_0(%r19), %r19
 ; WIDE-NEXT:    fldws 0(%r19), %fr5L
@@ -69,8 +69,8 @@ define i32 @urem65521(i32 %a) nounwind {
 ; WIDE-LABEL: urem65521:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r26, -56(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
+; WIDE-NEXT:    stw %r26, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
 ; WIDE-NEXT:    ldil L%.LCPI1_0, %r19
 ; WIDE-NEXT:    ldo R%.LCPI1_0(%r19), %r19
 ; WIDE-NEXT:    fldws 0(%r19), %fr5L
@@ -112,8 +112,8 @@ define i32 @sdiv7(i32 %a) nounwind {
 ; WIDE-LABEL: sdiv7:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r26, -56(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
+; WIDE-NEXT:    stw %r26, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
 ; WIDE-NEXT:    ldil L%.LCPI2_0, %r19
 ; WIDE-NEXT:    ldo R%.LCPI2_0(%r19), %r19
 ; WIDE-NEXT:    fldws 0(%r19), %fr5L
@@ -160,8 +160,8 @@ define i32 @srem10(i32 %a) nounwind {
 ; WIDE-LABEL: srem10:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r26, -56(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
+; WIDE-NEXT:    stw %r26, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
 ; WIDE-NEXT:    ldil L%.LCPI3_0, %r19
 ; WIDE-NEXT:    ldo R%.LCPI3_0(%r19), %r19
 ; WIDE-NEXT:    fldws 0(%r19), %fr5L
@@ -200,10 +200,10 @@ define i32 @mulhu(i32 %a, i32 %b) nounwind {
 ; WIDE-LABEL: mulhu:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r25, -56(%r30)
-; WIDE-NEXT:    stw %r26, -52(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
-; WIDE-NEXT:    fldw -52(%r30), %fr5L
+; WIDE-NEXT:    stw %r25, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    stw %r26, -52(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -52(%r30), %fr5L ; 4-byte Folded Reload
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; WIDE-NEXT:    fstd %fr4, -64(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldw -64(%r30), %r28 ; 4-byte Folded Reload
@@ -238,10 +238,10 @@ define i32 @mulhs(i32 %a, i32 %b) nounwind {
 ; WIDE-LABEL: mulhs:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r25, -56(%r30)
-; WIDE-NEXT:    stw %r26, -52(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
-; WIDE-NEXT:    fldw -52(%r30), %fr5L
+; WIDE-NEXT:    stw %r25, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    stw %r26, -52(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -52(%r30), %fr5L ; 4-byte Folded Reload
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; WIDE-NEXT:    fstd %fr4, -64(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    extrs %r25, 0, 1, %r19
@@ -277,13 +277,13 @@ define i64 @umul_lohi(i32 %a, i32 %b) nounwind {
 ; WIDE-LABEL: umul_lohi:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r25, -56(%r30)
-; WIDE-NEXT:    stw %r26, -52(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
-; WIDE-NEXT:    fldw -52(%r30), %fr5L
+; WIDE-NEXT:    stw %r25, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    stw %r26, -52(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -52(%r30), %fr5L ; 4-byte Folded Reload
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr4
-; WIDE-NEXT:    fstd %fr4, -64(%r30)
-; WIDE-NEXT:    ldd -64(%r30), %r28
+; WIDE-NEXT:    fstd %fr4, -64(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    ldd -64(%r30), %r28 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
   %x = zext i32 %a to i64
@@ -314,16 +314,16 @@ define i64 @smul_lohi(i32 %a, i32 %b) nounwind {
 ; WIDE-LABEL: smul_lohi:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r25, -56(%r30)
-; WIDE-NEXT:    stw %r26, -52(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
-; WIDE-NEXT:    fldw -52(%r30), %fr5L
+; WIDE-NEXT:    stw %r25, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    stw %r26, -52(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -52(%r30), %fr5L ; 4-byte Folded Reload
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr4
-; WIDE-NEXT:    fstd %fr4, -64(%r30)
+; WIDE-NEXT:    fstd %fr4, -64(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    extrs %r25, 0, 1, %r19
 ; WIDE-NEXT:    and %r19, %r26, %r19
 ; WIDE-NEXT:    extrs %r26, 0, 1, %r21
-; WIDE-NEXT:    ldd -64(%r30), %r20
+; WIDE-NEXT:    ldd -64(%r30), %r20 ; 8-byte Folded Reload
 ; WIDE-NEXT:    and %r21, %r25, %r21
 ; WIDE-NEXT:    add,l %r21, %r19, %r19
 ; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
@@ -368,25 +368,25 @@ define i64 @mul64(i64 %a, i64 %b) nounwind {
 ; WIDE-LABEL: mul64:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r26, -36(%r30)
+; WIDE-NEXT:    stw %r26, -36(%r30) ; 4-byte Folded Spill
 ; WIDE-NEXT:    extrd,u %r25, 31, 32, %r19
-; WIDE-NEXT:    stw %r19, -28(%r30)
-; WIDE-NEXT:    stw %r25, -40(%r30)
+; WIDE-NEXT:    stw %r19, -28(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    stw %r25, -40(%r30) ; 4-byte Folded Spill
 ; WIDE-NEXT:    extrd,u %r26, 31, 32, %r19
-; WIDE-NEXT:    stw %r19, -32(%r30)
-; WIDE-NEXT:    fldw -36(%r30), %fr4L
-; WIDE-NEXT:    fldw -28(%r30), %fr5L
-; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr5
-; WIDE-NEXT:    fstd %fr5, -64(%r30) ; 8-byte Folded Spill
-; WIDE-NEXT:    fldw -40(%r30), %fr6L
-; WIDE-NEXT:    fldw -32(%r30), %fr5L
-; WIDE-NEXT:    xmpyu %fr5L, %fr6L, %fr5
-; WIDE-NEXT:    xmpyu %fr4L, %fr6L, %fr4
+; WIDE-NEXT:    stw %r19, -32(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -36(%r30), %fr4L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -28(%r30), %fr6L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -40(%r30), %fr7L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -32(%r30), %fr5L ; 4-byte Folded Reload
+; WIDE-NEXT:    xmpyu %fr6L, %fr4L, %fr6
+; WIDE-NEXT:    xmpyu %fr5L, %fr7L, %fr5
+; WIDE-NEXT:    xmpyu %fr4L, %fr7L, %fr4
+; WIDE-NEXT:    fstd %fr6, -64(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    fstd %fr5, -56(%r30) ; 8-byte Folded Spill
-; WIDE-NEXT:    fstd %fr4, -48(%r30)
+; WIDE-NEXT:    fstd %fr4, -48(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldw -60(%r30), %r19 ; 4-byte Folded Reload
 ; WIDE-NEXT:    ldw -52(%r30), %r21 ; 4-byte Folded Reload
-; WIDE-NEXT:    ldd -48(%r30), %r20
+; WIDE-NEXT:    ldd -48(%r30), %r20 ; 8-byte Folded Reload
 ; WIDE-NEXT:    add,l %r21, %r19, %r19
 ; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
 ; WIDE-NEXT:    add,l %r20, %r19, %r28
@@ -421,13 +421,13 @@ define i64 @mul64_zext_sext(i32 %a, i32 %b) nounwind {
 ; WIDE-LABEL: mul64_zext_sext:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r25, -56(%r30)
-; WIDE-NEXT:    stw %r26, -52(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
-; WIDE-NEXT:    fldw -52(%r30), %fr5L
+; WIDE-NEXT:    stw %r25, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    stw %r26, -52(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -52(%r30), %fr5L ; 4-byte Folded Reload
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr4
-; WIDE-NEXT:    fstd %fr4, -64(%r30)
-; WIDE-NEXT:    ldd -64(%r30), %r20
+; WIDE-NEXT:    fstd %fr4, -64(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    ldd -64(%r30), %r20 ; 8-byte Folded Reload
 ; WIDE-NEXT:    extrs %r25, 0, 1, %r19
 ; WIDE-NEXT:    and %r19, %r26, %r19
 ; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
@@ -474,18 +474,18 @@ define i64 @mul64_sext(i64 %a, i32 %b) nounwind {
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
 ; WIDE-NEXT:    extrd,u %r26, 31, 32, %r19
-; WIDE-NEXT:    stw %r19, -40(%r30)
-; WIDE-NEXT:    stw %r25, -48(%r30)
-; WIDE-NEXT:    stw %r26, -44(%r30)
-; WIDE-NEXT:    fldw -40(%r30), %fr5L
-; WIDE-NEXT:    fldw -48(%r30), %fr4L
+; WIDE-NEXT:    stw %r19, -40(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    stw %r25, -48(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    stw %r26, -44(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -40(%r30), %fr5L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -48(%r30), %fr4L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -44(%r30), %fr6L ; 4-byte Folded Reload
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr5
+; WIDE-NEXT:    xmpyu %fr6L, %fr4L, %fr4
 ; WIDE-NEXT:    fstd %fr5, -64(%r30) ; 8-byte Folded Spill
-; WIDE-NEXT:    fldw -44(%r30), %fr5L
-; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr4
-; WIDE-NEXT:    fstd %fr4, -56(%r30)
+; WIDE-NEXT:    fstd %fr4, -56(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldw -60(%r30), %r19 ; 4-byte Folded Reload
-; WIDE-NEXT:    ldd -56(%r30), %r20
+; WIDE-NEXT:    ldd -56(%r30), %r20 ; 8-byte Folded Reload
 ; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
 ; WIDE-NEXT:    add,l %r20, %r19, %r19
 ; WIDE-NEXT:    extrs %r25, 0, 1, %r20

@@ -1192,7 +1192,8 @@ SDValue PARISCTargetLowering::LowerSINT_TO_FP(SDValue Op,
 
   MachineFunction &MF = DAG.getMachineFunction();
   unsigned Size = Wide ? 8 : 4;
-  int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size), false);
+  int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size),
+                                                 /*isSpillSlot=*/true);
   MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
@@ -1258,7 +1259,8 @@ SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
 
   MachineFunction &MF = DAG.getMachineFunction();
   unsigned Size = Wide ? 8 : 4;
-  int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size), false);
+  int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size),
+                                                 /*isSpillSlot=*/true);
   MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 
@@ -1426,7 +1428,8 @@ SDValue PARISCTargetLowering::LowerBITCAST(SDValue Op,
 
   MachineFunction &MF = DAG.getMachineFunction();
   unsigned Size = SrcVT.getStoreSize();
-  int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size), false);
+  int FI = MF.getFrameInfo().CreateStackObject(Size, Align(Size),
+                                                 /*isSpillSlot=*/true);
   MF.getInfo<PARISCMachineFunctionInfo>()->addTransferFI(FI);
   SDValue FIPtr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
 

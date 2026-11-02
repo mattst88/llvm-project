@@ -6,7 +6,7 @@
 define void @invariant(ptr %a, ptr %b, i32 %n, i32 %k) {
 ; CHECK-LABEL: invariant:
 ; CHECK:       stw %r23, -16(%r30)
-; CHECK-NEXT:  fldws -16(%r30), [[FK:%fr[0-9]+L]]
+; CHECK:       fldws -16(%r30), [[FK:%fr[0-9]+L]]
 ; CHECK:       ldw,ma
 ; CHECK-NOT:   %r23
 ; CHECK:       xmpyu {{.*}}[[FK]]
@@ -38,8 +38,8 @@ define i32 @both(i32 %a, i32 %b) {
 ; CHECK-LABEL: both:
 ; CHECK-NOT:   ldo {{[0-9]+}}(%r30), %r30
 ; CHECK:       stw {{.*}}, -{{16|12}}(%r30)
-; CHECK-NEXT:  stw {{.*}}, -{{16|12}}(%r30)
-; CHECK-NEXT:  fldw{{s?}} -{{16|12}}(%r30)
+; CHECK:       stw {{.*}}, -{{16|12}}(%r30)
+; CHECK:       fldw{{s?}} -{{16|12}}(%r30)
 ; CHECK-NEXT:  fldw{{s?}} -{{16|12}}(%r30)
 ; CHECK-NEXT:  xmpyu
   %x = add i32 %a, 7

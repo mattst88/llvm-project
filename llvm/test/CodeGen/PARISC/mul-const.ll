@@ -807,8 +807,8 @@ define i32 @m123456789(i32 %a) {
 ; WDAG:       ; %bb.0:
 ; WDAG-NEXT:    ldo 64(%r30), %r30
 ; WDAG-NEXT:    .cfi_def_cfa_offset -64
-; WDAG-NEXT:    stw %r26, -56(%r30)
-; WDAG-NEXT:    fldw -56(%r30), %fr4L
+; WDAG-NEXT:    stw %r26, -56(%r30) ; 4-byte Folded Spill
+; WDAG-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
 ; WDAG-NEXT:    ldil L%.LCPI30_0, %r19
 ; WDAG-NEXT:    ldo R%.LCPI30_0(%r19), %r19
 ; WDAG-NEXT:    fldws 0(%r19), %fr5L
@@ -1026,26 +1026,26 @@ define i64 @mbigw(i64 %a) {
 ; WDAG:       ; %bb.0:
 ; WDAG-NEXT:    ldo 64(%r30), %r30
 ; WDAG-NEXT:    .cfi_def_cfa_offset -64
-; WDAG-NEXT:    stw %r26, -40(%r30)
+; WDAG-NEXT:    stw %r26, -40(%r30) ; 4-byte Folded Spill
 ; WDAG-NEXT:    extrd,u %r26, 31, 32, %r19
-; WDAG-NEXT:    stw %r19, -36(%r30)
-; WDAG-NEXT:    fldw -40(%r30), %fr4L
+; WDAG-NEXT:    stw %r19, -36(%r30) ; 4-byte Folded Spill
+; WDAG-NEXT:    fldw -40(%r30), %fr4L ; 4-byte Folded Reload
 ; WDAG-NEXT:    ldil L%.LCPI33_0, %r19
 ; WDAG-NEXT:    ldo R%.LCPI33_0(%r19), %r19
-; WDAG-NEXT:    fldws 0(%r19), %fr5L
-; WDAG-NEXT:    xmpyu %fr4L, %fr5L, %fr5
-; WDAG-NEXT:    fstd %fr5, -64(%r30) ; 8-byte Folded Spill
-; WDAG-NEXT:    fldw -36(%r30), %fr5L
+; WDAG-NEXT:    fldws 0(%r19), %fr6L
+; WDAG-NEXT:    fldw -36(%r30), %fr5L ; 4-byte Folded Reload
 ; WDAG-NEXT:    ldil L%.LCPI33_1, %r19
 ; WDAG-NEXT:    ldo R%.LCPI33_1(%r19), %r19
-; WDAG-NEXT:    fldws 0(%r19), %fr6L
-; WDAG-NEXT:    xmpyu %fr5L, %fr6L, %fr5
-; WDAG-NEXT:    xmpyu %fr4L, %fr6L, %fr4
+; WDAG-NEXT:    fldws 0(%r19), %fr7L
+; WDAG-NEXT:    xmpyu %fr4L, %fr6L, %fr6
+; WDAG-NEXT:    xmpyu %fr5L, %fr7L, %fr5
+; WDAG-NEXT:    xmpyu %fr4L, %fr7L, %fr4
+; WDAG-NEXT:    fstd %fr6, -64(%r30) ; 8-byte Folded Spill
 ; WDAG-NEXT:    fstd %fr5, -56(%r30) ; 8-byte Folded Spill
-; WDAG-NEXT:    fstd %fr4, -48(%r30)
+; WDAG-NEXT:    fstd %fr4, -48(%r30) ; 8-byte Folded Spill
 ; WDAG-NEXT:    ldw -60(%r30), %r19 ; 4-byte Folded Reload
 ; WDAG-NEXT:    ldw -52(%r30), %r21 ; 4-byte Folded Reload
-; WDAG-NEXT:    ldd -48(%r30), %r20
+; WDAG-NEXT:    ldd -48(%r30), %r20 ; 8-byte Folded Reload
 ; WDAG-NEXT:    add,l %r21, %r19, %r19
 ; WDAG-NEXT:    depd,z %r19, 31, 32, %r19
 ; WDAG-NEXT:    add,l %r20, %r19, %r28
