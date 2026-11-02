@@ -226,6 +226,10 @@ static cl::opt<bool> EnableLoadReuse(
     "parisc-load-reuse", cl::Hidden, cl::init(true),
     cl::desc("Reuse a load from the previous iteration of a loop"));
 
+static cl::opt<bool> EnableMulRecurrence(
+    "parisc-mul-recurrence", cl::Hidden, cl::init(true),
+    cl::desc("Replace a multiply of induction variables with additions"));
+
 void PARISCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
@@ -348,7 +352,8 @@ void PARISCTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
                                                     /*UseMemorySSA=*/true));
       });
 
-  // After unrolling, whose copies of a load would each reuse the last copy's.
+  // After unrolling, which would copy the recurrences, and whose copies of a
+  // load would each reuse the last copy's.
   PB.registerOptimizerLastEPCallback([](ModulePassManager &MPM,
                                         OptimizationLevel Level,
                                         ThinOrFullLTOPhase) {
@@ -356,6 +361,8 @@ void PARISCTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
       return;
     if (EnableLoadReuse)
       MPM.addPass(createModuleToFunctionPassAdaptor(PARISCLoadReusePass()));
+    if (EnableMulRecurrence)
+      MPM.addPass(createModuleToFunctionPassAdaptor(PARISCMulRecurrencePass()));
   });
 
   PB.registerOptimizerEarlyEPCallback([](ModulePassManager &MPM,

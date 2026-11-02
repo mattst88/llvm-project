@@ -56,6 +56,11 @@ struct PARISCLoadReusePass : OptionalPassInfoMixin<PARISCLoadReusePass> {
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
 
+struct PARISCMulRecurrencePass
+    : OptionalPassInfoMixin<PARISCMulRecurrencePass> {
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
+
 FunctionPass *createPARISCPreLegalizerCombiner();
 void initializePARISCPreLegalizerCombinerPass(PassRegistry &);
 

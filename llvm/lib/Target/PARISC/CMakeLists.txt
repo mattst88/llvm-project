@@ -48,6 +48,7 @@ add_llvm_target(PARISCCodeGen
   PARISCISelLowering.cpp
   PARISCLoadReuse.cpp
   PARISCMulBatch.cpp
+  PARISCMulRecurrence.cpp
   PARISCMulSynthesis.cpp
   PARISCRegisterInfo.cpp
   PARISCSelectionDAGInfo.cpp
