@@ -108,6 +108,8 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCRedundantExtractPass(PR);
   initializePARISCExpandWordToFPPass(PR);
   initializePARISCFarCallsPass(PR);
+  initializePARISCReplicateDispatchPass(PR);
+  initializePARISCMergeJumpTablesPass(PR);
   initializePARISCSpeculateArmPass(PR);
   initializePARISCEarlyReturnPass(PR);
   initializePARISCFoldAddressPhisPass(PR);
@@ -236,6 +238,8 @@ void PARISCPassConfig::addIRPasses() {
       addPass(createPARISCFPSelectBranchPass());
     if (EnableWideShiftBranch)
       addPass(createPARISCWideShiftBranchPass());
+    // Give each handler of a switch-dispatched interpreter its own bv.
+    addPass(createPARISCReplicateDispatch());
   }
 }
 
@@ -309,6 +313,9 @@ void PARISCPassConfig::addPreEmitPass() {
   // Last, when the ALU queue slots of a loop are known.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createPARISCDivPolarityPass(/*Reserve=*/false));
+  // Nothing edits the CFG from here on.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCMergeJumpTables());
 }
 
 // A call saves registers and reloads the gp, so a callee that usually returns at

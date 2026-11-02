@@ -30,6 +30,8 @@ add_llvm_target(PARISCCodeGen
   PARISCAddImmBranch.cpp
   PARISCBaseModify.cpp
   PARISCRedundantExtract.cpp
+  PARISCMergeJumpTables.cpp
+  PARISCReplicateDispatch.cpp
   PARISCDelaySlotFiller.cpp
   PARISCDivideOrder.cpp
   PARISCDivPolarity.cpp
@@ -68,6 +70,7 @@ add_llvm_target(PARISCCodeGen
   Support
   Target
   TargetParser
+  TransformUtils
   PARISCDesc
   PARISCInfo
 
