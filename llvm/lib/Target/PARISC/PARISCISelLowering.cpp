@@ -691,6 +691,23 @@ static SDValue combineFMANegatedProduct(SDNode *N, SelectionDAG &DAG) {
                          N->getFlags());
     }
   }
+  // fma x, y, (fneg (fmul c, d)) -> fma (fneg c), d, (fmul x, y).  The generic
+  // combiner fuses the minuend of a difference of contractable products, which
+  // leaves an fneg,dbl; fusing the subtrahend is fmpynfadd alone.  Either
+  // product may be the rounded one when both may contract.
+  SDValue Neg = N->getOperand(2);
+  if (Neg.getOpcode() == ISD::FNEG && Neg.hasOneUse() &&
+      N->getFlags().hasAllowContract()) {
+    SDValue Mul = Neg.getOperand(0);
+    if (Mul.getOpcode() == ISD::FMUL && Mul.hasOneUse() &&
+        Mul->getFlags().hasAllowContract()) {
+      SDValue Product = DAG.getNode(ISD::FMUL, DL, VT, N->getOperand(0),
+                                    N->getOperand(1), N->getFlags());
+      return DAG.getNode(ISD::FMA, DL, VT,
+                         DAG.getNode(ISD::FNEG, DL, VT, Mul.getOperand(0)),
+                         Mul.getOperand(1), Product, N->getFlags());
+    }
+  }
   return SDValue();
 }
 
