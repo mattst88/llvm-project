@@ -553,6 +553,10 @@ bool LoopVersioningLICM::run(DominatorTree *DT) {
 PreservedAnalyses LoopVersioningLICMPass::run(Loop &L, LoopAnalysisManager &AM,
                                               LoopStandardAnalysisResults &LAR,
                                               LPMUpdater &U) {
+  // Versioning duplicates the loop, which a size-optimized function can't afford.
+  if (L.getHeader()->getParent()->hasOptSize())
+    return PreservedAnalyses::all();
+
   AliasAnalysis *AA = &LAR.AA;
   ScalarEvolution *SE = &LAR.SE;
   DominatorTree *DT = &LAR.DT;

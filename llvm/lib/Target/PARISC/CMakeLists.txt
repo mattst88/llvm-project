@@ -54,12 +54,15 @@ add_llvm_target(PARISCCodeGen
   PARISCTargetMachine.cpp
 
   LINK_COMPONENTS
+  Analysis
   AsmPrinter
   CodeGen
   GlobalISel
   CodeGenTypes
   Core
   MC
+  Passes
+  Scalar
   SelectionDAG
   Support
   Target
