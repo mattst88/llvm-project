@@ -19,14 +19,14 @@ define i64 @mul64(i64 %a, i64 %b) nounwind {
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
 ; NARROW-NEXT:    ldw -12(%r30), %r29
-; NARROW-NEXT:    ldw -16(%r30), %r20
+; NARROW-NEXT:    ldw -16(%r30), %r21
 ; NARROW-NEXT:    stw %r25, -16(%r30)
 ; NARROW-NEXT:    stw %r24, -12(%r30)
 ; NARROW-NEXT:    fldws -16(%r30), %fr4L
 ; NARROW-NEXT:    fldws -12(%r30), %fr5L
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
-; NARROW-NEXT:    ldw -12(%r30), %r21
+; NARROW-NEXT:    ldw -12(%r30), %r20
 ; NARROW-NEXT:    stw %r23, -16(%r30)
 ; NARROW-NEXT:    stw %r26, -12(%r30)
 ; NARROW-NEXT:    fldws -16(%r30), %fr4L
@@ -34,9 +34,9 @@ define i64 @mul64(i64 %a, i64 %b) nounwind {
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
 ; NARROW-NEXT:    ldw -12(%r30), %r22
-; NARROW-NEXT:    add,l %r21, %r22, %r21
+; NARROW-NEXT:    add,l %r20, %r22, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add,l %r20, %r21, %r28
+; NARROW-NEXT:    add,l %r21, %r20, %r28
 ;
 ; WIDE-LABEL: mul64:
 ; WIDE:       ; %bb.0:
@@ -83,16 +83,16 @@ define i64 @mul64_zext(i32 %a, i64 %b) nounwind {
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
 ; NARROW-NEXT:    ldw -12(%r30), %r29
-; NARROW-NEXT:    ldw -16(%r30), %r20
+; NARROW-NEXT:    ldw -16(%r30), %r21
 ; NARROW-NEXT:    stw %r23, -16(%r30)
 ; NARROW-NEXT:    stw %r26, -12(%r30)
 ; NARROW-NEXT:    fldws -16(%r30), %fr4L
 ; NARROW-NEXT:    fldws -12(%r30), %fr5L
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
-; NARROW-NEXT:    ldw -12(%r30), %r21
+; NARROW-NEXT:    ldw -12(%r30), %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add,l %r20, %r21, %r28
+; NARROW-NEXT:    add,l %r21, %r20, %r28
 ;
 ; WIDE-LABEL: mul64_zext:
 ; WIDE:       ; %bb.0:
@@ -162,34 +162,34 @@ define i64 @mul64_sext_sext(i32 %a, i32 %b) nounwind {
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
 ; NARROW-NEXT:    ldw -12(%r30), %r29
-; NARROW-NEXT:    ldw -16(%r30), %r20
-; NARROW-NEXT:    extrs %r26, 0, 1, %r21
-; NARROW-NEXT:    and %r21, %r25, %r21
+; NARROW-NEXT:    ldw -16(%r30), %r21
+; NARROW-NEXT:    extrs %r26, 0, 1, %r20
+; NARROW-NEXT:    and %r20, %r25, %r20
 ; NARROW-NEXT:    extrs %r25, 0, 1, %r22
 ; NARROW-NEXT:    and %r22, %r26, %r22
-; NARROW-NEXT:    add,l %r21, %r22, %r21
+; NARROW-NEXT:    add,l %r20, %r22, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sub %r20, %r21, %r28
+; NARROW-NEXT:    sub %r21, %r20, %r28
 ;
 ; WIDE-LABEL: mul64_sext_sext:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    extrd,s %r26, 63, 32, %r19
+; WIDE-NEXT:    extrd,s %r26, 63, 32, %r22
 ; WIDE-NEXT:    extrd,s %r25, 63, 32, %r20
-; WIDE-NEXT:    stw %r19, -64(%r30)
+; WIDE-NEXT:    stw %r22, -64(%r30)
 ; WIDE-NEXT:    stw %r20, -60(%r30)
 ; WIDE-NEXT:    fldw -64(%r30), %fr4L
 ; WIDE-NEXT:    fldw -60(%r30), %fr5L
 ; WIDE-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; WIDE-NEXT:    fstd %fr4, -64(%r30)
-; WIDE-NEXT:    ldd -64(%r30), %r21
-; WIDE-NEXT:    extrd,s %r19, 32, 33, %r22
-; WIDE-NEXT:    and %r22, %r20, %r22
+; WIDE-NEXT:    ldd -64(%r30), %r19
+; WIDE-NEXT:    extrd,s %r22, 32, 33, %r21
+; WIDE-NEXT:    and %r21, %r20, %r21
 ; WIDE-NEXT:    extrd,s %r20, 32, 33, %r20
-; WIDE-NEXT:    and %r20, %r19, %r19
-; WIDE-NEXT:    add,l %r22, %r19, %r19
-; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
-; WIDE-NEXT:    sub %r21, %r19, %r28
+; WIDE-NEXT:    and %r20, %r22, %r20
+; WIDE-NEXT:    add,l %r21, %r20, %r20
+; WIDE-NEXT:    depd,z %r20, 31, 32, %r20
+; WIDE-NEXT:    sub %r19, %r20, %r28
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
   %x = sext i32 %a to i64
@@ -207,29 +207,29 @@ define i64 @mul64_zext_sext(i32 %a, i32 %b) nounwind {
 ; NARROW-NEXT:    fldws -12(%r30), %fr5L
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
-; NARROW-NEXT:    ldw -16(%r30), %r20
+; NARROW-NEXT:    ldw -16(%r30), %r21
 ; NARROW-NEXT:    ldw -12(%r30), %r29
-; NARROW-NEXT:    extrs %r25, 0, 1, %r21
-; NARROW-NEXT:    and %r21, %r26, %r21
+; NARROW-NEXT:    extrs %r25, 0, 1, %r20
+; NARROW-NEXT:    and %r20, %r26, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sub %r20, %r21, %r28
+; NARROW-NEXT:    sub %r21, %r20, %r28
 ;
 ; WIDE-LABEL: mul64_zext_sext:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    extrd,s %r25, 63, 32, %r19
+; WIDE-NEXT:    extrd,s %r25, 63, 32, %r21
 ; WIDE-NEXT:    stw %r26, -64(%r30)
-; WIDE-NEXT:    stw %r19, -60(%r30)
+; WIDE-NEXT:    stw %r21, -60(%r30)
 ; WIDE-NEXT:    fldw -64(%r30), %fr4L
 ; WIDE-NEXT:    fldw -60(%r30), %fr5L
 ; WIDE-NEXT:    extrd,u %r26, 63, 32, %r20
 ; WIDE-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; WIDE-NEXT:    fstd %fr4, -64(%r30)
-; WIDE-NEXT:    ldd -64(%r30), %r21
-; WIDE-NEXT:    extrd,s %r19, 32, 33, %r19
-; WIDE-NEXT:    and %r19, %r20, %r19
-; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
-; WIDE-NEXT:    sub %r21, %r19, %r28
+; WIDE-NEXT:    ldd -64(%r30), %r19
+; WIDE-NEXT:    extrd,s %r21, 32, 33, %r21
+; WIDE-NEXT:    and %r21, %r20, %r20
+; WIDE-NEXT:    depd,z %r20, 31, 32, %r20
+; WIDE-NEXT:    sub %r19, %r20, %r28
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
   %x = zext i32 %a to i64

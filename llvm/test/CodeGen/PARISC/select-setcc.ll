@@ -105,13 +105,13 @@ define i32 @setcc_sgt(i32 %a, i32 %b) nounwind {
 define void @branch_on_carry(ptr %p, ptr %q) nounwind {
 ; CHECK-LABEL: branch_on_carry:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    ldw 0(%r26), %r20
-; CHECK-NEXT:    copy %r0, %r21
-; CHECK-NEXT:    ldo 1(%r20), %r20
-; CHECK-NEXT:    cmpclr,<> %r20, %r0, %r0
-; CHECK-NEXT:    ldo 1(%r0), %r21
-; CHECK-NEXT:    cmpib,<> 1, %r21, .LBB5_2
-; CHECK-NEXT:    stw %r20, 0(%r26)
+; CHECK-NEXT:    ldw 0(%r26), %r21
+; CHECK-NEXT:    copy %r0, %r20
+; CHECK-NEXT:    ldo 1(%r21), %r21
+; CHECK-NEXT:    cmpclr,<> %r21, %r0, %r0
+; CHECK-NEXT:    ldo 1(%r0), %r20
+; CHECK-NEXT:    cmpib,<> 1, %r20, .LBB5_2
+; CHECK-NEXT:    stw %r21, 0(%r26)
 ; CHECK-NEXT:  ; %bb.1: ; %t
 ; CHECK-NEXT:    ldw 0(%r25), %r20
 ; CHECK-NEXT:    ldo 1(%r20), %r20
@@ -121,14 +121,14 @@ define void @branch_on_carry(ptr %p, ptr %q) nounwind {
 ;
 ; WIDE-LABEL: branch_on_carry:
 ; WIDE:       ; %bb.0: ; %entry
-; WIDE-NEXT:    ldw 0(%r26), %r19
-; WIDE-NEXT:    copy %r0, %r20
-; WIDE-NEXT:    ldo 1(%r19), %r19
-; WIDE-NEXT:    extrd,s %r19, 63, 32, %r21
+; WIDE-NEXT:    ldw 0(%r26), %r20
+; WIDE-NEXT:    copy %r0, %r19
+; WIDE-NEXT:    ldo 1(%r20), %r20
+; WIDE-NEXT:    extrd,s %r20, 63, 32, %r21
 ; WIDE-NEXT:    cmpclr,*<> %r21, %r0, %r0
-; WIDE-NEXT:    ldo 1(%r0), %r20
-; WIDE-NEXT:    cmpib,<> 1, %r20, .LBB5_2
-; WIDE-NEXT:    stw %r19, 0(%r26)
+; WIDE-NEXT:    ldo 1(%r0), %r19
+; WIDE-NEXT:    cmpib,<> 1, %r19, .LBB5_2
+; WIDE-NEXT:    stw %r20, 0(%r26)
 ; WIDE-NEXT:  ; %bb.1: ; %t
 ; WIDE-NEXT:    ldw 0(%r25), %r19
 ; WIDE-NEXT:    ldo 1(%r19), %r19

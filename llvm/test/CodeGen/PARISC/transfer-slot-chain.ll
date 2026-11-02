@@ -73,18 +73,18 @@ define i64 @mul_carry(i64 %a, i32 %b, i32 %c, i32 %d) {
 ; CHECK-NEXT:    fldws -12(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r20
-; CHECK-NEXT:    add %r26, %r24, %r21
+; CHECK-NEXT:    ldw -12(%r30), %r22
+; CHECK-NEXT:    add %r26, %r24, %r20
 ; CHECK-NEXT:    stw %r23, -12(%r30)
-; CHECK-NEXT:    stw %r21, -16(%r30)
+; CHECK-NEXT:    stw %r20, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r22
-; CHECK-NEXT:    addc %r25, %r20, %r28
+; CHECK-NEXT:    ldw -12(%r30), %r21
+; CHECK-NEXT:    addc %r25, %r22, %r28
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    xor %r21, %r22, %r29
+; CHECK-NEXT:    xor %r20, %r21, %r29
   %m2 = mul i32 %d, %c
   %m2z = zext i32 %m2 to i64
   %m2h = shl i64 %m2z, 32
@@ -103,9 +103,9 @@ define double @mul_round_trip(i32 %x, double %d) {
 ; CHECK-LABEL: mul_round_trip:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r26, -16(%r30)
-; CHECK-NEXT:    fldws -16(%r30), %fr4L
-; CHECK-NEXT:    fcnvfxt,dbl,sgl %fr7, %fr5L
-; CHECK-NEXT:    xmpyu %fr4L, %fr5L, %fr4
+; CHECK-NEXT:    fldws -16(%r30), %fr5L
+; CHECK-NEXT:    fcnvfxt,dbl,sgl %fr7, %fr4L
+; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    ldw -12(%r30), %r20
 ; CHECK-NEXT:    stw %r20, -16(%r30)

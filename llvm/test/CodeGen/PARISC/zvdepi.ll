@@ -140,19 +140,19 @@ define i32 @intmax(i32 %n) {
 define i32 @thirtytwo(i32 %n) {
 ; NARROW-LABEL: thirtytwo:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    subi 31, %r26, %r20
-; NARROW-NEXT:    ldo 32(%r0), %r21
-; NARROW-NEXT:    mtsar %r20
+; NARROW-NEXT:    subi 31, %r26, %r21
+; NARROW-NEXT:    ldo 32(%r0), %r20
+; NARROW-NEXT:    mtsar %r21
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    zvdep %r21, 32, %r28
+; NARROW-NEXT:    zvdep %r20, 32, %r28
 ;
 ; WIDE-LABEL: thirtytwo:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    ldo 32(%r0), %r20
-; WIDE-NEXT:    mtsarcm %r19
+; WIDE-NEXT:    extrd,u %r26, 63, 32, %r20
+; WIDE-NEXT:    ldo 32(%r0), %r19
+; WIDE-NEXT:    mtsarcm %r20
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    zvdep %r20, 32, %r28
+; WIDE-NEXT:    zvdep %r19, 32, %r28
   %r = shl i32 32, %n
   ret i32 %r
 }
@@ -160,21 +160,21 @@ define i32 @thirtytwo(i32 %n) {
 define i32 @x12345(i32 %n) {
 ; NARROW-LABEL: x12345:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    subi 31, %r26, %r20
-; NARROW-NEXT:    ldil 36, %r21
-; NARROW-NEXT:    ldo 837(%r21), %r21
-; NARROW-NEXT:    mtsar %r20
+; NARROW-NEXT:    subi 31, %r26, %r21
+; NARROW-NEXT:    ldil 36, %r20
+; NARROW-NEXT:    ldo 837(%r20), %r20
+; NARROW-NEXT:    mtsar %r21
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    zvdep %r21, 32, %r28
+; NARROW-NEXT:    zvdep %r20, 32, %r28
 ;
 ; WIDE-LABEL: x12345:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
-; WIDE-NEXT:    ldil 36, %r20
-; WIDE-NEXT:    ldo 837(%r20), %r20
-; WIDE-NEXT:    mtsarcm %r19
+; WIDE-NEXT:    extrd,u %r26, 63, 32, %r20
+; WIDE-NEXT:    ldil 36, %r19
+; WIDE-NEXT:    ldo 837(%r19), %r19
+; WIDE-NEXT:    mtsarcm %r20
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    zvdep %r20, 32, %r28
+; WIDE-NEXT:    zvdep %r19, 32, %r28
   %r = shl i32 74565, %n
   ret i32 %r
 }

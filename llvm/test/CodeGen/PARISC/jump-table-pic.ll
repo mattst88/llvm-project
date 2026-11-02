@@ -43,13 +43,13 @@ define i32 @sw(i32 %x) {
 ; WIDE-LABEL: sw:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    cmpib,<<,n 7, %r26, .LBB0_6
-; WIDE-NEXT:    extrd,u %r26, 63, 32, %r19
+; WIDE-NEXT:    extrd,u %r26, 63, 32, %r20
 ; WIDE-NEXT:  ; %bb.1:
 ; WIDE-NEXT:    addil LT'.LJTI0_0, %r27
-; WIDE-NEXT:    ldd RT'.LJTI0_0(%r1), %r20
-; WIDE-NEXT:    ldwx,s %r19(%r20), %r19
-; WIDE-NEXT:    extrd,s %r19, 63, 32, %r19
-; WIDE-NEXT:    add,l %r20, %r19, %r19
+; WIDE-NEXT:    ldd RT'.LJTI0_0(%r1), %r19
+; WIDE-NEXT:    ldwx,s %r20(%r19), %r20
+; WIDE-NEXT:    extrd,s %r20, 63, 32, %r20
+; WIDE-NEXT:    add,l %r19, %r20, %r19
 ; WIDE-NEXT:    bv,n %r0(%r19)
 ; WIDE-NEXT:  .LBB0_2: ; %a
 ; WIDE-NEXT:    bve (%r2)
@@ -96,13 +96,13 @@ define i32 @sw(i32 %x) {
 ; WGISEL-LABEL: sw:
 ; WGISEL:       ; %bb.0:
 ; WGISEL-NEXT:    cmpib,<<,n 7, %r26, .LBB0_6
-; WGISEL-NEXT:    extrd,u %r26, 63, 32, %r19
+; WGISEL-NEXT:    extrd,u %r26, 63, 32, %r20
 ; WGISEL-NEXT:  ; %bb.1:
 ; WGISEL-NEXT:    addil LT'.LJTI0_0, %r27
-; WGISEL-NEXT:    ldd RT'.LJTI0_0(%r1), %r20
-; WGISEL-NEXT:    ldwx,s %r19(%r20), %r19
-; WGISEL-NEXT:    extrd,s %r19, 63, 32, %r19
-; WGISEL-NEXT:    add,l %r20, %r19, %r19
+; WGISEL-NEXT:    ldd RT'.LJTI0_0(%r1), %r19
+; WGISEL-NEXT:    ldwx,s %r20(%r19), %r20
+; WGISEL-NEXT:    extrd,s %r20, 63, 32, %r20
+; WGISEL-NEXT:    add,l %r19, %r20, %r19
 ; WGISEL-NEXT:    bv,n %r0(%r19)
 ; WGISEL-NEXT:  .LBB0_2: ; %a
 ; WGISEL-NEXT:    bve (%r2)

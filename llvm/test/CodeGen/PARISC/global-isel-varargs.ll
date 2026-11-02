@@ -86,26 +86,26 @@ define i64 @kinds(i32 %n, ...) nounwind {
 ; CHECK-NEXT:    ldw -52(%r30), %r20
 ; CHECK-NEXT:    ldo -8(%r20), %r20
 ; CHECK-NEXT:    ldo -8(%r0), %r21
-; CHECK-NEXT:    and %r20, %r21, %r20
-; CHECK-NEXT:    stw %r20, -52(%r30)
-; CHECK-NEXT:    ldw -52(%r30), %r22
-; CHECK-NEXT:    ldw 4(%r20), %r3
-; CHECK-NEXT:    ldw 0(%r20), %r4
-; CHECK-NEXT:    ldo -8(%r22), %r20
-; CHECK-NEXT:    and %r20, %r21, %r20
-; CHECK-NEXT:    stw %r20, -52(%r30)
-; CHECK-NEXT:    ldw -52(%r30), %r21
-; CHECK-NEXT:    fldds 0(%r20), %fr5
-; CHECK-NEXT:    ldo -4(%r21), %r20
+; CHECK-NEXT:    and %r20, %r21, %r22
+; CHECK-NEXT:    stw %r22, -52(%r30)
+; CHECK-NEXT:    ldw -52(%r30), %r20
+; CHECK-NEXT:    ldw 4(%r22), %r4
+; CHECK-NEXT:    ldw 0(%r22), %r3
+; CHECK-NEXT:    ldo -8(%r20), %r20
+; CHECK-NEXT:    and %r20, %r21, %r21
+; CHECK-NEXT:    stw %r21, -52(%r30)
+; CHECK-NEXT:    ldw -52(%r30), %r20
+; CHECK-NEXT:    fldds 0(%r21), %fr5
+; CHECK-NEXT:    ldo -4(%r20), %r20
 ; CHECK-NEXT:    stw %r20, -52(%r30)
 ; CHECK-NEXT:    bl __fixdfdi, %r2
 ; CHECK-NEXT:    ldw 0(%r20), %r5
-; CHECK-NEXT:    ldw 4(%r5), %r20
-; CHECK-NEXT:    ldw 0(%r5), %r21
-; CHECK-NEXT:    add %r3, %r29, %r22
-; CHECK-NEXT:    addc %r4, %r28, %r23
-; CHECK-NEXT:    add %r22, %r20, %r29
-; CHECK-NEXT:    addc %r23, %r21, %r28
+; CHECK-NEXT:    ldw 4(%r5), %r22
+; CHECK-NEXT:    ldw 0(%r5), %r20
+; CHECK-NEXT:    add %r4, %r29, %r23
+; CHECK-NEXT:    addc %r3, %r28, %r21
+; CHECK-NEXT:    add %r23, %r22, %r29
+; CHECK-NEXT:    addc %r21, %r20, %r28
 ; CHECK-NEXT:    ldw -64(%r30), %r5
 ; CHECK-NEXT:    ldw -60(%r30), %r4
 ; CHECK-NEXT:    ldw -56(%r30), %r3
@@ -128,15 +128,15 @@ define i64 @kinds(i32 %n, ...) nounwind {
 ; WIDE-NEXT:    ldd -64(%r30), %r19
 ; WIDE-NEXT:    ldo 8(%r19), %r20
 ; WIDE-NEXT:    std %r20, -64(%r30)
-; WIDE-NEXT:    ldd -64(%r30), %r20
-; WIDE-NEXT:    ldd 0(%r19), %r19
-; WIDE-NEXT:    ldo 8(%r20), %r21
-; WIDE-NEXT:    std %r21, -64(%r30)
 ; WIDE-NEXT:    ldd -64(%r30), %r21
-; WIDE-NEXT:    fldds 0(%r20), %fr4
+; WIDE-NEXT:    ldd 0(%r19), %r19
 ; WIDE-NEXT:    ldo 8(%r21), %r20
 ; WIDE-NEXT:    std %r20, -64(%r30)
-; WIDE-NEXT:    ldd 0(%r21), %r20
+; WIDE-NEXT:    ldd -64(%r30), %r20
+; WIDE-NEXT:    fldds 0(%r21), %fr4
+; WIDE-NEXT:    ldo 8(%r20), %r21
+; WIDE-NEXT:    std %r21, -64(%r30)
+; WIDE-NEXT:    ldd 0(%r20), %r20
 ; WIDE-NEXT:    fcnvfxt,dbl,dbl %fr4, %fr4
 ; WIDE-NEXT:    fstd %fr4, -56(%r30)
 ; WIDE-NEXT:    ldd -56(%r30), %r21

@@ -71,11 +71,11 @@ define i64 @bswap64(i64 %x) nounwind {
 ;
 ; WIDE-LABEL: bswap64:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    permh,3210 %r26, %r19
-; WIDE-NEXT:    hshr,u %r19, 8, %r20
-; WIDE-NEXT:    hshl %r19, 8, %r19
+; WIDE-NEXT:    permh,3210 %r26, %r20
+; WIDE-NEXT:    hshr,u %r20, 8, %r19
+; WIDE-NEXT:    hshl %r20, 8, %r20
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    or %r19, %r20, %r28
+; WIDE-NEXT:    or %r20, %r19, %r28
   %r = call i64 @llvm.bswap.i64(i64 %x)
   ret i64 %r
 }

@@ -131,11 +131,11 @@ define double @double(ptr %p, i64 %i) nounwind {
 define i64 @shared(ptr %p, i64 %i) nounwind {
 ; CHECK-LABEL: shared:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    sh3addl %r25, %r26, %r19
-; CHECK-NEXT:    ldd 0(%r19), %r20
-; CHECK-NEXT:    ldd 8(%r19), %r19
+; CHECK-NEXT:    sh3addl %r25, %r26, %r20
+; CHECK-NEXT:    ldd 0(%r20), %r19
+; CHECK-NEXT:    ldd 8(%r20), %r20
 ; CHECK-NEXT:    bve (%r2)
-; CHECK-NEXT:    add,l %r20, %r19, %r28
+; CHECK-NEXT:    add,l %r19, %r20, %r28
   %a = getelementptr i64, ptr %p, i64 %i
   %b = getelementptr i64, ptr %a, i64 1
   %v = load i64, ptr %a

@@ -580,9 +580,9 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; WIDE-NEXT:    copy %r3, %r26
 ; WIDE-NEXT:    copy %r6, %r27
 ; WIDE-NEXT:    copy %r0, %r19
-; WIDE-NEXT:    extrd,s %r5, 63, 32, %r20
-; WIDE-NEXT:    extrd,s %r28, 63, 32, %r21
-; WIDE-NEXT:    cmpclr,*<> %r21, %r20, %r0
+; WIDE-NEXT:    extrd,s %r5, 63, 32, %r21
+; WIDE-NEXT:    extrd,s %r28, 63, 32, %r20
+; WIDE-NEXT:    cmpclr,*<> %r20, %r21, %r0
 ; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    cmpib,<> 1, %r19, .LBB12_1
 ; WIDE-NEXT:    copy %r28, %r5
@@ -844,11 +844,11 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-WIDE-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; GISEL-WIDE-NEXT:    fadd,sgl %fr13L, %fr12L, %fr4L
 ; GISEL-WIDE-NEXT:    fstw %fr13L, -148(%r30)
-; GISEL-WIDE-NEXT:    ldw -148(%r30), %r19
+; GISEL-WIDE-NEXT:    ldw -148(%r30), %r20
 ; GISEL-WIDE-NEXT:    fstw %fr4L, -152(%r30)
-; GISEL-WIDE-NEXT:    ldw -152(%r30), %r20
-; GISEL-WIDE-NEXT:    extrd,s %r19, 63, 32, %r25
-; GISEL-WIDE-NEXT:    extrd,s %r20, 63, 32, %r24
+; GISEL-WIDE-NEXT:    ldw -152(%r30), %r19
+; GISEL-WIDE-NEXT:    extrd,s %r20, 63, 32, %r25
+; GISEL-WIDE-NEXT:    extrd,s %r19, 63, 32, %r24
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
 ; GISEL-WIDE-NEXT:    b,l __sync_val_compare_and_swap_4, %r2
 ; GISEL-WIDE-NEXT:    copy %r3, %r26
@@ -988,11 +988,11 @@ define i64 @cmpxchg_i64(ptr %p, i64 %old, i64 %new) nounwind {
 ; GISEL:       ; %bb.0:
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    ldw -116(%r30), %r20
-; GISEL-NEXT:    ldw -120(%r30), %r21
-; GISEL-NEXT:    stw %r20, -52(%r30)
+; GISEL-NEXT:    ldw -116(%r30), %r21
+; GISEL-NEXT:    ldw -120(%r30), %r20
+; GISEL-NEXT:    stw %r21, -52(%r30)
 ; GISEL-NEXT:    bl __sync_val_compare_and_swap_8, %r2
-; GISEL-NEXT:    stw %r21, -56(%r30)
+; GISEL-NEXT:    stw %r20, -56(%r30)
 ; GISEL-NEXT:    ldw -84(%r30), %r2
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30

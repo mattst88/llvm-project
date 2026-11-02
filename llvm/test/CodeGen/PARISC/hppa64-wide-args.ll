@@ -79,8 +79,7 @@ declare i64 @ext(i64, [2 x i64], i64, [3 x i64], double)
 ; CHECK-DAG: copy {{%r[0-9]+}}, %r24
 ; CHECK-DAG: copy {{%r[0-9]+}}, %r23
 ; CHECK-DAG: ldo 1(%r0), %r26
-; CHECK-DAG: ldo 2(%r0), [[TWO:%r[0-9]+]]
-; CHECK-DAG: copy [[TWO]], %r22
+; CHECK-DAG: ldo 2(%r0), %r22
 ; CHECK-DAG: copy {{%r[0-9]+}}, %r20
 ; CHECK-DAG: copy {{%r[0-9]+}}, %r19
 ; CHECK-DAG: std {{%r[0-9]+}}, -64(%r30)

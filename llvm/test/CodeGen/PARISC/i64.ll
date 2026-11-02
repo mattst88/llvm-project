@@ -124,18 +124,18 @@ define i64 @mul_i64(i64 %a, i64 %b) nounwind {
 ; WIDE-NEXT:    fldw -28(%r30), %fr5L
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr5
 ; WIDE-NEXT:    fstd %fr5, -64(%r30) ; 8-byte Folded Spill
-; WIDE-NEXT:    fldw -40(%r30), %fr5L
-; WIDE-NEXT:    fldw -32(%r30), %fr6L
-; WIDE-NEXT:    xmpyu %fr6L, %fr5L, %fr6
-; WIDE-NEXT:    xmpyu %fr4L, %fr5L, %fr4
-; WIDE-NEXT:    fstd %fr6, -56(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fldw -40(%r30), %fr6L
+; WIDE-NEXT:    fldw -32(%r30), %fr5L
+; WIDE-NEXT:    xmpyu %fr5L, %fr6L, %fr5
+; WIDE-NEXT:    xmpyu %fr4L, %fr6L, %fr4
+; WIDE-NEXT:    fstd %fr5, -56(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    fstd %fr4, -48(%r30)
 ; WIDE-NEXT:    ldw -60(%r30), %r19 ; 4-byte Folded Reload
-; WIDE-NEXT:    ldw -52(%r30), %r20 ; 4-byte Folded Reload
-; WIDE-NEXT:    ldd -48(%r30), %r21
-; WIDE-NEXT:    add,l %r20, %r19, %r19
+; WIDE-NEXT:    ldw -52(%r30), %r21 ; 4-byte Folded Reload
+; WIDE-NEXT:    ldd -48(%r30), %r20
+; WIDE-NEXT:    add,l %r21, %r19, %r19
 ; WIDE-NEXT:    depd,z %r19, 31, 32, %r19
-; WIDE-NEXT:    add,l %r21, %r19, %r28
+; WIDE-NEXT:    add,l %r20, %r19, %r28
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
   %r = mul i64 %a, %b
@@ -154,14 +154,14 @@ define i64 @shl_i64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    zvdep %r26, 32, %r28
 ; CHECK-NEXT:  .LBB6_2:
-; CHECK-NEXT:    uaddcm %r0, %r20, %r21
-; CHECK-NEXT:    shd %r25, %r26, 1, %r22
+; CHECK-NEXT:    uaddcm %r0, %r20, %r22
+; CHECK-NEXT:    shd %r25, %r26, 1, %r21
 ; CHECK-NEXT:    subi 31, %r20, %r20
 ; CHECK-NEXT:    mtsar %r20
 ; CHECK-NEXT:    zvdep %r26, 32, %r29
 ; CHECK-NEXT:    extru %r25, 30, 31, %r20
-; CHECK-NEXT:    mtsar %r21
-; CHECK-NEXT:    vshd %r20, %r22, %r28
+; CHECK-NEXT:    mtsar %r22
+; CHECK-NEXT:    vshd %r20, %r21, %r28
 ; CHECK-NEXT:  ; %bb.3:
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;

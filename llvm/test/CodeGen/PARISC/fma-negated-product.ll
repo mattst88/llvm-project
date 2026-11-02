@@ -10,12 +10,12 @@ define void @shared(double %x, double %y, double %m, ptr %p, ptr %q) nounwind {
 ; CHECK-NEXT:    ldw -64(%r30), %r20
 ; CHECK-NEXT:    ldw -60(%r30), %r21
 ; CHECK-NEXT:    fldd -56(%r30), %fr4
-; CHECK-NEXT:    fmpy,dbl %fr5, %fr4, %fr6
+; CHECK-NEXT:    fmpy,dbl %fr5, %fr4, %fr8
 ; CHECK-NEXT:    fmpy,dbl %fr7, %fr4, %fr4
-; CHECK-NEXT:    fldds 0(%r21), %fr8
-; CHECK-NEXT:    fldds 0(%r20), %fr9
-; CHECK-NEXT:    fmpynfadd,dbl %fr6, %fr5, %fr8, %fr5
-; CHECK-NEXT:    fmpynfadd,dbl %fr4, %fr7, %fr9, %fr4
+; CHECK-NEXT:    fldds 0(%r21), %fr9
+; CHECK-NEXT:    fldds 0(%r20), %fr6
+; CHECK-NEXT:    fmpynfadd,dbl %fr8, %fr5, %fr9, %fr5
+; CHECK-NEXT:    fmpynfadd,dbl %fr4, %fr7, %fr6, %fr4
 ; CHECK-NEXT:    fstds %fr5, 0(%r21)
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    fstds %fr4, 0(%r20)

@@ -674,12 +674,12 @@ n:
 define i32 @br_asm_ult(i32 %a) {
 ; NARROW-LABEL: br_asm_ult:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldo 100(%r0), %r20
+; NARROW-NEXT:    ldo 100(%r0), %r21
 ; NARROW-NEXT:    ;APP
-; NARROW-NEXT:    copy %r26, %r21
+; NARROW-NEXT:    copy %r26, %r20
 ; NARROW-EMPTY:
 ; NARROW-NEXT:    ;NO_APP
-; NARROW-NEXT:    comb,<<=,n %r20, %r21, .LBB22_2
+; NARROW-NEXT:    comb,<<=,n %r21, %r20, .LBB22_2
 ; NARROW-NEXT:    ldo 11(%r0), %r28
 ; NARROW-NEXT:  ; %bb.1: ; %y
 ; NARROW-NEXT:    bv,n %r0(%r2)
@@ -689,12 +689,12 @@ define i32 @br_asm_ult(i32 %a) {
 ;
 ; WIDE-LABEL: br_asm_ult:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    ldo 100(%r0), %r19
+; WIDE-NEXT:    ldo 100(%r0), %r20
 ; WIDE-NEXT:    ;APP
-; WIDE-NEXT:    copy %r26, %r20
+; WIDE-NEXT:    copy %r26, %r19
 ; WIDE-EMPTY:
 ; WIDE-NEXT:    ;NO_APP
-; WIDE-NEXT:    comb,<<=,n %r19, %r20, .LBB22_2
+; WIDE-NEXT:    comb,<<=,n %r20, %r19, .LBB22_2
 ; WIDE-NEXT:    ldo 11(%r0), %r28
 ; WIDE-NEXT:  ; %bb.1: ; %y
 ; WIDE-NEXT:    bve,n (%r2)

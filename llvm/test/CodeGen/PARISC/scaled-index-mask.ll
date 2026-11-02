@@ -93,11 +93,11 @@ define double @dword(i32 %x) {
 ;
 ; WIDE-LABEL: dword:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    extrd,u %r26, 55, 8, %r19
+; WIDE-NEXT:    extrd,u %r26, 55, 8, %r20
 ; WIDE-NEXT:    addil LT'd, %r27
-; WIDE-NEXT:    ldd RT'd(%r1), %r20
+; WIDE-NEXT:    ldd RT'd(%r1), %r19
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    flddx,s %r19(%r20), %fr4
+; WIDE-NEXT:    flddx,s %r20(%r19), %fr4
   %s = lshr i32 %x, 8
   %m = and i32 %s, 255
   %p = getelementptr [256 x double], ptr @d, i32 0, i32 %m

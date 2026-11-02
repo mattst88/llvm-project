@@ -64,9 +64,9 @@ define i32 @fptosi_d_mul(double %d, i32 %y) {
 ; CHECK-LABEL: fptosi_d_mul:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r24, -12(%r30)
-; CHECK-NEXT:    fldws -12(%r30), %fr4L
-; CHECK-NEXT:    fcnvfxt,dbl,sgl %fr5, %fr5L
-; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
+; CHECK-NEXT:    fldws -12(%r30), %fr6L
+; CHECK-NEXT:    fcnvfxt,dbl,sgl %fr5, %fr4L
+; CHECK-NEXT:    xmpyu %fr4L, %fr6L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldw -12(%r30), %r28
@@ -177,10 +177,10 @@ define float @sext_sitofp(ptr %p) {
 define float @unaligned_sitofp(ptr %p) {
 ; CHECK-LABEL: unaligned_sitofp:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldh 0(%r26), %r20
-; CHECK-NEXT:    ldh 2(%r26), %r21
-; CHECK-NEXT:    zdep %r20, 15, 16, %r20
-; CHECK-NEXT:    or %r20, %r21, %r20
+; CHECK-NEXT:    ldh 0(%r26), %r21
+; CHECK-NEXT:    ldh 2(%r26), %r20
+; CHECK-NEXT:    zdep %r21, 15, 16, %r21
+; CHECK-NEXT:    or %r21, %r20, %r20
 ; CHECK-NEXT:    stw %r20, -16(%r30)
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
 ; CHECK-NEXT:    bv %r0(%r2)

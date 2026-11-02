@@ -123,23 +123,23 @@ define void @set12(ptr %d) {
 define void @mv12(ptr %d, ptr %s) {
 ; NARROW-LABEL: mv12:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldw 0(%r25), %r20
+; NARROW-NEXT:    ldw 0(%r25), %r22
 ; NARROW-NEXT:    ldw 4(%r25), %r21
-; NARROW-NEXT:    ldw 8(%r25), %r22
-; NARROW-NEXT:    stw %r20, 0(%r26)
+; NARROW-NEXT:    ldw 8(%r25), %r20
+; NARROW-NEXT:    stw %r22, 0(%r26)
 ; NARROW-NEXT:    stw %r21, 4(%r26)
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    stw %r22, 8(%r26)
+; NARROW-NEXT:    stw %r20, 8(%r26)
 ;
 ; WIDE-LABEL: mv12:
 ; WIDE:       ; %bb.0:
-; WIDE-NEXT:    ldw 0(%r25), %r19
+; WIDE-NEXT:    ldw 0(%r25), %r21
 ; WIDE-NEXT:    ldw 4(%r25), %r20
-; WIDE-NEXT:    ldw 8(%r25), %r21
-; WIDE-NEXT:    stw %r19, 0(%r26)
+; WIDE-NEXT:    ldw 8(%r25), %r19
+; WIDE-NEXT:    stw %r21, 0(%r26)
 ; WIDE-NEXT:    stw %r20, 4(%r26)
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    stw %r21, 8(%r26)
+; WIDE-NEXT:    stw %r19, 8(%r26)
   call void @llvm.memmove.p0.p0.i32(ptr align 4 %d, ptr align 4 %s, i32 12, i1 false)
   ret void
 }

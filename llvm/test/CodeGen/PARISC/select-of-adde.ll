@@ -9,18 +9,18 @@ define i64 @f(i1 %c, i64 %a, i64 %b) {
 ; CHECK-LABEL: f:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    extru %r26, 31, 1, %r20
-; CHECK-NEXT:    ldw -52(%r30), %r21
-; CHECK-NEXT:    ldw -56(%r30), %r22
-; CHECK-NEXT:    ldo 1(%r0), %r25
-; CHECK-NEXT:    add %r24, %r25, %r24
-; CHECK-NEXT:    addc %r23, %r0, %r23
-; CHECK-NEXT:    add %r21, %r25, %r29
-; CHECK-NEXT:    addc %r22, %r0, %r28
+; CHECK-NEXT:    ldw -52(%r30), %r26
+; CHECK-NEXT:    ldw -56(%r30), %r25
+; CHECK-NEXT:    ldo 1(%r0), %r28
+; CHECK-NEXT:    add %r24, %r28, %r21
+; CHECK-NEXT:    addc %r23, %r0, %r22
+; CHECK-NEXT:    add %r26, %r28, %r29
+; CHECK-NEXT:    addc %r25, %r0, %r28
 ; CHECK-NEXT:    depi 0, 31, 2, %r29
 ; CHECK-NEXT:    cmpclr,= %r20, %r0, %r0
-; CHECK-NEXT:    ldo 0(%r23), %r28
+; CHECK-NEXT:    ldo 0(%r22), %r28
 ; CHECK-NEXT:    cmpclr,= %r20, %r0, %r0
-; CHECK-NEXT:    ldo 0(%r24), %r29
+; CHECK-NEXT:    ldo 0(%r21), %r29
 ; CHECK-NEXT:    bv,n %r0(%r2)
   %a1 = add i64 %a, 1
   %b1 = add i64 %b, 1

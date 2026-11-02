@@ -34,17 +34,17 @@ define i32 @spills_without_fp(i32 %a, i32 %b, i32 %c) "frame-pointer"="none" {
 ; CHECK-NEXT:    .cfi_offset 5, 4
 ; CHECK-NEXT:    .cfi_offset 6, 0
 ; CHECK-NEXT:    copy %r24, %r3
-; CHECK-NEXT:    copy %r25, %r4
-; CHECK-NEXT:    copy %r26, %r5
+; CHECK-NEXT:    copy %r25, %r5
+; CHECK-NEXT:    copy %r26, %r4
 ; CHECK-NEXT:    ldo -112(%r30), %r6
 ; CHECK-NEXT:    copy %r6, %r26
 ; CHECK-NEXT:    bl use, %r2
-; CHECK-NEXT:    copy %r5, %r25
+; CHECK-NEXT:    copy %r4, %r25
 ; CHECK-NEXT:    ldw -160(%r30), %r19
 ; CHECK-NEXT:    copy %r6, %r26
 ; CHECK-NEXT:    bl use, %r2
-; CHECK-NEXT:    copy %r4, %r25
-; CHECK-NEXT:    add,l %r5, %r4, %r20
+; CHECK-NEXT:    copy %r5, %r25
+; CHECK-NEXT:    add,l %r4, %r5, %r20
 ; CHECK-NEXT:    add,l %r20, %r3, %r28
 ; CHECK-NEXT:    ldw -128(%r30), %r6
 ; CHECK-NEXT:    ldw -124(%r30), %r5
@@ -71,8 +71,8 @@ define i32 @spills_without_fp(i32 %a, i32 %b, i32 %c) "frame-pointer"="none" {
 ; WIDE-NEXT:    .cfi_offset 6, 8
 ; WIDE-NEXT:    .cfi_offset 7, 0
 ; WIDE-NEXT:    copy %r24, %r3
-; WIDE-NEXT:    copy %r25, %r4
-; WIDE-NEXT:    copy %r26, %r5
+; WIDE-NEXT:    copy %r25, %r5
+; WIDE-NEXT:    copy %r26, %r4
 ; WIDE-NEXT:    copy %r27, %r7
 ; WIDE-NEXT:    extrd,s %r26, 63, 32, %r25
 ; WIDE-NEXT:    ldo -48(%r30), %r29
@@ -80,11 +80,11 @@ define i32 @spills_without_fp(i32 %a, i32 %b, i32 %c) "frame-pointer"="none" {
 ; WIDE-NEXT:    b,l use, %r2
 ; WIDE-NEXT:    copy %r6, %r26
 ; WIDE-NEXT:    copy %r7, %r27
-; WIDE-NEXT:    extrd,s %r4, 63, 32, %r25
+; WIDE-NEXT:    extrd,s %r5, 63, 32, %r25
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    b,l use, %r2
 ; WIDE-NEXT:    copy %r6, %r26
-; WIDE-NEXT:    add,l %r5, %r4, %r19
+; WIDE-NEXT:    add,l %r4, %r5, %r19
 ; WIDE-NEXT:    add,l %r19, %r3, %r28
 ; WIDE-NEXT:    ldd -256(%r30), %r7
 ; WIDE-NEXT:    ldd -248(%r30), %r6

@@ -91,11 +91,11 @@ define i64 @sh3add_i64(i64 %a, i64 %b) {
 ;
 ; NGISEL-LABEL: sh3add_i64:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    zdep %r26, 28, 29, %r20
-; NGISEL-NEXT:    shd %r25, %r26, 29, %r21
-; NGISEL-NEXT:    add %r20, %r24, %r29
+; NGISEL-NEXT:    zdep %r26, 28, 29, %r21
+; NGISEL-NEXT:    shd %r25, %r26, 29, %r20
+; NGISEL-NEXT:    add %r21, %r24, %r29
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    addc %r21, %r23, %r28
+; NGISEL-NEXT:    addc %r20, %r23, %r28
 ;
 ; WIDE-LABEL: sh3add_i64:
 ; WIDE:       ; %bb.0:

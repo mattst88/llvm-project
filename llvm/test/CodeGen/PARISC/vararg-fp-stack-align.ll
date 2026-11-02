@@ -105,6 +105,7 @@ define void @call_mixed(double %a, double %b, i32 %i, double %c, i32 %j) {
 ; WIDE-NEXT:    ldo 192(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -192
 ; WIDE-NEXT:    .cfi_offset 2, -16
+; WIDE-NEXT:    copy %r22, %r19
 ; WIDE-NEXT:    fcpy,dbl %fr5, %fr6
 ; WIDE-NEXT:    fstd %fr4, -176(%r30)
 ; WIDE-NEXT:    fstd %fr5, -184(%r30)
@@ -112,13 +113,12 @@ define void @call_mixed(double %a, double %b, i32 %i, double %c, i32 %j) {
 ; WIDE-NEXT:    extrd,s %r24, 63, 32, %r23
 ; WIDE-NEXT:    ldd -176(%r30), %r25
 ; WIDE-NEXT:    ldd -184(%r30), %r24
-; WIDE-NEXT:    ldd -192(%r30), %r19
-; WIDE-NEXT:    extrd,s %r22, 63, 32, %r21
+; WIDE-NEXT:    ldd -192(%r30), %r22
+; WIDE-NEXT:    extrd,s %r19, 63, 32, %r21
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    addil LT'.L.str, %r27
 ; WIDE-NEXT:    ldd RT'.L.str(%r1), %r26
 ; WIDE-NEXT:    fcpy,dbl %fr4, %fr5
-; WIDE-NEXT:    copy %r19, %r22
 ; WIDE-NEXT:    b,l printf, %r2
 ; WIDE-NEXT:    fcpy,dbl %fr7, %fr8
 ; WIDE-NEXT:    ldd -208(%r30), %r2

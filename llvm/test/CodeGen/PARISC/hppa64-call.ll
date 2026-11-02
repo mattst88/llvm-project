@@ -14,11 +14,11 @@ define i64 @f(i64 %a, i64 %b) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -16
-; CHECK-NEXT:    copy %r26, %r19
+; CHECK-NEXT:    copy %r25, %r19
+; CHECK-NEXT:    copy %r26, %r25
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    copy %r25, %r26
 ; CHECK-NEXT:    b,l g, %r2
-; CHECK-NEXT:    copy %r19, %r25
+; CHECK-NEXT:    copy %r19, %r26
 ; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30

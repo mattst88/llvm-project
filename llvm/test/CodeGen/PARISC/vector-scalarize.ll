@@ -19,27 +19,33 @@
 define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-LABEL: vcmp:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    ldw 12(%r26), %r20
-; NDAG-NEXT:    ldw 8(%r26), %r21
-; NDAG-NEXT:    ldw 4(%r26), %r22
-; NDAG-NEXT:    ldw 0(%r26), %r23
-; NDAG-NEXT:    ldw 0(%r25), %r26
-; NDAG-NEXT:    ldw 4(%r25), %r28
-; NDAG-NEXT:    ldw 8(%r25), %r29
-; NDAG-NEXT:    ldw 12(%r25), %r25
-; NDAG-NEXT:    cmpclr,>= %r23, %r26, %r0
-; NDAG-NEXT:    ldo 0(%r23), %r26
-; NDAG-NEXT:    cmpclr,>= %r22, %r28, %r0
-; NDAG-NEXT:    ldo 0(%r22), %r28
-; NDAG-NEXT:    cmpclr,>= %r21, %r29, %r0
-; NDAG-NEXT:    ldo 0(%r21), %r29
-; NDAG-NEXT:    cmpclr,>= %r20, %r25, %r0
-; NDAG-NEXT:    ldo 0(%r20), %r25
-; NDAG-NEXT:    stw %r25, 12(%r24)
-; NDAG-NEXT:    stw %r29, 8(%r24)
-; NDAG-NEXT:    stw %r28, 4(%r24)
+; NDAG-NEXT:    ldo 64(%r30), %r30
+; NDAG-NEXT:    .cfi_def_cfa_offset -64
+; NDAG-NEXT:    stw %r3, -64(%r30)
+; NDAG-NEXT:    .cfi_offset 3, 0
+; NDAG-NEXT:    ldw 12(%r26), %r28
+; NDAG-NEXT:    ldw 8(%r26), %r29
+; NDAG-NEXT:    ldw 4(%r26), %r3
+; NDAG-NEXT:    ldw 0(%r26), %r26
+; NDAG-NEXT:    ldw 0(%r25), %r20
+; NDAG-NEXT:    ldw 4(%r25), %r21
+; NDAG-NEXT:    ldw 8(%r25), %r22
+; NDAG-NEXT:    ldw 12(%r25), %r23
+; NDAG-NEXT:    cmpclr,>= %r26, %r20, %r0
+; NDAG-NEXT:    ldo 0(%r26), %r20
+; NDAG-NEXT:    cmpclr,>= %r3, %r21, %r0
+; NDAG-NEXT:    ldo 0(%r3), %r21
+; NDAG-NEXT:    cmpclr,>= %r29, %r22, %r0
+; NDAG-NEXT:    ldo 0(%r29), %r22
+; NDAG-NEXT:    cmpclr,>= %r28, %r23, %r0
+; NDAG-NEXT:    ldo 0(%r28), %r23
+; NDAG-NEXT:    stw %r23, 12(%r24)
+; NDAG-NEXT:    stw %r22, 8(%r24)
+; NDAG-NEXT:    stw %r21, 4(%r24)
+; NDAG-NEXT:    stw %r20, 0(%r24)
+; NDAG-NEXT:    ldw -64(%r30), %r3
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    stw %r26, 0(%r24)
+; NDAG-NEXT:    ldo -64(%r30), %r30
 ;
 ; NGISEL-LABEL: vcmp:
 ; NGISEL:       ; %bb.0:
@@ -75,27 +81,27 @@ define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ;
 ; WDAG-LABEL: vcmp:
 ; WDAG:       ; %bb.0:
-; WDAG-NEXT:    ldw 12(%r26), %r19
-; WDAG-NEXT:    ldw 8(%r26), %r20
-; WDAG-NEXT:    ldw 4(%r26), %r21
-; WDAG-NEXT:    ldw 0(%r26), %r22
-; WDAG-NEXT:    ldw 0(%r25), %r23
-; WDAG-NEXT:    ldw 4(%r25), %r26
-; WDAG-NEXT:    ldw 8(%r25), %r28
-; WDAG-NEXT:    ldw 12(%r25), %r25
-; WDAG-NEXT:    cmpclr,>= %r22, %r23, %r0
-; WDAG-NEXT:    ldo 0(%r22), %r23
-; WDAG-NEXT:    cmpclr,>= %r21, %r26, %r0
-; WDAG-NEXT:    ldo 0(%r21), %r26
-; WDAG-NEXT:    cmpclr,>= %r20, %r28, %r0
-; WDAG-NEXT:    ldo 0(%r20), %r28
-; WDAG-NEXT:    cmpclr,>= %r19, %r25, %r0
-; WDAG-NEXT:    ldo 0(%r19), %r25
-; WDAG-NEXT:    stw %r25, 12(%r24)
-; WDAG-NEXT:    stw %r28, 8(%r24)
-; WDAG-NEXT:    stw %r26, 4(%r24)
+; WDAG-NEXT:    ldw 12(%r26), %r23
+; WDAG-NEXT:    ldw 8(%r26), %r28
+; WDAG-NEXT:    ldw 4(%r26), %r29
+; WDAG-NEXT:    ldw 0(%r26), %r26
+; WDAG-NEXT:    ldw 0(%r25), %r19
+; WDAG-NEXT:    ldw 4(%r25), %r20
+; WDAG-NEXT:    ldw 8(%r25), %r21
+; WDAG-NEXT:    ldw 12(%r25), %r22
+; WDAG-NEXT:    cmpclr,>= %r26, %r19, %r0
+; WDAG-NEXT:    ldo 0(%r26), %r19
+; WDAG-NEXT:    cmpclr,>= %r29, %r20, %r0
+; WDAG-NEXT:    ldo 0(%r29), %r20
+; WDAG-NEXT:    cmpclr,>= %r28, %r21, %r0
+; WDAG-NEXT:    ldo 0(%r28), %r21
+; WDAG-NEXT:    cmpclr,>= %r23, %r22, %r0
+; WDAG-NEXT:    ldo 0(%r23), %r22
+; WDAG-NEXT:    stw %r22, 12(%r24)
+; WDAG-NEXT:    stw %r21, 8(%r24)
+; WDAG-NEXT:    stw %r20, 4(%r24)
 ; WDAG-NEXT:    bve (%r2)
-; WDAG-NEXT:    stw %r23, 0(%r24)
+; WDAG-NEXT:    stw %r19, 0(%r24)
 ;
 ; WGISEL-LABEL: vcmp:
 ; WGISEL:       ; %bb.0:
@@ -104,14 +110,14 @@ define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ; WGISEL-NEXT:    ldw 4(%r26), %r20
 ; WGISEL-NEXT:    ldw 8(%r26), %r21
 ; WGISEL-NEXT:    ldw 12(%r26), %r22
-; WGISEL-NEXT:    ldw 0(%r25), %r26
-; WGISEL-NEXT:    ldw 4(%r25), %r29
+; WGISEL-NEXT:    ldw 0(%r25), %r29
+; WGISEL-NEXT:    ldw 4(%r25), %r26
 ; WGISEL-NEXT:    ldw 8(%r25), %r28
 ; WGISEL-NEXT:    ldw 12(%r25), %r23
 ; WGISEL-NEXT:    extrd,s %r20, 63, 32, %r20
-; WGISEL-NEXT:    extrd,s %r26, 63, 32, %r25
+; WGISEL-NEXT:    extrd,s %r29, 63, 32, %r25
 ; WGISEL-NEXT:    cmpb,*< %r19, %r25, .LBB0_2
-; WGISEL-NEXT:    extrd,s %r29, 63, 32, %r26
+; WGISEL-NEXT:    extrd,s %r26, 63, 32, %r26
 ; WGISEL-NEXT:  ; %bb.1:
 ; WGISEL-NEXT:    copy %r25, %r19
 ; WGISEL-NEXT:  .LBB0_2:
@@ -157,38 +163,38 @@ define void @vbinop(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-NEXT:    .cfi_offset 4, 8
 ; NDAG-NEXT:    .cfi_offset 5, 4
 ; NDAG-NEXT:    .cfi_offset 6, 0
-; NDAG-NEXT:    ldw 12(%r26), %r20
-; NDAG-NEXT:    ldw 8(%r26), %r21
-; NDAG-NEXT:    ldw 4(%r26), %r22
-; NDAG-NEXT:    ldw 0(%r26), %r23
-; NDAG-NEXT:    ldw 0(%r25), %r26
-; NDAG-NEXT:    ldw 4(%r25), %r28
-; NDAG-NEXT:    ldw 8(%r25), %r29
-; NDAG-NEXT:    ldw 12(%r25), %r25
-; NDAG-NEXT:    sub %r23, %r26, %r3
-; NDAG-NEXT:    sub %r22, %r28, %r4
-; NDAG-NEXT:    sub %r21, %r29, %r5
-; NDAG-NEXT:    sub %r20, %r25, %r6
-; NDAG-NEXT:    xor %r6, %r25, %r25
-; NDAG-NEXT:    xor %r5, %r29, %r29
-; NDAG-NEXT:    xor %r4, %r28, %r28
-; NDAG-NEXT:    xor %r3, %r26, %r26
-; NDAG-NEXT:    subi 31, %r23, %r23
-; NDAG-NEXT:    mtsar %r23
-; NDAG-NEXT:    vextrs %r26, 32, %r23
-; NDAG-NEXT:    subi 31, %r22, %r22
-; NDAG-NEXT:    mtsar %r22
-; NDAG-NEXT:    vextrs %r28, 32, %r22
-; NDAG-NEXT:    subi 31, %r21, %r21
-; NDAG-NEXT:    mtsar %r21
-; NDAG-NEXT:    vextrs %r29, 32, %r21
-; NDAG-NEXT:    subi 31, %r20, %r20
-; NDAG-NEXT:    mtsar %r20
-; NDAG-NEXT:    vextrs %r25, 32, %r20
-; NDAG-NEXT:    stw %r20, 12(%r24)
-; NDAG-NEXT:    stw %r21, 8(%r24)
-; NDAG-NEXT:    stw %r22, 4(%r24)
-; NDAG-NEXT:    stw %r23, 0(%r24)
+; NDAG-NEXT:    ldw 12(%r26), %r28
+; NDAG-NEXT:    ldw 8(%r26), %r29
+; NDAG-NEXT:    ldw 4(%r26), %r3
+; NDAG-NEXT:    ldw 0(%r26), %r26
+; NDAG-NEXT:    ldw 0(%r25), %r20
+; NDAG-NEXT:    ldw 4(%r25), %r21
+; NDAG-NEXT:    ldw 8(%r25), %r22
+; NDAG-NEXT:    ldw 12(%r25), %r23
+; NDAG-NEXT:    sub %r26, %r20, %r25
+; NDAG-NEXT:    sub %r3, %r21, %r4
+; NDAG-NEXT:    sub %r29, %r22, %r5
+; NDAG-NEXT:    sub %r28, %r23, %r6
+; NDAG-NEXT:    xor %r6, %r23, %r23
+; NDAG-NEXT:    xor %r5, %r22, %r22
+; NDAG-NEXT:    xor %r4, %r21, %r21
+; NDAG-NEXT:    xor %r25, %r20, %r20
+; NDAG-NEXT:    subi 31, %r26, %r25
+; NDAG-NEXT:    mtsar %r25
+; NDAG-NEXT:    vextrs %r20, 32, %r20
+; NDAG-NEXT:    subi 31, %r3, %r25
+; NDAG-NEXT:    mtsar %r25
+; NDAG-NEXT:    vextrs %r21, 32, %r21
+; NDAG-NEXT:    subi 31, %r29, %r25
+; NDAG-NEXT:    mtsar %r25
+; NDAG-NEXT:    vextrs %r22, 32, %r22
+; NDAG-NEXT:    subi 31, %r28, %r25
+; NDAG-NEXT:    mtsar %r25
+; NDAG-NEXT:    vextrs %r23, 32, %r23
+; NDAG-NEXT:    stw %r23, 12(%r24)
+; NDAG-NEXT:    stw %r22, 8(%r24)
+; NDAG-NEXT:    stw %r21, 4(%r24)
+; NDAG-NEXT:    stw %r20, 0(%r24)
 ; NDAG-NEXT:    ldw -64(%r30), %r6
 ; NDAG-NEXT:    ldw -60(%r30), %r5
 ; NDAG-NEXT:    ldw -56(%r30), %r4
@@ -208,38 +214,38 @@ define void @vbinop(ptr %pa, ptr %pb, ptr %out) {
 ; NGISEL-NEXT:    .cfi_offset 4, 8
 ; NGISEL-NEXT:    .cfi_offset 5, 4
 ; NGISEL-NEXT:    .cfi_offset 6, 0
-; NGISEL-NEXT:    ldw 0(%r26), %r20
-; NGISEL-NEXT:    ldw 4(%r26), %r21
-; NGISEL-NEXT:    ldw 8(%r26), %r22
-; NGISEL-NEXT:    ldw 12(%r26), %r23
-; NGISEL-NEXT:    ldw 0(%r25), %r26
-; NGISEL-NEXT:    ldw 4(%r25), %r28
-; NGISEL-NEXT:    ldw 8(%r25), %r29
+; NGISEL-NEXT:    ldw 0(%r26), %r3
+; NGISEL-NEXT:    ldw 4(%r26), %r29
+; NGISEL-NEXT:    ldw 8(%r26), %r28
+; NGISEL-NEXT:    ldw 12(%r26), %r26
+; NGISEL-NEXT:    ldw 0(%r25), %r6
+; NGISEL-NEXT:    ldw 4(%r25), %r5
+; NGISEL-NEXT:    ldw 8(%r25), %r4
 ; NGISEL-NEXT:    ldw 12(%r25), %r25
-; NGISEL-NEXT:    sub %r20, %r26, %r3
-; NGISEL-NEXT:    sub %r21, %r28, %r4
-; NGISEL-NEXT:    sub %r22, %r29, %r5
-; NGISEL-NEXT:    sub %r23, %r25, %r6
-; NGISEL-NEXT:    xor %r3, %r26, %r26
-; NGISEL-NEXT:    xor %r4, %r28, %r28
-; NGISEL-NEXT:    xor %r5, %r29, %r29
-; NGISEL-NEXT:    xor %r6, %r25, %r25
-; NGISEL-NEXT:    subi 31, %r20, %r20
-; NGISEL-NEXT:    mtsar %r20
-; NGISEL-NEXT:    vextrs %r26, 32, %r20
-; NGISEL-NEXT:    subi 31, %r21, %r21
-; NGISEL-NEXT:    mtsar %r21
-; NGISEL-NEXT:    vextrs %r28, 32, %r21
-; NGISEL-NEXT:    subi 31, %r22, %r22
-; NGISEL-NEXT:    mtsar %r22
-; NGISEL-NEXT:    vextrs %r29, 32, %r22
-; NGISEL-NEXT:    subi 31, %r23, %r23
-; NGISEL-NEXT:    mtsar %r23
-; NGISEL-NEXT:    vextrs %r25, 32, %r23
-; NGISEL-NEXT:    stw %r20, 0(%r24)
-; NGISEL-NEXT:    stw %r21, 4(%r24)
-; NGISEL-NEXT:    stw %r22, 8(%r24)
-; NGISEL-NEXT:    stw %r23, 12(%r24)
+; NGISEL-NEXT:    sub %r3, %r6, %r23
+; NGISEL-NEXT:    sub %r29, %r5, %r22
+; NGISEL-NEXT:    sub %r28, %r4, %r21
+; NGISEL-NEXT:    sub %r26, %r25, %r20
+; NGISEL-NEXT:    xor %r23, %r6, %r23
+; NGISEL-NEXT:    xor %r22, %r5, %r22
+; NGISEL-NEXT:    xor %r21, %r4, %r21
+; NGISEL-NEXT:    xor %r20, %r25, %r20
+; NGISEL-NEXT:    subi 31, %r3, %r25
+; NGISEL-NEXT:    mtsar %r25
+; NGISEL-NEXT:    vextrs %r23, 32, %r23
+; NGISEL-NEXT:    subi 31, %r29, %r25
+; NGISEL-NEXT:    mtsar %r25
+; NGISEL-NEXT:    vextrs %r22, 32, %r22
+; NGISEL-NEXT:    subi 31, %r28, %r25
+; NGISEL-NEXT:    mtsar %r25
+; NGISEL-NEXT:    vextrs %r21, 32, %r21
+; NGISEL-NEXT:    subi 31, %r26, %r25
+; NGISEL-NEXT:    mtsar %r25
+; NGISEL-NEXT:    vextrs %r20, 32, %r20
+; NGISEL-NEXT:    stw %r23, 0(%r24)
+; NGISEL-NEXT:    stw %r22, 4(%r24)
+; NGISEL-NEXT:    stw %r21, 8(%r24)
+; NGISEL-NEXT:    stw %r20, 12(%r24)
 ; NGISEL-NEXT:    ldw -64(%r30), %r6
 ; NGISEL-NEXT:    ldw -60(%r30), %r5
 ; NGISEL-NEXT:    ldw -56(%r30), %r4
@@ -251,47 +257,50 @@ define void @vbinop(ptr %pa, ptr %pb, ptr %out) {
 ; WDAG:       ; %bb.0:
 ; WDAG-NEXT:    ldo 64(%r30), %r30
 ; WDAG-NEXT:    .cfi_def_cfa_offset -64
-; WDAG-NEXT:    std %r3, -48(%r30)
-; WDAG-NEXT:    std %r4, -56(%r30)
-; WDAG-NEXT:    std %r5, -64(%r30)
-; WDAG-NEXT:    .cfi_offset 3, 16
-; WDAG-NEXT:    .cfi_offset 4, 8
-; WDAG-NEXT:    .cfi_offset 5, 0
-; WDAG-NEXT:    ldw 12(%r26), %r19
-; WDAG-NEXT:    ldw 8(%r26), %r20
-; WDAG-NEXT:    ldw 4(%r26), %r21
-; WDAG-NEXT:    ldw 0(%r26), %r22
-; WDAG-NEXT:    extrd,u %r19, 63, 32, %r23
-; WDAG-NEXT:    extrd,u %r20, 63, 32, %r26
-; WDAG-NEXT:    extrd,u %r21, 63, 32, %r28
-; WDAG-NEXT:    extrd,u %r22, 63, 32, %r29
-; WDAG-NEXT:    ldw 0(%r25), %r3
-; WDAG-NEXT:    ldw 4(%r25), %r4
-; WDAG-NEXT:    ldw 8(%r25), %r5
-; WDAG-NEXT:    ldw 12(%r25), %r25
-; WDAG-NEXT:    sub %r22, %r3, %r22
-; WDAG-NEXT:    sub %r21, %r4, %r21
-; WDAG-NEXT:    sub %r20, %r5, %r20
-; WDAG-NEXT:    sub %r19, %r25, %r19
-; WDAG-NEXT:    xor %r19, %r25, %r19
-; WDAG-NEXT:    xor %r20, %r5, %r20
-; WDAG-NEXT:    xor %r21, %r4, %r21
-; WDAG-NEXT:    xor %r22, %r3, %r22
+; WDAG-NEXT:    std %r3, -40(%r30)
+; WDAG-NEXT:    std %r4, -48(%r30)
+; WDAG-NEXT:    std %r5, -56(%r30)
+; WDAG-NEXT:    std %r6, -64(%r30)
+; WDAG-NEXT:    .cfi_offset 3, 24
+; WDAG-NEXT:    .cfi_offset 4, 16
+; WDAG-NEXT:    .cfi_offset 5, 8
+; WDAG-NEXT:    .cfi_offset 6, 0
+; WDAG-NEXT:    ldw 12(%r26), %r5
+; WDAG-NEXT:    ldw 8(%r26), %r4
+; WDAG-NEXT:    ldw 4(%r26), %r3
+; WDAG-NEXT:    ldw 0(%r26), %r6
+; WDAG-NEXT:    extrd,u %r5, 63, 32, %r23
+; WDAG-NEXT:    extrd,u %r4, 63, 32, %r26
+; WDAG-NEXT:    extrd,u %r3, 63, 32, %r28
+; WDAG-NEXT:    extrd,u %r6, 63, 32, %r29
+; WDAG-NEXT:    ldw 0(%r25), %r19
+; WDAG-NEXT:    ldw 4(%r25), %r20
+; WDAG-NEXT:    ldw 8(%r25), %r21
+; WDAG-NEXT:    ldw 12(%r25), %r22
+; WDAG-NEXT:    sub %r6, %r19, %r25
+; WDAG-NEXT:    sub %r3, %r20, %r3
+; WDAG-NEXT:    sub %r4, %r21, %r4
+; WDAG-NEXT:    sub %r5, %r22, %r5
+; WDAG-NEXT:    xor %r5, %r22, %r22
+; WDAG-NEXT:    xor %r4, %r21, %r21
+; WDAG-NEXT:    xor %r3, %r20, %r20
+; WDAG-NEXT:    xor %r25, %r19, %r19
 ; WDAG-NEXT:    mtsarcm %r29
-; WDAG-NEXT:    vextrs %r22, 32, %r22
-; WDAG-NEXT:    mtsarcm %r28
-; WDAG-NEXT:    vextrs %r21, 32, %r21
-; WDAG-NEXT:    mtsarcm %r26
-; WDAG-NEXT:    vextrs %r20, 32, %r20
-; WDAG-NEXT:    mtsarcm %r23
 ; WDAG-NEXT:    vextrs %r19, 32, %r19
-; WDAG-NEXT:    stw %r19, 12(%r24)
-; WDAG-NEXT:    stw %r20, 8(%r24)
-; WDAG-NEXT:    stw %r21, 4(%r24)
-; WDAG-NEXT:    stw %r22, 0(%r24)
-; WDAG-NEXT:    ldd -64(%r30), %r5
-; WDAG-NEXT:    ldd -56(%r30), %r4
-; WDAG-NEXT:    ldd -48(%r30), %r3
+; WDAG-NEXT:    mtsarcm %r28
+; WDAG-NEXT:    vextrs %r20, 32, %r20
+; WDAG-NEXT:    mtsarcm %r26
+; WDAG-NEXT:    vextrs %r21, 32, %r21
+; WDAG-NEXT:    mtsarcm %r23
+; WDAG-NEXT:    vextrs %r22, 32, %r22
+; WDAG-NEXT:    stw %r22, 12(%r24)
+; WDAG-NEXT:    stw %r21, 8(%r24)
+; WDAG-NEXT:    stw %r20, 4(%r24)
+; WDAG-NEXT:    stw %r19, 0(%r24)
+; WDAG-NEXT:    ldd -64(%r30), %r6
+; WDAG-NEXT:    ldd -56(%r30), %r5
+; WDAG-NEXT:    ldd -48(%r30), %r4
+; WDAG-NEXT:    ldd -40(%r30), %r3
 ; WDAG-NEXT:    bve (%r2)
 ; WDAG-NEXT:    ldo -64(%r30), %r30
 ;
@@ -305,38 +314,38 @@ define void @vbinop(ptr %pa, ptr %pb, ptr %out) {
 ; WGISEL-NEXT:    .cfi_offset 3, 16
 ; WGISEL-NEXT:    .cfi_offset 4, 8
 ; WGISEL-NEXT:    .cfi_offset 5, 0
-; WGISEL-NEXT:    ldw 0(%r26), %r19
-; WGISEL-NEXT:    ldw 4(%r26), %r20
-; WGISEL-NEXT:    ldw 8(%r26), %r21
-; WGISEL-NEXT:    ldw 12(%r26), %r22
-; WGISEL-NEXT:    ldw 0(%r25), %r23
-; WGISEL-NEXT:    ldw 4(%r25), %r26
-; WGISEL-NEXT:    ldw 8(%r25), %r28
-; WGISEL-NEXT:    ldw 12(%r25), %r25
-; WGISEL-NEXT:    sub %r19, %r23, %r29
-; WGISEL-NEXT:    sub %r20, %r26, %r3
-; WGISEL-NEXT:    sub %r21, %r28, %r4
-; WGISEL-NEXT:    sub %r22, %r25, %r5
-; WGISEL-NEXT:    xor %r29, %r23, %r23
-; WGISEL-NEXT:    xor %r3, %r26, %r26
-; WGISEL-NEXT:    xor %r4, %r28, %r28
-; WGISEL-NEXT:    xor %r5, %r25, %r25
-; WGISEL-NEXT:    extrd,s %r23, 63, 32, %r23
-; WGISEL-NEXT:    mtsarcm %r19
-; WGISEL-NEXT:    extrd,s %r23, %sar, 64, %r19
-; WGISEL-NEXT:    extrd,s %r26, 63, 32, %r23
-; WGISEL-NEXT:    mtsarcm %r20
-; WGISEL-NEXT:    extrd,s %r23, %sar, 64, %r20
-; WGISEL-NEXT:    extrd,s %r28, 63, 32, %r23
-; WGISEL-NEXT:    mtsarcm %r21
-; WGISEL-NEXT:    extrd,s %r23, %sar, 64, %r21
-; WGISEL-NEXT:    extrd,s %r25, 63, 32, %r23
-; WGISEL-NEXT:    mtsarcm %r22
-; WGISEL-NEXT:    extrd,s %r23, %sar, 64, %r22
-; WGISEL-NEXT:    stw %r19, 0(%r24)
-; WGISEL-NEXT:    stw %r20, 4(%r24)
-; WGISEL-NEXT:    stw %r21, 8(%r24)
-; WGISEL-NEXT:    stw %r22, 12(%r24)
+; WGISEL-NEXT:    ldw 0(%r26), %r3
+; WGISEL-NEXT:    ldw 4(%r26), %r29
+; WGISEL-NEXT:    ldw 8(%r26), %r28
+; WGISEL-NEXT:    ldw 12(%r26), %r23
+; WGISEL-NEXT:    ldw 0(%r25), %r22
+; WGISEL-NEXT:    ldw 4(%r25), %r21
+; WGISEL-NEXT:    ldw 8(%r25), %r20
+; WGISEL-NEXT:    ldw 12(%r25), %r19
+; WGISEL-NEXT:    sub %r3, %r22, %r5
+; WGISEL-NEXT:    sub %r29, %r21, %r4
+; WGISEL-NEXT:    sub %r28, %r20, %r26
+; WGISEL-NEXT:    sub %r23, %r19, %r25
+; WGISEL-NEXT:    xor %r5, %r22, %r22
+; WGISEL-NEXT:    xor %r4, %r21, %r21
+; WGISEL-NEXT:    xor %r26, %r20, %r20
+; WGISEL-NEXT:    xor %r25, %r19, %r19
+; WGISEL-NEXT:    extrd,s %r22, 63, 32, %r22
+; WGISEL-NEXT:    mtsarcm %r3
+; WGISEL-NEXT:    extrd,s %r22, %sar, 64, %r22
+; WGISEL-NEXT:    extrd,s %r21, 63, 32, %r21
+; WGISEL-NEXT:    mtsarcm %r29
+; WGISEL-NEXT:    extrd,s %r21, %sar, 64, %r21
+; WGISEL-NEXT:    extrd,s %r20, 63, 32, %r20
+; WGISEL-NEXT:    mtsarcm %r28
+; WGISEL-NEXT:    extrd,s %r20, %sar, 64, %r20
+; WGISEL-NEXT:    extrd,s %r19, 63, 32, %r19
+; WGISEL-NEXT:    mtsarcm %r23
+; WGISEL-NEXT:    extrd,s %r19, %sar, 64, %r19
+; WGISEL-NEXT:    stw %r22, 0(%r24)
+; WGISEL-NEXT:    stw %r21, 4(%r24)
+; WGISEL-NEXT:    stw %r20, 8(%r24)
+; WGISEL-NEXT:    stw %r19, 12(%r24)
 ; WGISEL-NEXT:    ldd -64(%r30), %r5
 ; WGISEL-NEXT:    ldd -56(%r30), %r4
 ; WGISEL-NEXT:    ldd -48(%r30), %r3
@@ -370,19 +379,19 @@ define void @vshuffle(ptr %pa, ptr %out) {
 ;
 ; NGISEL-LABEL: vshuffle:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldh 0(%r26), %r20
-; NGISEL-NEXT:    ldh 4(%r26), %r21
-; NGISEL-NEXT:    ldh 8(%r26), %r22
-; NGISEL-NEXT:    ldh 14(%r26), %r23
-; NGISEL-NEXT:    extrs %r20, 31, 16, %r20
-; NGISEL-NEXT:    extrs %r21, 31, 16, %r21
-; NGISEL-NEXT:    extrs %r22, 31, 16, %r22
+; NGISEL-NEXT:    ldh 0(%r26), %r23
+; NGISEL-NEXT:    ldh 4(%r26), %r22
+; NGISEL-NEXT:    ldh 8(%r26), %r21
+; NGISEL-NEXT:    ldh 14(%r26), %r20
 ; NGISEL-NEXT:    extrs %r23, 31, 16, %r23
-; NGISEL-NEXT:    stw %r20, 0(%r25)
-; NGISEL-NEXT:    stw %r21, 4(%r25)
-; NGISEL-NEXT:    stw %r22, 8(%r25)
+; NGISEL-NEXT:    extrs %r22, 31, 16, %r22
+; NGISEL-NEXT:    extrs %r21, 31, 16, %r21
+; NGISEL-NEXT:    extrs %r20, 31, 16, %r20
+; NGISEL-NEXT:    stw %r23, 0(%r25)
+; NGISEL-NEXT:    stw %r22, 4(%r25)
+; NGISEL-NEXT:    stw %r21, 8(%r25)
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    stw %r23, 12(%r25)
+; NGISEL-NEXT:    stw %r20, 12(%r25)
 ;
 ; WDAG-LABEL: vshuffle:
 ; WDAG:       ; %bb.0:
@@ -402,19 +411,19 @@ define void @vshuffle(ptr %pa, ptr %out) {
 ;
 ; WGISEL-LABEL: vshuffle:
 ; WGISEL:       ; %bb.0:
-; WGISEL-NEXT:    ldh 0(%r26), %r19
-; WGISEL-NEXT:    ldh 4(%r26), %r20
-; WGISEL-NEXT:    ldh 8(%r26), %r21
-; WGISEL-NEXT:    ldh 14(%r26), %r22
-; WGISEL-NEXT:    extrd,s %r19, 63, 16, %r19
-; WGISEL-NEXT:    extrd,s %r20, 63, 16, %r20
-; WGISEL-NEXT:    extrd,s %r21, 63, 16, %r21
+; WGISEL-NEXT:    ldh 0(%r26), %r22
+; WGISEL-NEXT:    ldh 4(%r26), %r21
+; WGISEL-NEXT:    ldh 8(%r26), %r20
+; WGISEL-NEXT:    ldh 14(%r26), %r19
 ; WGISEL-NEXT:    extrd,s %r22, 63, 16, %r22
-; WGISEL-NEXT:    stw %r19, 0(%r25)
-; WGISEL-NEXT:    stw %r20, 4(%r25)
-; WGISEL-NEXT:    stw %r21, 8(%r25)
+; WGISEL-NEXT:    extrd,s %r21, 63, 16, %r21
+; WGISEL-NEXT:    extrd,s %r20, 63, 16, %r20
+; WGISEL-NEXT:    extrd,s %r19, 63, 16, %r19
+; WGISEL-NEXT:    stw %r22, 0(%r25)
+; WGISEL-NEXT:    stw %r21, 4(%r25)
+; WGISEL-NEXT:    stw %r20, 8(%r25)
 ; WGISEL-NEXT:    bve (%r2)
-; WGISEL-NEXT:    stw %r22, 12(%r25)
+; WGISEL-NEXT:    stw %r19, 12(%r25)
   %a = load <8 x i16>, ptr %pa, align 16
   %s = shufflevector <8 x i16> %a, <8 x i16> poison, <4 x i32> <i32 0, i32 2, i32 4, i32 7>
   %e = sext <4 x i16> %s to <4 x i32>
@@ -439,17 +448,17 @@ define void @vfloat(ptr %pa, ptr %pb, ptr %out) {
 ;
 ; NGISEL-LABEL: vfloat:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    fldds 0(%r26), %fr4
-; NGISEL-NEXT:    fldds 8(%r26), %fr5
-; NGISEL-NEXT:    fldds 0(%r25), %fr6
-; NGISEL-NEXT:    fldds 8(%r25), %fr7
-; NGISEL-NEXT:    fmpy,dbl %fr4, %fr6, %fr6
-; NGISEL-NEXT:    fmpy,dbl %fr5, %fr7, %fr7
-; NGISEL-NEXT:    fsub,dbl %fr6, %fr4, %fr4
-; NGISEL-NEXT:    fsub,dbl %fr7, %fr5, %fr5
-; NGISEL-NEXT:    fstds %fr4, 0(%r24)
+; NGISEL-NEXT:    fldds 0(%r26), %fr7
+; NGISEL-NEXT:    fldds 8(%r26), %fr6
+; NGISEL-NEXT:    fldds 0(%r25), %fr5
+; NGISEL-NEXT:    fldds 8(%r25), %fr4
+; NGISEL-NEXT:    fmpy,dbl %fr7, %fr5, %fr5
+; NGISEL-NEXT:    fmpy,dbl %fr6, %fr4, %fr4
+; NGISEL-NEXT:    fsub,dbl %fr5, %fr7, %fr5
+; NGISEL-NEXT:    fsub,dbl %fr4, %fr6, %fr4
+; NGISEL-NEXT:    fstds %fr5, 0(%r24)
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    fstds %fr5, 8(%r24)
+; NGISEL-NEXT:    fstds %fr4, 8(%r24)
 ;
 ; WDAG-LABEL: vfloat:
 ; WDAG:       ; %bb.0:
@@ -467,17 +476,17 @@ define void @vfloat(ptr %pa, ptr %pb, ptr %out) {
 ;
 ; WGISEL-LABEL: vfloat:
 ; WGISEL:       ; %bb.0:
-; WGISEL-NEXT:    fldds 0(%r26), %fr4
-; WGISEL-NEXT:    fldds 8(%r26), %fr5
-; WGISEL-NEXT:    fldds 0(%r25), %fr6
-; WGISEL-NEXT:    fldds 8(%r25), %fr7
-; WGISEL-NEXT:    fmpy,dbl %fr4, %fr6, %fr6
-; WGISEL-NEXT:    fmpy,dbl %fr5, %fr7, %fr7
-; WGISEL-NEXT:    fsub,dbl %fr6, %fr4, %fr4
-; WGISEL-NEXT:    fsub,dbl %fr7, %fr5, %fr5
-; WGISEL-NEXT:    fstds %fr4, 0(%r24)
+; WGISEL-NEXT:    fldds 0(%r26), %fr7
+; WGISEL-NEXT:    fldds 8(%r26), %fr6
+; WGISEL-NEXT:    fldds 0(%r25), %fr5
+; WGISEL-NEXT:    fldds 8(%r25), %fr4
+; WGISEL-NEXT:    fmpy,dbl %fr7, %fr5, %fr5
+; WGISEL-NEXT:    fmpy,dbl %fr6, %fr4, %fr4
+; WGISEL-NEXT:    fsub,dbl %fr5, %fr7, %fr5
+; WGISEL-NEXT:    fsub,dbl %fr4, %fr6, %fr4
+; WGISEL-NEXT:    fstds %fr5, 0(%r24)
 ; WGISEL-NEXT:    bve (%r2)
-; WGISEL-NEXT:    fstds %fr5, 8(%r24)
+; WGISEL-NEXT:    fstds %fr4, 8(%r24)
   %a = load <2 x double>, ptr %pa, align 16
   %b = load <2 x double>, ptr %pb, align 16
   %m = fmul <2 x double> %a, %b
@@ -508,7 +517,7 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-NEXT:    .cfi_offset 51, 12
 ; NDAG-NEXT:    .cfi_offset 52, 0
 ; NDAG-NEXT:    .cfi_offset 53, 4
-; NDAG-NEXT:    fldds 8(%r26), %fr12
+; NDAG-NEXT:    fldds 8(%r26), %fr14
 ; NDAG-NEXT:    fldds 0(%r26), %fr5
 ; NDAG-NEXT:    fldds 8(%r25), %fr13
 ; NDAG-NEXT:    fldds 0(%r25), %fr7
@@ -517,14 +526,14 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NDAG-NEXT:    bl fma, %r2
 ; NDAG-NEXT:    fstds %fr5, 0(%r20)
 ; NDAG-NEXT:    ldw -160(%r30), %r19
-; NDAG-NEXT:    fcpy,dbl %fr4, %fr14
+; NDAG-NEXT:    fcpy,dbl %fr4, %fr12
 ; NDAG-NEXT:    ldo -56(%r30), %r20
-; NDAG-NEXT:    fstds %fr12, 0(%r20)
-; NDAG-NEXT:    fcpy,dbl %fr12, %fr5
+; NDAG-NEXT:    fstds %fr14, 0(%r20)
+; NDAG-NEXT:    fcpy,dbl %fr14, %fr5
 ; NDAG-NEXT:    bl fma, %r2
 ; NDAG-NEXT:    fcpy,dbl %fr13, %fr7
 ; NDAG-NEXT:    fstds %fr4, 8(%r3)
-; NDAG-NEXT:    fstds %fr14, 0(%r3)
+; NDAG-NEXT:    fstds %fr12, 0(%r3)
 ; NDAG-NEXT:    ldo -128(%r30), %r1
 ; NDAG-NEXT:    fldds 0(%r1), %fr14
 ; NDAG-NEXT:    ldo -120(%r30), %r1
@@ -558,27 +567,27 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ; NGISEL-NEXT:    .cfi_offset 52, 0
 ; NGISEL-NEXT:    .cfi_offset 53, 4
 ; NGISEL-NEXT:    fldds 0(%r26), %fr5
-; NGISEL-NEXT:    fldds 8(%r26), %fr12
+; NGISEL-NEXT:    fldds 8(%r26), %fr14
 ; NGISEL-NEXT:    fldds 0(%r25), %fr7
 ; NGISEL-NEXT:    fldds 8(%r25), %fr13
 ; NGISEL-NEXT:    copy %r24, %r3
 ; NGISEL-NEXT:    fstds %fr5, -16(%r30)
-; NGISEL-NEXT:    ldw -12(%r30), %r20
-; NGISEL-NEXT:    ldw -16(%r30), %r21
-; NGISEL-NEXT:    stw %r20, -52(%r30)
+; NGISEL-NEXT:    ldw -12(%r30), %r21
+; NGISEL-NEXT:    ldw -16(%r30), %r20
+; NGISEL-NEXT:    stw %r21, -52(%r30)
 ; NGISEL-NEXT:    bl fma, %r2
-; NGISEL-NEXT:    stw %r21, -56(%r30)
+; NGISEL-NEXT:    stw %r20, -56(%r30)
 ; NGISEL-NEXT:    ldw -160(%r30), %r19
-; NGISEL-NEXT:    fcpy,dbl %fr4, %fr14
-; NGISEL-NEXT:    fstds %fr12, -16(%r30)
-; NGISEL-NEXT:    ldw -12(%r30), %r20
-; NGISEL-NEXT:    ldw -16(%r30), %r21
-; NGISEL-NEXT:    stw %r20, -52(%r30)
-; NGISEL-NEXT:    stw %r21, -56(%r30)
-; NGISEL-NEXT:    fcpy,dbl %fr12, %fr5
+; NGISEL-NEXT:    fcpy,dbl %fr4, %fr12
+; NGISEL-NEXT:    fstds %fr14, -16(%r30)
+; NGISEL-NEXT:    ldw -12(%r30), %r21
+; NGISEL-NEXT:    ldw -16(%r30), %r20
+; NGISEL-NEXT:    stw %r21, -52(%r30)
+; NGISEL-NEXT:    stw %r20, -56(%r30)
+; NGISEL-NEXT:    fcpy,dbl %fr14, %fr5
 ; NGISEL-NEXT:    bl fma, %r2
 ; NGISEL-NEXT:    fcpy,dbl %fr13, %fr7
-; NGISEL-NEXT:    fstds %fr14, 0(%r3)
+; NGISEL-NEXT:    fstds %fr12, 0(%r3)
 ; NGISEL-NEXT:    fstds %fr4, 8(%r3)
 ; NGISEL-NEXT:    ldo -128(%r30), %r1
 ; NGISEL-NEXT:    fldds 0(%r1), %fr14
@@ -593,27 +602,27 @@ define void @vfma(ptr %pa, ptr %pb, ptr %out) {
 ;
 ; WDAG-LABEL: vfma:
 ; WDAG:       ; %bb.0:
-; WDAG-NEXT:    fldds 8(%r26), %fr4
-; WDAG-NEXT:    fldds 0(%r26), %fr5
-; WDAG-NEXT:    fldds 0(%r25), %fr6
-; WDAG-NEXT:    fldds 8(%r25), %fr7
-; WDAG-NEXT:    fmpyfadd,dbl %fr5, %fr6, %fr5, %fr5
+; WDAG-NEXT:    fldds 8(%r26), %fr5
+; WDAG-NEXT:    fldds 0(%r26), %fr4
+; WDAG-NEXT:    fldds 0(%r25), %fr7
+; WDAG-NEXT:    fldds 8(%r25), %fr6
 ; WDAG-NEXT:    fmpyfadd,dbl %fr4, %fr7, %fr4, %fr4
-; WDAG-NEXT:    fstds %fr4, 8(%r24)
+; WDAG-NEXT:    fmpyfadd,dbl %fr5, %fr6, %fr5, %fr5
+; WDAG-NEXT:    fstds %fr5, 8(%r24)
 ; WDAG-NEXT:    bve (%r2)
-; WDAG-NEXT:    fstds %fr5, 0(%r24)
+; WDAG-NEXT:    fstds %fr4, 0(%r24)
 ;
 ; WGISEL-LABEL: vfma:
 ; WGISEL:       ; %bb.0:
-; WGISEL-NEXT:    fldds 0(%r26), %fr4
-; WGISEL-NEXT:    fldds 8(%r26), %fr5
-; WGISEL-NEXT:    fldds 0(%r25), %fr6
-; WGISEL-NEXT:    fldds 8(%r25), %fr7
-; WGISEL-NEXT:    fmpyfadd,dbl %fr4, %fr6, %fr4, %fr4
-; WGISEL-NEXT:    fmpyfadd,dbl %fr5, %fr7, %fr5, %fr5
-; WGISEL-NEXT:    fstds %fr4, 0(%r24)
+; WGISEL-NEXT:    fldds 0(%r26), %fr7
+; WGISEL-NEXT:    fldds 8(%r26), %fr6
+; WGISEL-NEXT:    fldds 0(%r25), %fr5
+; WGISEL-NEXT:    fldds 8(%r25), %fr4
+; WGISEL-NEXT:    fmpyfadd,dbl %fr7, %fr5, %fr7, %fr5
+; WGISEL-NEXT:    fmpyfadd,dbl %fr6, %fr4, %fr6, %fr4
+; WGISEL-NEXT:    fstds %fr5, 0(%r24)
 ; WGISEL-NEXT:    bve (%r2)
-; WGISEL-NEXT:    fstds %fr5, 8(%r24)
+; WGISEL-NEXT:    fstds %fr4, 8(%r24)
   %a = load <2 x double>, ptr %pa, align 16
   %b = load <2 x double>, ptr %pb, align 16
   %r = call <2 x double> @llvm.fma.v2f64(<2 x double> %a, <2 x double> %b, <2 x double> %a)
@@ -650,21 +659,21 @@ define i32 @vextract(ptr %pa, i32 %i) {
 ; NGISEL:       ; %bb.0:
 ; NGISEL-NEXT:    ldo 64(%r30), %r30
 ; NGISEL-NEXT:    .cfi_def_cfa_offset -64
-; NGISEL-NEXT:    ldw 0(%r26), %r20
-; NGISEL-NEXT:    ldw 4(%r26), %r21
-; NGISEL-NEXT:    ldw 8(%r26), %r22
-; NGISEL-NEXT:    ldw 12(%r26), %r23
-; NGISEL-NEXT:    add,l %r20, %r20, %r20
-; NGISEL-NEXT:    add,l %r21, %r21, %r21
-; NGISEL-NEXT:    add,l %r22, %r22, %r22
-; NGISEL-NEXT:    add,l %r23, %r23, %r23
-; NGISEL-NEXT:    ldo -64(%r30), %r24
-; NGISEL-NEXT:    stw %r20, -64(%r30)
-; NGISEL-NEXT:    stw %r21, -60(%r30)
+; NGISEL-NEXT:    ldw 0(%r26), %r23
+; NGISEL-NEXT:    ldw 4(%r26), %r22
+; NGISEL-NEXT:    ldw 8(%r26), %r21
+; NGISEL-NEXT:    ldw 12(%r26), %r20
+; NGISEL-NEXT:    add,l %r23, %r23, %r24
+; NGISEL-NEXT:    add,l %r22, %r22, %r23
+; NGISEL-NEXT:    add,l %r21, %r21, %r22
+; NGISEL-NEXT:    add,l %r20, %r20, %r21
+; NGISEL-NEXT:    ldo -64(%r30), %r20
+; NGISEL-NEXT:    stw %r24, -64(%r30)
+; NGISEL-NEXT:    stw %r23, -60(%r30)
 ; NGISEL-NEXT:    stw %r22, -56(%r30)
-; NGISEL-NEXT:    stw %r23, -52(%r30)
-; NGISEL-NEXT:    extru %r25, 31, 2, %r20
-; NGISEL-NEXT:    ldwx,s %r20(%r24), %r28
+; NGISEL-NEXT:    stw %r21, -52(%r30)
+; NGISEL-NEXT:    extru %r25, 31, 2, %r21
+; NGISEL-NEXT:    ldwx,s %r21(%r20), %r28
 ; NGISEL-NEXT:    bv %r0(%r2)
 ; NGISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -696,22 +705,22 @@ define i32 @vextract(ptr %pa, i32 %i) {
 ; WGISEL:       ; %bb.0:
 ; WGISEL-NEXT:    ldo 64(%r30), %r30
 ; WGISEL-NEXT:    .cfi_def_cfa_offset -64
-; WGISEL-NEXT:    ldw 0(%r26), %r19
-; WGISEL-NEXT:    ldw 4(%r26), %r20
-; WGISEL-NEXT:    ldw 8(%r26), %r21
-; WGISEL-NEXT:    ldw 12(%r26), %r22
-; WGISEL-NEXT:    add,l %r19, %r19, %r19
-; WGISEL-NEXT:    add,l %r20, %r20, %r20
-; WGISEL-NEXT:    add,l %r21, %r21, %r21
-; WGISEL-NEXT:    add,l %r22, %r22, %r22
-; WGISEL-NEXT:    extrd,u %r25, 63, 32, %r23
-; WGISEL-NEXT:    ldo -64(%r30), %r24
-; WGISEL-NEXT:    stw %r19, -64(%r30)
-; WGISEL-NEXT:    stw %r20, -60(%r30)
-; WGISEL-NEXT:    stw %r21, -56(%r30)
-; WGISEL-NEXT:    stw %r22, -52(%r30)
-; WGISEL-NEXT:    extrd,u %r23, 63, 2, %r19
-; WGISEL-NEXT:    ldwx,s %r19(%r24), %r28
+; WGISEL-NEXT:    ldw 0(%r26), %r22
+; WGISEL-NEXT:    ldw 4(%r26), %r21
+; WGISEL-NEXT:    ldw 8(%r26), %r20
+; WGISEL-NEXT:    ldw 12(%r26), %r19
+; WGISEL-NEXT:    add,l %r22, %r22, %r24
+; WGISEL-NEXT:    add,l %r21, %r21, %r23
+; WGISEL-NEXT:    add,l %r20, %r20, %r22
+; WGISEL-NEXT:    add,l %r19, %r19, %r21
+; WGISEL-NEXT:    extrd,u %r25, 63, 32, %r20
+; WGISEL-NEXT:    ldo -64(%r30), %r19
+; WGISEL-NEXT:    stw %r24, -64(%r30)
+; WGISEL-NEXT:    stw %r23, -60(%r30)
+; WGISEL-NEXT:    stw %r22, -56(%r30)
+; WGISEL-NEXT:    stw %r21, -52(%r30)
+; WGISEL-NEXT:    extrd,u %r20, 63, 2, %r20
+; WGISEL-NEXT:    ldwx,s %r20(%r19), %r28
 ; WGISEL-NEXT:    bve (%r2)
 ; WGISEL-NEXT:    ldo -64(%r30), %r30
   %a = load <4 x i32>, ptr %pa, align 16

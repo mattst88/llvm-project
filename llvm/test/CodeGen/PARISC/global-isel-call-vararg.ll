@@ -179,22 +179,22 @@ define i32 @v_mix(i32 %a, double %d, i64 %l) {
 ; N-GISEL-NEXT:    ldo 64(%r30), %r30
 ; N-GISEL-NEXT:    .cfi_def_cfa_offset -64
 ; N-GISEL-NEXT:    .cfi_offset 2, -20
-; N-GISEL-NEXT:    ldw -116(%r30), %r20
-; N-GISEL-NEXT:    ldw -120(%r30), %r21
+; N-GISEL-NEXT:    ldw -116(%r30), %r21
+; N-GISEL-NEXT:    ldw -120(%r30), %r20
 ; N-GISEL-NEXT:    copy %r26, %r25
 ; N-GISEL-NEXT:    addil LT's, %r19
 ; N-GISEL-NEXT:    ldw RT's(%r1), %r26
 ; N-GISEL-NEXT:    fstds %fr7, -16(%r30)
 ; N-GISEL-NEXT:    ldw -16(%r30), %r23
 ; N-GISEL-NEXT:    ldw -12(%r30), %r24
-; N-GISEL-NEXT:    stw %r20, -52(%r30)
-; N-GISEL-NEXT:    stw %r21, -56(%r30)
+; N-GISEL-NEXT:    stw %r21, -52(%r30)
+; N-GISEL-NEXT:    stw %r20, -56(%r30)
 ; N-GISEL-NEXT:    fstds %fr7, -16(%r30)
-; N-GISEL-NEXT:    ldw -12(%r30), %r20
-; N-GISEL-NEXT:    ldw -16(%r30), %r21
-; N-GISEL-NEXT:    stw %r20, -60(%r30)
+; N-GISEL-NEXT:    ldw -12(%r30), %r21
+; N-GISEL-NEXT:    ldw -16(%r30), %r20
+; N-GISEL-NEXT:    stw %r21, -60(%r30)
 ; N-GISEL-NEXT:    bl vf, %r2
-; N-GISEL-NEXT:    stw %r21, -64(%r30)
+; N-GISEL-NEXT:    stw %r20, -64(%r30)
 ; N-GISEL-NEXT:    ldw -84(%r30), %r2
 ; N-GISEL-NEXT:    bv %r0(%r2)
 ; N-GISEL-NEXT:    ldo -64(%r30), %r30
@@ -234,16 +234,16 @@ define i32 @v_mix(i32 %a, double %d, i64 %l) {
 ; W-GISEL-NEXT:    ldo 128(%r30), %r30
 ; W-GISEL-NEXT:    .cfi_def_cfa_offset -128
 ; W-GISEL-NEXT:    .cfi_offset 2, -16
+; W-GISEL-NEXT:    copy %r26, %r19
 ; W-GISEL-NEXT:    copy %r24, %r23
 ; W-GISEL-NEXT:    addil LT's, %r27
-; W-GISEL-NEXT:    ldd RT's(%r1), %r19
+; W-GISEL-NEXT:    ldd RT's(%r1), %r26
 ; W-GISEL-NEXT:    fstd %fr5, -120(%r30)
 ; W-GISEL-NEXT:    ldd -120(%r30), %r24
 ; W-GISEL-NEXT:    fstd %fr5, -128(%r30)
 ; W-GISEL-NEXT:    ldd -128(%r30), %r22
-; W-GISEL-NEXT:    extrd,s %r26, 63, 32, %r25
+; W-GISEL-NEXT:    extrd,s %r19, 63, 32, %r25
 ; W-GISEL-NEXT:    ldo -48(%r30), %r29
-; W-GISEL-NEXT:    copy %r19, %r26
 ; W-GISEL-NEXT:    fcpy,dbl %fr5, %fr6
 ; W-GISEL-NEXT:    b,l vf, %r2
 ; W-GISEL-NEXT:    fcpy,dbl %fr5, %fr8
@@ -282,41 +282,41 @@ define i32 @v_many(i32 %a, double %d, i64 %l) {
 ; N-GISEL-NEXT:    ldo 128(%r30), %r30
 ; N-GISEL-NEXT:    .cfi_def_cfa_offset -128
 ; N-GISEL-NEXT:    .cfi_offset 2, -20
-; N-GISEL-NEXT:    ldw -180(%r30), %r20
-; N-GISEL-NEXT:    ldw -184(%r30), %r21
+; N-GISEL-NEXT:    ldw -180(%r30), %r21
+; N-GISEL-NEXT:    ldw -184(%r30), %r20
 ; N-GISEL-NEXT:    copy %r26, %r25
 ; N-GISEL-NEXT:    addil LT's, %r19
 ; N-GISEL-NEXT:    ldw RT's(%r1), %r26
 ; N-GISEL-NEXT:    fstds %fr7, -16(%r30)
 ; N-GISEL-NEXT:    ldw -16(%r30), %r23
 ; N-GISEL-NEXT:    ldw -12(%r30), %r24
-; N-GISEL-NEXT:    stw %r20, -52(%r30)
-; N-GISEL-NEXT:    stw %r21, -56(%r30)
+; N-GISEL-NEXT:    stw %r21, -52(%r30)
+; N-GISEL-NEXT:    stw %r20, -56(%r30)
 ; N-GISEL-NEXT:    fstds %fr7, -16(%r30)
-; N-GISEL-NEXT:    ldw -12(%r30), %r22
-; N-GISEL-NEXT:    ldw -16(%r30), %r28
-; N-GISEL-NEXT:    stw %r22, -60(%r30)
-; N-GISEL-NEXT:    stw %r28, -64(%r30)
+; N-GISEL-NEXT:    ldw -12(%r30), %r28
+; N-GISEL-NEXT:    ldw -16(%r30), %r22
+; N-GISEL-NEXT:    stw %r28, -60(%r30)
+; N-GISEL-NEXT:    stw %r22, -64(%r30)
 ; N-GISEL-NEXT:    stw %r25, -68(%r30)
 ; N-GISEL-NEXT:    fstds %fr7, -16(%r30)
-; N-GISEL-NEXT:    ldw -12(%r30), %r22
-; N-GISEL-NEXT:    ldw -16(%r30), %r28
-; N-GISEL-NEXT:    stw %r22, -76(%r30)
-; N-GISEL-NEXT:    stw %r28, -80(%r30)
-; N-GISEL-NEXT:    stw %r20, -84(%r30)
-; N-GISEL-NEXT:    stw %r21, -88(%r30)
+; N-GISEL-NEXT:    ldw -12(%r30), %r28
+; N-GISEL-NEXT:    ldw -16(%r30), %r22
+; N-GISEL-NEXT:    stw %r28, -76(%r30)
+; N-GISEL-NEXT:    stw %r22, -80(%r30)
+; N-GISEL-NEXT:    stw %r21, -84(%r30)
+; N-GISEL-NEXT:    stw %r20, -88(%r30)
 ; N-GISEL-NEXT:    fstds %fr7, -16(%r30)
-; N-GISEL-NEXT:    ldw -12(%r30), %r20
-; N-GISEL-NEXT:    ldw -16(%r30), %r21
-; N-GISEL-NEXT:    stw %r20, -92(%r30)
-; N-GISEL-NEXT:    stw %r21, -96(%r30)
+; N-GISEL-NEXT:    ldw -12(%r30), %r21
+; N-GISEL-NEXT:    ldw -16(%r30), %r20
+; N-GISEL-NEXT:    stw %r21, -92(%r30)
+; N-GISEL-NEXT:    stw %r20, -96(%r30)
 ; N-GISEL-NEXT:    stw %r25, -100(%r30)
 ; N-GISEL-NEXT:    fstds %fr7, -16(%r30)
-; N-GISEL-NEXT:    ldw -12(%r30), %r20
-; N-GISEL-NEXT:    ldw -16(%r30), %r21
-; N-GISEL-NEXT:    stw %r20, -108(%r30)
+; N-GISEL-NEXT:    ldw -12(%r30), %r21
+; N-GISEL-NEXT:    ldw -16(%r30), %r20
+; N-GISEL-NEXT:    stw %r21, -108(%r30)
 ; N-GISEL-NEXT:    bl vf, %r2
-; N-GISEL-NEXT:    stw %r21, -112(%r30)
+; N-GISEL-NEXT:    stw %r20, -112(%r30)
 ; N-GISEL-NEXT:    ldw -148(%r30), %r2
 ; N-GISEL-NEXT:    bv %r0(%r2)
 ; N-GISEL-NEXT:    ldo -128(%r30), %r30
@@ -378,12 +378,13 @@ define i32 @v_many(i32 %a, double %d, i64 %l) {
 ; W-GISEL-NEXT:    ldo 192(%r30), %r30
 ; W-GISEL-NEXT:    .cfi_def_cfa_offset -192
 ; W-GISEL-NEXT:    .cfi_offset 2, -16
+; W-GISEL-NEXT:    copy %r26, %r20
 ; W-GISEL-NEXT:    copy %r24, %r19
 ; W-GISEL-NEXT:    addil LT's, %r27
-; W-GISEL-NEXT:    ldd RT's(%r1), %r21
+; W-GISEL-NEXT:    ldd RT's(%r1), %r26
 ; W-GISEL-NEXT:    fstd %fr5, -80(%r30)
-; W-GISEL-NEXT:    extrd,s %r26, 63, 32, %r25
-; W-GISEL-NEXT:    std %r25, -72(%r30)
+; W-GISEL-NEXT:    extrd,s %r20, 63, 32, %r21
+; W-GISEL-NEXT:    std %r21, -72(%r30)
 ; W-GISEL-NEXT:    fstd %fr5, -64(%r30)
 ; W-GISEL-NEXT:    fstd %fr5, -176(%r30)
 ; W-GISEL-NEXT:    ldd -176(%r30), %r24
@@ -392,9 +393,8 @@ define i32 @v_many(i32 %a, double %d, i64 %l) {
 ; W-GISEL-NEXT:    fstd %fr5, -192(%r30)
 ; W-GISEL-NEXT:    ldd -192(%r30), %r20
 ; W-GISEL-NEXT:    ldo -80(%r30), %r29
-; W-GISEL-NEXT:    copy %r21, %r26
+; W-GISEL-NEXT:    copy %r21, %r25
 ; W-GISEL-NEXT:    copy %r19, %r23
-; W-GISEL-NEXT:    copy %r25, %r21
 ; W-GISEL-NEXT:    fcpy,dbl %fr5, %fr6
 ; W-GISEL-NEXT:    fcpy,dbl %fr5, %fr8
 ; W-GISEL-NEXT:    b,l vf, %r2

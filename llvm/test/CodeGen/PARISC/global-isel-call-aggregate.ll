@@ -50,8 +50,10 @@ define i64 @straddle([2 x i64] %s) {
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
 ; NARROW-NEXT:    .cfi_offset 2, -20
-; NARROW-NEXT:    ldo 1(%r0), %r20
-; NARROW-NEXT:    ldo 2(%r0), %r21
+; NARROW-NEXT:    copy %r26, %r21
+; NARROW-NEXT:    copy %r24, %r20
+; NARROW-NEXT:    ldo 1(%r0), %r26
+; NARROW-NEXT:    ldo 2(%r0), %r24
 ; NARROW-NEXT:    ldo 3(%r0), %r22
 ; NARROW-NEXT:    stw %r22, -52(%r30)
 ; NARROW-NEXT:    stw %r0, -56(%r30)
@@ -67,13 +69,11 @@ define i64 @straddle([2 x i64] %s) {
 ; NARROW-NEXT:    ldo 7(%r0), %r22
 ; NARROW-NEXT:    stw %r22, -84(%r30)
 ; NARROW-NEXT:    stw %r0, -88(%r30)
-; NARROW-NEXT:    stw %r26, -92(%r30)
+; NARROW-NEXT:    stw %r21, -92(%r30)
 ; NARROW-NEXT:    stw %r25, -96(%r30)
-; NARROW-NEXT:    stw %r24, -100(%r30)
+; NARROW-NEXT:    stw %r20, -100(%r30)
 ; NARROW-NEXT:    stw %r23, -104(%r30)
-; NARROW-NEXT:    copy %r20, %r26
 ; NARROW-NEXT:    copy %r0, %r25
-; NARROW-NEXT:    copy %r21, %r24
 ; NARROW-NEXT:    bl st, %r2
 ; NARROW-NEXT:    copy %r0, %r23
 ; NARROW-NEXT:    ldw -148(%r30), %r2
@@ -86,19 +86,19 @@ define i64 @straddle([2 x i64] %s) {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
-; WIDE-NEXT:    ldo 1(%r0), %r19
-; WIDE-NEXT:    ldo 2(%r0), %r28
+; WIDE-NEXT:    copy %r26, %r28
+; WIDE-NEXT:    copy %r25, %r19
+; WIDE-NEXT:    ldo 1(%r0), %r26
+; WIDE-NEXT:    ldo 2(%r0), %r25
 ; WIDE-NEXT:    ldo 3(%r0), %r24
 ; WIDE-NEXT:    ldo 4(%r0), %r23
 ; WIDE-NEXT:    ldo 5(%r0), %r22
 ; WIDE-NEXT:    ldo 6(%r0), %r21
 ; WIDE-NEXT:    ldo 7(%r0), %r20
-; WIDE-NEXT:    std %r26, -64(%r30)
+; WIDE-NEXT:    std %r28, -64(%r30)
 ; WIDE-NEXT:    ldo -64(%r30), %r29
-; WIDE-NEXT:    std %r25, -56(%r30)
-; WIDE-NEXT:    copy %r19, %r26
 ; WIDE-NEXT:    b,l st, %r2
-; WIDE-NEXT:    copy %r28, %r25
+; WIDE-NEXT:    std %r19, -56(%r30)
 ; WIDE-NEXT:    ldd -144(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
@@ -116,12 +116,12 @@ define i64 @ret2() {
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    bl rs, %r2
 ; NARROW-NEXT:    ldo -64(%r30), %r28
-; NARROW-NEXT:    ldw -60(%r30), %r20
+; NARROW-NEXT:    ldw -60(%r30), %r23
 ; NARROW-NEXT:    ldw -64(%r30), %r21
 ; NARROW-NEXT:    ldw -52(%r30), %r22
-; NARROW-NEXT:    ldw -56(%r30), %r23
-; NARROW-NEXT:    add %r20, %r22, %r29
-; NARROW-NEXT:    addc %r21, %r23, %r28
+; NARROW-NEXT:    ldw -56(%r30), %r20
+; NARROW-NEXT:    add %r23, %r22, %r29
+; NARROW-NEXT:    addc %r21, %r20, %r28
 ; NARROW-NEXT:    ldw -84(%r30), %r2
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
@@ -170,13 +170,13 @@ define i32 @pass3(i32 %x) {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
-; WIDE-NEXT:    ldo 1(%r0), %r19
-; WIDE-NEXT:    extrd,s %r26, 63, 32, %r24
+; WIDE-NEXT:    copy %r26, %r19
+; WIDE-NEXT:    ldo 1(%r0), %r26
+; WIDE-NEXT:    extrd,s %r19, 63, 32, %r24
 ; WIDE-NEXT:    ldo 2(%r0), %r23
 ; WIDE-NEXT:    ldo 3(%r0), %r22
-; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    b,l g3, %r2
-; WIDE-NEXT:    copy %r19, %r26
+; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    ldd -144(%r30), %r2
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30

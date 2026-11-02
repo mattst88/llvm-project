@@ -52,33 +52,33 @@
 ; WIDE-NEXT:     DW_AT_location (DW_OP_reg26 R26)
 ; WIDE-NEXT:     DW_AT_call_value (DW_OP_entry_value(DW_OP_reg26 R26), DW_OP_convert ({{.*}}) "DW_ATE_signed_32", DW_OP_convert ({{.*}}) "DW_ATE_signed_64")
 
-; b is kept in %r3 across the calls, and after the last one each parameter is
+; b is kept in %r4 across the calls, and after the last one each parameter is
 ; its entry value.
 ; CHECK-LABEL: DW_AT_name ("entry")
 ; CHECK:       DW_TAG_formal_parameter
 ; CHECK-NEXT:    DW_AT_location
 ; CHECK-NEXT:      DW_OP_reg26 R26
-; CHECK-NEXT:      DW_OP_reg4 R4
+; CHECK-NEXT:      DW_OP_reg3 R3
 ; CHECK-NEXT:      DW_OP_entry_value(DW_OP_reg26 R26), DW_OP_stack_value)
 ; CHECK-NEXT:    DW_AT_name ("a")
 ; CHECK:       DW_TAG_formal_parameter
 ; CHECK-NEXT:    DW_AT_location
 ; CHECK-NEXT:      DW_OP_reg25 R25
-; CHECK-NEXT:      DW_OP_reg3 R3
+; CHECK-NEXT:      DW_OP_reg4 R4
 ; CHECK-NEXT:      DW_OP_entry_value(DW_OP_reg25 R25), DW_OP_stack_value)
 ; CHECK-NEXT:    DW_AT_name ("b")
 ; CHECK:       DW_TAG_call_site
 ; CHECK-NEXT:    DW_AT_call_origin {{.*}} "take")
 ; CHECK:       DW_TAG_call_site_parameter
 ; CHECK-NEXT:    DW_AT_location (DW_OP_reg26 R26)
-; NARROW-NEXT:   DW_AT_call_value (DW_OP_breg3 R3+0)
-; WIDE-NEXT:     DW_AT_call_value (DW_OP_breg3 R3+0, DW_OP_convert ({{.*}}) "DW_ATE_signed_32", DW_OP_convert ({{.*}}) "DW_ATE_signed_64")
+; NARROW-NEXT:   DW_AT_call_value (DW_OP_breg4 R4+0)
+; WIDE-NEXT:     DW_AT_call_value (DW_OP_breg4 R4+0, DW_OP_convert ({{.*}}) "DW_ATE_signed_32", DW_OP_convert ({{.*}}) "DW_ATE_signed_64")
 ; CHECK:       DW_TAG_call_site
 ; CHECK-NEXT:    DW_AT_call_origin {{.*}} "take")
 ; CHECK:       DW_TAG_call_site_parameter
 ; CHECK-NEXT:    DW_AT_location (DW_OP_reg26 R26)
-; NARROW-NEXT:   DW_AT_call_value (DW_OP_breg3 R3+1)
-; WIDE-NEXT:     DW_AT_call_value (DW_OP_breg3 R3+1, DW_OP_convert ({{.*}}) "DW_ATE_signed_32", DW_OP_convert ({{.*}}) "DW_ATE_signed_64")
+; NARROW-NEXT:   DW_AT_call_value (DW_OP_breg4 R4+1)
+; WIDE-NEXT:     DW_AT_call_value (DW_OP_breg4 R4+1, DW_OP_convert ({{.*}}) "DW_ATE_signed_32", DW_OP_convert ({{.*}}) "DW_ATE_signed_64")
 
 ; Narrow, nothing can go in the slot of the call to h, which gets a nop.  The
 ; calls after it are described all the same; the 7 is hoisted into %r3.

@@ -149,16 +149,16 @@ define i64 @rotr64_var(i64 %x, i64 %n) {
 ; NARROW-LABEL: rotr64_var:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    ldo 32(%r0), %r20
-; NARROW-NEXT:    and %r24, %r20, %r20
-; NARROW-NEXT:    copy %r26, %r21
-; NARROW-NEXT:    cmpclr,<> %r20, %r0, %r0
-; NARROW-NEXT:    ldo 0(%r25), %r21
-; NARROW-NEXT:    cmpclr,<> %r20, %r0, %r0
+; NARROW-NEXT:    and %r24, %r20, %r21
+; NARROW-NEXT:    copy %r26, %r20
+; NARROW-NEXT:    cmpclr,<> %r21, %r0, %r0
+; NARROW-NEXT:    ldo 0(%r25), %r20
+; NARROW-NEXT:    cmpclr,<> %r21, %r0, %r0
 ; NARROW-NEXT:    ldo 0(%r26), %r25
 ; NARROW-NEXT:    mtsar %r24
-; NARROW-NEXT:    vshd %r25, %r21, %r28
+; NARROW-NEXT:    vshd %r25, %r20, %r28
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    vshd %r21, %r25, %r29
+; NARROW-NEXT:    vshd %r20, %r25, %r29
 ;
 ; WIDE-LABEL: rotr64_var:
 ; WIDE:       ; %bb.0:

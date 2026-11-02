@@ -16,21 +16,36 @@
 ; delay slot, so the caller keeps its own %r27 across, as gcc does.
 
 define i32 @ind(ptr %f, i32 %a) {
-; NARROW-LABEL: ind:
-; NARROW:       ; %bb.0:
-; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
-; NARROW-NEXT:    ldo 64(%r30), %r30
-; NARROW-NEXT:    .cfi_def_cfa_offset -64
-; NARROW-NEXT:    .cfi_offset 2, -20
-; NARROW-NEXT:    copy %r26, %r22
-; NARROW-NEXT:    ldo 7(%r0), %r20
-; NARROW-NEXT:    copy %r25, %r26
-; NARROW-NEXT:    copy %r20, %r25
-; NARROW-NEXT:    bl $$dyncall, %r31
-; NARROW-NEXT:    or %r0, %r31, %r2
-; NARROW-NEXT:    ldw -84(%r30), %r2
-; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    ldo -64(%r30), %r30
+; N-GISEL-LABEL: ind:
+; N-GISEL:       ; %bb.0:
+; N-GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; N-GISEL-NEXT:    ldo 64(%r30), %r30
+; N-GISEL-NEXT:    .cfi_def_cfa_offset -64
+; N-GISEL-NEXT:    .cfi_offset 2, -20
+; N-GISEL-NEXT:    copy %r26, %r22
+; N-GISEL-NEXT:    copy %r25, %r26
+; N-GISEL-NEXT:    ldo 7(%r0), %r25
+; N-GISEL-NEXT:    bl $$dyncall, %r31
+; N-GISEL-NEXT:    or %r0, %r31, %r2
+; N-GISEL-NEXT:    ldw -84(%r30), %r2
+; N-GISEL-NEXT:    bv %r0(%r2)
+; N-GISEL-NEXT:    ldo -64(%r30), %r30
+;
+; N-SDAG-LABEL: ind:
+; N-SDAG:       ; %bb.0:
+; N-SDAG-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; N-SDAG-NEXT:    ldo 64(%r30), %r30
+; N-SDAG-NEXT:    .cfi_def_cfa_offset -64
+; N-SDAG-NEXT:    .cfi_offset 2, -20
+; N-SDAG-NEXT:    copy %r25, %r20
+; N-SDAG-NEXT:    copy %r26, %r22
+; N-SDAG-NEXT:    ldo 7(%r0), %r25
+; N-SDAG-NEXT:    copy %r20, %r26
+; N-SDAG-NEXT:    bl $$dyncall, %r31
+; N-SDAG-NEXT:    or %r0, %r31, %r2
+; N-SDAG-NEXT:    ldw -84(%r30), %r2
+; N-SDAG-NEXT:    bv %r0(%r2)
+; N-SDAG-NEXT:    ldo -64(%r30), %r30
 ;
 ; W-GISEL-LABEL: ind:
 ; W-GISEL:       ; %bb.0:
@@ -116,18 +131,18 @@ define i64 @ind_stack(ptr %f) {
 ; N-GISEL-NEXT:    ldo 2(%r0), %r25
 ; N-GISEL-NEXT:    ldo 3(%r0), %r24
 ; N-GISEL-NEXT:    ldo 4(%r0), %r23
-; N-GISEL-NEXT:    ldo 5(%r0), %r20
-; N-GISEL-NEXT:    ldo 6(%r0), %r21
-; N-GISEL-NEXT:    ldo 7(%r0), %r28
-; N-GISEL-NEXT:    ldo 8(%r0), %r29
-; N-GISEL-NEXT:    ldo 9(%r0), %r3
-; N-GISEL-NEXT:    ldo 10(%r0), %r4
-; N-GISEL-NEXT:    stw %r20, -52(%r30)
-; N-GISEL-NEXT:    stw %r21, -56(%r30)
-; N-GISEL-NEXT:    stw %r28, -60(%r30)
-; N-GISEL-NEXT:    stw %r29, -64(%r30)
-; N-GISEL-NEXT:    stw %r3, -68(%r30)
-; N-GISEL-NEXT:    stw %r4, -72(%r30)
+; N-GISEL-NEXT:    ldo 5(%r0), %r4
+; N-GISEL-NEXT:    ldo 6(%r0), %r3
+; N-GISEL-NEXT:    ldo 7(%r0), %r29
+; N-GISEL-NEXT:    ldo 8(%r0), %r28
+; N-GISEL-NEXT:    ldo 9(%r0), %r21
+; N-GISEL-NEXT:    ldo 10(%r0), %r20
+; N-GISEL-NEXT:    stw %r4, -52(%r30)
+; N-GISEL-NEXT:    stw %r3, -56(%r30)
+; N-GISEL-NEXT:    stw %r29, -60(%r30)
+; N-GISEL-NEXT:    stw %r28, -64(%r30)
+; N-GISEL-NEXT:    stw %r21, -68(%r30)
+; N-GISEL-NEXT:    stw %r20, -72(%r30)
 ; N-GISEL-NEXT:    bl $$dyncall, %r31
 ; N-GISEL-NEXT:    or %r0, %r31, %r2
 ; N-GISEL-NEXT:    ldw -128(%r30), %r4
