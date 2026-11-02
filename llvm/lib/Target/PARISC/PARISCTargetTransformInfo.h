@@ -159,6 +159,10 @@ public:
   void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
                                TTI::UnrollingPreferences &UP,
                                OptimizationRemarkEmitter *ORE) const override {
+    // A loop over a node's few children pays a branch and a call per pass. The
+    // limit stays well under -O3's 300: the size is measured before inlining,
+    // and sha_transform, unrolled at 300, no longer inlines.
+    UP.Threshold = 190;
     BaseT::getUnrollingPreferences(L, SE, UP, ORE);
     InstructionCost Size = 0;
     for (const BasicBlock *BB : L->blocks())
