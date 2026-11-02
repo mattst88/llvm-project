@@ -12,6 +12,7 @@
 #include "PARISC.h"
 #include "PARISCSubtarget.h"
 #include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
@@ -70,6 +71,54 @@ void PARISCInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
       .addReg(SrcReg, getKillRegState(KillSrc));
 }
 
+// The two hooks below match what storeRegToStackSlot and loadRegFromStackSlot
+// build.  The spiller and StackSlotColoring find redundant spills through them.
+static Register isStackSlotAccess(const MachineInstr &MI, int &FrameIndex) {
+  if (MI.getOperand(1).isFI() && MI.getOperand(2).isImm() &&
+      MI.getOperand(2).getImm() == 0) {
+    FrameIndex = MI.getOperand(1).getIndex();
+    return MI.getOperand(0).getReg();
+  }
+  return Register();
+}
+
+Register PARISCInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
+                                              int &FrameIndex) const {
+  switch (MI.getOpcode()) {
+  case PARISC::LDW:
+  case PARISC::LDD:
+  case PARISC::FLDWS:
+  case PARISC::FLDDS:
+  case PARISC::LDW_PAIR:
+    return isStackSlotAccess(MI, FrameIndex);
+  default:
+    return Register();
+  }
+}
+
+Register PARISCInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
+                                             int &FrameIndex) const {
+  switch (MI.getOpcode()) {
+  case PARISC::STW:
+  case PARISC::STD:
+  case PARISC::FSTWS:
+  case PARISC::FSTDS:
+  case PARISC::STW_PAIR:
+    return isStackSlotAccess(MI, FrameIndex);
+  default:
+    return Register();
+  }
+}
+
+static MachineMemOperand *getStackSlotMMO(MachineBasicBlock &MBB, int FrameIndex,
+                                          MachineMemOperand::Flags Flags) {
+  MachineFunction &MF = *MBB.getParent();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  return MF.getMachineMemOperand(
+      MachinePointerInfo::getFixedStack(MF, FrameIndex), Flags,
+      MFI.getObjectSize(FrameIndex), MFI.getObjectAlign(FrameIndex));
+}
+
 void PARISCInstrInfo::storeRegToStackSlot(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI, Register SrcReg,
     bool isKill, int FrameIndex, const TargetRegisterClass *RC, Register VReg,
@@ -77,6 +126,8 @@ void PARISCInstrInfo::storeRegToStackSlot(
   DebugLoc DL;
   if (MBBI != MBB.end())
     DL = MBBI->getDebugLoc();
+  MachineMemOperand *MMO =
+      getStackSlotMMO(MBB, FrameIndex, MachineMemOperand::MOStore);
   // A GR64 pair goes through a pseudo that expandPostRAPseudo splits into two
   // word stores: the spiller needs one instruction to track the whole pair.
   if (PARISC::GR64RegClass.hasSubClassEq(RC)) {
@@ -84,6 +135,7 @@ void PARISCInstrInfo::storeRegToStackSlot(
         .addReg(SrcReg, getKillRegState(isKill))
         .addFrameIndex(FrameIndex)
         .addImm(0)
+        .addMemOperand(MMO)
         .setMIFlags(Flags);
     return;
   }
@@ -100,6 +152,7 @@ void PARISCInstrInfo::storeRegToStackSlot(
       .addReg(SrcReg, getKillRegState(isKill))
       .addFrameIndex(FrameIndex)
       .addImm(0)
+      .addMemOperand(MMO)
       .setMIFlags(Flags);
 }
 
@@ -112,20 +165,18 @@ bool PARISCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   const MachineOperand &Pair = MI.getOperand(0);
   Register Base = MI.getOperand(1).getReg();
   int64_t Off = MI.getOperand(2).getImm();
+  MachineFunction &MF = *MBB.getParent();
   for (auto [SubIdx, Delta] : {std::pair<unsigned, int>{sub_hi, 0},
                                std::pair<unsigned, int>{sub_lo, 4}}) {
     Register Half = RI.getSubReg(Pair.getReg(), SubIdx);
-    if (IsStore)
-      BuildMI(MBB, MI, DL, get(PARISC::STW))
-          .addReg(Half, getKillRegState(Pair.isKill()))
-          .addReg(Base)
-          .addImm(Off + Delta)
-          .setMIFlags(MI.getFlags());
-    else
-      BuildMI(MBB, MI, DL, get(PARISC::LDW), Half)
-          .addReg(Base)
-          .addImm(Off + Delta)
-          .setMIFlags(MI.getFlags());
+    MachineInstrBuilder MIB =
+        IsStore ? BuildMI(MBB, MI, DL, get(PARISC::STW))
+                      .addReg(Half, getKillRegState(Pair.isKill()))
+                : BuildMI(MBB, MI, DL, get(PARISC::LDW), Half);
+    MIB.addReg(Base).addImm(Off + Delta).setMIFlags(MI.getFlags());
+    if (MI.hasOneMemOperand())
+      MIB.addMemOperand(
+          MF.getMachineMemOperand(*MI.memoperands_begin(), Delta, LLT::scalar(32)));
   }
   MI.eraseFromParent();
   return true;
@@ -839,10 +890,13 @@ void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   DebugLoc DL;
   if (MBBI != MBB.end())
     DL = MBBI->getDebugLoc();
+  MachineMemOperand *MMO =
+      getStackSlotMMO(MBB, FrameIndex, MachineMemOperand::MOLoad);
   if (PARISC::GR64RegClass.hasSubClassEq(RC)) {
     BuildMI(MBB, MBBI, DL, get(PARISC::LDW_PAIR), DestReg)
         .addFrameIndex(FrameIndex)
         .addImm(0)
+        .addMemOperand(MMO)
         .setMIFlags(Flags);
     return;
   }
@@ -858,6 +912,7 @@ void PARISCInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   BuildMI(MBB, MBBI, DL, get(LdOpc), DestReg)
       .addFrameIndex(FrameIndex)
       .addImm(0)
+      .addMemOperand(MMO)
       .setMIFlags(Flags);
 }
 

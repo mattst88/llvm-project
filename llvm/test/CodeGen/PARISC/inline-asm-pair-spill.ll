@@ -52,9 +52,8 @@ define i64 @pair_spill(i64 %x) {
 ; CHECK-NEXT:    ;APP
 ; CHECK-NEXT:    ;NO_APP
 ; CHECK-NEXT:    stw %r20, -64(%r30)
-; CHECK-NEXT:    stw %r21, -60(%r30)
 ; CHECK-NEXT:    bl g, %r2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    stw %r21, -60(%r30)
 ; CHECK-NEXT:    ;APP
 ; CHECK-NEXT:    ;NO_APP
 ; CHECK-NEXT:    ldw -64(%r30), %r28

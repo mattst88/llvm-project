@@ -54,13 +54,14 @@ ret:
 }
 
 ; The arm sets the register the branch compares, which the branch needs as it
-; was.  Narrow, the arm's constant fills the slot, nullified on the taken path.
-; Wide, the global pointer's restore after the call fills it for both paths,
-; and the constant stays in the arm.
+; was.  The restore of the global pointer after the call fills the slot for
+; both paths, and the constant stays in the arm.
 ; CHECK-LABEL: compared:
 ; CHECK-NOT:   ldo -2(%r0)
-; NARROW:      comb,=,n %r28, %r0,
-; NARROW-NEXT: ldo -2(%r0), %r28
+; NARROW:      comb,= %r28, %r0, [[BODY:.LBB[0-9_]+]]
+; NARROW-NEXT: ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
+; NARROW:      ldo -2(%r0), %r28
+; NARROW:      [[BODY]]:
 ; WIDE:        comb,= %r28, %r0, [[BODY:.LBB[0-9_]+]]
 ; WIDE-NEXT:   copy {{%r[0-9]+}}, %r27
 ; WIDE-NEXT:   ; %bb.1:

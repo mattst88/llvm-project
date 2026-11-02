@@ -57,9 +57,8 @@ define i32 @load_after_call() {
 ; CHECK-LABEL: load_on_one_path:
 ; DAG:           bl h, %r2
 ; DAG-NEXT:      ldo 1(%r0), %r26
-; DAG-NEXT:      ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; DAG-NEXT:      bb,>= {{%r[0-9]+}}, 31, .LBB2_2
-; DAG-NEXT:      nop
+; DAG-NEXT:      ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; DAG-NEXT:    ; %bb.1:
 ; DAG-NEXT:      addil LT'x, %r19
 ; GISEL:         addil LT'x, %r19
@@ -81,8 +80,8 @@ b:
 
 ; CHECK-LABEL: two_calls:
 ; CHECK:         bl g, %r2
-; CHECK:         ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
-; CHECK-NEXT:    bl g, %r2
+; CHECK:         bl g, %r2
+; CHECK-NEXT:    ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; CHECK-NOT:     %r19
 ; CHECK:         bv %r0(%r2)
 define void @two_calls() {

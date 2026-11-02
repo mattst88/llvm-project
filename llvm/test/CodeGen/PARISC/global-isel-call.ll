@@ -32,8 +32,8 @@ define void @call_void() {
 define void @call_twice() {
 ; CHECK-LABEL: call_twice:
 ; CHECK:         bl g0, %r2
-; CHECK:         ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
-; CHECK-NEXT:    bl g0, %r2
+; CHECK:         bl g0, %r2
+; CHECK-NEXT:    ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; CHECK-NOT:     %r19
 ; CHECK:         bv %r0(%r2)
   call void @g0()
