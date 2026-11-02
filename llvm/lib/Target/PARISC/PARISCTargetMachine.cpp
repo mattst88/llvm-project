@@ -326,7 +326,10 @@ void PARISCTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
       return;
     MPM.addPass(PartialInlinerPass());
     FunctionPassManager FPM;
-    FPM.addPass(createFunctionToLoopPassAdaptor(LoopVersioningLICMPass()));
+    // A matrix multiply's innermost loop is at depth 3. It takes few checks, and
+    // a many-pointer stencil's short rows do not repay them.
+    FPM.addPass(createFunctionToLoopPassAdaptor(LoopVersioningLICMPass(
+        /*MaxLoopDepth=*/3, /*MaxRuntimeChecks=*/2)));
     FPM.addPass(createFunctionToLoopPassAdaptor(LICMPass(LICMOptions()),
                                                 /*UseMemorySSA=*/true));
     MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
