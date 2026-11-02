@@ -17,4 +17,5 @@
 #define FUNCTION_PASS(NAME, CREATE_PASS)
 #endif
 FUNCTION_PASS("parisc-defer-math-errno", PARISCDeferMathErrnoPass())
+FUNCTION_PASS("parisc-load-reuse", PARISCLoadReusePass())
 #undef FUNCTION_PASS

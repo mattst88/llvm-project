@@ -52,6 +52,10 @@ struct PARISCDeferMathErrnoPass
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
 
+struct PARISCLoadReusePass : OptionalPassInfoMixin<PARISCLoadReusePass> {
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
+
 FunctionPass *createPARISCPreLegalizerCombiner();
 void initializePARISCPreLegalizerCombinerPass(PassRegistry &);
 

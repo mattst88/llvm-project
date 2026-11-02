@@ -222,6 +222,10 @@ static cl::opt<bool> EnableDeferMathErrno(
     "parisc-defer-math-errno", cl::Hidden, cl::init(true),
     cl::desc("Set errno for the sqrt calls of a loop after the loop"));
 
+static cl::opt<bool> EnableLoadReuse(
+    "parisc-load-reuse", cl::Hidden, cl::init(true),
+    cl::desc("Reuse a load from the previous iteration of a loop"));
+
 void PARISCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
@@ -343,6 +347,16 @@ void PARISCTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
         FPM.addPass(createFunctionToLoopPassAdaptor(LICMPass(LICMOptions()),
                                                     /*UseMemorySSA=*/true));
       });
+
+  // After unrolling, whose copies of a load would each reuse the last copy's.
+  PB.registerOptimizerLastEPCallback([](ModulePassManager &MPM,
+                                        OptimizationLevel Level,
+                                        ThinOrFullLTOPhase) {
+    if (Level != OptimizationLevel::O2 && Level != OptimizationLevel::O3)
+      return;
+    if (EnableLoadReuse)
+      MPM.addPass(createModuleToFunctionPassAdaptor(PARISCLoadReusePass()));
+  });
 
   PB.registerOptimizerEarlyEPCallback([](ModulePassManager &MPM,
                                          OptimizationLevel Level,
