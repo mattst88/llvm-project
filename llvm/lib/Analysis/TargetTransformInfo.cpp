@@ -723,6 +723,10 @@ bool TargetTransformInfo::enableSelectOptimize() const {
   return TTIImpl->enableSelectOptimize();
 }
 
+bool TargetTransformInfo::shouldFormBackwardMemmove() const {
+  return TTIImpl->shouldFormBackwardMemmove();
+}
+
 bool TargetTransformInfo::shouldTreatInstructionLikeSelect(
     const Instruction *I) const {
   return TTIImpl->shouldTreatInstructionLikeSelect(I);

@@ -1186,6 +1186,11 @@ public:
   /// Should the Select Optimization pass be enabled and ran.
   LLVM_ABI bool enableSelectOptimize() const;
 
+  /// \returns True if a loop that shifts bytes up in place, copying from the
+  /// highest address down, should become a memmove call. Such a loop is often
+  /// short, and libc's backward copy may be its slower path.
+  LLVM_ABI bool shouldFormBackwardMemmove() const;
+
   /// Should the Select Optimization pass treat the given instruction like a
   /// select, potentially converting it to a conditional branch. This can
   /// include select-like instructions like or(zext(c), x) that can be converted

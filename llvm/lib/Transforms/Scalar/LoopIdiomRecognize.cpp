@@ -1489,6 +1489,9 @@ bool LoopIdiomRecognize::processLoopStoreOfLoopLoad(
       return Changed;
   }
 
+  if (UseMemMove && IsNegStride && !TTI->shouldFormBackwardMemmove())
+    return Changed;
+
   if (UseMemMove)
     if (!Verifier.loadAndStoreMayFormMemmove(StoreSize, IsNegStride, *TheLoad,
                                              IsMemCpy))

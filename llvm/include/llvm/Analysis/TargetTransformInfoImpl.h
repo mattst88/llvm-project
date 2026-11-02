@@ -536,6 +536,8 @@ public:
 
   virtual bool enableSelectOptimize() const { return true; }
 
+  virtual bool shouldFormBackwardMemmove() const { return true; }
+
   virtual bool shouldTreatInstructionLikeSelect(const Instruction *I) const {
     // A select with two constant operands will usually be better left as a
     // select.

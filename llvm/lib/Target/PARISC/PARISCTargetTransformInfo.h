@@ -73,6 +73,10 @@ public:
       : BaseT(TM, F.getDataLayout()), ST(TM->getSubtargetImpl(F)),
         TLI(ST->getTargetLowering()) {}
 
+  // bzip2's move-to-front shifts are a few bytes each: as a memmove call they
+  // spill the live registers of a state machine around glibc's backward copy.
+  bool shouldFormBackwardMemmove() const override { return false; }
+
   // There are no vector registers, and the default of eight in every class
   // would let the SLP vectorizer build vectors that selection takes apart
   // again, and make LSR count a loop as out of registers far too early.
