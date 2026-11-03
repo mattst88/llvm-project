@@ -51,6 +51,39 @@ bool PARISC::mayTailCallTo(const PARISCSubtarget &ST, const GlobalValue *GV) {
   return TailCallExternal || !ST.hasPA20() || (GV && !GV->isDeclaration());
 }
 
+static cl::opt<bool> KeepLinkageLocal(
+    "parisc-local-call-keeps-r19", cl::Hidden, cl::init(true),
+    cl::desc("Do not restore %r19 after a call to a function of this module"));
+
+// Whether a call to F returns with %r19 as it was.  It does if F is defined
+// here and cannot be preempted, so no linker stub (which loads the target's
+// linkage pointer) comes between: F restores %r19 after each of its own calls,
+// but a tail call returns straight from its target, which must then keep %r19
+// too.  On PA2.0 an ordinary tail call goes only to a function defined here.
+static bool keepsLinkage(const PARISCSubtarget &ST, const Function *F,
+                         SmallPtrSetImpl<const Function *> &Visited) {
+  if (!F || F->isDeclaration() || !F->isDSOLocal() || F->isInterposable())
+    return false;
+  if (!Visited.insert(F).second)
+    return true;
+  bool AnyTail = TailCallExternal || !ST.hasPA20();
+  for (const BasicBlock &BB : *F)
+    for (const Instruction &I : BB) {
+      const auto *CI = dyn_cast<CallInst>(&I);
+      if (!CI || !CI->isTailCall() || CI->isInlineAsm())
+        continue;
+      const Function *G = CI->getCalledFunction();
+      bool Direct = G && !G->isIntrinsic();
+      // Lowered as an ordinary call, or not lowered to a call at all.
+      if (!CI->isMustTailCall() && !AnyTail &&
+          (!Direct || G->isDeclaration()))
+        continue;
+      if (!Direct || !keepsLinkage(ST, G, Visited))
+        return false;
+    }
+  return true;
+}
+
 // PA-RISC 32-bit ABI: 64-bit integer arguments passed in registers must start
 // on an even-indexed slot (R26 or R24).  If the next free slot is R25 (odd),
 // skip it so the pair lands on R24+R23.  Also prevents R23 from being used
@@ -3481,9 +3514,18 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   // PLT stubs and callees may leave another module's %r19 (linkage-table
   // pointer) behind, so restore it after return from the copy of the one this
   // function was entered with, as gcc restores it from %r4.  Wide mode's %r19
-  // is an argument register; its %dp is r27, handled below.
+  // is an argument register; its %dp is r27, handled below.  Millicode leaves
+  // %r19 alone, as does a function of this module (but its landing pad may not
+  // find it so).
+  bool KeepsR19 = IsMillicode;
+  if (!KeepsR19 && KeepLinkageLocal && CLI.CB && !isa<InvokeInst>(CLI.CB))
+    if (auto *G = dyn_cast<GlobalAddressSDNode>(Callee)) {
+      SmallPtrSet<const Function *, 8> Visited;
+      KeepsR19 =
+          keepsLinkage(Subtarget, dyn_cast<Function>(G->getGlobal()), Visited);
+    }
   SDValue SavedR19;
-  if (!Subtarget.isWide()) {
+  if (!Subtarget.isWide() && !KeepsR19) {
     SavedR19 = DAG.getCopyFromReg(
         Chain, DL, getLinkageVReg(DAG.getMachineFunction()), PtrVT);
     Chain = SavedR19.getValue(1);
@@ -3573,7 +3615,7 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   // re-roots the chain from the call itself, which dropped the restore and
   // left the rest of the function running with the callee's %dp.  Everything
   // keeps CALLSEQ_END, so a restore placed ahead of it cannot go missing.
-  if (!Subtarget.isWide()) {
+  if (SavedR19) {
     Chain = DAG.getCopyToReg(Chain, DL, PARISC::R19, SavedR19, InFlag);
     InFlag = Chain.getValue(1);
   }
