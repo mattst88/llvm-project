@@ -80,6 +80,12 @@ static cl::opt<unsigned> MaxBits(
     "parisc-small-range-mul-bits", cl::Hidden, cl::init(3),
     cl::desc("The most unknown bits of a factor to expand a multiply by"));
 
+static cl::opt<bool> SplitWideCmp(
+    "parisc-split-i64-ucmp", cl::Hidden, cl::init(true),
+    cl::desc("Split an unsigned i64 compare with a constant whose high word "
+             "is 0 or -1 into the high word's test and the low word's "
+             "compare"));
+
 namespace {
 // A factor S = C + Y or C - Y, where Y is the constant One plus the bits at
 // positions Bits, which may each be clear or set.
@@ -219,5 +225,76 @@ bool PARISCSmallRangeMul::runOnFunction(Function &F) {
     Mul->eraseFromParent();
     ++NumShifted;
   }
-  return !Muls.empty() || !Shifts.empty();
+  // X <u C for i64 X and C < 2^32 is hi(X) == 0 && lo(X) <u C, and for
+  // C >= 2^64 - 2^32 it is hi(X) != -1 || lo(X) <u lo(C). The type legalizer
+  // instead selects between the halves' compares on hi(X) == hi(C); as an and
+  // or an or of two compares, a branch on it becomes two branches.
+  struct WideCmp {
+    ICmpInst *C;
+    ICmpInst::Predicate P; // ULT or UGE
+    uint64_t K;
+  };
+  SmallVector<WideCmp, 8> Cmps;
+  if (SplitWideCmp && !DL.isLegalInteger(64))
+    for (Instruction &I : instructions(F)) {
+      auto *C = dyn_cast<ICmpInst>(&I);
+      if (!C || !C->isUnsigned() ||
+          !C->getOperand(0)->getType()->isIntegerTy(64) ||
+          !isa<ConstantInt>(C->getOperand(1)))
+        continue;
+      uint64_t K = cast<ConstantInt>(C->getOperand(1))->getZExtValue();
+      ICmpInst::Predicate P = C->getPredicate();
+      // Make it X <u K or X >=u K.
+      if (P == ICmpInst::ICMP_ULE || P == ICmpInst::ICMP_UGT) {
+        if (K == ~uint64_t(0))
+          continue;
+        ++K;
+        P = P == ICmpInst::ICMP_ULE ? ICmpInst::ICMP_ULT : ICmpInst::ICMP_UGE;
+      }
+      // K == 2^32 needs only the high word, hi(X) == 0.
+      if (K != 0 && (K <= (uint64_t(1) << 32) || (K >> 32) == 0xffffffff))
+        Cmps.push_back({C, P, K});
+    }
+  for (WideCmp &W : Cmps) {
+    ICmpInst *C = W.C;
+    IRBuilder<> B(C);
+    Value *X = C->getOperand(0);
+    Value *Hi = B.CreateTrunc(B.CreateLShr(X, 32), B.getInt32Ty());
+    Value *Lo = B.CreateTrunc(X, B.getInt32Ty());
+    // X <u K is hi(X) <u hi(K) || (hi(X) == hi(K) && lo(X) <u lo(K)). With
+    // hi(K) == 0 the first term is false; with hi(K) == -1, hi(X) <u hi(K)
+    // is hi(X) != -1, and the equality is implied where it is needed.
+    bool Low = (W.K >> 32) == 0xffffffff;
+    uint32_t KHi = Low ? 0xffffffff : 0;
+    uint32_t KLo = uint32_t(W.K);
+    bool HiOnly = KLo == 0;
+    Value *R;
+    if (W.P == ICmpInst::ICMP_ULT) {
+      // X <u K.
+      if (Low) {
+        R = B.CreateICmpNE(Hi, B.getInt32(KHi));
+        if (!HiOnly)
+          R = B.CreateOr(R, B.CreateICmpULT(Lo, B.getInt32(KLo)));
+      } else {
+        R = B.CreateICmpEQ(Hi, B.getInt32(0));
+        if (!HiOnly)
+          R = B.CreateAnd(R, B.CreateICmpULT(Lo, B.getInt32(KLo)));
+      }
+    } else {
+      // X >=u K.
+      if (Low) {
+        R = B.CreateICmpEQ(Hi, B.getInt32(KHi));
+        if (!HiOnly)
+          R = B.CreateAnd(R, B.CreateICmpUGE(Lo, B.getInt32(KLo)));
+      } else {
+        R = B.CreateICmpNE(Hi, B.getInt32(0));
+        if (!HiOnly)
+          R = B.CreateOr(R, B.CreateICmpUGE(Lo, B.getInt32(KLo)));
+      }
+    }
+    R->takeName(C);
+    C->replaceAllUsesWith(R);
+    C->eraseFromParent();
+  }
+  return !Muls.empty() || !Shifts.empty() || !Cmps.empty();
 }
