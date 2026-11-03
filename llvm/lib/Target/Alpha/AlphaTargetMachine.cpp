@@ -177,6 +177,10 @@ static cl::opt<bool> EnableMergeSinCos(
     "alpha-enable-merge-sincos", cl::Hidden, cl::init(true),
     cl::desc("Make one sincos call of a sin and a cos that may set errno"));
 
+static cl::opt<bool> EnableLoadReuse(
+    "alpha-enable-load-reuse", cl::Hidden, cl::init(true),
+    cl::desc("Reuse a load from the previous iteration of a loop"));
+
 static cl::opt<bool> EnableSelectOpt(
     "alpha-enable-select-opt", cl::Hidden, cl::init(true),
     cl::desc("Turn selects on a loop's critical path into branches"));
@@ -201,6 +205,16 @@ void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
           FPM.addPass(createFunctionToLoopPassAdaptor(LICMPass(LICMOptions()),
                                                       /*UseMemorySSA=*/true));
         }
+      });
+
+  // After unrolling, which would copy the recurrences, and whose copies of a
+  // load would each reuse the last copy's.
+  PB.registerOptimizerLastEPCallback(
+      [](ModulePassManager &MPM, OptimizationLevel Level, ThinOrFullLTOPhase) {
+        if (Level != OptimizationLevel::O2 && Level != OptimizationLevel::O3)
+          return;
+        if (EnableLoadReuse)
+          MPM.addPass(createModuleToFunctionPassAdaptor(AlphaLoadReusePass()));
       });
 }
 
