@@ -22,6 +22,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
+#include "llvm/Transforms/IPO/PartialInlining.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Scalar/LICM.h"
 #include "llvm/Transforms/Scalar/LoopPassManager.h"
@@ -124,6 +125,10 @@ static cl::opt<bool> EnableLoadReuse(
     "alpha-enable-load-reuse", cl::Hidden, cl::init(true),
     cl::desc("Reuse a load from the previous iteration of a loop"));
 
+static cl::opt<bool> EnablePartialInliner(
+    "alpha-enable-partial-inliner", cl::Hidden, cl::init(true),
+    cl::desc("Inline the early returns of a callee into its callers"));
+
 void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
 #define GET_PASS_REGISTRY "AlphaPassRegistry.def"
 #include "llvm/Passes/TargetPassRegistry.inc"
@@ -142,6 +147,17 @@ void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
                                                       /*UseMemorySSA=*/true));
         }
       });
+
+  PB.registerOptimizerEarlyEPCallback([](ModulePassManager &MPM,
+                                         OptimizationLevel Level,
+                                         ThinOrFullLTOPhase) {
+    if (Level != OptimizationLevel::O2 && Level != OptimizationLevel::O3)
+      return;
+    // A call saves registers and reloads the gp, so a callee that usually
+    // returns at once should test that in its caller: health's recursive sim.
+    if (EnablePartialInliner)
+      MPM.addPass(PartialInlinerPass());
+  });
 
   // After unrolling, which would copy the recurrences, and whose copies of a
   // load would each reuse the last copy's.

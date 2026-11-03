@@ -61,6 +61,7 @@ add_llvm_target(AlphaCodeGen
   CodeGenTypes
   Core
   GlobalISel
+  IPO
   MC
   Passes
   SelectionDAG
