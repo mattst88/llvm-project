@@ -13,6 +13,7 @@
 #include "PARISCSubtarget.h"
 #include "PARISCTargetMachine.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -23,6 +24,8 @@
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IR/Operator.h"
 #include "llvm/Support/Alignment.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/CommandLine.h"
@@ -2455,7 +2458,10 @@ SDValue PARISCTargetLowering::LowerFormalArguments(
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
   CCInfo.AnalyzeFormalArguments(Ins,
-                                Subtarget.isWide() ? CC_PARISC64 : CC_PARISC_C);
+                                Subtarget.isWide() ? CC_PARISC64
+                                : CallConv == CallingConv::PreserveNone
+                                    ? CC_PARISC_PreserveNone
+                                    : CC_PARISC_C);
 
   // PA-RISC 32-bit ABI passes i64 "register-little-endian": the low word
   // lands in the lower-numbered register of each pair (R26 for arg0, R24
@@ -3048,10 +3054,8 @@ PARISCTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
 }
 
 bool PARISCTargetLowering::supportsTailCallFor(const CallBase *CB) const {
-  // LowerCall tail-calls only a direct, non-variadic call in the 32-bit ABI.
+  // LowerCall tail-calls only a non-variadic call in the 32-bit ABI.
   if (Subtarget.isWide() || CB->getFunctionType()->isVarArg())
-    return false;
-  if (!isa<GlobalValue>(CB->getCalledOperand()->stripPointerCasts()))
     return false;
 
   // It also refuses a byval argument, whose copy lives in the frame the tail
@@ -3077,7 +3081,71 @@ bool PARISCTargetLowering::supportsTailCallFor(const CallBase *CB) const {
     else
       ++Words;
   }
+  // preserve_none adds %r4-%r18 ahead of them; count only those, which an
+  // integer argument takes first.
+  if (CB->getCallingConv() == CallingConv::PreserveNone)
+    return Words <= 15;
   return Words <= 4;
+}
+
+// Whether a callee pointer is a code address rather than a plabel: one
+// loaded from a table that holds code addresses (PARISC::isCodeAddressTable),
+// or from a constant table of this module's local functions in code that is
+// not position-independent, where the linker resolves a plabel of a local
+// function to the function's address.
+static bool allLocalFunctions(const Constant *C) {
+  if (C->isNullValue())
+    return true;
+  if (auto *F = dyn_cast<Function>(C))
+    return F->hasLocalLinkage();
+  if (isa<ConstantArray>(C) || isa<ConstantStruct>(C))
+    return all_of(C->operands(), [](const Use &U) {
+      return allLocalFunctions(cast<Constant>(U.get()));
+    });
+  return false;
+}
+
+// Whether every use of V, through address arithmetic, is a load whose value
+// is only called.
+static bool onlyLoadedAndCalled(const Value *V) {
+  for (const User *U : V->users()) {
+    if (isa<GEPOperator>(U)) {
+      if (!onlyLoadedAndCalled(U))
+        return false;
+      continue;
+    }
+    auto *LI = dyn_cast<LoadInst>(U);
+    if (!LI || LI->isVolatile() || !LI->getType()->isPointerTy())
+      return false;
+    for (const Use &LU : LI->uses()) {
+      auto *CB = dyn_cast<CallBase>(LU.getUser());
+      if (!CB || !CB->isCallee(&LU))
+        return false;
+    }
+  }
+  return true;
+}
+
+bool PARISC::isCodeAddressTable(const GlobalVariable &GV) {
+  return GV.getParent()->getTargetTriple().getArch() == Triple::hppa &&
+         GV.hasLocalLinkage() && GV.isConstant() &&
+         GV.hasDefinitiveInitializer() &&
+         allLocalFunctions(GV.getInitializer()) && onlyLoadedAndCalled(&GV);
+}
+
+static bool isLocalCodePointer(SDValue Callee, const TargetMachine &TM) {
+  auto *LD = dyn_cast<LoadSDNode>(Callee);
+  if (!LD || LD->isVolatile())
+    return false;
+  const Value *V = LD->getMemOperand()->getValue();
+  if (!V)
+    return false;
+  auto *GV = dyn_cast<GlobalVariable>(getUnderlyingObject(V));
+  if (!GV || !GV->isConstant() || !GV->hasDefinitiveInitializer())
+    return false;
+  return PARISC::isCodeAddressTable(*GV) ||
+         (!TM.isPositionIndependent() &&
+          allLocalFunctions(GV->getInitializer()));
 }
 
 SDValue
@@ -3145,9 +3213,20 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   // Wide mode uses long calls (the kernel .text exceeds the 17-bit branch
   // reach); the direct tail-call path emits a short `bl target,%r0` that would
   // truncate, so disable tail calls there.
+  // An indirect one, with $$dyncall's plabel check inline before a bv, is
+  // what an interpreter whose handlers tail-call each other dispatches with.
   bool IsTailCall =
-      CLI.IsTailCall && !IsVarArg && !IsMillicode && !Subtarget.isWide() &&
-      (isa<GlobalAddressSDNode>(Callee) || isa<ExternalSymbolSDNode>(Callee));
+      CLI.IsTailCall && !IsVarArg && !IsMillicode && !Subtarget.isWide();
+  // A sibling call returns straight to our caller, so the callee must preserve
+  // every register our caller expects us to (fastcc and C preserve the same).
+  if (IsTailCall && !(CLI.CB && CLI.CB->isMustTailCall())) {
+    CallingConv::ID CallerCC = MF.getFunction().getCallingConv();
+    const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
+    if (CallConv != CallerCC &&
+        !TRI->regmaskSubsetEqual(TRI->getCallPreservedMask(MF, CallerCC),
+                                 TRI->getCallPreservedMask(MF, CallConv)))
+      IsTailCall = false;
+  }
   if (IsTailCall && !(CLI.CB && CLI.CB->isMustTailCall())) {
     auto *G = dyn_cast<GlobalAddressSDNode>(Callee);
     if (!PARISC::mayTailCallTo(Subtarget, G ? G->getGlobal() : nullptr))
@@ -3266,7 +3345,10 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
   CCInfo.AnalyzeCallOperands(AdjOuts,
-                             Subtarget.isWide() ? CC_PARISC64 : CC_PARISC_C);
+                             Subtarget.isWide() ? CC_PARISC64
+                             : CallConv == CallingConv::PreserveNone
+                                 ? CC_PARISC_PreserveNone
+                                 : CC_PARISC_C);
 
   // Swap split i64 pairs: same rationale as LowerFormalArguments.  The generic
   // legalizer splits an i64 into two i32 parts high-word-first, but the PA-RISC
@@ -3424,7 +3506,7 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   }
 
   // Wrap the callee as a target node so it survives legalization.
-  bool IsIndirectCall = false;
+  Register IndirectReg;
   if (auto *G = dyn_cast<GlobalAddressSDNode>(Callee))
     Callee = DAG.getTargetGlobalAddress(G->getGlobal(), DL, PtrVT, 0);
   else if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee))
@@ -3439,10 +3521,15 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     // $$dyncall millicode to dispatch through PLABELs (function descriptors
     // with bit 1 set).  The convention requires the function pointer in r22;
     // copy it there and use $$dyncall as the nominal callee.
-    IsIndirectCall = true;
-    Chain = DAG.getCopyToReg(Chain, DL, PARISC::R22, Callee, InFlag);
+    // A tail call expands $$dyncall inline (TAIL_CALL_INDIRECT), or skips it
+    // for a pointer that is a code address (TAIL_CALL_INDIRECT_CODE).
+    IndirectReg = IsTailCall && isLocalCodePointer(Callee, getTargetMachine())
+                      ? PARISC::R21
+                      : PARISC::R22;
+    Chain = DAG.getCopyToReg(Chain, DL, IndirectReg, Callee, InFlag);
     InFlag = Chain.getValue(1);
-    Callee = DAG.getTargetExternalSymbol("$$dyncall", MVT::i32);
+    Callee = IsTailCall ? DAG.getRegister(IndirectReg, MVT::i32)
+                        : DAG.getTargetExternalSymbol("$$dyncall", MVT::i32);
   }
 
   // Build call operand list: chain, callee, arg regs, regmask, glue.
@@ -3452,15 +3539,19 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   for (auto &Reg : RegsToPass)
     Ops.push_back(DAG.getRegister(Reg.first, Reg.second.getValueType()));
 
-  // For indirect calls via $$dyncall, add r22 as an explicit use so
-  // the CopyToReg into r22 is not eliminated by dead-code removal.
-  if (IsIndirectCall)
-    Ops.push_back(DAG.getRegister(PARISC::R22, MVT::i32));
+  // For indirect calls, add the pointer's register as an explicit use so
+  // the CopyToReg into it is not eliminated by dead-code removal.
+  if (IndirectReg)
+    Ops.push_back(DAG.getRegister(IndirectReg, MVT::i32));
 
   const auto *TRI = Subtarget.getRegisterInfo();
+  // A tail call leaves this function's own return in %rp, so its mask keeps
+  // %rp, or a handler that only tail-calls would save it for nothing.
   Ops.push_back(DAG.getRegisterMask(
-      IsTailCall ? TRI->getTailCallPreservedMask()
-                 : TRI->getCallPreservedMask(MF, CallConv)));
+      !IsTailCall ? TRI->getCallPreservedMask(MF, CallConv)
+      : CallConv == CallingConv::PreserveNone
+          ? TRI->getTailCallPreservedMask(CallingConv::PreserveNone)
+          : TRI->getTailCallPreservedMask()));
 
   if (InFlag.getNode())
     Ops.push_back(InFlag);

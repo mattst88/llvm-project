@@ -3625,7 +3625,7 @@ def M68kRTD: DeclOrTypeAttr {
 }
 
 def PreserveNone : DeclOrTypeAttr,
-                   TargetSpecificAttr<TargetArch<!listconcat(TargetAArch64.Arches, TargetAnyX86.Arches)>> {
+                   TargetSpecificAttr<TargetArch<!listconcat(TargetAArch64.Arches, TargetAnyX86.Arches, ["hppa"])>> {
   let Spellings = [Clang<"preserve_none">];
   let Subjects = SubjectList<[FunctionLike]>;
   let Documentation = [PreserveNoneDocs];

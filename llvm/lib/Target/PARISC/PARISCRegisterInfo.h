@@ -34,7 +34,8 @@ public:
   const uint32_t *getNoPreservedMask() const override;
   // A tail branch leaves %r2 holding our caller's return address for the
   // callee to use, so unlike a call it does not clobber it.
-  const uint32_t *getTailCallPreservedMask() const;
+  const uint32_t *
+  getTailCallPreservedMask(CallingConv::ID CC = CallingConv::C) const;
   BitVector getReservedRegs(const MachineFunction &MF) const override;
 
   // The linkage table pointer: a call restores it, so what reads it can leave

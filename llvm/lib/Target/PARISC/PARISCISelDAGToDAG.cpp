@@ -1658,8 +1658,13 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     if (HasGlue)
       Ops.push_back(Node->getOperand(NumOps - 1));
 
-    SDNode *TC =
-        CurDAG->getMachineNode(PARISC::TAIL_CALL_DIRECT, DL, MVT::Other, Ops);
+    // An indirect one has its pointer in %r22 and is expanded late.
+    // An indirect one has its pointer in %r22, or a code address in %r21.
+    unsigned Opc = PARISC::TAIL_CALL_DIRECT;
+    if (auto *R = dyn_cast<RegisterSDNode>(Callee))
+      Opc = R->getReg() == PARISC::R21 ? PARISC::TAIL_CALL_INDIRECT_CODE
+                                       : PARISC::TAIL_CALL_INDIRECT;
+    SDNode *TC = CurDAG->getMachineNode(Opc, DL, MVT::Other, Ops);
     ReplaceNode(Node, TC);
     return;
   }

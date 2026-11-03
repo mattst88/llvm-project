@@ -58,6 +58,18 @@ def CC_PARISC_C : CallingConv<[
   CCIfType<[f64], CCAssignToStack<8, 8>>
 ]>;
 
+// preserve_none (narrow only): integer arguments in the registers the C
+// convention preserves, so a handler of a tail-calling interpreter keeps its
+// state in place across the C calls it makes and passes it on unmoved.  %r3
+// is left out, as the frame pointer when a function needs one; %r19-%r22 too,
+// which an indirect call clobbers.  The rest is the C convention's.
+def CC_PARISC_PreserveNone : CallingConv<[
+  CCIfSRet<CCIfType<[i32], CCAssignToReg<[R28]>>>,
+  CCIfType<[i32], CCAssignToReg<[R4, R5, R6, R7, R8, R9, R10, R11, R12, R13,
+                                 R14, R15, R16, R17, R18]>>,
+  CCDelegateTo<CC_PARISC_C>
+]>;
+
 // 64-bit wide (hppa64 / PA2.0 wide) calling convention.
 //
 // LP64: a long/pointer occupies one 64-bit register.  Eight doubleword
@@ -113,3 +125,9 @@ def CSR_PARISC_SoftFloat : CalleeSavedRegs<(add R2, (sequence "R%u", 3, 18))>;
 
 // Preserves nothing; used for the setjmp clobber-all setup marker.
 def CSR_PARISC_NoRegs : CalleeSavedRegs<(add)>;
+
+// preserve_none saves only %rp, which its prologue keeps in the frame marker,
+// and %r3, which a caller may be using as its frame pointer and so cannot
+// reload after the call.
+def CSR_PARISC_PreserveNone : CalleeSavedRegs<(add R2, R3)>;
+def CSR_PARISC_PreserveNone_Call : CalleeSavedRegs<(add R3)>;

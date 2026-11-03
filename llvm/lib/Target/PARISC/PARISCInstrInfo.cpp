@@ -201,6 +201,8 @@ bool PARISC::isFarCall(unsigned Opc) {
   case PARISC::FAR_MILLICALL:
   case PARISC::FAR_MILLI_DIV:
   case PARISC::FAR_TAIL_CALL:
+  case PARISC::TAIL_CALL_INDIRECT:
+  case PARISC::TAIL_CALL_INDIRECT_CODE:
     return true;
   default:
     return false;
@@ -821,6 +823,10 @@ unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     return PARISC::getFarCallSize(MI);
   case PARISC::FAR_DYNCALL:
     return 24; // bb; depi; ldw; ldw; be,l; copy
+  case PARISC::TAIL_CALL_INDIRECT:
+    return 20; // bb; depi; ldw; ldw; bv,n
+  case PARISC::TAIL_CALL_INDIRECT_CODE:
+    return 4; // bv,n
   case PARISC::FAR_MILLICALL:
   case PARISC::FAR_MILLI_DIV:
     return 20; // bl; addil; ldo; be,l; nop

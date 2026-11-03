@@ -1408,6 +1408,17 @@ def FAR_MILLI_DIV : Pseudo<(outs), (ins calltarget:$target), "", []>;
 let isCall = 1, isReturn = 1, isTerminator = 1, isBarrier = 1, Uses = [R2],
     Defs = [R1, R19, R21, R22] in
 def FAR_TAIL_CALL : Pseudo<(outs), (ins calltarget:$target), "", []>;
+// An indirect tail call, through the function pointer in %r22: FAR_DYNCALL's
+// plabel check, then bv,n %r0(%r22).  Not rewritten from anything; lowering
+// selects it.
+let isCall = 1, isReturn = 1, isTerminator = 1, isBarrier = 1,
+    Uses = [R2, R22], Defs = [R19, R22] in
+def TAIL_CALL_INDIRECT : Pseudo<(outs), (ins GPRC:$target), "", []>;
+// An indirect tail call through a code address, not a plabel, in %r21:
+// bv,n %r0(%r21).
+let isCall = 1, isReturn = 1, isTerminator = 1, isBarrier = 1,
+    Uses = [R2, R21] in
+def TAIL_CALL_INDIRECT_CODE : Pseudo<(outs), (ins GPRC:$target), "", []>;
 
 // A branch past even a b,n's reach, from branch relaxation.  Its target's
 // address relative to the branch goes into the reserved %r1, so it needs no

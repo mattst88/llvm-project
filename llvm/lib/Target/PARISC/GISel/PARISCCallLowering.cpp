@@ -342,6 +342,9 @@ bool PARISCCallLowering::lowerFormalArguments(
   // them the function is SelectionDAG's.
   if (MF.getSubtarget<PARISCSubtarget>().useSoftFloat())
     return false;
+  // preserve_none's argument registers are the SelectionDAG path's.
+  if (F.getCallingConv() == CallingConv::PreserveNone)
+    return false;
 
   SmallVector<ArgInfo, 8> SplitArgs;
   unsigned Idx = 0;

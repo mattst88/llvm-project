@@ -109,6 +109,16 @@ public:
     return TargetInfo::VoidPtrBuiltinVaList;
   }
 
+  // preserve_none, for interpreters that tail-call between handlers: the
+  // narrow backend passes its integer arguments in %r4-%r18 and saves nothing
+  // but %rp.
+  CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
+    if (CC == CC_C ||
+        (CC == CC_PreserveNone && getTriple().getArch() == llvm::Triple::hppa))
+      return CCCR_OK;
+    return CCCR_Warning;
+  }
+
   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override {
     return {};
   }

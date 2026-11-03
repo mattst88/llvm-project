@@ -174,6 +174,14 @@ public:
 
 class PARISCTargetMachine;
 class FunctionPass;
+class GlobalVariable;
+
+namespace PARISC {
+// Whether GV is a narrow-mode table of this module's local functions whose
+// entries are only ever loaded and called: it then holds code addresses
+// rather than plabels, and a call through an entry branches to it directly.
+bool isCodeAddressTable(const GlobalVariable &GV);
+} // namespace PARISC
 
 FunctionPass *createPARISCISelDag(PARISCTargetMachine &TM,
                                   CodeGenOptLevel OptLevel);

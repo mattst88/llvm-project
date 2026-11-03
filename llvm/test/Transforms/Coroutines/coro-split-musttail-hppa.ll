@@ -1,13 +1,13 @@
 ; Tests that CoroSplit asks PA-RISC before it turns a symmetric transfer into a
-; musttail call.  Selection tail-calls only a direct callee, and only in the
-; 32-bit ABI, and the resume function is reached through a pointer in the
-; coroutine frame, so neither ABI can keep the guarantee.  CoroSplit returns to
-; the ramp function instead.
+; musttail call.  The resume function is reached through a pointer in the
+; coroutine frame.  Selection tail-calls an indirect callee in the 32-bit ABI,
+; so the transfer is a musttail call there.  Selection makes no tail call in
+; the 64-bit ABI, so CoroSplit returns to the ramp function instead.
 ; REQUIRES: parisc-registered-target
 ; RUN: opt < %s -passes='cgscc(coro-split),simplifycfg,early-cse' -S \
-; RUN:     -mtriple=hppa-unknown-linux-gnu | FileCheck %s
+; RUN:     -mtriple=hppa-unknown-linux-gnu | FileCheck %s --check-prefixes=CHECK,NARROW
 ; RUN: opt < %s -passes='cgscc(coro-split),simplifycfg,early-cse' -S \
-; RUN:     -mtriple=hppa64-unknown-linux-gnu | FileCheck %s
+; RUN:     -mtriple=hppa64-unknown-linux-gnu | FileCheck %s --check-prefixes=CHECK,WIDE
 define void @f() #0 {
 entry:
   %id = call token @llvm.coro.id(i32 0, ptr null, ptr @f, ptr null)
@@ -42,7 +42,9 @@ exit:
 ; CHECK-NOT: musttail call void %[[addr1]](ptr null)
 ; CHECK-LABEL: @f.resume(
 ; CHECK: %[[addr2:.+]] = call ptr @llvm.coro.subfn.addr
-; CHECK-NOT: musttail
+; NARROW-NEXT: musttail call void %[[addr2]](ptr %{{.+}})
+; NARROW-NEXT: ret void
+; WIDE-NOT: musttail
 
 declare token @llvm.coro.id(i32, ptr readnone, ptr nocapture readonly, ptr) #1
 declare i1 @llvm.coro.alloc(token) #2

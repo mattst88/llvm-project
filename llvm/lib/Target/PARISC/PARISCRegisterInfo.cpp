@@ -39,6 +39,8 @@ PARISCRegisterInfo::getMinimalPhysRegClass(MCRegister Reg) const {
 
 const MCPhysReg *
 PARISCRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
+  if (!IsWide && MF->getFunction().getCallingConv() == CallingConv::PreserveNone)
+    return CSR_PARISC_PreserveNone_SaveList;
   if (MF->getSubtarget<PARISCSubtarget>().useSoftFloat())
     return CSR_PARISC_SoftFloat_SaveList;
   return CSR_PARISC_SaveList;
@@ -46,11 +48,16 @@ PARISCRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
 
 const uint32_t *
 PARISCRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
-                                         CallingConv::ID) const {
+                                         CallingConv::ID CC) const {
+  if (!IsWide && CC == CallingConv::PreserveNone)
+    return CSR_PARISC_PreserveNone_Call_RegMask;
   return CSR_PARISC_Call_RegMask;
 }
 
-const uint32_t *PARISCRegisterInfo::getTailCallPreservedMask() const {
+const uint32_t *
+PARISCRegisterInfo::getTailCallPreservedMask(CallingConv::ID CC) const {
+  if (CC == CallingConv::PreserveNone)
+    return CSR_PARISC_PreserveNone_RegMask;
   return CSR_PARISC_RegMask;
 }
 

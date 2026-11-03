@@ -50,6 +50,9 @@ class PARISCAsmPrinter : public AsmPrinter {
   // alias definitions (emitGlobalAlias), where a plain symbol reference is
   // correct.
   bool InGlobalVariableEmit = false;
+  // Set while emitting a table of code addresses (PARISC::isCodeAddressTable),
+  // whose function entries are plain addresses rather than plabels.
+  bool InCodeAddressTable = false;
 
 public:
   explicit PARISCAsmPrinter(TargetMachine &TM,
@@ -388,8 +391,9 @@ bool PARISCAsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
 
 void PARISCAsmPrinter::emitGlobalVariable(const GlobalVariable *GV) {
   InGlobalVariableEmit = true;
+  InCodeAddressTable = PARISC::isCodeAddressTable(*GV);
   AsmPrinter::emitGlobalVariable(GV);
-  InGlobalVariableEmit = false;
+  InGlobalVariableEmit = InCodeAddressTable = false;
 }
 
 const MCExpr *PARISCAsmPrinter::lowerConstant(const Constant *CV,
@@ -403,7 +407,8 @@ const MCExpr *PARISCAsmPrinter::lowerConstant(const Constant *CV,
   // Only apply inside emitGlobalVariable: alias definitions (emitGlobalAlias)
   // emit plain symbol assignments where P% would be syntactically invalid.
   auto *GV = dyn_cast<GlobalValue>(CV);
-  if (InGlobalVariableEmit && GV && isFunctionAddress(GV)) {
+  if (InGlobalVariableEmit && !InCodeAddressTable && GV &&
+      isFunctionAddress(GV)) {
     MCContext &Ctx = OutContext;
     const MCExpr *Expr = MCSymbolRefExpr::create(getSymbol(GV), Ctx);
     // Wide mode uses a full 64-bit function descriptor (R_PARISC_FPTR64);
@@ -561,8 +566,15 @@ void PARISCAsmPrinter::emitFarCall(const MachineInstr *MI) {
   // On PA2.0 a call other than millicode ends in bve,l (%r1 or %r22),%r2; nop
   // instead, the same size.
   unsigned Opc = MI->getOpcode();
+  if (Opc == PARISC::TAIL_CALL_INDIRECT_CODE) {
+    MCInst Bv;
+    Bv.setOpcode(PARISC::BV);
+    Bv.addOperand(MCOperand::createReg(PARISC::R21));
+    emitMC(Bv);
+    return;
+  }
   const MachineOperand &MO = MI->getOperand(0);
-  bool Tail = Opc == PARISC::FAR_TAIL_CALL;
+  bool Tail = Opc == PARISC::FAR_TAIL_CALL || Opc == PARISC::TAIL_CALL_INDIRECT;
   bool Milli = Opc == PARISC::FAR_MILLICALL || Opc == PARISC::FAR_MILLI_DIV;
   Register Target = PARISC::R22;
 
@@ -573,7 +585,7 @@ void PARISCAsmPrinter::emitFarCall(const MachineInstr *MI) {
                             : GetExternalSymbolSymbol(MO.getSymbolName()));
     Target = PARISC::R1;
   } else {
-    if (Opc != PARISC::FAR_DYNCALL)
+    if (Opc != PARISC::FAR_DYNCALL && Opc != PARISC::TAIL_CALL_INDIRECT)
       emitPlabelLoad(MO, PARISC::R22, /*Wide=*/false);
 
     MCContext &Ctx = OutContext;
