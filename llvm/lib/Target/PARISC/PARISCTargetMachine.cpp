@@ -115,6 +115,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCEarlyReturnPass(PR);
   initializePARISCFoldAddressPhisPass(PR);
   initializePARISCSplitZeroMulPass(PR);
+  initializePARISCSmallRangeMulPass(PR);
   initializePARISCFPSelectBranchPass(PR);
   initializePARISCWideShiftBranchPass(PR);
   initializePARISCPreLegalizerCombinerPass(PR);
@@ -207,6 +208,10 @@ static cl::opt<bool> EnableZeroMulEdge(
     "parisc-mul-nonzero-edge", cl::Hidden, cl::init(true),
     cl::desc("Multiply a phi with zero arms on its nonzero edge only"));
 
+static cl::opt<bool> EnableSmallRangeMul(
+    "parisc-expand-small-range-mul", cl::Hidden, cl::init(true),
+    cl::desc("Expand a multiply by a factor of at most four values"));
+
 static cl::opt<bool> EnableStrengthReduceMul(
     "parisc-enable-strength-reduce-mul", cl::Hidden, cl::init(true),
     cl::desc("Derive multiplies from a nearby one by adding"));
@@ -248,6 +253,8 @@ void PARISCPassConfig::addIRPasses() {
       addPass(createPARISCFoldAddressPhisPass());
     if (EnableZeroMulEdge)
       addPass(createPARISCSplitZeroMulPass());
+    if (EnableSmallRangeMul)
+      addPass(createPARISCSmallRangeMulPass());
     if (EnableFPSelectBranch)
       addPass(createPARISCFPSelectBranchPass());
     if (EnableWideShiftBranch)

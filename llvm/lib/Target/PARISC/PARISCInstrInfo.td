@@ -4136,6 +4136,12 @@ let isCodeGenOnly = 1 in def VEXTRS : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs)
 def : Pat<(sext_inreg i32:$rs, i8),  (EXTR GPRC:$rs, 31,  8)>;
 def : Pat<(sext_inreg i32:$rs, i16), (EXTR GPRC:$rs, 31, 16)>;
 
+// A mask of one bit's value, which the DAG writes as 0 - (x >> P & 1).
+def : Pat<(sub 0, (and i32:$rs, 1)), (EXTR GPRC:$rs, 31, 1)>;
+foreach P = 1...30 in
+def : Pat<(sub 0, (and (srl i32:$rs, (i32 P)), 1)),
+          (EXTR GPRC:$rs, !sub(31, P), 1)>;
+
 // Zero-extension (and masking) via extru: extru rs, 31, N, rd clears bits above
 // N, in place of materializing the mask.
 foreach N = 1...31 in

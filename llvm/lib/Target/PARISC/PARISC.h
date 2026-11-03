@@ -40,6 +40,10 @@ FunctionPass *createPARISCSplitZeroMulPass();
 void initializePARISCFoldAddressPhisPass(PassRegistry &);
 void initializePARISCSplitZeroMulPass(PassRegistry &);
 
+// A multiply by a factor of at most four values becomes ALU work.
+FunctionPass *createPARISCSmallRangeMulPass();
+void initializePARISCSmallRangeMulPass(PassRegistry &);
+
 // FP-conditioned selects become one branch per compare.
 FunctionPass *createPARISCFPSelectBranchPass();
 void initializePARISCFPSelectBranchPass(PassRegistry &);
