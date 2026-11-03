@@ -1,5 +1,5 @@
-; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 < %s | FileCheck %s
-; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 -tail-merge-size=3 < %s \
+; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 -parisc-dup-dispatch-max-size=0 < %s | FileCheck %s
+; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 -tail-merge-size=3 -parisc-dup-dispatch-max-size=0 < %s \
 ; RUN:   | FileCheck %s --check-prefix=MERGE
 
 ; A computed-goto interpreter keeps its tails unmerged.  Tail duplication gives

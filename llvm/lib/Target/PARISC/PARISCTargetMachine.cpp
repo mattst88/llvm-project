@@ -111,6 +111,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCReplicateDispatchPass(PR);
   initializePARISCHoistDispatchTablePass(PR);
   initializePARISCMergeJumpTablesPass(PR);
+  initializePARISCDupComputedGotoPass(PR);
   initializePARISCSpeculateArmPass(PR);
   initializePARISCEarlyReturnPass(PR);
   initializePARISCFoldAddressPhisPass(PR);
@@ -318,6 +319,10 @@ void PARISCPassConfig::addPreSched2() {
 }
 
 void PARISCPassConfig::addPreEmitPass() {
+  // A dispatch per incoming branch in computed-goto functions; before
+  // relaxation, which must see where the copies went.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCDupComputedGoto());
   // Turn a branch around a one-instruction arm into one branch; before
   // relaxation, which must see the new branch's distance.
   if (getOptLevel() != CodeGenOptLevel::None)

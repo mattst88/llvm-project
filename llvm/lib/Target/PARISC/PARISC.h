@@ -201,6 +201,8 @@ FunctionPass *createPARISCReplicateDispatch();
 FunctionPass *createPARISCHoistDispatchTablePass();
 void initializePARISCHoistDispatchTablePass(PassRegistry &);
 FunctionPass *createPARISCMergeJumpTables();
+FunctionPass *createPARISCDupComputedGoto();
+void initializePARISCDupComputedGotoPass(PassRegistry &);
 void initializePARISCReplicateDispatchPass(PassRegistry &);
 void initializePARISCMergeJumpTablesPass(PassRegistry &);
 void initializePARISCFarCallsPass(PassRegistry &);
