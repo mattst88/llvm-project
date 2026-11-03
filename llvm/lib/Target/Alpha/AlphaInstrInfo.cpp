@@ -128,6 +128,65 @@ void AlphaInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       .setMIFlag(Flags);
 }
 
+// A whole register to or from a stack slot: what storeRegToStackSlot and
+// loadRegFromStackSlot build.  Telling the generic passes which instructions
+// these are lets them see a reload and a spill as the same slot's value: the
+// inline spiller then leaves out a spill of a value just reloaded from its own
+// slot, and stack slot coloring drops one that follows its reload.
+static bool isWholeSlotAccess(const MachineInstr &MI, int &FrameIndex) {
+  if (MI.getNumOperands() < 3 || !MI.getOperand(1).isFI() ||
+      !MI.getOperand(2).isImm() || MI.getOperand(2).getImm() != 0)
+    return false;
+  FrameIndex = MI.getOperand(1).getIndex();
+  return true;
+}
+
+Register AlphaInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
+                                             int &FrameIndex) const {
+  TypeSize Dummy = TypeSize::getZero();
+  return isLoadFromStackSlot(MI, FrameIndex, Dummy);
+}
+
+Register AlphaInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
+                                             int &FrameIndex,
+                                             TypeSize &MemBytes) const {
+  switch (MI.getOpcode()) {
+  case Alpha::LDQ:
+  case Alpha::LDT:
+    if (isWholeSlotAccess(MI, FrameIndex)) {
+      MemBytes = TypeSize::getFixed(8);
+      return MI.getOperand(0).getReg();
+    }
+    break;
+  default:
+    break;
+  }
+  return Register();
+}
+
+Register AlphaInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
+                                            int &FrameIndex) const {
+  TypeSize Dummy = TypeSize::getZero();
+  return isStoreToStackSlot(MI, FrameIndex, Dummy);
+}
+
+Register AlphaInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
+                                            int &FrameIndex,
+                                            TypeSize &MemBytes) const {
+  switch (MI.getOpcode()) {
+  case Alpha::STQ:
+  case Alpha::STT:
+    if (isWholeSlotAccess(MI, FrameIndex)) {
+      MemBytes = TypeSize::getFixed(8);
+      return MI.getOperand(0).getReg();
+    }
+    break;
+  default:
+    break;
+  }
+  return Register();
+}
+
 //===----------------------------------------------------------------------===//
 // Branch analysis.
 //===----------------------------------------------------------------------===//
