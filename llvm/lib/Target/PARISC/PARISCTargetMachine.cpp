@@ -110,6 +110,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCFarCallsPass(PR);
   initializePARISCReplicateDispatchPass(PR);
   initializePARISCHoistDispatchTablePass(PR);
+  initializePARISCThreadDispatchTablePass(PR);
   initializePARISCMergeJumpTablesPass(PR);
   initializePARISCDupComputedGotoPass(PR);
   initializePARISCSpeculateArmPass(PR);
@@ -242,6 +243,8 @@ void PARISCPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
   if (getOptLevel() != CodeGenOptLevel::None) {
+    // Pass a tail-calling interpreter's handler table to its handlers.
+    addPass(createPARISCThreadDispatchTablePass());
     // A variable multiply goes through the FP unit and back through the stack,
     // which costs tens of cycles: (i + 1) * s is much cheaper as i * s + s.
     if (EnableStrengthReduceMul) {

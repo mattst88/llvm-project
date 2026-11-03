@@ -3160,13 +3160,20 @@ static bool onlyLoadedAndCalled(const Value *V) {
 }
 
 bool PARISC::isCodeAddressTable(const GlobalVariable &GV) {
-  return GV.getParent()->getTargetTriple().getArch() == Triple::hppa &&
-         GV.hasLocalLinkage() && GV.isConstant() &&
-         GV.hasDefinitiveInitializer() &&
-         allLocalFunctions(GV.getInitializer()) && onlyLoadedAndCalled(&GV);
+  if (GV.getParent()->getTargetTriple().getArch() != Triple::hppa ||
+      !GV.hasLocalLinkage() || !GV.isConstant() ||
+      !GV.hasDefinitiveInitializer() || !allLocalFunctions(GV.getInitializer()))
+    return false;
+  return GV.hasMetadata(PARISC::CodeAddressMD) || onlyLoadedAndCalled(&GV);
 }
 
-static bool isLocalCodePointer(SDValue Callee, const TargetMachine &TM) {
+static bool isLocalCodePointer(SDValue Callee, const CallBase *CB,
+                               const TargetMachine &TM) {
+  // A load from a table its handlers are given.
+  if (CB)
+    if (auto *LI = dyn_cast<LoadInst>(CB->getCalledOperand()))
+      if (LI->hasMetadata(PARISC::CodeAddressMD))
+        return true;
   auto *LD = dyn_cast<LoadSDNode>(Callee);
   if (!LD || LD->isVolatile())
     return false;
@@ -3565,7 +3572,7 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
     // copy it there and use $$dyncall as the nominal callee.
     // A tail call expands $$dyncall inline (TAIL_CALL_INDIRECT), or skips it
     // for a pointer that is a code address (TAIL_CALL_INDIRECT_CODE).
-    IndirectReg = IsTailCall && isLocalCodePointer(Callee, getTargetMachine())
+    IndirectReg = IsTailCall && isLocalCodePointer(Callee, CLI.CB, getTargetMachine())
                       ? PARISC::R21
                       : PARISC::R22;
     Chain = DAG.getCopyToReg(Chain, DL, IndirectReg, Callee, InFlag);

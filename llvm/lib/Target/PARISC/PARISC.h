@@ -24,6 +24,7 @@ class PARISCSubtarget;
 class PARISCTargetMachine;
 class InstructionSelector;
 class FunctionPass;
+class ModulePass;
 class PassRegistry;
 class ScheduleDAGMutation;
 
@@ -185,6 +186,9 @@ namespace PARISC {
 // entries are only ever loaded and called: it then holds code addresses
 // rather than plabels, and a call through an entry branches to it directly.
 bool isCodeAddressTable(const GlobalVariable &GV);
+// The metadata with which PARISCThreadDispatchTable marks a table it passes to
+// its handlers, which is then a code address table, and every load from it.
+inline constexpr const char *CodeAddressMD = "parisc.code.address";
 } // namespace PARISC
 
 FunctionPass *createPARISCISelDag(PARISCTargetMachine &TM,
@@ -200,6 +204,8 @@ FunctionPass *createPARISCFarCallsPass();
 FunctionPass *createPARISCReplicateDispatch();
 FunctionPass *createPARISCHoistDispatchTablePass();
 void initializePARISCHoistDispatchTablePass(PassRegistry &);
+ModulePass *createPARISCThreadDispatchTablePass();
+void initializePARISCThreadDispatchTablePass(PassRegistry &);
 FunctionPass *createPARISCMergeJumpTables();
 FunctionPass *createPARISCDupComputedGoto();
 void initializePARISCDupComputedGotoPass(PassRegistry &);

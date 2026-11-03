@@ -35,6 +35,7 @@ add_llvm_target(PARISCCodeGen
   PARISCDupComputedGoto.cpp
   PARISCReplicateDispatch.cpp
   PARISCHoistDispatchTable.cpp
+  PARISCThreadDispatchTable.cpp
   PARISCDelaySlotFiller.cpp
   PARISCDivideOrder.cpp
   PARISCDivPolarity.cpp
