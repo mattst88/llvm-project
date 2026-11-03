@@ -155,6 +155,9 @@ bool isAsmConstraintConstant(char C, int64_t V);
 // The FP register that also carries an unnamed double passed in general
 // argument register GPR (either word of a narrow pair), as gcc passes one.
 MCRegister getVarArgFPShadowReg(MCRegister GPR, bool IsWide);
+// Whether a call to GV (null for an external symbol) may become a tail call,
+// which is a bl and may need a linker stub to reach it.
+bool mayTailCallTo(const PARISCSubtarget &ST, const GlobalValue *GV);
 } // namespace PARISC
 
 class PARISCTargetLowering : public TargetLowering {

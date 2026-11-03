@@ -491,7 +491,11 @@ bool PARISCCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
                     !IsMillicode && !IsIndirect && Info.CanLowerReturn &&
                     none_of(Info.OrigArgs, [](const ArgInfo &Arg) {
                       return Arg.Flags[0].isByVal();
-                    });
+                    }) &&
+                    (Info.IsMustTailCall ||
+                     PARISC::mayTailCallTo(
+                         STI, Info.Callee.isGlobal() ? Info.Callee.getGlobal()
+                                                     : nullptr));
   if (IsTailCall) {
     SmallVector<ArgInfo, 8> Args(OutArgs);
     SmallVector<CCValAssign, 16> ArgLocs;

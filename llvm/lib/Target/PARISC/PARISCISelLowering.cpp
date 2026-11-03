@@ -34,6 +34,20 @@ static cl::opt<bool> MulOperandInFPReg(
     "parisc-mul-operand-in-fpreg", cl::Hidden, cl::init(true),
     cl::desc("Let a multiply's operands stay in FP registers"));
 
+// On PA2.0 a call is a b,l, which reaches +-8MB, but a tail call links
+// through %r0 and so is a bl, which reaches +-256KB.  In a large program a
+// tail call to a function of another object goes through a GNU ld stub
+// (ldil; be,n), which costs the PA-8900 more than the frame an ordinary call
+// needs: CPython ran 0.45% faster with only local tail calls.  gcc tail-calls
+// only functions that bind locally on every PA target.
+static cl::opt<bool> TailCallExternal(
+    "parisc-tail-call-external", cl::Hidden, cl::init(false),
+    cl::desc("On PA2.0, tail-call functions defined outside the module"));
+
+bool PARISC::mayTailCallTo(const PARISCSubtarget &ST, const GlobalValue *GV) {
+  return TailCallExternal || !ST.hasPA20() || (GV && !GV->isDeclaration());
+}
+
 // PA-RISC 32-bit ABI: 64-bit integer arguments passed in registers must start
 // on an even-indexed slot (R26 or R24).  If the next free slot is R25 (odd),
 // skip it so the pair lands on R24+R23.  Also prevents R23 from being used
@@ -3134,6 +3148,11 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   bool IsTailCall =
       CLI.IsTailCall && !IsVarArg && !IsMillicode && !Subtarget.isWide() &&
       (isa<GlobalAddressSDNode>(Callee) || isa<ExternalSymbolSDNode>(Callee));
+  if (IsTailCall && !(CLI.CB && CLI.CB->isMustTailCall())) {
+    auto *G = dyn_cast<GlobalAddressSDNode>(Callee);
+    if (!PARISC::mayTailCallTo(Subtarget, G ? G->getGlobal() : nullptr))
+      IsTailCall = false;
+  }
 
   // For variadic calls, PA-RISC requires all non-fixed FP arguments to be
   // passed via integer registers -- the callee reads them from the GR argument
