@@ -26,6 +26,7 @@
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Scalar/LICM.h"
 #include "llvm/Transforms/Scalar/LoopPassManager.h"
+#include "llvm/Transforms/Scalar/LoopVersioningLICM.h"
 
 using namespace llvm;
 
@@ -129,6 +130,44 @@ static cl::opt<bool> EnablePartialInliner(
     "alpha-enable-partial-inliner", cl::Hidden, cl::init(true),
     cl::desc("Inline the early returns of a callee into its callers"));
 
+static cl::opt<bool> EnableLVLICM(
+    "alpha-enable-lvlicm", cl::Hidden, cl::init(true),
+    cl::desc("Version loops on their pointers so LICM can promote them"));
+static cl::opt<unsigned>
+    LVLICMDepth("alpha-lvlicm-depth", cl::Hidden, cl::init(3),
+                cl::desc("Deepest loop that LoopVersioningLICM may version"));
+static cl::opt<unsigned>
+    LVLICMChecks("alpha-lvlicm-checks", cl::Hidden, cl::init(2),
+                 cl::desc("Most alias checks a version for LICM may make"));
+
+// Version loops for LICM, then run LICM again only where that versioned a
+// loop: elsewhere the extra run, and the analyses the versioning left behind,
+// changed what the pipeline did to loops it did not touch, and cost coremark's
+// matrix kernels 2% on an ES47.
+PreservedAnalyses
+AlphaVersionLoopsForLICMPass::run(Function &F, FunctionAnalysisManager &AM) {
+  PreservedAnalyses PA = createFunctionToLoopPassAdaptor(
+                             LoopVersioningLICMPass(LVLICMDepth, LVLICMChecks))
+                             .run(F, AM);
+  // The adaptor puts every loop in simplified form, so PA says little; a
+  // versioned loop is one the pass marked as done.
+  AM.invalidate(F, PA);
+  auto &LI = AM.getResult<LoopAnalysis>(F);
+  if (none_of(LI.getLoopsInPreorder(), [](Loop *L) {
+        return findStringMetadataForLoop(L,
+                                         "llvm.loop.licm_versioning.disable");
+      })) {
+    // What the pass asked of SCEV would otherwise outlive it.
+    PA.abandon<ScalarEvolutionAnalysis>();
+    AM.invalidate(F, PA);
+    return PA;
+  }
+  PA.intersect(createFunctionToLoopPassAdaptor(LICMPass(LICMOptions()),
+                                               /*UseMemorySSA=*/true)
+                   .run(F, AM));
+  return PA;
+}
+
 void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
 #define GET_PASS_REGISTRY "AlphaPassRegistry.def"
 #include "llvm/Passes/TargetPassRegistry.inc"
@@ -157,6 +196,13 @@ void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
     // returns at once should test that in its caller: health's recursive sim.
     if (EnablePartialInliner)
       MPM.addPass(PartialInlinerPass());
+    // A hash's state lives in a struct behind a pointer, so its loop loads
+    // and stores every field each pass, and the loads wait on the stores.
+    // Versioning the loop on those pointers lets LICM keep the state in
+    // registers: zstd's XXH64, and gemm's accumulator three loops deep.
+    if (EnableLVLICM)
+      MPM.addPass(
+          createModuleToFunctionPassAdaptor(AlphaVersionLoopsForLICMPass()));
   });
 
   // After unrolling, which would copy the recurrences, and whose copies of a

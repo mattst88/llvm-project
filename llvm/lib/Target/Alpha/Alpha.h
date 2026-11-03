@@ -69,6 +69,11 @@ class AlphaLoadReusePass : public OptionalPassInfoMixin<AlphaLoadReusePass> {
 public:
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
+class AlphaVersionLoopsForLICMPass
+    : public OptionalPassInfoMixin<AlphaVersionLoopsForLICMPass> {
+public:
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
 void initializeAlphaLowerSWARPass(PassRegistry &);
 FunctionPass *createAlphaSplitEarlyReturn();
 void initializeAlphaSplitEarlyReturnPass(PassRegistry &);
