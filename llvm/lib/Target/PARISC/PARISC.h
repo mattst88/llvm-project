@@ -194,6 +194,8 @@ FunctionPass *createPARISCRedundantExtractPass();
 FunctionPass *createPARISCExpandWordToFPPass();
 FunctionPass *createPARISCFarCallsPass();
 FunctionPass *createPARISCReplicateDispatch();
+FunctionPass *createPARISCHoistDispatchTablePass();
+void initializePARISCHoistDispatchTablePass(PassRegistry &);
 FunctionPass *createPARISCMergeJumpTables();
 void initializePARISCReplicateDispatchPass(PassRegistry &);
 void initializePARISCMergeJumpTablesPass(PassRegistry &);

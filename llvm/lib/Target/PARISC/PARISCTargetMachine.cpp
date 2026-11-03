@@ -109,6 +109,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCExpandWordToFPPass(PR);
   initializePARISCFarCallsPass(PR);
   initializePARISCReplicateDispatchPass(PR);
+  initializePARISCHoistDispatchTablePass(PR);
   initializePARISCMergeJumpTablesPass(PR);
   initializePARISCSpeculateArmPass(PR);
   initializePARISCEarlyReturnPass(PR);
@@ -179,6 +180,7 @@ public:
   }
 
   void addIRPasses() override;
+  bool addPreISel() override;
   bool addInstSelector() override;
   bool addIRTranslator() override;
   void addPreLegalizeMachineIR() override;
@@ -253,6 +255,13 @@ void PARISCPassConfig::addIRPasses() {
     // Give each handler of a switch-dispatched interpreter its own bv.
     addPass(createPARISCReplicateDispatch());
   }
+}
+
+// After CodeGenPrepare, which sinks no-op casts into their users' blocks.
+bool PARISCPassConfig::addPreISel() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCHoistDispatchTablePass());
+  return false;
 }
 
 bool PARISCPassConfig::addIRTranslator() {
