@@ -100,9 +100,14 @@ struct LoopVersioningLICM {
   // LoopAccessInfo will take place only when it's necessary.
   LoopVersioningLICM(const ScalarOptions &Opts, AliasAnalysis *AA,
                      ScalarEvolution *SE, OptimizationRemarkEmitter *ORE,
-                     LoopAccessInfoManager &LAIs, LoopInfo &LI, Loop *CurLoop)
+                     LoopAccessInfoManager &LAIs, LoopInfo &LI, Loop *CurLoop,
+                     std::optional<unsigned> MaxLoopDepth,
+                     std::optional<unsigned> MaxRuntimeChecks)
       : AA(AA), SE(SE), LAIs(LAIs), LI(LI), CurLoop(CurLoop),
-        LoopDepthThreshold(Opts.licm_versioning_max_depth_threshold),
+        LoopDepthThreshold(Opts.licm_versioning_max_depth_threshold.value_or(
+            MaxLoopDepth.value_or(2))),
+        MaxChecks(MaxRuntimeChecks.value_or(
+            VectorizerParams::RuntimeMemoryCheckThreshold)),
         InvariantThreshold(Opts.licm_versioning_invariant_threshold), ORE(ORE) {
   }
 
@@ -128,6 +133,9 @@ private:
 
   // Maximum loop nest threshold
   unsigned LoopDepthThreshold;
+
+  // Maximum number of runtime alias checks.
+  unsigned MaxChecks;
 
   // Minimum invariant threshold
   float InvariantThreshold;
@@ -362,6 +370,18 @@ bool LoopVersioningLICM::legalLoopInstructions() {
   InvariantCounter = 0;
   IsReadOnlyLoop = true;
   using namespace ore;
+  // Without an access to a loop invariant address there is nothing to gain.
+  // Find that out first, because LoopAccessInfo takes time quadratic in the
+  // number of accesses.
+  if (none_of(CurLoop->blocks(), [&](BasicBlock *BB) {
+        return any_of(*BB, [&](Instruction &I) {
+          Value *Ptr = getLoadStorePointerOperand(&I);
+          return Ptr && SE->isLoopInvariant(SE->getSCEV(Ptr), CurLoop);
+        });
+      })) {
+    LLVM_DEBUG(dbgs() << "    Invariant not found !!\n");
+    return false;
+  }
   // Get LoopAccessInfo from current loop via the proxy.
   LAI = &LAIs.getInfo(*CurLoop, /*AllowPartial=*/true);
   // Check LoopAccessInfo for need of runtime check.
@@ -383,8 +403,7 @@ bool LoopVersioningLICM::legalLoopInstructions() {
       }
     }
   // Number of runtime-checks should be less then RuntimeMemoryCheckThreshold
-  if (LAI->getNumRuntimePointerChecks() >
-      VectorizerParams::RuntimeMemoryCheckThreshold) {
+  if (LAI->getNumRuntimePointerChecks() > MaxChecks) {
     LLVM_DEBUG(
         dbgs() << "    LAA: Runtime checks are more than threshold !!\n");
     ORE->emit([&]() {
@@ -393,16 +412,11 @@ bool LoopVersioningLICM::legalLoopInstructions() {
                                       CurLoop->getHeader())
              << "Number of runtime checks "
              << NV("RuntimeChecks", LAI->getNumRuntimePointerChecks())
-             << " exceeds threshold "
-             << NV("Threshold", VectorizerParams::RuntimeMemoryCheckThreshold);
+             << " exceeds threshold " << NV("Threshold", MaxChecks);
     });
     return false;
   }
-  // Loop should have at least one invariant load or store instruction.
-  if (!InvariantCounter) {
-    LLVM_DEBUG(dbgs() << "    Invariant not found !!\n");
-    return false;
-  }
+  assert(InvariantCounter && "Loop has no invariant access");
   // Read only loop not allowed.
   if (IsReadOnlyLoop) {
     LLVM_DEBUG(dbgs() << "    Found a read-only loop!\n");
@@ -538,6 +552,11 @@ bool LoopVersioningLICM::run(DominatorTree *DT) {
 PreservedAnalyses LoopVersioningLICMPass::run(Loop &L, LoopAnalysisManager &AM,
                                               LoopStandardAnalysisResults &LAR,
                                               LPMUpdater &U) {
+  // Versioning duplicates the loop, which a size-optimized function can't
+  // afford.
+  if (L.getHeader()->getParent()->hasOptSize())
+    return PreservedAnalyses::all();
+
   AliasAnalysis *AA = &LAR.AA;
   ScalarEvolution *SE = &LAR.SE;
   DominatorTree *DT = &LAR.DT;
@@ -546,7 +565,9 @@ PreservedAnalyses LoopVersioningLICMPass::run(Loop &L, LoopAnalysisManager &AM,
 
   LoopAccessInfoManager LAIs(*SE, *AA, *DT, LAR.LI, nullptr, nullptr, &LAR.AC);
   const ScalarOptions &Opts = getScalarOptions(*F);
-  if (!LoopVersioningLICM(Opts, AA, SE, &ORE, LAIs, LAR.LI, &L).run(DT))
+  if (!LoopVersioningLICM(Opts, AA, SE, &ORE, LAIs, LAR.LI, &L, MaxLoopDepth,
+                          MaxRuntimeChecks)
+           .run(DT))
     return PreservedAnalyses::all();
   return getLoopPassPreservedAnalyses();
 }

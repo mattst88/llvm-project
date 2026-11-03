@@ -454,7 +454,7 @@ defm : BoolField<"use-prepare-for-lto-for-costing", "false",
 defm : ValueField<"licm-versioning-invariant-threshold", "float", "25.0f",
   "LoopVersioningLICM's minimum allowed percentage of possible invariant instructions per loop">;
 // Threshold for maximum allowed loop nest/depth.
-defm : ValueField<"licm-versioning-max-depth-threshold", "unsigned", "2",
+defm : OptionalValueField<"licm-versioning-max-depth-threshold", "unsigned",
   "LoopVersioningLICM's threshold for maximum allowed loop nest/depth">;
 
 // LowerExpectIntrinsic.cpp

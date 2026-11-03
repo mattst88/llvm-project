@@ -11,6 +11,7 @@
 
 #include "llvm/Analysis/LoopAnalysisManager.h"
 #include "llvm/IR/PassManager.h"
+#include <optional>
 
 namespace llvm {
 class LPMUpdater;
@@ -18,7 +19,17 @@ class Loop;
 
 class LoopVersioningLICMPass
     : public OptionalPassInfoMixin<LoopVersioningLICMPass> {
+  std::optional<unsigned> MaxLoopDepth;
+  std::optional<unsigned> MaxRuntimeChecks;
+
 public:
+  /// \p MaxLoopDepth overrides the deepest loop that may be versioned, and
+  /// \p MaxRuntimeChecks the most alias checks it may pay for.
+  explicit LoopVersioningLICMPass(
+      std::optional<unsigned> MaxLoopDepth = std::nullopt,
+      std::optional<unsigned> MaxRuntimeChecks = std::nullopt)
+      : MaxLoopDepth(MaxLoopDepth), MaxRuntimeChecks(MaxRuntimeChecks) {}
+
   LLVM_ABI PreservedAnalyses run(Loop &L, LoopAnalysisManager &AM,
                                  LoopStandardAnalysisResults &LAR,
                                  LPMUpdater &U);
