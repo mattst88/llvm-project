@@ -17,5 +17,6 @@
 #define FUNCTION_PASS(NAME, CREATE_PASS)
 #endif
 FUNCTION_PASS("alpha-align-local-arrays", AlphaAlignLocalArraysPass())
+FUNCTION_PASS("alpha-defer-math-errno", AlphaDeferMathErrnoPass())
 FUNCTION_PASS("alpha-widen-indices", AlphaWidenIndicesPass())
 #undef FUNCTION_PASS
