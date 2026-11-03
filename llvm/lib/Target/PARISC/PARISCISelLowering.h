@@ -185,6 +185,15 @@ public:
   bool decomposeMulByConstant(LLVMContext &Context, EVT VT,
                               SDValue C) const override;
 
+  // A test of one bit against zero is a single bb, but only when the and is
+  // in the branch's block: left where the value was loaded, it takes an ldil,
+  // an and and a register live across the blocks between, and the branch
+  // becomes a cmpb, whose slot is harder to fill.
+  bool isMaskAndCmp0FoldingBeneficial(const Instruction &AndI) const override {
+    auto *Mask = dyn_cast<ConstantInt>(AndI.getOperand(1));
+    return Mask && Mask->getValue().isPowerOf2();
+  }
+
   LLT getOptimalMemOpLLT(const MemOp &Op,
                          const AttributeList &FuncAttributes) const override;
 
