@@ -96,6 +96,8 @@ public:
   // estimated so branch relaxation sees large asm blocks.
   unsigned getInstSizeInBytes(const MachineInstr &MI) const override;
 
+  unsigned getTailMergeSize(const MachineFunction &MF) const override;
+
   // Expands the pre-BWX byte/word store, which is held together as one
   // instruction until here so that no other update of the same quadword can be
   // scheduled between its load and its store.
