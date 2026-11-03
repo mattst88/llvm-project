@@ -1,0 +1,219 @@
+# RUN: llc -mtriple=alpha-unknown-linux-gnu -run-pass=alpha-redundant-spill-store \
+# RUN:   -verify-machineinstrs %s -o - | FileCheck %s
+
+# Tail duplication copies a computed-goto dispatch that spills a value into a
+# handler that has just reloaded that value from the same slot.  The store
+# writes back what the slot already holds, so it goes.  A reload of a value
+# a register still holds becomes a copy, which the EV6 does not replay.
+
+--- |
+  define void @reload_then_store() { ret void }
+  define void @store_twice() { ret void }
+  define void @fp_reload_then_store() { ret void }
+  define void @reg_redefined() { ret void }
+  define void @other_store() { ret void }
+  define void @slot_overwritten() { ret void }
+  define void @other_slot_stored() { ret void }
+  define void @base_redefined() { ret void }
+  define void @across_call() { ret void }
+  define void @forward_to_other_reg() { ret void }
+  define void @forward_same_reg() { ret void }
+  define void @no_forward_across_class() { ret void }
+...
+---
+# CHECK-LABEL: name: reload_then_store
+# CHECK:       $r9 = LDQ $r30, 8
+# CHECK-NEXT:  $r1 = ADDQ $r9, $r9
+# CHECK-NEXT:  RET
+name: reload_then_store
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    $r9 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    $r1 = ADDQ $r9, $r9
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    RET implicit $r1
+...
+---
+# CHECK-LABEL: name: store_twice
+# CHECK:       STQ $r9, $r30, 8
+# CHECK-NEXT:  $r1 = ADDQ $r9, $r9
+# CHECK-NEXT:  RET
+name: store_twice
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    liveins: $r9
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    $r1 = ADDQ $r9, $r9
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    RET implicit $r1
+...
+---
+# CHECK-LABEL: name: fp_reload_then_store
+# CHECK:       $f2 = LDT $r30, 8
+# CHECK-NEXT:  RET
+name: fp_reload_then_store
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    $f2 = LDT $r30, 8 :: (load (s64) from %stack.0)
+    STT $f2, $r30, 8 :: (store (s64) into %stack.0)
+    RET implicit $f2
+...
+---
+# CHECK-LABEL: name: reg_redefined
+# CHECK:       $r9 = ADDQ $r9, $r9
+# CHECK-NEXT:  STQ $r9, $r30, 8
+name: reg_redefined
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    $r9 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    $r9 = ADDQ $r9, $r9
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    RET
+...
+---
+# A store to memory the pass knows nothing about may write the slot.
+# CHECK-LABEL: name: other_store
+# CHECK:       STQ $r2, $r16, 0
+# CHECK-NEXT:  STQ $r9, $r30, 8
+name: other_store
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    liveins: $r2, $r16
+    $r9 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    STQ $r2, $r16, 0 :: (store (s64))
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    RET
+...
+---
+# CHECK-LABEL: name: slot_overwritten
+# CHECK:       STQ $r2, $r30, 8
+# CHECK-NEXT:  STQ $r9, $r30, 8
+name: slot_overwritten
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    liveins: $r2
+    $r9 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    STQ $r2, $r30, 8 :: (store (s64) into %stack.0)
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    RET
+...
+---
+# A store to a different spill slot leaves the first one known.
+# CHECK-LABEL: name: other_slot_stored
+# CHECK:       $r9 = LDQ $r30, 8
+# CHECK-NEXT:  STQ $r2, $r30, 16
+# CHECK-NEXT:  RET
+name: other_slot_stored
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+  - { id: 1, type: spill-slot, offset: -16, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    liveins: $r2
+    $r9 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    STQ $r2, $r30, 16 :: (store (s64) into %stack.1)
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    RET
+...
+---
+# CHECK-LABEL: name: base_redefined
+# CHECK:       $r30 = LDA -16, $r30
+# CHECK-NEXT:  STQ $r9, $r30, 8
+name: base_redefined
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    $r9 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    $r30 = LDA -16, $r30
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    RET
+...
+---
+# A call ends what the pass knows, though it could not write the slot.
+# CHECK-LABEL: name: across_call
+# CHECK:       JSRd
+# CHECK-NEXT:  STQ $r9, $r30, 8
+name: across_call
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    $r9 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    JSRd @reload_then_store, csr_alpha_call, implicit-def dead $r26, implicit-def dead $r27, implicit-def dead $r29, implicit $r29
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    RET
+...
+---
+# The kill on the ADDQ goes: $r9 is read again by the copy.
+# CHECK-LABEL: name: forward_to_other_reg
+# CHECK:       STQ $r9, $r30, 8
+# CHECK-NEXT:  $r1 = ADDQ $r9, $r9
+# CHECK-NEXT:  $r16 = BIS $r31, $r9
+# CHECK-NEXT:  RET
+name: forward_to_other_reg
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    liveins: $r9
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    $r1 = ADDQ killed $r9, $r9
+    $r16 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    RET implicit $r1, implicit $r16
+...
+---
+# CHECK-LABEL: name: forward_same_reg
+# CHECK:       STQ $r9, $r30, 8
+# CHECK-NEXT:  $r1 = ADDQ $r9, $r9
+# CHECK-NEXT:  RET
+name: forward_same_reg
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    liveins: $r9
+    STQ $r9, $r30, 8 :: (store (s64) into %stack.0)
+    $r1 = ADDQ $r9, $r9
+    $r9 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    RET implicit $r1, implicit $r9
+...
+---
+# An FP register holds the slot, but the reload is to an integer register.
+# CHECK-LABEL: name: no_forward_across_class
+# CHECK:       STT $f2, $r30, 8
+# CHECK-NEXT:  $r16 = LDQ $r30, 8
+name: no_forward_across_class
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, offset: -8, size: 8, alignment: 8 }
+body: |
+  bb.0:
+    liveins: $f2
+    STT $f2, $r30, 8 :: (store (s64) into %stack.0)
+    $r16 = LDQ $r30, 8 :: (load (s64) from %stack.0)
+    RET implicit $r16
+...

@@ -105,6 +105,8 @@ FunctionPass *createAlphaExpandAtomicPseudo();
 void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
 FunctionPass *createAlphaMergeJumpTables();
 void initializeAlphaMergeJumpTablesPass(PassRegistry &);
+FunctionPass *createAlphaRedundantSpillStore();
+void initializeAlphaRedundantSpillStorePass(PassRegistry &);
 FunctionPass *createAlphaVerifyInvariants();
 void initializeAlphaVerifyInvariantsPass(PassRegistry &);
 void initializeAlphaAsmPrinterPass(PassRegistry &);
