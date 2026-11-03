@@ -22,9 +22,12 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/CodeGen/BasicTTIImpl.h"
 #include "llvm/CodeGen/TargetLowering.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/MathExtras.h"
 
 namespace llvm {
+
+extern cl::opt<unsigned> AlphaLinkOnceInlineBonus;
 
 class AlphaTTIImpl final : public BasicTTIImplBase<AlphaTTIImpl> {
   typedef BasicTTIImplBase<AlphaTTIImpl> BaseT;
@@ -82,6 +85,17 @@ public:
   // Twice the threshold made tramp3d 11% and lua 5% faster on an ES47, with
   // no workload in the suite slower.
   unsigned getInliningThresholdMultiplier() const override { return 2; }
+
+  // A linkonce_odr callee is a C++ template or inline function: every caller
+  // has its own copy, so inlining it removes the call and often the copy too.
+  // A bonus of 113 made tramp3d 11% faster on an ES47.
+  unsigned adjustInliningThreshold(const CallBase *CB) const override {
+    const Function *Callee = CB->getCalledFunction();
+    if (!AlphaLinkOnceInlineBonus || !Callee ||
+        !Callee->hasLinkOnceODRLinkage() || CB->getCaller()->hasOptSize())
+      return 0;
+    return AlphaLinkOnceInlineBonus;
+  }
 
   // The scheduling models leave LoopMicroOpBufferSize unset, so the generic
   // hook unrolls nothing partially or at run time.  Unrolled, a loop's loads

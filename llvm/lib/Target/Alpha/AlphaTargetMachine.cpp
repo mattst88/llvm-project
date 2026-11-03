@@ -140,6 +140,12 @@ static cl::opt<unsigned>
     LVLICMChecks("alpha-lvlicm-checks", cl::Hidden, cl::init(2),
                  cl::desc("Most alias checks a version for LICM may make"));
 
+namespace llvm {
+cl::opt<unsigned> AlphaLinkOnceInlineBonus(
+    "alpha-linkonce-inline-bonus", cl::Hidden, cl::init(113),
+    cl::desc("Inlining threshold bonus for a linkonce_odr callee"));
+} // namespace llvm
+
 // Version loops for LICM, then run LICM again only where that versioned a
 // loop: elsewhere the extra run, and the analyses the versioning left behind,
 // changed what the pipeline did to loops it did not touch, and cost coremark's
