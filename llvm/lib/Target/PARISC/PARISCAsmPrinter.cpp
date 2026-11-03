@@ -558,6 +558,8 @@ void PARISCAsmPrinter::emitFarCall(const MachineInstr *MI) {
   //   ldw 4(%r22),%r19 ; ldw 0(%r22),%r22
   //   be,l 0(%sr4,%r22),%sr0,%r31 ; copy %r31,%r2  (or bv,n %r0(%r22))
   // An indirect call already has its pointer in %r22 and starts at the bb.
+  // On PA2.0 a call other than millicode ends in bve,l (%r1 or %r22),%r2; nop
+  // instead, the same size.
   unsigned Opc = MI->getOpcode();
   const MachineOperand &MO = MI->getOperand(0);
   bool Tail = Opc == PARISC::FAR_TAIL_CALL;
@@ -611,6 +613,21 @@ void PARISCAsmPrinter::emitFarCall(const MachineInstr *MI) {
     Bv.setOpcode(PARISC::BV);
     Bv.addOperand(MCOperand::createReg(Target));
     emitMC(Bv);
+    return;
+  }
+
+  // PA2.0's bve,l is predicted at each call from its own last target, where
+  // a be,l is not; on the PA-8900 an inline $$dyncall ending in be,l was no
+  // faster than the call to $$dyncall.  It links only through %r2, so
+  // millicode, which returns through %r31, keeps the be,l.
+  if (!Milli && MF->getSubtarget<PARISCSubtarget>().hasPA20()) {
+    MCInst Bve;
+    Bve.setOpcode(PARISC::BVE_L);
+    Bve.addOperand(MCOperand::createReg(Target));
+    emitMC(Bve);
+    MCInst Nop;
+    Nop.setOpcode(PARISC::NOP);
+    emitMC(Nop);
     return;
   }
 

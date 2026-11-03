@@ -52,6 +52,15 @@ static cl::opt<unsigned> FarCall22Offset(
     "parisc-far-call22-offset", cl::Hidden, cl::init(7340000),
     cl::desc("Offset into its section past which a narrow b,l is far"));
 
+// On PA2.0, expand every $$dyncall inline, giving each indirect call a branch
+// of its own for the PA-8900 to predict: it predicts the one bv in $$dyncall
+// from that bv's last target, so a call through it was mispredicted whenever
+// the indirect call before it went elsewhere.  CPython's interpreter, which
+// calls through a type's slots, ran 1.8% faster.
+static cl::opt<bool> InlineDyncall(
+    "parisc-inline-dyncall", cl::Hidden, cl::init(true),
+    cl::desc("Expand $$dyncall inline at each indirect call on PA2.0"));
+
 namespace {
 class PARISCFarCalls : public MachineFunctionPass {
   // The bytes counted so far in each section functions share.
@@ -137,7 +146,10 @@ bool PARISCFarCalls::runOnMachineFunction(MachineFunction &MF) {
     for (MachineInstr &MI : MBB) {
       unsigned Limit = MI.getOpcode() == PARISC::BL22_NARROW ? FarCall22Offset
                                                              : FarCallOffset;
-      if (Offset > Limit) {
+      bool Dyncall = InlineDyncall && ST.hasPA20() && MI.isCall() &&
+                     MI.getOperand(0).isSymbol() &&
+                     StringRef(MI.getOperand(0).getSymbolName()) == "$$dyncall";
+      if (Offset > Limit || Dyncall) {
         if (unsigned Opc = getFarOpcode(MI)) {
           // The operands stay: the callee, the arguments and the clobbers
           // the call already has.  The new sequence's own scratch registers
