@@ -42,6 +42,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaSplitEarlyReturnPass(PR);
   initializeAlphaReplicateDispatchPass(PR);
   initializeAlphaMergeJumpTablesPass(PR);
+  initializeAlphaRedundantSpillStorePass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaTrapBarriersPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
@@ -297,6 +298,10 @@ void AlphaPassConfig::addPreRegAlloc() {
 void AlphaPassConfig::addPreEmitPass() {
   // Under -mtrap-precision=i, follow each trapping FP instruction with a trapb.
   addPass(createAlphaTrapBarriers());
+  // Drop the spills of a slot's own value that tail duplication leaves, and
+  // turn a reload of a value still in a register into a copy.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAlphaRedundantSpillStore());
   // Rewrite branches whose target is beyond the 21-bit displacement.
   addPass(&BranchRelaxationPassID);
 }
