@@ -754,6 +754,19 @@ bool PARISCInstrInfo::reverseBranchCondition(
 
 MCInst PARISCInstrInfo::getNop() const { return MCInstBuilder(PARISC::NOP); }
 
+// A computed-goto interpreter gives each handler its own dispatch, an
+// indirect branch the PA-8900 predicts by its address.  Every dispatch block
+// ends in the same few instructions and precedes every handler, so tail
+// merging folds them back into a few shared branches, each of which then
+// mispredicts whenever its handlers' successors differ.
+unsigned PARISCInstrInfo::getTailMergeSize(const MachineFunction &MF) const {
+  if (any_of(MF, [](const MachineBasicBlock &MBB) {
+        return MBB.isIRBlockAddressTaken();
+      }))
+    return std::numeric_limits<unsigned>::max();
+  return TargetInstrInfo::getTailMergeSize(MF);
+}
+
 unsigned PARISCInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   // A branch bundled with the instruction that fills its delay slot: each
   // instruction's own size, without the NOP the branch would otherwise carry.

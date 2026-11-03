@@ -69,6 +69,8 @@ public:
   // Branch relaxation support.
   unsigned getInstSizeInBytes(const MachineInstr &MI) const override;
 
+  unsigned getTailMergeSize(const MachineFunction &MF) const override;
+
   bool expandPostRAPseudo(MachineInstr &MI) const override;
   bool isBranchOffsetInRange(unsigned BranchOpc,
                              int64_t BrOffset) const override;
