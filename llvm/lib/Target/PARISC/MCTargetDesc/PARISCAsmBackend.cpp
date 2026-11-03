@@ -113,6 +113,8 @@ MCFixupKindInfo PARISCAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
       {"FIXUP_PARISC_DIR14F", 0, 32, 0},
       {"FIXUP_PARISC_PCREL21L", 11, 21, 0},
       {"FIXUP_PARISC_PCREL14R", 18, 14, 0},
+      {"FIXUP_PARISC_DPREL21L", 11, 21, 0},
+      {"FIXUP_PARISC_DPREL14R", 18, 14, 0},
   };
 
   if (Kind < FirstTargetFixupKind)
@@ -293,11 +295,13 @@ void PARISCAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
     Instr |= PARISC::lowSignUnext(Value & 0x7ff, 14);
     break;
   }
+  case PARISC::FIXUP_PARISC_DPREL21L:
   case PARISC::FIXUP_PARISC_DLTIND21L: {
     uint32_t Val21 = (uint32_t)((int64_t)Value >> 11);
     Instr |= PARISC::assemble21(Val21 & 0x1fffff);
     break;
   }
+  case PARISC::FIXUP_PARISC_DPREL14R:
   case PARISC::FIXUP_PARISC_DLTIND14R: {
     Instr |= PARISC::lowSignUnext(Value & 0x7ff, 14);
     break;

@@ -66,6 +66,10 @@ enum Fixups {
   // millicode call) -> R_PARISC_PCREL21L / PCREL14R
   FIXUP_PARISC_PCREL21L,
   FIXUP_PARISC_PCREL14R,
+  // 21-/14-bit offset from $global$ for ADDIL/LDO (module-local data) ->
+  // R_PARISC_DPREL21L / DPREL14R
+  FIXUP_PARISC_DPREL21L,
+  FIXUP_PARISC_DPREL14R,
 
   LastTargetFixupKind,
   NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind

@@ -312,6 +312,9 @@ PARISCMCCodeEmitter::getDisp14OpValue(const MCInst &MI, unsigned OpNo,
     case ELF::R_PARISC_DLTIND14R:
       FK = PARISC::FIXUP_PARISC_DLTIND14R;
       break;
+    case ELF::R_PARISC_DPREL14R:
+      FK = PARISC::FIXUP_PARISC_DPREL14R;
+      break;
     case ELF::R_PARISC_PLABEL14R:
       FK = PARISC::FIXUP_PARISC_PLABEL14R;
       break;
@@ -369,6 +372,9 @@ PARISCMCCodeEmitter::getAssemble21OpValue(const MCInst &MI, unsigned OpNo,
       break;
     case ELF::R_PARISC_DLTIND21L:
       FK = PARISC::FIXUP_PARISC_DLTIND21L;
+      break;
+    case ELF::R_PARISC_DPREL21L:
+      FK = PARISC::FIXUP_PARISC_DPREL21L;
       break;
     case ELF::R_PARISC_PLABEL21L:
       FK = PARISC::FIXUP_PARISC_PLABEL21L;

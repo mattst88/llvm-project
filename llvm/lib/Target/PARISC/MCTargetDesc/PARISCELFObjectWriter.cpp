@@ -144,6 +144,10 @@ unsigned PARISCELFObjectWriter::getType(const MCFixup &Fixup,
     return ELF::R_PARISC_PCREL21L;
   case PARISC::FIXUP_PARISC_PCREL14R:
     return ELF::R_PARISC_PCREL14R;
+  case PARISC::FIXUP_PARISC_DPREL21L:
+    return ELF::R_PARISC_DPREL21L;
+  case PARISC::FIXUP_PARISC_DPREL14R:
+    return ELF::R_PARISC_DPREL14R;
   default:
     llvm_unreachable("Invalid fixup kind for PARISC ELF");
   }

@@ -45,6 +45,11 @@ _start:
 	ldo R'$$divI-$PIC_pcrel$0+16(%r1), %r1
 	addil L'sym-$PIC_pcrel$0, %r1
 
+// A datum's distance from $global$, which position-independent code keeps in
+// %r19: the data-pointer-relative pair, with any addend after the symbol.
+	addil LR'sym-$global$, %r19
+	ldo RR'sym-$global$+8(%r1), %r13
+
 // A function descriptor is written as data.
 	.data
 	.word P%fn
@@ -70,6 +75,8 @@ _start:
 // CHECK-NEXT: R_PARISC_PCREL21L {{.*}} $$divI + c
 // CHECK-NEXT: R_PARISC_PCREL14R {{.*}} $$divI + 10
 // CHECK-NEXT: R_PARISC_PCREL21L {{.*}} sym + 0
+// CHECK-NEXT: R_PARISC_DPREL21L {{.*}} sym + 0
+// CHECK-NEXT: R_PARISC_DPREL14R {{.*}} sym + 8
 // CHECK:      R_PARISC_PLABEL32 {{.*}} fn
 
 // Printing writes a selector in the one spelling the compiler uses, so this
@@ -92,4 +99,6 @@ _start:
 // ASM: addil L'$$divI-$PIC_pcrel$0+12, %r1
 // ASM: ldo R'$$divI-$PIC_pcrel$0+16(%r1), %r1
 // ASM: addil L'sym-$PIC_pcrel$0, %r1
+// ASM: addil LR'sym-$global$, %r19
+// ASM: ldo RR'sym-$global$+8(%r1), %r13
 // ASM: .long P%fn

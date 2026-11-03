@@ -97,10 +97,17 @@ void PARISCMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
     OS << "-$tls_dtpoff$";
     return;
   case ELF::R_PARISC_PCREL21L:
-  case ELF::R_PARISC_PCREL14R: {
+  case ELF::R_PARISC_PCREL14R:
+  case ELF::R_PARISC_DPREL21L:
+  case ELF::R_PARISC_DPREL14R: {
     // gcc's spelling, L'sym-$PIC_pcrel$0+12: the magic symbol makes the pair
-    // PC-relative, and the addend follows it.
-    OS << (Expr.getSpecifier() == ELF::R_PARISC_PCREL21L ? "L'" : "R'");
+    // PC-relative, and the addend follows it.  LR'sym-$global$+12 is the
+    // offset from the data pointer.
+    bool DP = Expr.getSpecifier() == ELF::R_PARISC_DPREL21L ||
+              Expr.getSpecifier() == ELF::R_PARISC_DPREL14R;
+    bool Left = Expr.getSpecifier() == ELF::R_PARISC_PCREL21L ||
+                Expr.getSpecifier() == ELF::R_PARISC_DPREL21L;
+    OS << (DP ? (Left ? "LR'" : "RR'") : (Left ? "L'" : "R'"));
     const MCExpr *Sub = Expr.getSubExpr();
     int64_t Addend = 0;
     if (auto *BE = dyn_cast<MCBinaryExpr>(Sub))
@@ -110,7 +117,7 @@ void PARISCMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
         Addend = CE->getValue();
       }
     printExpr(OS, *Sub);
-    OS << "-$PIC_pcrel$0";
+    OS << (DP ? "-$global$" : "-$PIC_pcrel$0");
     if (Addend)
       OS << (Addend > 0 ? "+" : "") << Addend;
     return;

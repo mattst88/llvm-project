@@ -1120,6 +1120,12 @@ static unsigned getFieldSelectorSpecifier(StringRef Sel, StringRef Tls) {
         .Case("L", ELF::R_PARISC_PCREL21L)
         .Case("R", ELF::R_PARISC_PCREL14R)
         .Default(0);
+  // LR'sym-$global$ is gcc's offset from the data pointer.
+  if (Tls == "$global$")
+    return StringSwitch<unsigned>(Sel)
+        .Case("LR", ELF::R_PARISC_DPREL21L)
+        .Case("RR", ELF::R_PARISC_DPREL14R)
+        .Default(0);
   if (Tls.empty())
     return StringSwitch<unsigned>(Sel)
         .Case("L", ELF::R_PARISC_DIR21L)
@@ -1210,11 +1216,12 @@ ParseStatus PARISCAsmParser::parseFieldSelector(const MCExpr *&Res) {
   if (getLexer().is(AsmToken::Minus) &&
       getLexer().peekTok().is(AsmToken::Identifier) &&
       (getLexer().peekTok().getString().starts_with("$tls_") ||
-       getLexer().peekTok().getString() == "$PIC_pcrel$0")) {
+       getLexer().peekTok().getString() == "$PIC_pcrel$0" ||
+       getLexer().peekTok().getString() == "$global$")) {
     getParser().Lex(); // eat '-'
     Tls = getLexer().getTok().getString();
     getParser().Lex(); // eat the magic symbol
-    if (Tls == "$PIC_pcrel$0" &&
+    if ((Tls == "$PIC_pcrel$0" || Tls == "$global$") &&
         (getLexer().is(AsmToken::Plus) || getLexer().is(AsmToken::Minus))) {
       bool Neg = getLexer().is(AsmToken::Minus);
       getParser().Lex(); // eat the sign
