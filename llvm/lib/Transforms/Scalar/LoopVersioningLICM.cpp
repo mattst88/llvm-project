@@ -116,9 +116,14 @@ struct LoopVersioningLICM {
   LoopVersioningLICM(AliasAnalysis *AA, ScalarEvolution *SE,
                      OptimizationRemarkEmitter *ORE,
                      LoopAccessInfoManager &LAIs, LoopInfo &LI,
-                     Loop *CurLoop)
+                     Loop *CurLoop, std::optional<unsigned> MaxLoopDepth,
+                     std::optional<unsigned> MaxRuntimeChecks)
       : AA(AA), SE(SE), LAIs(LAIs), LI(LI), CurLoop(CurLoop),
-        LoopDepthThreshold(LVLoopDepthThreshold),
+        LoopDepthThreshold(LVLoopDepthThreshold.getNumOccurrences()
+                               ? LVLoopDepthThreshold
+                               : MaxLoopDepth.value_or(LVLoopDepthThreshold)),
+        MaxChecks(MaxRuntimeChecks.value_or(
+            VectorizerParams::RuntimeMemoryCheckThreshold)),
         InvariantThreshold(LVInvarThreshold), ORE(ORE) {}
 
   bool run(DominatorTree *DT);
@@ -143,6 +148,9 @@ private:
 
   // Maximum loop nest threshold
   unsigned LoopDepthThreshold;
+
+  // Maximum number of runtime alias checks.
+  unsigned MaxChecks;
 
   // Minimum invariant threshold
   float InvariantThreshold;
@@ -398,8 +406,7 @@ bool LoopVersioningLICM::legalLoopInstructions() {
       }
     }
   // Number of runtime-checks should be less then RuntimeMemoryCheckThreshold
-  if (LAI->getNumRuntimePointerChecks() >
-      VectorizerParams::RuntimeMemoryCheckThreshold) {
+  if (LAI->getNumRuntimePointerChecks() > MaxChecks) {
     LLVM_DEBUG(
         dbgs() << "    LAA: Runtime checks are more than threshold !!\n");
     ORE->emit([&]() {
@@ -409,7 +416,7 @@ bool LoopVersioningLICM::legalLoopInstructions() {
              << "Number of runtime checks "
              << NV("RuntimeChecks", LAI->getNumRuntimePointerChecks())
              << " exceeds threshold "
-             << NV("Threshold", VectorizerParams::RuntimeMemoryCheckThreshold);
+             << NV("Threshold", MaxChecks);
     });
     return false;
   }
@@ -553,6 +560,10 @@ bool LoopVersioningLICM::run(DominatorTree *DT) {
 PreservedAnalyses LoopVersioningLICMPass::run(Loop &L, LoopAnalysisManager &AM,
                                               LoopStandardAnalysisResults &LAR,
                                               LPMUpdater &U) {
+  // Versioning duplicates the loop, which a size-optimized function can't afford.
+  if (L.getHeader()->getParent()->hasOptSize())
+    return PreservedAnalyses::all();
+
   AliasAnalysis *AA = &LAR.AA;
   ScalarEvolution *SE = &LAR.SE;
   DominatorTree *DT = &LAR.DT;
@@ -560,7 +571,9 @@ PreservedAnalyses LoopVersioningLICMPass::run(Loop &L, LoopAnalysisManager &AM,
   OptimizationRemarkEmitter ORE(F);
 
   LoopAccessInfoManager LAIs(*SE, *AA, *DT, LAR.LI, nullptr, nullptr, &LAR.AC);
-  if (!LoopVersioningLICM(AA, SE, &ORE, LAIs, LAR.LI, &L).run(DT))
+  if (!LoopVersioningLICM(AA, SE, &ORE, LAIs, LAR.LI, &L, MaxLoopDepth,
+                          MaxRuntimeChecks)
+           .run(DT))
     return PreservedAnalyses::all();
   return getLoopPassPreservedAnalyses();
 }
