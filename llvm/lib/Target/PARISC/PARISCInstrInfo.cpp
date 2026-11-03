@@ -520,6 +520,17 @@ bool PARISCInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
 
   // Unconditional branch; look for a preceding conditional branch.
   TBB = I->getOperand(0).getMBB();
+
+  // A branch to the layout successor is a fall-through. Callers that may
+  // modify the block expect it gone: BranchFolder, for one, treats such a
+  // block as falling through and appends a branch to the next block when it
+  // moves it, which would leave two unconditional branches behind.
+  if (AllowModify && MBB.isLayoutSuccessor(TBB)) {
+    I->eraseFromParent();
+    TBB = nullptr;
+    return analyzeBranch(MBB, TBB, FBB, Cond, AllowModify);
+  }
+
   if (I == MBB.begin())
     return false;
 
