@@ -81,6 +81,11 @@ public:
   // left free.
   bool enableMachineScheduler() const override { return true; }
 
+  // Let the schedulers and the DAG combiner ask alias analysis whether two
+  // memory operations may overlap, so that a load need not wait for every
+  // earlier store.
+  bool useAA() const override { return true; }
+
   const AlphaInstrInfo *getInstrInfo() const override { return &InstrInfo; }
   const AlphaRegisterInfo *getRegisterInfo() const override {
     return &InstrInfo.getRegisterInfo();
