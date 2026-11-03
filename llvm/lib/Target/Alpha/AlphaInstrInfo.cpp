@@ -273,6 +273,23 @@ bool AlphaInstrInfo::reverseBranchCondition(
   return false;
 }
 
+static cl::opt<bool> TailMergeComputedGoto(
+    "alpha-tail-merge-computed-goto", cl::Hidden, cl::init(false),
+    cl::desc("Tail merge in functions that take the address of a block"));
+
+// A computed-goto interpreter (CPython's eval loop) ends every handler in the
+// same few instructions that fetch the next opcode and jump through the
+// table.  Tail duplication gives each handler its own copy, and tail merging
+// would fold them back into a few shared jmps, each of which the line
+// predictor then mispredicts whenever its handlers' successors differ.
+unsigned AlphaInstrInfo::getTailMergeSize(const MachineFunction &MF) const {
+  if (!TailMergeComputedGoto && any_of(MF, [](const MachineBasicBlock &MBB) {
+        return MBB.isIRBlockAddressTaken();
+      }))
+    return std::numeric_limits<unsigned>::max();
+  return TargetInstrInfo::getTailMergeSize(MF);
+}
+
 // See the comment on the declaration in AlphaInstrInfo.h.
 int64_t llvm::emitHighDisp(MachineBasicBlock &MBB,
                            MachineBasicBlock::iterator MBBI, const DebugLoc &DL,

@@ -73,6 +73,8 @@ public:
   bool
   reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
 
+  unsigned getTailMergeSize(const MachineFunction &MF) const override;
+
   // Expands the pre-BWX byte/word store, which is held together as one
   // instruction until here so that no other update of the same quadword can be
   // scheduled between its load and its store.
