@@ -69,6 +69,11 @@ class AlphaWidenIndicesPass
 public:
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
+class AlphaDeferMathErrnoPass
+    : public OptionalPassInfoMixin<AlphaDeferMathErrnoPass> {
+public:
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
 class AlphaMergeSinCosPass
     : public OptionalPassInfoMixin<AlphaMergeSinCosPass> {
 public:

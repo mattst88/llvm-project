@@ -24,6 +24,8 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Transforms/Scalar.h"
+#include "llvm/Transforms/Scalar/LICM.h"
+#include "llvm/Transforms/Scalar/LoopPassManager.h"
 
 using namespace llvm;
 
@@ -167,6 +169,10 @@ AlphaTargetMachine::getTargetTransformInfo(const Function &F) const {
   return TargetTransformInfo(std::make_unique<AlphaTTIImpl>(this, F));
 }
 
+static cl::opt<bool> EnableDeferMathErrno(
+    "alpha-enable-defer-math-errno", cl::Hidden, cl::init(true),
+    cl::desc("Set errno for the sqrt calls of a loop after the loop"));
+
 static cl::opt<bool> EnableMergeSinCos(
     "alpha-enable-merge-sincos", cl::Hidden, cl::init(true),
     cl::desc("Make one sincos call of a sin and a cos that may set errno"));
@@ -182,9 +188,19 @@ void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
   // Align local arrays before the vectorizer weighs their loads and stores,
   // and widen the indices of the loops it will not version itself.
   PB.registerVectorizerStartEPCallback(
-      [](FunctionPassManager &FPM, OptimizationLevel) {
+      [](FunctionPassManager &FPM, OptimizationLevel Level) {
         FPM.addPass(AlphaAlignLocalArraysPass());
         FPM.addPass(AlphaWidenIndicesPass());
+        if (EnableMergeSinCos &&
+            (Level == OptimizationLevel::O2 || Level == OptimizationLevel::O3))
+          FPM.addPass(AlphaMergeSinCosPass());
+        if (EnableDeferMathErrno && (Level == OptimizationLevel::O2 ||
+                                     Level == OptimizationLevel::O3)) {
+          // LICM takes the loads that the calls kept in the loop.
+          FPM.addPass(AlphaDeferMathErrnoPass());
+          FPM.addPass(createFunctionToLoopPassAdaptor(LICMPass(LICMOptions()),
+                                                      /*UseMemorySSA=*/true));
+        }
       });
 }
 
