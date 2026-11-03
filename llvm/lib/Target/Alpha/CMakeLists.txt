@@ -30,6 +30,7 @@ add_llvm_target(AlphaCodeGen
   AlphaInstrInfo.cpp
   AlphaISelDAGToDAG.cpp
   AlphaISelLowering.cpp
+  AlphaLoadReuse.cpp
   AlphaOptSExt.cpp
   AlphaRegisterInfo.cpp
   AlphaReplicateDispatch.cpp

@@ -65,6 +65,10 @@ class AlphaDeferMathErrnoPass
 public:
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
+class AlphaLoadReusePass : public OptionalPassInfoMixin<AlphaLoadReusePass> {
+public:
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
 void initializeAlphaLowerSWARPass(PassRegistry &);
 FunctionPass *createAlphaSplitEarlyReturn();
 void initializeAlphaSplitEarlyReturnPass(PassRegistry &);

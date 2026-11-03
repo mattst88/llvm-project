@@ -120,6 +120,10 @@ static cl::opt<bool> EnableDeferMathErrno(
     "alpha-enable-defer-math-errno", cl::Hidden, cl::init(true),
     cl::desc("Set errno for the sqrt calls of a loop after the loop"));
 
+static cl::opt<bool> EnableLoadReuse(
+    "alpha-enable-load-reuse", cl::Hidden, cl::init(true),
+    cl::desc("Reuse a load from the previous iteration of a loop"));
+
 void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
 #define GET_PASS_REGISTRY "AlphaPassRegistry.def"
 #include "llvm/Passes/TargetPassRegistry.inc"
@@ -138,6 +142,17 @@ void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
                                                       /*UseMemorySSA=*/true));
         }
       });
+
+  // After unrolling, which would copy the recurrences, and whose copies of a
+  // load would each reuse the last copy's.
+  PB.registerOptimizerLastEPCallback([](ModulePassManager &MPM,
+                                        OptimizationLevel Level,
+                                        ThinOrFullLTOPhase) {
+    if (Level != OptimizationLevel::O2 && Level != OptimizationLevel::O3)
+      return;
+    if (EnableLoadReuse)
+      MPM.addPass(createModuleToFunctionPassAdaptor(AlphaLoadReusePass()));
+  });
 }
 
 namespace {
