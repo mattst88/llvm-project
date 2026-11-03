@@ -28,6 +28,8 @@ public:
   // zstd decompression 2.09% faster, from fewer moves in its hot loop.
   bool reverseLocalAssignment() const override { return true; }
 
+  unsigned getCSRFirstUseCost(const MachineFunction &MF) const override;
+
   const MCPhysReg *getCalleeSavedRegs(const MachineFunction *MF) const override;
   const uint32_t *getCallPreservedMask(const MachineFunction &MF,
                                        CallingConv::ID) const override;

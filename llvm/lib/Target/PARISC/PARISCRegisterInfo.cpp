@@ -11,10 +11,13 @@
 #include "PARISCFrameLowering.h"
 #include "PARISCInstrInfo.h"
 #include "PARISCSubtarget.h"
+#include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
 
@@ -27,6 +30,72 @@ PARISCRegisterInfo::PARISCRegisterInfo(bool IsWide)
     : PARISCGenRegisterInfo(/*RA=*/PARISC::R2, /*DwarfFlavour=*/IsWide + 2,
                             /*EHFlavour=*/IsWide),
       IsWide(IsWide) {}
+
+static cl::opt<unsigned> CSRFirstUseCost(
+    "parisc-csr-first-use-cost", cl::Hidden, cl::init(5),
+    cl::desc("Cost of a callee-saved register's first use, in entry "
+             "frequencies"));
+
+static cl::opt<unsigned> CSRCostMaxLoopingSize(
+    "parisc-csr-cost-max-looping-size", cl::Hidden, cl::init(800),
+    cl::desc("Largest function with a loop, in instructions, that gets a "
+             "callee-saved register first-use cost"));
+
+// A cost on the first use of a callee-saved register keeps the register
+// allocator out of them on a function's cheap paths, so shrink-wrapping can
+// leave the prologue off a fast path that returns without a call, as in
+// CPython's small-integer and allocator fast paths. Elsewhere it only trades
+// callee-saved registers for spills, so it is limited to functions where such
+// a path can exist:
+//  - none with a computed goto: an interpreter's dispatch loop needs every
+//    register it can get, and never returns quickly;
+//  - a function with a loop only if some path from the entry reaches a
+//    return without a call, and only a small one: a large one keeps its
+//    prologue in the entry anyway (bzip2's BZ2_bzDecompress), and the cost
+//    then only adds spills.
+unsigned
+PARISCRegisterInfo::getCSRFirstUseCost(const MachineFunction &MF) const {
+  if (CSRFirstUseCost == 0)
+    return 0;
+  if (any_of(MF, [](const MachineBasicBlock &MBB) {
+        return MBB.isIRBlockAddressTaken();
+      }))
+    return 0;
+
+  // A cycle shows up as an edge to a block no later in reverse post-order.
+  DenseMap<const MachineBasicBlock *, unsigned> RPONum;
+  ReversePostOrderTraversal<const MachineFunction *> RPOT(&MF);
+  for (const MachineBasicBlock *MBB : RPOT)
+    RPONum[MBB] = RPONum.size();
+  bool Cyclic = any_of(RPOT, [&](const MachineBasicBlock *MBB) {
+    return any_of(MBB->successors(), [&](const MachineBasicBlock *Succ) {
+      return RPONum.lookup(Succ) <= RPONum.lookup(MBB);
+    });
+  });
+  if (!Cyclic)
+    return CSRFirstUseCost;
+
+  unsigned Size = 0;
+  for (const MachineBasicBlock &MBB : MF)
+    Size += MBB.size();
+  if (Size > CSRCostMaxLoopingSize)
+    return 0;
+
+  // Is there a path from the entry to a return that makes no call?
+  SmallVector<const MachineBasicBlock *, 16> Work{&MF.front()};
+  SmallPtrSet<const MachineBasicBlock *, 32> Seen{&MF.front()};
+  while (!Work.empty()) {
+    const MachineBasicBlock *MBB = Work.pop_back_val();
+    if (any_of(*MBB, [](const MachineInstr &MI) { return MI.isCall(); }))
+      continue;
+    if (MBB->isReturnBlock())
+      return CSRFirstUseCost;
+    for (const MachineBasicBlock *Succ : MBB->successors())
+      if (Seen.insert(Succ).second)
+        Work.push_back(Succ);
+  }
+  return 0;
+}
 
 const TargetRegisterClass *
 PARISCRegisterInfo::getMinimalPhysRegClass(MCRegister Reg) const {
