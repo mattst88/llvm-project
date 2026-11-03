@@ -536,6 +536,10 @@ bool PARISCCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
   unsigned Opc;
   if (IsWide)
     Opc = IsIndirect ? PARISC::CALLR_LONG : PARISC::BL22;
+  else if (STI.hasPA20())
+    // PA2.0's 22-bit b,l, as the SelectionDAG call takes it: $$dyncall links
+    // through %r2 like a function, the other millicode through %r31.
+    Opc = IsMillicode ? PARISC::BL_MILLICODE : PARISC::BL22_NARROW;
   else
     Opc = IsMillicode || IsIndirect ? PARISC::BL_MILLICODE : PARISC::BL;
   auto MIB = MIRBuilder.buildInstrNoInsert(Opc);

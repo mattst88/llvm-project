@@ -47,6 +47,11 @@ static cl::opt<unsigned> FarCallOffset(
     "parisc-far-call-offset", cl::Hidden, cl::init(240000),
     cl::desc("Offset into its section past which a narrow call is far"));
 
+// gcc's MAX_PCREL22_OFFSET, for PA2.0's b,l.
+static cl::opt<unsigned> FarCall22Offset(
+    "parisc-far-call22-offset", cl::Hidden, cl::init(7340000),
+    cl::desc("Offset into its section past which a narrow b,l is far"));
+
 namespace {
 class PARISCFarCalls : public MachineFunctionPass {
   // The bytes counted so far in each section functions share.
@@ -92,6 +97,13 @@ static unsigned getFarOpcode(const MachineInstr &MI) {
     return MI.getOperand(0).isGlobal() || MI.getOperand(0).isSymbol()
                ? PARISC::FAR_CALL
                : 0;
+  case PARISC::BL22_NARROW:
+    if (MI.getOperand(0).isSymbol() &&
+        StringRef(MI.getOperand(0).getSymbolName()) == "$$dyncall")
+      return PARISC::FAR_DYNCALL;
+    return MI.getOperand(0).isGlobal() || MI.getOperand(0).isSymbol()
+               ? PARISC::FAR_CALL
+               : 0;
   case PARISC::BL_MILLICODE:
     if (MI.getOperand(0).isSymbol() &&
         StringRef(MI.getOperand(0).getSymbolName()) == "$$dyncall")
@@ -123,7 +135,9 @@ bool PARISCFarCalls::runOnMachineFunction(MachineFunction &MF) {
   for (MachineBasicBlock &MBB : MF) {
     Offset = alignTo(Offset, MBB.getAlignment());
     for (MachineInstr &MI : MBB) {
-      if (Offset > FarCallOffset) {
+      unsigned Limit = MI.getOpcode() == PARISC::BL22_NARROW ? FarCall22Offset
+                                                             : FarCallOffset;
+      if (Offset > Limit) {
         if (unsigned Opc = getFarOpcode(MI)) {
           // The operands stay: the callee, the arguments and the clobbers
           // the call already has.  The new sequence's own scratch registers

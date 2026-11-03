@@ -1107,6 +1107,31 @@ def BL22 : PARISCInst<(outs), (ins calltarget22:$target),
   let Inst{1}     = 0;
 }
 
+// The same b,l for the narrow ABI on PA2.0, where it is gcc's call too: a bl
+// reaches only +-256KB, and a call past that in a large program goes through
+// a linker stub, a second taken branch on every call.  %r27 is the narrow
+// ABI's reserved %dp, which no stub changes, so unlike BL22 this one leaves it
+// alone and dp-relative addresses stay hoistable over the call.  It also
+// calls $$dyncall, which jumps to the function in %r22 with %r2 left for the
+// return, so the slot is free for the caller rather than "copy %r31,%r2".
+let isCodeGenOnly = 1 in
+def BL22_NARROW : PARISCInst<(outs), (ins calltarget22:$target),
+    "b,l\t$target, %r2", []> {
+  bits<26> target;
+  let Inst{31-26} = 0b111010;   // 0x3a
+  let Inst{25-21} = target{25-21};
+  let Inst{20-16} = target{20-16};
+  let Inst{12-2}  = target{12-2};
+  let Inst{0}     = target{0};
+  let Inst{15}    = 1;          // 22-bit form
+  let Inst{14}    = 0;
+  let Inst{13}    = 1;          // link = %r2 (b,l)
+  let Inst{1}     = 0;
+  let isCall = 1;
+  let hasDelaySlot = 1;
+  let Defs = [R2, R31];
+}
+
 // b,l,n target,%r2 -- the 22-bit form with the delay slot nullified.  The
 // call lowering never asks for it.
 let SchedRW = [WriteBranch] in

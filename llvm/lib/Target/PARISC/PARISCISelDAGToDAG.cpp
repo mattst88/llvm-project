@@ -1619,6 +1619,18 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
               : IsIndirect ? PARISC::CALLR_LONG
               : LongCalls  ? PARISC::CALL_LONG
                            : PARISC::BL22;
+    } else if (Subtarget->hasPA20()) {
+      // PA2.0's 22-bit b,l reaches +-8MB, so what a bl would have to reach
+      // through a linker stub it reaches directly.  It links only through
+      // %r2, which $$dyncall takes as well; the other millicode returns
+      // through %r31 and keeps the bl.
+      bool IsDyncall = false;
+      if (auto *ES = dyn_cast<ExternalSymbolSDNode>(Callee))
+        IsDyncall = StringRef(ES->getSymbol()) == "$$dyncall";
+      BrOpc = IsDyncall      ? PARISC::BL22_NARROW
+              : IsMillicode  ? PARISC::BL_MILLICODE
+              : IsIndirect   ? PARISC::BLR
+                             : PARISC::BL22_NARROW;
     } else
       BrOpc = IsMillicode  ? PARISC::BL_MILLICODE
               : IsIndirect ? PARISC::BLR
