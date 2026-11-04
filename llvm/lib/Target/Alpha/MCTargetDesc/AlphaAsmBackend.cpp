@@ -74,12 +74,15 @@ public:
 
   // Allow `.reloc offset, R_ALPHA_FOO, expr` to request a relocation type that
   // no instruction operand can produce, such as the R_ALPHA_LITUSE annotations
-  // a linker uses to relax a call.
+  // a linker uses to relax a call.  Of the BFD names, only BFD_RELOC_NONE is
+  // taken: the ELF streamer itself writes the relocations of .cg_profile, which
+  // -fprofile-use emits, with it.
   std::optional<MCFixupKind> getFixupKind(StringRef Name) const override {
     unsigned Type = llvm::StringSwitch<unsigned>(Name)
 #define ELF_RELOC(NAME, ID) .Case(#NAME, ID)
 #include "llvm/BinaryFormat/ELFRelocs/Alpha.def"
 #undef ELF_RELOC
+                        .Case("BFD_RELOC_NONE", ELF::R_ALPHA_NONE)
                         .Default(-1u);
     if (Type == -1u)
       return std::nullopt;
