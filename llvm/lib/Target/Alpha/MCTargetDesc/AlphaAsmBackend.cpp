@@ -72,11 +72,14 @@ public:
       : MCAsmBackend(llvm::endianness::little), OSABI(OSABI) {
     // Allow `.reloc offset, R_ALPHA_FOO, expr` to request a relocation type
     // that no instruction operand can produce, such as the R_ALPHA_LITUSE
+    // annotations a linker uses to relax a call.  Of the BFD names, only
+    // BFD_RELOC_NONE is taken: the ELF streamer itself writes the relocations
+    // of .cg_profile, which -fprofile-use emits, with it.
     constexpr EnumStringDef<uint16_t> RelocKindDefs[] = {
 #define ELF_RELOC(X, Y) {{#X}, Y},
-  // a linker uses to relax a call.
 #include "llvm/BinaryFormat/ELFRelocs/Alpha.def"
 #undef ELF_RELOC
+        {{"BFD_RELOC_NONE"}, ELF::R_ALPHA_NONE},
     };
     static constexpr auto RelocKinds = BUILD_ENUM_STRINGS(RelocKindDefs);
     TargetRelocKinds = RelocKinds;
