@@ -14,10 +14,12 @@
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/InstrTypes.h"
 #include "llvm/MC/MCDwarf.h"
+#include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Target/TargetOptions.h"
-#include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
 
@@ -126,13 +128,29 @@ bool AlphaFrameLowering::hasBP(const MachineFunction &MF) const {
          MF.getFrameInfo().hasVarSizedObjects();
 }
 
+static bool usesPreserveNone(const Function &F) {
+  return F.getCallingConv() == CallingConv::PreserveNone ||
+         any_of(instructions(F), [](const Instruction &I) {
+           const auto *CB = dyn_cast<CallBase>(&I);
+           return CB && CB->getCallingConv() == CallingConv::PreserveNone;
+         });
+}
+
 Register AlphaFrameLowering::getBaseRegister(const MachineFunction &MF) const {
   // A register the user reserved holds a value of theirs, which a register
   // variable may read in this very function, so the base pointer cannot be it.
   // Any callee-saved register will do: the prologue saves it before it is set.
   const AlphaSubtarget &STI = MF.getSubtarget<AlphaSubtarget>();
+  if (!STI.isRegisterReserved(Alpha::R14))
+    return Alpha::R14;
+  // preserve_none passes arguments in the others, and does not preserve them.
+  if (usesPreserveNone(MF.getFunction()))
+    reportFatalUsageError("Alpha stack realignment with a variable-sized "
+                          "allocation needs $14 in a function that is or calls "
+                          "a preserve_none one, but it is reserved with "
+                          "-ffixed");
   for (MCPhysReg Reg :
-       {Alpha::R14, Alpha::R13, Alpha::R12, Alpha::R11, Alpha::R10, Alpha::R9})
+       {Alpha::R13, Alpha::R12, Alpha::R11, Alpha::R10, Alpha::R9})
     if (!STI.isRegisterReserved(Reg))
       return Reg;
   reportFatalUsageError("Alpha stack realignment with a variable-sized "

@@ -26,12 +26,16 @@ AlphaRegisterInfo::AlphaRegisterInfo()
 
 const MCPhysReg *
 AlphaRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
+  if (MF->getFunction().getCallingConv() == CallingConv::PreserveNone)
+    return CSR_Alpha_PreserveNone_SaveList;
   return CSR_Alpha_SaveList;
 }
 
 const uint32_t *
 AlphaRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
-                                        CallingConv::ID) const {
+                                        CallingConv::ID CC) const {
+  if (CC == CallingConv::PreserveNone)
+    return CSR_Alpha_PreserveNone_Call_RegMask;
   return CSR_Alpha_Call_RegMask;
 }
 

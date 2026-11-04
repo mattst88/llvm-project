@@ -3357,6 +3357,15 @@ SDValue AlphaTargetLowering::LowerBR_JT(SDValue Op, SelectionDAG &DAG) const {
   return DAG.getNode(ISD::BRIND, DL, MVT::Other, Chain, Target);
 }
 
+// The assignment of arguments for a calling convention.  A variadic
+// preserve_none function takes the C convention's, whose six registers its
+// va_list layout is built around.
+static CCAssignFn *getAlphaCCAssignFn(CallingConv::ID CC, bool IsVarArg) {
+  if (CC == CallingConv::PreserveNone && !IsVarArg)
+    return CC_Alpha_PreserveNone;
+  return CC_Alpha;
+}
+
 bool AlphaTargetLowering::isEligibleForTailCallOptimization(
     CallingConv::ID CallerCC, CallingConv::ID CalleeCC, bool IsVarArg,
     unsigned NumStackBytes, const SmallVectorImpl<ISD::OutputArg> &Outs,
@@ -3366,7 +3375,8 @@ bool AlphaTargetLowering::isEligibleForTailCallOptimization(
   // return lowering this backend implements.
   if (CallerCC != CalleeCC)
     return false;
-  if (CalleeCC != CallingConv::C && CalleeCC != CallingConv::Fast)
+  if (CalleeCC != CallingConv::C && CalleeCC != CallingConv::Fast &&
+      CalleeCC != CallingConv::PreserveNone)
     return false;
   // A variadic callee, or one that needs outgoing stack arguments, would need
   // stack space that overlaps the frame we are tearing down.  A musttail call
@@ -3451,7 +3461,8 @@ bool AlphaTargetLowering::supportsTailCallFor(const CallBase *CB) const {
   if (CB->getFunction()->getCallingConv() != CB->getCallingConv())
     return false;
   if (CB->getCallingConv() != CallingConv::C &&
-      CB->getCallingConv() != CallingConv::Fast)
+      CB->getCallingConv() != CallingConv::Fast &&
+      CB->getCallingConv() != CallingConv::PreserveNone)
     return false;
   if (CB->getFunctionType()->isVarArg())
     return false;
@@ -3593,12 +3604,6 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
   SDLoc &DL = CLI.DL;
   MachineFunction &MF = DAG.getMachineFunction();
 
-  // The caller uses the global pointer to load the callee address and, for a
-  // non-tail call, to reload gp afterwards.  Under -msmall-text there is no
-  // such load, but the caller still needs a correct gp: the branch lands past
-  // the callee's own prologue and the callee runs on ours.
-  MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
-
   // A callee whose address comes from this module's own pointer is called
   // through that pointer, like any other function pointer.
   if (auto *G = dyn_cast<GlobalAddressSDNode>(CLI.Callee))
@@ -3609,7 +3614,8 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CLI.CallConv, CLI.IsVarArg, MF, ArgLocs, *DAG.getContext());
-  CCInfo.AnalyzeCallOperands(CLI.Outs, CC_Alpha);
+  CCInfo.AnalyzeCallOperands(CLI.Outs,
+                             getAlphaCCAssignFn(CLI.CallConv, CLI.IsVarArg));
   unsigned NumBytes = CCInfo.getStackSize();
 
   // A call in tail position is turned into a jump through $27 when it reuses
@@ -3716,6 +3722,16 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
   if (!TargetSym.getNode())
     RegsToPass.emplace_back(Alpha::R27, Callee);
 
+  // The caller uses the global pointer to load the callee address and, for a
+  // non-tail call, to reload gp afterwards.  Under -msmall-text there is no
+  // such load, but the caller still needs a correct gp: the branch lands past
+  // the callee's own prologue and the callee runs on ours.  A tail jump through
+  // a pointer needs neither: the callee derives its own gp from $27.  That is
+  // every dispatch of a tail-calling interpreter, whose simplest handlers would
+  // otherwise load a gp only to jump away.
+  if (!IsTailCall || TargetSym.getNode())
+    MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+
   SDValue Glue;
   for (auto &R : RegsToPass) {
     Chain = DAG.getCopyToReg(Chain, DL, R.first, R.second, Glue);
@@ -3808,7 +3824,7 @@ SDValue AlphaTargetLowering::LowerFormalArguments(
 
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
-  CCInfo.AnalyzeFormalArguments(Ins, CC_Alpha);
+  CCInfo.AnalyzeFormalArguments(Ins, getAlphaCCAssignFn(CallConv, IsVarArg));
 
   MachineFrameInfo &MFI = MF.getFrameInfo();
   for (const CCValAssign &VA : ArgLocs) {
