@@ -284,6 +284,9 @@ bool AlphaCallLowering::lowerFormalArguments(MachineIRBuilder &MIRBuilder,
 
   if (needsFPRegs(MF.getSubtarget<AlphaSubtarget>(), SplitArgs))
     return false;
+  // preserve_none's argument registers are the SelectionDAG path's.
+  if (F.getCallingConv() == CallingConv::PreserveNone)
+    return false;
 
   // The assignments are made here rather than through
   // determineAndHandleAssignments so that the locations stay in scope: a
@@ -480,6 +483,10 @@ bool AlphaCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
   MachineRegisterInfo &MRI = MF.getRegInfo();
   const AlphaSubtarget &STI = MF.getSubtarget<AlphaSubtarget>();
   const DataLayout &DL = F.getDataLayout();
+
+  // preserve_none's argument registers are the SelectionDAG path's.
+  if (Info.CallConv == CallingConv::PreserveNone)
+    return false;
 
   // A callee whose address comes from this module's own pointer is called
   // through that pointer, like any other function pointer.

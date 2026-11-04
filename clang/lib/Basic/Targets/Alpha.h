@@ -78,6 +78,15 @@ public:
     return TargetInfo::AlphaABIBuiltinVaList;
   }
 
+  // preserve_none, for interpreters that tail-call between handlers: the back
+  // end passes its integer arguments in $9-$14 first and saves nothing but $26
+  // and the frame pointer.
+  CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
+    if (CC == CC_C || CC == CC_PreserveNone)
+      return CCCR_OK;
+    return CCCR_Warning;
+  }
+
   // Turn the selected processor into the instruction set extensions it
   // implements, matching the ProcessorModel definitions in Alpha.td and the
   // sets GCC's -mcpu= implies.

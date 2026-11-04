@@ -25,6 +25,23 @@ def CC_Alpha : CallingConv<[
   CCIfType<[f32, f64], CCAssignToStack<8, 8>>
 ]>;
 
+// preserve_none, for interpreters whose handlers tail-call each other: integer
+// arguments go first in $9-$14, the registers the C convention preserves, so a
+// handler keeps the interpreter's state in place across the C calls it makes
+// and passes it on unmoved.  Then the C argument registers, then the
+// temporaries.  $15 is left out, as the frame pointer when a function needs
+// one, and so are $26-$29: the return address, the procedure value an indirect
+// call jumps through, the assembler temporary and the gp.  The rest is the C
+// convention's.
+def CC_Alpha_PreserveNone : CallingConv<[
+  CCIfType<[i8, i16, i32], CCPromoteToType<i64>>,
+  CCIfType<[i64], CCAssignToReg<[R9, R10, R11, R12, R13, R14,
+                                 R16, R17, R18, R19, R20, R21,
+                                 R1, R2, R3, R4, R5, R6, R7, R8,
+                                 R22, R23, R24, R25]>>,
+  CCDelegateTo<CC_Alpha>
+]>;
+
 // Return values: an integer in $0, a floating-point value in $f0, and the two
 // halves of a complex float or complex double in $f0/$f1.  Anything larger than
 // a register -- an aggregate, __int128, X_floating -- is returned in memory
@@ -45,3 +62,8 @@ def CSR_Alpha : CalleeSavedRegs<(add R9, R10, R11, R12, R13, R14, R15,
 // Registers preserved across a call.  A callee does not preserve $26 (jsr
 // overwrites it with the return address), so it is excluded here.
 def CSR_Alpha_Call : CalleeSavedRegs<(sub CSR_Alpha, R26)>;
+
+// preserve_none saves only the return address, and $15, which a caller may be
+// using as its frame pointer and so cannot reload after the call.
+def CSR_Alpha_PreserveNone : CalleeSavedRegs<(add R15, R26)>;
+def CSR_Alpha_PreserveNone_Call : CalleeSavedRegs<(add R15)>;
