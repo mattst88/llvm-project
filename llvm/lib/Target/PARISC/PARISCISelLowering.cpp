@@ -33,6 +33,11 @@
 
 using namespace llvm;
 
+static cl::opt<bool> UnmaskRangeChecks(
+    "parisc-unmask-range-checks", cl::Hidden, cl::init(true),
+    cl::desc("Test a widened range check on a loaded byte or half without "
+             "masking it"));
+
 static cl::opt<bool> UnalignedLoadWords(
     "parisc-unaligned-load-words", cl::Hidden, cl::init(true),
     cl::desc("Load an unaligned word as two aligned words and a shift"));
@@ -783,6 +788,73 @@ static SDValue combineFMANegatedProduct(SDNode *N, SelectionDAG &DAG) {
   return SDValue();
 }
 
+// A range check on a narrow value, widened by type legalization:
+// (and (add X, C1), 2^K-1) compared unsigned against C2, where X is already
+// below 2^K (a zero-extended byte load, say).  The values of X that pass form
+// an interval of [0, 2^K), or the ones that fail do, so a subtract from X and
+// one unsigned compare test it without the mask: ch - '0' < 10 on a char is
+// then ldo and cmpb instead of ldo, extrw,u and cmpb.  Rewrites LHS, RHS and
+// CC in place.
+static bool unmaskRangeCheck(SDValue &LHS, SDValue &RHS, ISD::CondCode &CC,
+                             SelectionDAG &DAG) {
+  auto *C2N = dyn_cast<ConstantSDNode>(RHS);
+  if (!C2N || LHS.getValueType() != MVT::i32 || LHS.getOpcode() != ISD::AND ||
+      !LHS.hasOneUse())
+    return false;
+  auto *MaskN = dyn_cast<ConstantSDNode>(LHS.getOperand(1));
+  if (!MaskN || !MaskN->getAPIntValue().isMask())
+    return false;
+  unsigned K = MaskN->getAPIntValue().countr_one();
+  SDValue Add = LHS.getOperand(0);
+  if (K >= 32 || Add.getOpcode() != ISD::ADD || !Add.hasOneUse())
+    return false;
+  auto *C1N = dyn_cast<ConstantSDNode>(Add.getOperand(1));
+  SDValue X = Add.getOperand(0);
+  if (!C1N || DAG.computeKnownBits(X).countMaxActiveBits() > K)
+    return false;
+  uint64_t M = uint64_t(1) << K;
+  uint64_t C1 = C1N->getZExtValue() & (M - 1);
+  uint64_t C2 = C2N->getZExtValue();
+  // Whether the compare holds inside the interval ((x + C1) mod M < C2).
+  bool Inside;
+  switch (CC) {
+  case ISD::SETULT:
+    Inside = true;
+    break;
+  case ISD::SETUGE:
+    Inside = false;
+    break;
+  case ISD::SETULE:
+    Inside = true;
+    ++C2;
+    break;
+  case ISD::SETUGT:
+    Inside = false;
+    ++C2;
+    break;
+  default:
+    return false;
+  }
+  if (C2 == 0 || C2 >= M)
+    return false;
+  // The interval is [Start, Start + C2) mod M; when it wraps, test the one
+  // that does not.
+  uint64_t Start = (M - C1) & (M - 1), Len = C2;
+  if (Start + Len > M) {
+    Start = Start + Len - M;
+    Len = M - C2;
+    Inside = !Inside;
+  }
+  SDLoc DL(LHS);
+  LHS = Start
+            ? DAG.getNode(ISD::ADD, DL, MVT::i32, X,
+                          DAG.getSignedConstant(-int64_t(Start), DL, MVT::i32))
+            : X;
+  RHS = DAG.getConstant(Len, DL, MVT::i32);
+  CC = Inside ? ISD::SETULT : ISD::SETUGE;
+  return true;
+}
+
 // Whether (and x, M) is zero does not depend on where the field sits, and a
 // field at the bottom of a word is one extract, where a mask anywhere else has
 // to be materialized first.  Returns the replacement for And, or nothing.  A
@@ -947,16 +1019,43 @@ SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
     return combineFMANegatedProduct(N, DCI.DAG);
   if (N->getOpcode() == ISD::STORE)
     return combineUnalignedStore(cast<StoreSDNode>(N), DCI.DAG, Subtarget);
-  if (N->getOpcode() == ISD::LOAD)
-    return combineUnalignedLoad(cast<LoadSDNode>(N), DCI, Subtarget);
+  if (N->getOpcode() == ISD::LOAD) {
+    auto *LD = cast<LoadSDNode>(N);
+    if (SDValue V = combineUnalignedLoad(LD, DCI, Subtarget))
+      return V;
+    // ldb and ldh zero-extend, so an any-extending load of a byte or half may
+    // as well say so: the zeros it already has are then known (a widened
+    // range check on a char needs them).
+    EVT MemVT = LD->getMemoryVT();
+    if (UnmaskRangeChecks && !DCI.isBeforeLegalize() &&
+        LD->getExtensionType() == ISD::EXTLOAD && LD->isUnindexed() &&
+        LD->getValueType(0) == MVT::i32 &&
+        (MemVT == MVT::i8 || MemVT == MVT::i16)) {
+      SDValue Z =
+          DCI.DAG.getExtLoad(ISD::ZEXTLOAD, SDLoc(LD), MVT::i32, LD->getChain(),
+                             LD->getBasePtr(), MemVT, LD->getMemOperand());
+      return DCI.CombineTo(LD, Z, Z.getValue(1));
+    }
+    return SDValue();
+  }
   if (N->getOpcode() == ISD::BR_CC || N->getOpcode() == PARISCISD::SELECT_CC) {
-    // Late, so nothing folds the shift back into the mask.
-    if (!DCI.isAfterLegalizeDAG())
-      return SDValue();
     bool IsBranch = N->getOpcode() == ISD::BR_CC;
     unsigned LHSIdx = IsBranch ? 2 : 0;
     unsigned CCIdx = IsBranch ? 1 : 4;
     ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(CCIdx))->get();
+    if (UnmaskRangeChecks && !DCI.isBeforeLegalize()) {
+      SDValue LHS = N->getOperand(LHSIdx), RHS = N->getOperand(LHSIdx + 1);
+      if (unmaskRangeCheck(LHS, RHS, CC, DCI.DAG)) {
+        SmallVector<SDValue, 5> Ops(N->ops());
+        Ops[LHSIdx] = LHS;
+        Ops[LHSIdx + 1] = RHS;
+        Ops[CCIdx] = DCI.DAG.getCondCode(CC);
+        return SDValue(DCI.DAG.UpdateNodeOperands(N, Ops), 0);
+      }
+    }
+    // Late, so nothing folds the shift back into the mask.
+    if (!DCI.isAfterLegalizeDAG())
+      return SDValue();
     SDValue Field = extractTestedField(N->getOperand(LHSIdx),
                                        N->getOperand(LHSIdx + 1), CC, IsBranch,
                                        DCI.DAG);
