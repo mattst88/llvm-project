@@ -4286,6 +4286,16 @@ def PARISCsint_to_fp64_d : SDNode<"PARISCISD::SINT_TO_FP64_D", SDT_PARISC_SintTo
 def PARISCfp_to_sint64_f32 : SDNode<"PARISCISD::FP_TO_SINT64_F32", SDT_PARISC_FPToSint64_F>;
 def PARISCfp_to_sint64_f64 : SDNode<"PARISCISD::FP_TO_SINT64_F64", SDT_PARISC_FPToSint64_F>;
 
+// PA 2.0's unsigned forms, with the same types.
+def PARISCuint_to_fp32 : SDNode<"PARISCISD::UINT_TO_FP32", SDT_PARISC_SintToFP32>;
+def PARISCuint_to_fp64 : SDNode<"PARISCISD::UINT_TO_FP64", SDT_PARISC_SintToFP64>;
+def PARISCfp_to_uint32 : SDNode<"PARISCISD::FP_TO_UINT32", SDT_PARISC_FPToSint32>;
+def PARISCfp_to_uint64 : SDNode<"PARISCISD::FP_TO_UINT64", SDT_PARISC_FPToSint64>;
+def PARISCuint_to_fp32_d : SDNode<"PARISCISD::UINT_TO_FP32_D", SDT_PARISC_SintToFP32_D>;
+def PARISCuint_to_fp64_d : SDNode<"PARISCISD::UINT_TO_FP64_D", SDT_PARISC_SintToFP64_D>;
+def PARISCfp_to_uint64_f32 : SDNode<"PARISCISD::FP_TO_UINT64_F32", SDT_PARISC_FPToSint64_F>;
+def PARISCfp_to_uint64_f64 : SDNode<"PARISCISD::FP_TO_UINT64_F64", SDT_PARISC_FPToSint64_F>;
+
 // FP loads -- PA-RISC FP short memory uses a 5-bit signed displacement.
 // FP short-displacement load/store: opcode 9 (word) / 11 (double), base[25:21],
 // 5-bit displacement [20:16], short-form bit12, store bit9, freg[4:0].
@@ -5074,6 +5084,17 @@ foreach df = [0, 1, 3] in {
   if !or(!eq(sf, 0), !eq(df, 0)) then
     def name # "_E" : FPConvE<!if(!eq(df, 0), FPR32LR, FPR64),
                               !if(!eq(sf, 0), FPR32LR, FPR64), asm, sub>;
+}
+
+let Predicates = [HasPA20Insns] in {
+def : Pat<(PARISCuint_to_fp32 FPR32:$r1), (FCNV_UW_SGL FPR32:$r1)>;
+def : Pat<(PARISCuint_to_fp64 FPR32:$r1), (FCNV_UW_DBL FPR32:$r1)>;
+def : Pat<(PARISCfp_to_uint32 FPR32:$r1), (FCNV_T_SGL_UW FPR32:$r1)>;
+def : Pat<(PARISCfp_to_uint64 FPR64:$r1), (FCNV_T_DBL_UW FPR64:$r1)>;
+def : Pat<(PARISCuint_to_fp32_d FPR64:$r1), (FCNV_UDW_SGL FPR64:$r1)>;
+def : Pat<(PARISCuint_to_fp64_d FPR64:$r1), (FCNV_UDW_DBL FPR64:$r1)>;
+def : Pat<(PARISCfp_to_uint64_f32 FPR32:$r1), (FCNV_T_SGL_UDW FPR32:$r1)>;
+def : Pat<(PARISCfp_to_uint64_f64 FPR64:$r1), (FCNV_T_DBL_UDW FPR64:$r1)>;
 }
 
 // FP compare: sets T-bit in FP status register (FPSR).

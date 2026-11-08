@@ -338,15 +338,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
       setOperationAction(ISD::SINT_TO_FP, MVT::i64, Custom);
       setOperationAction(ISD::FP_TO_SINT, MVT::i64, Custom);
     }
-    // PA-RISC fcnv is signed-only.  u64->fp is custom-lowered to one signed
-    // fcnvxf plus an odd/even correction (see LowerUINT_TO_FP) -- much smaller
-    // than the generic magic-double-constant expansion, which is costly here
-    // because every constant must round-trip through memory (no GR<->FR move).
-    // fp->u64 keeps the generic expansion (fcnvfxt + a 2^63 bias compare).
-    if (!Subtarget.useSoftFloat()) {
-      setOperationAction(ISD::UINT_TO_FP, MVT::i64, Custom);
-      setOperationAction(ISD::FP_TO_UINT, MVT::i64, Expand);
-    }
+    // fp->u64 and u64->fp use PA 2.0's unsigned fcnv; see below.
 
     // Like i32<->f32, an i64<->f64 BITCAST goes through memory (no GR<->FR
     // move); Custom so LowerBITCAST emits fstds/fldds and the combiner does
@@ -598,6 +590,14 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setOperationAction(ISD::UINT_TO_FP, MVT::i32, Expand);
   // FP_TO_UINT action is keyed on the result (integer) type.
   setOperationAction(ISD::FP_TO_UINT, MVT::i32, Expand);
+  // PA 2.0's fcnv also takes unsigned words and doublewords, so the unsigned
+  // conversions are the signed ones' memory round-trip with another fcnv.
+  if (Subtarget.hasPA20Insns() && !Subtarget.useSoftFloat()) {
+    for (MVT IntVT : {MVT::i32, MVT::i64}) {
+      setOperationAction(ISD::UINT_TO_FP, IntVT, Custom);
+      setOperationAction(ISD::FP_TO_UINT, IntVT, Custom);
+    }
+  }
 
   // PA-RISC has no GR<->FR register move instructions.  Any BITCAST between
   // an integer and an FP register goes through memory (STW+FLDWS or
@@ -682,6 +682,22 @@ const char *PARISCTargetLowering::getTargetNodeName(unsigned Opcode) const {
     return "PARISCISD::FP_SELECT";
   case PARISCISD::SINT_TO_FP32_D:
     return "PARISCISD::SINT_TO_FP32_D";
+  case PARISCISD::UINT_TO_FP32_D:
+    return "PARISCISD::UINT_TO_FP32_D";
+  case PARISCISD::UINT_TO_FP64_D:
+    return "PARISCISD::UINT_TO_FP64_D";
+  case PARISCISD::FP_TO_UINT64_F32:
+    return "PARISCISD::FP_TO_UINT64_F32";
+  case PARISCISD::FP_TO_UINT64_F64:
+    return "PARISCISD::FP_TO_UINT64_F64";
+  case PARISCISD::UINT_TO_FP32:
+    return "PARISCISD::UINT_TO_FP32";
+  case PARISCISD::UINT_TO_FP64:
+    return "PARISCISD::UINT_TO_FP64";
+  case PARISCISD::FP_TO_UINT32:
+    return "PARISCISD::FP_TO_UINT32";
+  case PARISCISD::FP_TO_UINT64:
+    return "PARISCISD::FP_TO_UINT64";
   case PARISCISD::SINT_TO_FP64_D:
     return "PARISCISD::SINT_TO_FP64_D";
   case PARISCISD::FP_TO_SINT64_F32:
@@ -921,11 +937,11 @@ SDValue PARISCTargetLowering::LowerOperation(SDValue Op,
       return LowerFPBR_CC(Op, DAG);
     return Op; // integer BR_CC is handled in ISelDAGToDAG
   case ISD::SINT_TO_FP:
-    return LowerSINT_TO_FP(Op, DAG);
-  case ISD::FP_TO_SINT:
-    return LowerFP_TO_SINT(Op, DAG);
   case ISD::UINT_TO_FP:
-    return LowerUINT_TO_FP(Op, DAG);
+    return LowerINT_TO_FP(Op, DAG);
+  case ISD::FP_TO_SINT:
+  case ISD::FP_TO_UINT:
+    return LowerFP_TO_INT(Op, DAG);
   case ISD::BITCAST:
     return LowerBITCAST(Op, DAG);
   case ISD::MUL:
@@ -1223,22 +1239,34 @@ static SDValue wordAsF32(SDValue V, SelectionDAG &DAG) {
   return F;
 }
 
-// Lower SINT_TO_FP via a memory round-trip (no GR->FR move instruction):
+// Lower [SU]INT_TO_FP via a memory round-trip (no GR->FR move instruction):
 //   stw  i32, FI     ; store integer bits to stack
 //   fldws FI, FPReg  ; load bits as f32 in FP register
-//   fcnvxf,...       ; convert integer bits -> float (via PARISCISD node)
-SDValue PARISCTargetLowering::LowerSINT_TO_FP(SDValue Op,
-                                              SelectionDAG &DAG) const {
+//   fcnvxf,...       ; convert integer bits -> float (via PARISCISD node);
+//                    ; unsigned, PA 2.0's fcnv,uw / fcnv,udw
+SDValue PARISCTargetLowering::LowerINT_TO_FP(SDValue Op,
+                                             SelectionDAG &DAG) const {
   SDLoc DL(Op);
   SDValue IntVal = Op.getOperand(0); // i32 or i64
   EVT IntVT = IntVal.getValueType();
   EVT VT = Op.getValueType(); // f32 or f64
   bool Wide = IntVT == MVT::i64;
+  bool Unsigned = Op.getOpcode() == ISD::UINT_TO_FP;
+  bool F32 = VT == MVT::f32;
+
+  unsigned ConvOpc;
+  if (Wide)
+    ConvOpc = Unsigned ? (F32 ? PARISCISD::UINT_TO_FP32_D
+                              : PARISCISD::UINT_TO_FP64_D)
+                       : (F32 ? PARISCISD::SINT_TO_FP32_D
+                              : PARISCISD::SINT_TO_FP64_D);
+  else
+    ConvOpc = Unsigned
+                  ? (F32 ? PARISCISD::UINT_TO_FP32 : PARISCISD::UINT_TO_FP64)
+                  : (F32 ? PARISCISD::SINT_TO_FP32 : PARISCISD::SINT_TO_FP64);
 
   if (SDValue F = Wide ? SDValue() : wordAsF32(IntVal, DAG))
-    return DAG.getNode(VT == MVT::f32 ? PARISCISD::SINT_TO_FP32
-                                      : PARISCISD::SINT_TO_FP64,
-                       DL, VT, F);
+    return DAG.getNode(ConvOpc, DL, VT, F);
 
   MachineFunction &MF = DAG.getMachineFunction();
   unsigned Size = Wide ? 8 : 4;
@@ -1256,56 +1284,23 @@ SDValue PARISCTargetLowering::LowerSINT_TO_FP(SDValue Op,
   MVT BitsTy = Wide ? MVT::f64 : MVT::f32;
   SDValue FPBits = DAG.getLoad(BitsTy, DL, Store, FIPtr,
                                MachinePointerInfo::getFixedStack(MF, FI));
-
-  // Emit the conversion node (matched to the appropriate fcnvxf form).
-  unsigned ConvOpc;
-  if (Wide)
-    ConvOpc = (VT == MVT::f32) ? PARISCISD::SINT_TO_FP32_D
-                               : PARISCISD::SINT_TO_FP64_D;
-  else
-    ConvOpc =
-        (VT == MVT::f32) ? PARISCISD::SINT_TO_FP32 : PARISCISD::SINT_TO_FP64;
   return DAG.getNode(ConvOpc, DL, VT, FPBits);
 }
 
-// Lower FP_TO_SINT via a memory round-trip:
-//   fcnvfxt,...      ; convert float -> integer bits in FP reg (via PARISCISD)
+// Lower FP_TO_[SU]INT via a memory round-trip:
+//   fcnvfxt,...      ; convert float -> integer bits in FP reg (via PARISCISD);
+//                    ; unsigned, PA 2.0's fcnv,t,*,uw / fcnv,t,*,udw
 //   fstws FPReg, FI  ; store integer bits as f32 to stack slot
 //   ldw   FI, i32    ; load integer result from stack slot
-SDValue PARISCTargetLowering::LowerUINT_TO_FP(SDValue Op,
-                                              SelectionDAG &DAG) const {
-  SDLoc DL(Op);
-  SDValue X = Op.getOperand(0); // i64 (only the i64 form is Custom)
-  EVT VT = Op.getValueType();   // f32 or f64
-  assert(X.getValueType() == MVT::i64 && "unexpected UINT_TO_FP operand");
-
-  // When the top bit is clear the value is a non-negative signed i64, so the
-  // signed conversion is exact.
-  SDValue Signed = DAG.getNode(ISD::SINT_TO_FP, DL, VT, X);
-
-  // When the top bit is set, halve the value (carrying the shifted-out bit into
-  // the LSB as a sticky bit so the later doubling rounds to nearest-even),
-  // convert as signed, then double:  fp = sitofp((x >> 1) | (x & 1)) * 2.
-  SDValue One = DAG.getConstant(1, DL, MVT::i64);
-  SDValue Shr = DAG.getNode(ISD::SRL, DL, MVT::i64, X, One);
-  SDValue Lsb = DAG.getNode(ISD::AND, DL, MVT::i64, X, One);
-  SDValue HalfInt = DAG.getNode(ISD::OR, DL, MVT::i64, Shr, Lsb);
-  SDValue HalfF = DAG.getNode(ISD::SINT_TO_FP, DL, VT, HalfInt);
-  SDValue Corrected = DAG.getNode(ISD::FADD, DL, VT, HalfF, HalfF);
-
-  // Pick the corrected value exactly when the doubleword is "negative" as a
-  // signed i64 (i.e. bit 63 set).
-  SDValue Zero = DAG.getConstant(0, DL, MVT::i64);
-  return DAG.getSelectCC(DL, X, Zero, Corrected, Signed, ISD::SETLT);
-}
-
-SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
-                                              SelectionDAG &DAG) const {
+SDValue PARISCTargetLowering::LowerFP_TO_INT(SDValue Op,
+                                             SelectionDAG &DAG) const {
   SDLoc DL(Op);
   SDValue FPVal = Op.getOperand(0); // f32 or f64
   EVT SourceVT = FPVal.getValueType();
   EVT ResVT = Op.getValueType(); // i32 or i64
   bool Wide = ResVT == MVT::i64;
+  bool Unsigned = Op.getOpcode() == ISD::FP_TO_UINT;
+  bool F32 = SourceVT == MVT::f32;
 
   MachineFunction &MF = DAG.getMachineFunction();
   unsigned Size = Wide ? 8 : 4;
@@ -1320,11 +1315,14 @@ SDValue PARISCTargetLowering::LowerFP_TO_SINT(SDValue Op,
   MVT BitsTy = Wide ? MVT::f64 : MVT::f32;
   unsigned ConvOpc;
   if (Wide)
-    ConvOpc = (SourceVT == MVT::f32) ? PARISCISD::FP_TO_SINT64_F32
-                                     : PARISCISD::FP_TO_SINT64_F64;
+    ConvOpc = Unsigned ? (F32 ? PARISCISD::FP_TO_UINT64_F32
+                              : PARISCISD::FP_TO_UINT64_F64)
+                       : (F32 ? PARISCISD::FP_TO_SINT64_F32
+                              : PARISCISD::FP_TO_SINT64_F64);
   else
-    ConvOpc = (SourceVT == MVT::f32) ? PARISCISD::FP_TO_SINT32
-                                     : PARISCISD::FP_TO_SINT64;
+    ConvOpc = Unsigned
+                  ? (F32 ? PARISCISD::FP_TO_UINT32 : PARISCISD::FP_TO_UINT64)
+                  : (F32 ? PARISCISD::FP_TO_SINT32 : PARISCISD::FP_TO_SINT64);
   SDValue IntBits = DAG.getNode(ConvOpc, DL, BitsTy, FPVal);
 
   // Store those bits to the stack slot.
@@ -2748,7 +2746,8 @@ void PARISCTargetLowering::ReplaceNodeResults(SDNode *N,
   default:
     return;
   case ISD::FP_TO_SINT:
-    Results.push_back(LowerFP_TO_SINT(SDValue(N, 0), DAG));
+  case ISD::FP_TO_UINT:
+    Results.push_back(LowerFP_TO_INT(SDValue(N, 0), DAG));
     return;
   case ISD::SDIV:
   case ISD::SREM: {

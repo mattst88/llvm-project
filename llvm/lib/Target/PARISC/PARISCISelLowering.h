@@ -131,6 +131,16 @@ enum NodeType : unsigned {
   FP_TO_SINT64_F32, // f32 -> f64(i64-bits)   (fcnvfxt,sgl,dbl)
   FP_TO_SINT64_F64, // f64 -> f64(i64-bits)   (fcnvfxt,dbl,dbl)
 
+  // PA 2.0's unsigned forms of the eight above.
+  UINT_TO_FP32,     // f32(u32-bits) -> f32   (fcnv,uw,sgl)
+  UINT_TO_FP64,     // f32(u32-bits) -> f64   (fcnv,uw,dbl)
+  FP_TO_UINT32,     // f32 -> f32(u32-bits)   (fcnv,t,sgl,uw)
+  FP_TO_UINT64,     // f64 -> f32(u32-bits)   (fcnv,t,dbl,uw)
+  UINT_TO_FP32_D,   // f64(u64-bits) -> f32   (fcnv,udw,sgl)
+  UINT_TO_FP64_D,   // f64(u64-bits) -> f64   (fcnv,udw,dbl)
+  FP_TO_UINT64_F32, // f32 -> f64(u64-bits)   (fcnv,t,sgl,udw)
+  FP_TO_UINT64_F64, // f64 -> f64(u64-bits)   (fcnv,t,dbl,udw)
+
   // __builtin_setjmp / __builtin_longjmp (llvm.eh.sjlj.*).  Expanded to a
   // multi-block structure by EmitInstrWithCustomInserter.  SETJMP stores the
   // resume label into buf[1] and returns 0 (1 on the longjmp path); LONGJMP
@@ -314,9 +324,8 @@ private:
   SDValue LowerFPSETCC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerFPSELECT_CC(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerFPBR_CC(SDValue Op, SelectionDAG &DAG) const;
-  SDValue LowerSINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
-  SDValue LowerFP_TO_SINT(SDValue Op, SelectionDAG &DAG) const;
-  SDValue LowerUINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerFP_TO_INT(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerBITCAST(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerMUL(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerMUL64(SDValue Op, SelectionDAG &DAG) const;
