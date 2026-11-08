@@ -822,6 +822,47 @@ bool MemCpyOptPass::processMemSet(MemSetInst *MSI, BasicBlock::iterator &BBI) {
 /// Takes a memcpy and a call that it depends on,
 /// and checks for the possibility of a call slot optimization by having
 /// the call write its result directly into the destination of the memcpy.
+// Return true if U uses V only as an address it does not capture.
+static bool usesAsUncapturedAddress(const User *U, const Value *V) {
+  if (isa<LoadInst>(U))
+    return true;
+  if (auto *SI = dyn_cast<StoreInst>(U))
+    return SI->getValueOperand() != V;
+  if (auto *CB = dyn_cast<CallBase>(U))
+    return all_of(CB->operands(), [&](const Use &Op) {
+      return Op.get() != V || (CB->isArgOperand(&Op) &&
+                               CB->doesNotCapture(CB->getArgOperandNo(&Op)));
+    });
+  return false;
+}
+
+// Find the lifetime of Alloca around C and CpyLoad in their block: the last
+// lifetime.start before C and the first lifetime.end after CpyLoad. Return
+// false if there is no such pair.
+static bool findLocalLifetime(const AllocaInst *Alloca, Instruction *C,
+                              Instruction *CpyLoad, Instruction *&Start,
+                              Instruction *&End) {
+  BasicBlock *BB = C->getParent();
+  if (CpyLoad->getParent() != BB || !C->comesBefore(CpyLoad))
+    return false;
+  auto IsMarker = [&](Instruction &I, Intrinsic::ID ID) {
+    auto *II = dyn_cast<IntrinsicInst>(&I);
+    return II && II->getIntrinsicID() == ID && II->getArgOperand(0) == Alloca;
+  };
+  Start = End = nullptr;
+  for (Instruction &I :
+       make_range(BB->begin()->getIterator(), C->getIterator()))
+    if (IsMarker(I, Intrinsic::lifetime_start))
+      Start = &I;
+  for (Instruction &I :
+       make_range(std::next(CpyLoad->getIterator()), BB->end()))
+    if (IsMarker(I, Intrinsic::lifetime_end)) {
+      End = &I;
+      break;
+    }
+  return Start && End;
+}
+
 bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
                                          Instruction *cpyStore, Value *cpyDest,
                                          Value *cpySrc, TypeSize cpySize,
@@ -953,6 +994,22 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
   // guarantees that it holds only undefined values when passed in (so the final
   // memcpy can be dropped), that it is not read or written between the call and
   // the memcpy, and that writing beyond the end of it is undefined.
+  //
+  // Uses outside src's lifetime around the call and the copy do not matter
+  // either, as long as they do not capture it: src starts out undefined at
+  // the lifetime.start and nothing reads it after the lifetime.end. This is
+  // what a fully unrolled loop of calls that return through one temporary
+  // looks like.
+  Instruction *LifetimeStart, *LifetimeEnd;
+  bool HasLocalLifetime =
+      findLocalLifetime(srcAlloca, C, cpyLoad, LifetimeStart, LifetimeEnd);
+  auto IsOutsideLifetime = [&](User *U) {
+    auto *I = dyn_cast<Instruction>(U);
+    if (!HasLocalLifetime || !I || !usesAsUncapturedAddress(I, srcAlloca))
+      return false;
+    return I->getParent() != C->getParent() || I->comesBefore(LifetimeStart) ||
+           LifetimeEnd->comesBefore(I);
+  };
   SmallVector<User *, 8> srcUseList(srcAlloca->users());
   while (!srcUseList.empty()) {
     User *U = srcUseList.pop_back_val();
@@ -964,7 +1021,7 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
     if (isa<LifetimeIntrinsic>(U))
       continue;
 
-    if (U != C && U != cpyLoad) {
+    if (U != C && U != cpyLoad && !IsOutsideLifetime(U)) {
       LLVM_DEBUG(dbgs() << "Call slot: Source accessed by " << *U << "\n");
       return false;
     }
