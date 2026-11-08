@@ -204,6 +204,11 @@ public:
     return Mask && Mask->getValue().isPowerOf2();
   }
 
+  // A jump table's range check is an ldi, a cmpb and a b,l,n to the default
+  // on every dispatch of an interpreter loop; covering the condition's few
+  // possible values with cases removes them.
+  unsigned getMaxSwitchValuesToCover() const override { return 256; }
+
   LLT getOptimalMemOpLLT(const MemOp &Op,
                          const AttributeList &FuncAttributes) const override;
 
