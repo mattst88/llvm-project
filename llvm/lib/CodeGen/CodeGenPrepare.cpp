@@ -137,6 +137,12 @@ STATISTIC(NumDbgValueMoved, "Number of debug value instructions moved");
 STATISTIC(NumSelectsExpanded, "Number of selects turned into branches");
 STATISTIC(NumStoreExtractExposed, "Number of store(extractelement) exposed");
 
+static cl::opt<unsigned> WidenSwitchRange(
+    "cgp-widen-switch-range", cl::Hidden, cl::init(0),
+    cl::desc("Cover every value of a switch condition with at most this many "
+             "possible values with explicit cases, so a jump table needs no "
+             "range check (0: target default, 1: never)"));
+
 static cl::opt<bool> DisableBranchOpts(
     "disable-cgp-branch-opts", cl::Hidden, cl::init(false),
     cl::desc("Disable branch optimizations in CodeGenPrepare"));
@@ -439,6 +445,7 @@ private:
   bool optimizeSwitchType(SwitchInst *SI);
   bool optimizeSwitchPhiConstants(SwitchInst *SI);
   bool optimizeSwitchInst(SwitchInst *SI);
+  bool widenSwitchToKnownRange(SwitchInst *SI);
   bool optimizeExtractElementInst(Instruction *Inst);
   bool dupRetToEnableTailCallOpts(BasicBlock *BB, ModifyDT &ModifiedDT);
   bool fixupDbgVariableRecord(DbgVariableRecord &I);
@@ -8189,6 +8196,60 @@ bool CodeGenPrepare::optimizeSwitchPhiConstants(SwitchInst *SI) {
   return Changed;
 }
 
+/// If the switch condition has few possible values and the cases are dense
+/// in them, give every possible value an explicit case and make the default
+/// unreachable. A jump table then needs no range check.
+bool CodeGenPrepare::widenSwitchToKnownRange(SwitchInst *SI) {
+  unsigned Limit = WidenSwitchRange;
+  if (!Limit)
+    Limit = TLI->getMaxSwitchValuesToCover();
+  if (!Limit || SI->defaultDestUnreachable() || SI->getNumCases() < 4)
+    return false;
+  Value *Cond = SI->getCondition();
+  KnownBits Known = computeKnownBits(Cond, *DL);
+  APInt Max = ~Known.Zero;
+  if (Max.getActiveBits() > 32)
+    return false;
+  uint64_t NumValues = Max.getZExtValue() + 1;
+  if (NumValues > Limit || NumValues > 2 * SI->getNumCases())
+    return false;
+
+  BasicBlock *BB = SI->getParent();
+  BasicBlock *Default = SI->getDefaultDest();
+  SmallVector<ConstantInt *, 32> Missing;
+  for (uint64_t V = 0; V != NumValues; ++V) {
+    APInt Val(Known.getBitWidth(), V);
+    if (Known.Zero.intersects(Val) || !Known.One.isSubsetOf(Val))
+      continue;
+    auto *C = ConstantInt::get(Cond->getContext(), Val);
+    if (SI->findCaseValue(C) == SI->case_default())
+      Missing.push_back(C);
+  }
+  if (Missing.empty())
+    return false;
+
+  SwitchInstProfUpdateWrapper SIW(*SI);
+  auto DefaultWeight = SIW.getSuccessorWeight(0);
+  // Each new case is another edge into Default; the default edge itself goes
+  // away, so Default's PHIs gain one fewer entry than there are new cases.
+  for (PHINode &PN : Default->phis()) {
+    Value *V = PN.getIncomingValueForBlock(BB);
+    for (size_t I = 1, E = Missing.size(); I != E; ++I)
+      PN.addIncoming(V, BB);
+  }
+  for (ConstantInt *C : Missing)
+    SIW.addCase(C, Default,
+                DefaultWeight
+                    ? std::optional<uint32_t>(*DefaultWeight / Missing.size())
+                    : std::nullopt);
+  BasicBlock *Unreachable = BasicBlock::Create(
+      BB->getContext(), "default.unreachable", BB->getParent(), Default);
+  new UnreachableInst(BB->getContext(), Unreachable);
+  SI->setDefaultDest(Unreachable);
+  SIW.setSuccessorWeight(0, 0);
+  return true;
+}
+
 bool CodeGenPrepare::optimizeSwitchInst(SwitchInst *SI) {
   bool Changed = optimizeSwitchType(SI);
   Changed |= optimizeSwitchPhiConstants(SI);
@@ -9123,8 +9184,12 @@ bool CodeGenPrepare::optimizeInst(Instruction *I, ModifyDT &ModifiedDT) {
     return optimizeSelectInst(cast<SelectInst>(I));
   case Instruction::ShuffleVector:
     return optimizeShuffleVectorInst(cast<ShuffleVectorInst>(I));
-  case Instruction::Switch:
-    return optimizeSwitchInst(cast<SwitchInst>(I));
+  case Instruction::Switch: {
+    bool Widened = widenSwitchToKnownRange(cast<SwitchInst>(I));
+    if (Widened)
+      ModifiedDT = ModifyDT::ModifyBBDT;
+    return optimizeSwitchInst(cast<SwitchInst>(I)) || Widened;
+  }
   case Instruction::ExtractElement:
     return optimizeExtractElementInst(cast<ExtractElementInst>(I));
   case Instruction::CondBr:

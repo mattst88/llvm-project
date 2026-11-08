@@ -2119,6 +2119,12 @@ public:
   /// Return lower limit for number of blocks in a jump table.
   virtual unsigned getMinimumJumpTableEntries() const;
 
+  /// Return the largest number of possible values a switch condition may
+  /// have for CodeGenPrepare to give each of them an explicit case, making
+  /// the default unreachable so a jump table needs no range check. 0 never
+  /// does this.
+  virtual unsigned getMaxSwitchValuesToCover() const { return 0; }
+
   /// Return lower limit of the density in a jump table.
   unsigned getMinimumJumpTableDensity(bool OptForSize) const;
 
