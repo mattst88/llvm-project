@@ -30,6 +30,7 @@ add_llvm_target(PARISCCodeGen
   PARISCAddImmBranch.cpp
   PARISCBaseModify.cpp
   PARISCRedundantExtract.cpp
+  PARISCHoistJumpTableBase.cpp
   PARISCDeferMathErrno.cpp
   PARISCMergeJumpTables.cpp
   PARISCDupComputedGoto.cpp

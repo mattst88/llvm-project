@@ -1,0 +1,111 @@
+# RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -run-pass=parisc-hoist-jump-table-base \
+# RUN:   -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -run-pass=parisc-hoist-jump-table-base \
+# RUN:   -parisc-hoist-jump-table-min-uses=5 %s -o - | FileCheck %s --check-prefix=FEW
+
+# Four copies of a dispatch switch, each with its own table but the same
+# entries, as PARISCReplicateDispatch leaves an interpreter.  Their address is
+# taken once, after the argument copies in the entry block, and the copies share
+# table 0.  Table 4 has other entries and keeps its own address.
+
+# CHECK-LABEL: name: dispatch
+# CHECK:      jumpTable:
+# CHECK:        - id: 0
+# CHECK-NEXT:     blocks: [ '%bb.1', '%bb.2', '%bb.3', '%bb.4' ]
+# CHECK-NEXT:   - id: 1
+# CHECK-NEXT:     blocks: [  ]
+# CHECK-NEXT:   - id: 2
+# CHECK-NEXT:     blocks: [  ]
+# CHECK-NEXT:   - id: 3
+# CHECK-NEXT:     blocks: [  ]
+# CHECK-NEXT:   - id: 4
+# CHECK-NEXT:     blocks: [ '%bb.4', '%bb.3', '%bb.2', '%bb.1' ]
+# CHECK:      bb.0:
+# CHECK:        [[IDX:%[0-9]+]]:gprc = COPY $r26
+# CHECK-NEXT:   [[HI:%[0-9]+]]:gprc = LDIL target-flags(hi) %jump-table.0
+# CHECK-NEXT:   [[BASE:%[0-9]+]]:gprc = LDO [[HI]], target-flags(lo) %jump-table.0
+# CHECK-NEXT:   [[T0:%[0-9]+]]:gprc = LDWX_S [[IDX]], [[BASE]]
+# CHECK-NEXT:   BV killed [[T0]]
+# CHECK:      bb.1:
+# CHECK-NOT:    LDIL
+# CHECK:        LDWX_S [[IDX]], [[BASE]]
+# CHECK:      bb.2:
+# CHECK-NOT:    LDIL
+# CHECK:        LDWX_S [[IDX]], [[BASE]]
+# CHECK:      bb.3:
+# CHECK-NOT:    LDIL
+# CHECK:        LDWX_S [[IDX]], [[BASE]]
+# CHECK:      bb.4:
+# CHECK:        LDIL target-flags(hi) %jump-table.4
+# CHECK-NEXT:   LDO killed %{{[0-9]+}}, target-flags(lo) %jump-table.4
+
+# With fewer copies than the threshold, every table keeps its own address.
+# FEW-LABEL: name: dispatch
+# FEW:       bb.0:
+# FEW:         LDIL target-flags(hi) %jump-table.0
+# FEW:       bb.1:
+# FEW:         LDIL target-flags(hi) %jump-table.1
+# FEW:       bb.2:
+# FEW:         LDIL target-flags(hi) %jump-table.2
+# FEW:       bb.3:
+# FEW:         LDIL target-flags(hi) %jump-table.3
+
+---
+name:            dispatch
+tracksRegLiveness: true
+jumpTable:
+  kind:            block-address
+  entries:
+    - id:              0
+      blocks:          [ '%bb.1', '%bb.2', '%bb.3', '%bb.4' ]
+    - id:              1
+      blocks:          [ '%bb.1', '%bb.2', '%bb.3', '%bb.4' ]
+    - id:              2
+      blocks:          [ '%bb.1', '%bb.2', '%bb.3', '%bb.4' ]
+    - id:              3
+      blocks:          [ '%bb.1', '%bb.2', '%bb.3', '%bb.4' ]
+    - id:              4
+      blocks:          [ '%bb.4', '%bb.3', '%bb.2', '%bb.1' ]
+body:             |
+  bb.0:
+    successors: %bb.1, %bb.2, %bb.3, %bb.4
+    liveins: $r26
+
+    %0:gprc = COPY $r26
+    %1:gprc = LDIL target-flags(hi) %jump-table.0
+    %2:gprc = LDO killed %1, target-flags(lo) %jump-table.0
+    %3:gprc = LDWX_S %0, killed %2 :: (load (s32) from jump-table)
+    BV killed %3
+
+  bb.1:
+    successors: %bb.1, %bb.2, %bb.3, %bb.4
+
+    %4:gprc = LDIL target-flags(hi) %jump-table.1
+    %5:gprc = LDO killed %4, target-flags(lo) %jump-table.1
+    %6:gprc = LDWX_S %0, killed %5 :: (load (s32) from jump-table)
+    BV killed %6
+
+  bb.2:
+    successors: %bb.1, %bb.2, %bb.3, %bb.4
+
+    %7:gprc = LDIL target-flags(hi) %jump-table.2
+    %8:gprc = LDO killed %7, target-flags(lo) %jump-table.2
+    %9:gprc = LDWX_S %0, killed %8 :: (load (s32) from jump-table)
+    BV killed %9
+
+  bb.3:
+    successors: %bb.1, %bb.2, %bb.3, %bb.4
+
+    %10:gprc = LDIL target-flags(hi) %jump-table.3
+    %11:gprc = LDO killed %10, target-flags(lo) %jump-table.3
+    %12:gprc = LDWX_S %0, killed %11 :: (load (s32) from jump-table)
+    BV killed %12
+
+  bb.4:
+    successors: %bb.1, %bb.2, %bb.3, %bb.4
+
+    %13:gprc = LDIL target-flags(hi) %jump-table.4
+    %14:gprc = LDO killed %13, target-flags(lo) %jump-table.4
+    %15:gprc = LDWX_S %0, killed %14 :: (load (s32) from jump-table)
+    BV killed %15
+...
