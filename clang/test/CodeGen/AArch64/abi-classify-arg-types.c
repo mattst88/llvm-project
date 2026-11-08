@@ -109,7 +109,7 @@ void arg_bitint128(_BitInt(128) x) {}
 // CHECK: define{{.*}} void @arg_bitint128(i128 noundef %{{.*}})
 
 void arg_bitint129(_BitInt(129) x) {}
-// CHECK: define{{.*}} void @arg_bitint129(ptr nofreeobj noundef align 16 dead_on_return dereferenceable(32) %{{.*}})
+// CHECK: define{{.*}} void @arg_bitint129(ptr noalias nofreeobj noundef writable align 16 dead_on_return dereferenceable(32) %{{.*}})
 
 // Homogeneous floating-point aggregates are coerced to an array of the base
 // type. AAPCS sets alignstack from unadjusted alignment (8, or 16 if the

@@ -14,7 +14,7 @@ struct Foo {
 // Make sure noalias is added to indirect arguments with trivially copyable types
 // if -fpass-by-value-is-noalias is provided.
 
-// WITH_NOALIAS: define{{.*}} void @_Z4take3Foo(ptr noalias nofreeobj noundef align 4 dead_on_return dereferenceable(24) %arg)
+// WITH_NOALIAS: define{{.*}} void @_Z4take3Foo(ptr noalias nofreeobj noundef writable align 4 dead_on_return dereferenceable(24) %arg)
 // NO_NOALIAS: define{{.*}} void @_Z4take3Foo(ptr nofreeobj noundef align 4 dead_on_return dereferenceable(24) %arg)
 void take(Foo arg) {}
 
@@ -54,7 +54,7 @@ struct A {
 };
 A *p;
 
-// WITH_NOALIAS: define{{.*}} void @_Z4take1A(ptr noalias nofreeobj noundef align 1 dead_on_return dereferenceable(32) %arg)
+// WITH_NOALIAS: define{{.*}} void @_Z4take1A(ptr noalias nofreeobj noundef writable align 1 dead_on_return dereferenceable(32) %arg)
 // NO_NOALIAS: define{{.*}} void @_Z4take1A(ptr nofreeobj noundef align 1 dead_on_return dereferenceable(32) %arg)
 void take(A arg) {}
 

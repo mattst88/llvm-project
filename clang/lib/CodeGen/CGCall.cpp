@@ -3203,6 +3203,7 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
       // HLSL out and inout parameters must not be marked with ByVal or
       // DeadOnReturn attributes because stores to these parameters by the
       // callee are visible to the caller.
+      bool DeadOnReturn = false;
       if (auto ParamABI = FI.getExtParameterInfo(ArgNo).getABI();
           ParamABI != ParameterABI::HLSLOut &&
           ParamABI != ParameterABI::HLSLInOut) {
@@ -3217,8 +3218,10 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
           // whose destruction / clean-up is carried out within the callee
           // (e.g., Obj-C ARC-managed structs, MSVC callee-destroyed objects).
           if (!ParamType.isDestructedType() || !ParamType->isRecordType() ||
-              ParamType->castAsRecordDecl()->isParamDestroyedInCallee())
+              ParamType->castAsRecordDecl()->isParamDestroyedInCallee()) {
             Attrs.addDeadOnReturnAttr(llvm::DeadOnReturnInfo());
+            DeadOnReturn = true;
+          }
         }
       }
 
@@ -3229,6 +3232,18 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
         // When calling the function, the pointer passed in will be the only
         // reference to the underlying object. Mark it accordingly.
         Attrs.addAttribute(llvm::Attribute::NoAlias);
+      else if (DeadOnReturn && !getLangOpts().CPlusPlus &&
+               !getLangOpts().ObjC && !getLangOpts().HLSL)
+        // In C, the callee owns the caller's temporary, and nothing else can
+        // name it, so this pointer is the only reference to it. C++ objects
+        // may point to themselves, so there it takes
+        // -fpass-by-value-is-noalias.
+        Attrs.addAttribute(llvm::Attribute::NoAlias);
+
+      // The callee owns its copy and may write to it, so it is writable
+      // memory. MemCpyOpt needs this to forward a return slot into it.
+      if (DeadOnReturn && Attrs.contains(llvm::Attribute::NoAlias))
+        Attrs.addAttribute(llvm::Attribute::Writable);
 
       // TODO: We could add the byref attribute if not byval, but it would
       // require updating many testcases.

@@ -60,7 +60,7 @@ f2x2 __vectorcall return_matrix(void) {
 void __vectorcall take_matrix_struct(struct MatrixStruct s) {}
 // HFA: define{{.*}} x86_vectorcallcc void @"\01take_matrix_struct@@16"(%struct.MatrixStruct inreg %{{.*}})
 // X86-COMPAT23: define{{.*}} x86_vectorcallcc void @"\01take_matrix_struct@@16"(ptr noundef byval(%struct.MatrixStruct) align 4 %{{.*}})
-// X64-COMPAT23: define{{.*}} x86_vectorcallcc void @"\01take_matrix_struct@@16"(ptr nofreeobj noundef align 4 dead_on_return dereferenceable(16) %{{.*}})
+// X64-COMPAT23: define{{.*}} x86_vectorcallcc void @"\01take_matrix_struct@@16"(ptr noalias nofreeobj noundef writable align 4 dead_on_return dereferenceable(16) %{{.*}})
 
 struct MatrixStruct __vectorcall return_matrix_struct(void) {
   struct MatrixStruct s;
@@ -83,7 +83,7 @@ struct ArrayStruct __vectorcall return_array_struct(void) {
 void __vectorcall take_double_matrix_struct(struct DoubleMatrixStruct s) {}
 // HFA: define{{.*}} x86_vectorcallcc void @"\01take_double_matrix_struct@@32"(%struct.DoubleMatrixStruct inreg %{{.*}})
 // X86-COMPAT23: define{{.*}} x86_vectorcallcc void @"\01take_double_matrix_struct@@32"(ptr noundef byval(%struct.DoubleMatrixStruct) align 4 %{{.*}})
-// X64-COMPAT23: define{{.*}} x86_vectorcallcc void @"\01take_double_matrix_struct@@32"(ptr nofreeobj noundef align 8 dead_on_return dereferenceable(32) %{{.*}})
+// X64-COMPAT23: define{{.*}} x86_vectorcallcc void @"\01take_double_matrix_struct@@32"(ptr noalias nofreeobj noundef writable align 8 dead_on_return dereferenceable(32) %{{.*}})
 
 struct DoubleMatrixStruct __vectorcall return_double_matrix_struct(void) {
   struct DoubleMatrixStruct s;
@@ -95,15 +95,15 @@ struct DoubleMatrixStruct __vectorcall return_double_matrix_struct(void) {
 // Nine floats exceeds the 4-member HVA limit.
 void __vectorcall take_large_matrix_struct(struct LargeMatrixStruct s) {}
 // X86: define{{.*}} x86_vectorcallcc void @"\01take_large_matrix_struct@@36"(ptr noundef byval(%struct.LargeMatrixStruct) align 4 %{{.*}})
-// X64: define{{.*}} x86_vectorcallcc void @"\01take_large_matrix_struct@@40"(ptr nofreeobj noundef align 4 dead_on_return dereferenceable(36) %{{.*}})
+// X64: define{{.*}} x86_vectorcallcc void @"\01take_large_matrix_struct@@40"(ptr noalias nofreeobj noundef writable align 4 dead_on_return dereferenceable(36) %{{.*}})
 
 // int is not an HVA base type.
 void __vectorcall take_int_matrix_struct(struct IntMatrixStruct s) {}
 // X86: define{{.*}} x86_vectorcallcc void @"\01take_int_matrix_struct@@16"(ptr noundef byval(%struct.IntMatrixStruct) align 4 %{{.*}})
-// X64: define{{.*}} x86_vectorcallcc void @"\01take_int_matrix_struct@@16"(ptr nofreeobj noundef align 4 dead_on_return dereferenceable(16) %{{.*}})
+// X64: define{{.*}} x86_vectorcallcc void @"\01take_int_matrix_struct@@16"(ptr noalias nofreeobj noundef writable align 4 dead_on_return dereferenceable(16) %{{.*}})
 
 // Tail padding from aligned(32) disqualifies the HVA.
 void __vectorcall take_overaligned_matrix_struct(
     struct OverAlignedMatrixStruct s) {}
-// X86: define{{.*}} x86_vectorcallcc void @"\01take_overaligned_matrix_struct@@32"(ptr inreg nofreeobj noundef align 32 dead_on_return dereferenceable(32) %{{.*}})
-// X64: define{{.*}} x86_vectorcallcc void @"\01take_overaligned_matrix_struct@@32"(ptr nofreeobj noundef align 32 dead_on_return dereferenceable(32) %{{.*}})
+// X86: define{{.*}} x86_vectorcallcc void @"\01take_overaligned_matrix_struct@@32"(ptr inreg noalias nofreeobj noundef writable align 32 dead_on_return dereferenceable(32) %{{.*}})
+// X64: define{{.*}} x86_vectorcallcc void @"\01take_overaligned_matrix_struct@@32"(ptr noalias nofreeobj noundef writable align 32 dead_on_return dereferenceable(32) %{{.*}})

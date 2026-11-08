@@ -15,7 +15,7 @@
 
 #include <stdarg.h>
 
-// AARCH64-C: define {{.*}} @f(i32 noundef %n, ptr nofreeobj noundef align 8 dead_on_return dereferenceable(32) %list)
+// AARCH64-C: define {{.*}} @f(i32 noundef %n, ptr noalias nofreeobj noundef writable align 8 dead_on_return dereferenceable(32) %list)
 // AARCH64-CXX: define {{.*}} @_Z1fiSt9__va_list(i32 noundef %n, ptr nofreeobj noundef align 8 dead_on_return dereferenceable(32) %list)
 // X86_64-C: define {{.*}} @f(i32 noundef %n, ptr noundef %list)
 // X86_64-CXX: define {{.*}} @_Z1fiP13__va_list_tag(i32 noundef %n, ptr noundef %list)

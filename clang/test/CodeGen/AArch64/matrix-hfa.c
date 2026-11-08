@@ -121,7 +121,7 @@ struct ArrayStruct return_array_struct(void) {
 void take_double_matrix_struct(struct DoubleMatrixStruct s) {}
 // HFA-AAPCS: define{{.*}} void @take_double_matrix_struct([4 x double] alignstack(8) %{{.*}})
 // HFA-DARWIN: define{{.*}} void @take_double_matrix_struct([4 x double] %{{.*}})
-// COMPAT23: define{{.*}} void @take_double_matrix_struct(ptr nofreeobj noundef align 8 dead_on_return dereferenceable(32) %{{.*}})
+// COMPAT23: define{{.*}} void @take_double_matrix_struct(ptr noalias nofreeobj noundef writable align 8 dead_on_return dereferenceable(32) %{{.*}})
 
 struct DoubleMatrixStruct return_double_matrix_struct(void) {
   struct DoubleMatrixStruct s;
@@ -134,7 +134,7 @@ struct DoubleMatrixStruct return_double_matrix_struct(void) {
 // HFA. 36 bytes exceeds the 16-byte GPR limit, so it is passed indirectly
 // (pointer with dereferenceable(36)). Same under compat 23.
 void take_large_matrix_struct(struct LargeMatrixStruct s) {}
-// CHECK-LABEL: define{{.*}} void @take_large_matrix_struct(ptr nofreeobj noundef align 4 dead_on_return dereferenceable(36) %{{.*}})
+// CHECK-LABEL: define{{.*}} void @take_large_matrix_struct(ptr noalias nofreeobj noundef writable align 4 dead_on_return dereferenceable(36) %{{.*}})
 
 // int is not an HFA base type. i2x2 is 16 bytes, so the struct is passed in
 // GPRs as [2 x i64] on both AAPCS and Darwin, including compat 23.
@@ -145,7 +145,7 @@ void take_int_matrix_struct(struct IntMatrixStruct s) {}
 // require size == base_size * members, so this is not an HFA and is passed
 // indirectly (32-byte, 32-aligned). Same under compat 23.
 void take_overaligned_matrix_struct(struct OverAlignedMatrixStruct s) {}
-// CHECK-LABEL: define{{.*}} void @take_overaligned_matrix_struct(ptr nofreeobj noundef align 32 dead_on_return dereferenceable(32) %{{.*}})
+// CHECK-LABEL: define{{.*}} void @take_overaligned_matrix_struct(ptr noalias nofreeobj noundef writable align 32 dead_on_return dereferenceable(32) %{{.*}})
 
 // Array of one f2x2: the array branch multiplies the matrix's 4 floats by 1,
 // so this is the same HFA as MatrixStruct. Compat 23 does not flatten the
@@ -177,4 +177,4 @@ void take_array_of_two_matrices(struct ArrayOfTwoMatrices s) {}
 // this is not an HFA. 32 bytes exceeds the 16-byte GPR limit, so it is
 // passed indirectly. Same under compat 23.
 void take_array_of_two_large_matrices(struct ArrayOfTwoLargeMatrices s) {}
-// CHECK-LABEL: define{{.*}} void @take_array_of_two_large_matrices(ptr nofreeobj noundef align 4 dead_on_return dereferenceable(32) %{{.*}})
+// CHECK-LABEL: define{{.*}} void @take_array_of_two_large_matrices(ptr noalias nofreeobj noundef writable align 4 dead_on_return dereferenceable(32) %{{.*}})
