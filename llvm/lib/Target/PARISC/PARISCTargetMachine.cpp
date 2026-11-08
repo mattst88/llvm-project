@@ -122,6 +122,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCSmallRangeMulPass(PR);
   initializePARISCFPSelectBranchPass(PR);
   initializePARISCWideShiftBranchPass(PR);
+  initializePARISCWordBuffersPass(PR);
   initializePARISCPreLegalizerCombinerPass(PR);
   initializePARISCPostLegalizerCombinerPass(PR);
 }
@@ -228,6 +229,11 @@ static cl::opt<bool> EnableStrengthReduceMul(
     "parisc-enable-strength-reduce-mul", cl::Hidden, cl::init(true),
     cl::desc("Derive multiplies from a nearby one by adding"));
 
+static cl::opt<bool> EnableWordBuffers(
+    "parisc-enable-word-buffers", cl::Hidden, cl::init(true),
+    cl::desc("Word-align local byte buffers so that byte-wise work on them "
+             "merges into words"));
+
 static cl::opt<bool>
     EnableWideShiftBranch("parisc-enable-wide-shift-branch", cl::Hidden,
                           cl::init(true),
@@ -281,6 +287,8 @@ void PARISCPassConfig::addIRPasses() {
       addPass(createPARISCFPSelectBranchPass());
     if (EnableWideShiftBranch)
       addPass(createPARISCWideShiftBranchPass());
+    if (EnableWordBuffers)
+      addPass(createPARISCWordBuffersPass());
     // Give each handler of a switch-dispatched interpreter its own bv.
     addPass(createPARISCReplicateDispatch());
   }

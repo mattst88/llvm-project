@@ -55,6 +55,10 @@ void initializePARISCFPSelectBranchPass(PassRegistry &);
 FunctionPass *createPARISCWideShiftBranchPass();
 void initializePARISCWideShiftBranchPass(PassRegistry &);
 
+// Word-align local byte buffers and merge byte-wise logic on them into words.
+FunctionPass *createPARISCWordBuffersPass();
+void initializePARISCWordBuffersPass(PassRegistry &);
+
 // New pass manager IR passes, run from registerPassBuilderCallbacks.
 struct PARISCDeferMathErrnoPass
     : OptionalPassInfoMixin<PARISCDeferMathErrnoPass> {

@@ -64,6 +64,7 @@ add_llvm_target(PARISCCodeGen
   PARISCStoreOrder.cpp
   PARISCSubtarget.cpp
   PARISCTargetMachine.cpp
+  PARISCWordBuffers.cpp
 
   LINK_COMPONENTS
   Analysis
