@@ -1,0 +1,25 @@
+# RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -run-pass=parisc-redundant-reload,machine-cp -o - %s | FileCheck %s
+
+# The copy a reload into another register becomes is a generic COPY, which
+# MachineCopyPropagation forwards the stored register through.
+
+--- |
+  define void @forward() { ret void }
+...
+---
+# CHECK-LABEL: name: forward
+# CHECK:       STW renamable $r26, %stack.0, 0
+# CHECK-NEXT:  renamable $r20 = LDO $r26, 16
+# CHECK-NOT:   COPY
+name: forward
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r26, $r2
+    STW renamable $r26, %stack.0, 0 :: (store (s32) into %stack.0)
+    renamable $r20 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    renamable $r20 = LDO killed renamable $r20, 16
+    RET implicit $r2, implicit $r26, implicit $r20
+...

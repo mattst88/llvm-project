@@ -106,6 +106,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCAddImmBranchPass(PR);
   initializePARISCBaseModifyPass(PR);
   initializePARISCRedundantExtractPass(PR);
+  initializePARISCRedundantReloadPass(PR);
   initializePARISCHoistJumpTableBasePass(PR);
   initializePARISCExpandWordToFPPass(PR);
   initializePARISCFarCallsPass(PR);
@@ -196,6 +197,7 @@ public:
   bool addRegBankSelect() override;
   bool addGlobalInstructionSelect() override;
   void addPreRegAlloc() override;
+  void addPostRegAlloc() override;
   void addPreSched2() override;
   void addPreEmitPass() override;
 };
@@ -343,6 +345,11 @@ void PARISCPassConfig::addPreRegAlloc() {
     addPass(createPARISCHoistJumpTableBasePass());
   }
   addPass(createPARISCExpandWordToFPPass());
+}
+
+void PARISCPassConfig::addPostRegAlloc() {
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createPARISCRedundantReloadPass());
 }
 
 void PARISCPassConfig::addPreSched2() {

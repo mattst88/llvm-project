@@ -1,0 +1,172 @@
+# RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -run-pass=parisc-redundant-reload -o - %s | FileCheck %s
+
+# A reload from a spill slot into the register last stored there, or loaded
+# from there, is redundant when nothing in between wrote the register or the
+# slot.
+
+--- |
+  define void @after_store() { ret void }
+  define void @after_reload() { ret void }
+  define void @reg_redefined() { ret void }
+  define void @slot_overwritten() { ret void }
+  define void @clobbered_by_call() { ret void }
+  define void @other_reg() { ret void }
+  define void @one_pred() { ret void }
+  define void @two_preds() { ret void }
+  declare void @g()
+...
+---
+# CHECK-LABEL: name: after_store
+# CHECK:       STW $r26, %stack.0, 0
+# CHECK-NEXT:  $r25 = COPY_I32 $r26
+# CHECK-NEXT:  RET implicit $r2, implicit $r26
+name: after_store
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r26, $r2
+    STW killed $r26, %stack.0, 0 :: (store (s32) into %stack.0)
+    $r26 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    $r25 = COPY_I32 $r26
+    RET implicit $r2, implicit $r26
+...
+---
+# CHECK-LABEL: name: after_reload
+# CHECK:       $r26 = LDW %stack.0, 0
+# CHECK-NEXT:  $r25 = COPY_I32 $r26
+# CHECK-NEXT:  RET
+name: after_reload
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r2
+    $r26 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    $r25 = COPY_I32 killed $r26
+    $r26 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    RET implicit $r2, implicit $r26, implicit $r25
+...
+---
+# CHECK-LABEL: name: reg_redefined
+# CHECK:       STW $r26, %stack.0, 0
+# CHECK-NEXT:  $r26 = COPY_I32 $r25
+# CHECK-NEXT:  $r26 = LDW %stack.0, 0
+name: reg_redefined
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r25, $r26, $r2
+    STW $r26, %stack.0, 0 :: (store (s32) into %stack.0)
+    $r26 = COPY_I32 $r25
+    $r26 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    RET implicit $r2, implicit $r26
+...
+---
+# CHECK-LABEL: name: slot_overwritten
+# CHECK:       STW $r26, %stack.0, 0
+# CHECK-NEXT:  STW $r25, %stack.0, 0
+# CHECK-NEXT:  $r26 = COPY $r25
+name: slot_overwritten
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r25, $r26, $r2
+    STW $r26, %stack.0, 0 :: (store (s32) into %stack.0)
+    STW $r25, %stack.0, 0 :: (store (s32) into %stack.0)
+    $r26 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    RET implicit $r2, implicit $r26
+...
+---
+# CHECK-LABEL: name: clobbered_by_call
+# CHECK:       STW killed $r26, %stack.0, 0
+# CHECK:       BL @g
+# CHECK:       $r26 = LDW %stack.0, 0
+name: clobbered_by_call
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r26, $r2
+    STW killed $r26, %stack.0, 0 :: (store (s32) into %stack.0)
+    ADJCALLSTACKDOWN 0, 0, implicit-def dead $r30, implicit $r30
+    BL @g, csr_parisc_call, implicit-def dead $r2, implicit-def dead $r31, implicit-def $r30, implicit-def $r19
+    ADJCALLSTACKUP 0, 0, implicit-def dead $r30, implicit $r30
+    $r26 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    RET implicit $r2, implicit $r26
+...
+---
+# A reload into another register is a copy.
+# CHECK-LABEL: name: other_reg
+# CHECK:       STW $r26, %stack.0, 0
+# CHECK-NEXT:  $r25 = COPY $r26
+name: other_reg
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    liveins: $r26, $r2
+    STW $r26, %stack.0, 0 :: (store (s32) into %stack.0)
+    $r25 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    RET implicit $r2, implicit $r26, implicit $r25
+...
+---
+# Into a block with one predecessor, which the value is now live into.
+# CHECK-LABEL: name: one_pred
+# CHECK:       bb.1:
+# CHECK-NEXT:  liveins: $r2, $r26
+# CHECK:       $r20 = COPY $r26
+# CHECK-NOT:   LDW
+name: one_pred
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r25, $r26, $r2
+    STW killed $r26, %stack.0, 0 :: (store (s32) into %stack.0)
+    CMPIB_GE 5, killed $r25, %bb.2, 0
+  bb.1:
+    liveins: $r2
+    $r20 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    $r28 = LDO killed $r20, 16
+    RET implicit $r2, implicit $r28
+  bb.2:
+    liveins: $r2
+    $r28 = COPY_I32 $r0
+    RET implicit $r2, implicit $r28
+...
+---
+# Not into a block with two.
+# CHECK-LABEL: name: two_preds
+# CHECK:       bb.2:
+# CHECK:       $r20 = LDW %stack.0, 0
+name: two_preds
+tracksRegLiveness: true
+stack:
+  - { id: 0, type: spill-slot, size: 4, alignment: 4 }
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $r25, $r26, $r2
+    STW killed $r26, %stack.0, 0 :: (store (s32) into %stack.0)
+    CMPIB_GE 5, killed $r25, %bb.2, 0
+  bb.1:
+    successors: %bb.2
+    liveins: $r2
+    STW $r0, %stack.0, 0 :: (store (s32) into %stack.0)
+  bb.2:
+    liveins: $r2
+    $r20 = LDW %stack.0, 0 :: (load (s32) from %stack.0)
+    $r28 = LDO killed $r20, 16
+    RET implicit $r2, implicit $r28
+...
