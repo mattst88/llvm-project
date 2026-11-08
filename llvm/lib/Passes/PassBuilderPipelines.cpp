@@ -192,6 +192,11 @@ static cl::opt<bool> EnableMergeFunctions(
     "enable-merge-functions", cl::init(false), cl::Hidden,
     cl::desc("Enable function merging as part of the optimization pipeline"));
 
+static cl::opt<bool> EnableLoopLoadElimAfterUnroll(
+    "enable-loop-load-elim-after-unroll", cl::init(true), cl::Hidden,
+    cl::desc("Run loop load elimination again after loop unrolling, to "
+             "forward stores of one unrolled iteration to loads of the next"));
+
 static cl::opt<bool> EnablePostPGOLoopRotation(
     "enable-post-pgo-loop-rotation", cl::init(true), cl::Hidden,
     cl::desc("Run the loop rotation transformation after PGO instrumentation"));
@@ -1477,6 +1482,13 @@ void PassBuilder::addVectorPasses(OptimizationLevel Level,
         static_cast<int>(Level), /*OnlyWhenForced=*/!PTO.LoopUnrolling,
         PTO.ForgetAllSCEVInLoopUnroll)));
     FPM.addPass(WarnMissedTransformationsPass());
+    // Partial unrolling turns a recurrence through memory with a distance of
+    // the unroll factor, e.g. A[i] = A[i-8] ..., into a store-to-load
+    // dependence of distance one iteration. Forward it in a register, or the
+    // load at the top of each iteration waits for a store at the bottom of
+    // the previous one.
+    if (EnableLoopLoadElimAfterUnroll && PTO.LoopUnrolling)
+      FPM.addPass(LoopLoadEliminationPass());
     // Now that we are done with loop unrolling, be it either by LoopVectorizer,
     // or LoopUnroll passes, some variable-offset GEP's into alloca's could have
     // become constant-offset, thus enabling SROA and alloca promotion. Do so.

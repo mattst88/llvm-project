@@ -90,8 +90,12 @@ struct StoreToLoadForwardingCandidate {
   /// Return true if the dependence from the store to the load has an
   /// absolute distance of one.
   /// E.g. A[i+1] = A[i] (or A[i-1] = A[i] for descending loop)
+  /// If \p AllowNonUnitStride, the accesses may also share any constant
+  /// stride, as long as the load reads in the next iteration what the store
+  /// wrote, e.g. A[i+8] = A[i] with i += 8, as left behind by unrolling.
   bool isDependenceDistanceOfOne(PredicatedScalarEvolution &PSE, Loop *L,
-                                 const DominatorTree &DT) const {
+                                 const DominatorTree &DT,
+                                 bool AllowNonUnitStride = false) const {
     Value *LoadPtr = Load->getPointerOperand();
     Value *StorePtr = Store->getPointerOperand();
     Type *LoadType = getLoadStoreType(Load);
@@ -110,14 +114,11 @@ struct StoreToLoadForwardingCandidate {
     if (!StrideLoad || !StrideStore || StrideLoad != StrideStore)
       return false;
 
-    // TODO: This check for stride values other than 1 and -1 can be eliminated.
-    // However, doing so may cause the LoopAccessAnalysis to overcompensate,
+    // Non-unit strides may cause the LoopAccessAnalysis to overcompensate,
     // generating numerous non-wrap runtime checks that may undermine the
-    // benefits of load elimination. To safely implement support for non-unit
-    // strides, we would need to ensure either that the processed case does not
-    // require these additional checks, or improve the LAA to handle them more
-    // efficiently, or potentially both.
-    if (std::abs(StrideLoad) != 1)
+    // benefits of load elimination. processLoop therefore only forwards them
+    // when the loop needs no versioning at all.
+    if (!AllowNonUnitStride && std::abs(StrideLoad) != 1)
       return false;
 
     unsigned TypeByteSize = DL.getTypeAllocSize(LoadType);
@@ -530,6 +531,7 @@ public:
 
     // Filter the candidates further.
     SmallVector<StoreToLoadForwardingCandidate, 4> Candidates;
+    SmallPtrSet<LoadInst *, 4> NonUnitStride;
     for (const StoreToLoadForwardingCandidate &Cand : StoreToLoadDependences) {
       LLVM_DEBUG(dbgs() << "Candidate " << Cand);
 
@@ -546,8 +548,11 @@ public:
 
       // Check whether the SCEV difference is the same as the induction step,
       // thus we load the value in the next iteration.
-      if (!Cand.isDependenceDistanceOfOne(PSE, L, *DT))
+      if (!Cand.isDependenceDistanceOfOne(PSE, L, *DT,
+                                          /*AllowNonUnitStride=*/true))
         continue;
+      if (!Cand.isDependenceDistanceOfOne(PSE, L, *DT))
+        NonUnitStride.insert(Cand.Load);
 
       assert(isa<SCEVAddRecExpr>(PSE.getSCEV(Cand.Load->getPointerOperand())) &&
              "Loading from something other than indvar?");
@@ -567,6 +572,18 @@ public:
     // Check intervening may-alias stores.  These need runtime checks for alias
     // disambiguation.
     SmallVector<RuntimePointerCheck, 4> Checks = collectMemchecks(Candidates);
+
+    // Non-unit strides are only forwarded when the loop needs no versioning:
+    // LAA may otherwise ask for many no-wrap checks that eat the benefit.
+    if (!NonUnitStride.empty() &&
+        (!Checks.empty() || !LAI.getPSE().getPredicate().isAlwaysTrue())) {
+      llvm::erase_if(Candidates, [&](const StoreToLoadForwardingCandidate &C) {
+        return NonUnitStride.contains(C.Load);
+      });
+      if (Candidates.empty())
+        return false;
+      Checks = collectMemchecks(Candidates);
+    }
 
     // Too many checks are likely to outweigh the benefits of forwarding.
     if (Checks.size() > Candidates.size() * CheckPerElim) {
