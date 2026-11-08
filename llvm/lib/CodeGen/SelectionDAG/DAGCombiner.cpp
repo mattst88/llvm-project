@@ -24032,6 +24032,29 @@ bool DAGCombiner::tryStoreMergeOfLoads(SmallVectorImpl<MemOpLink> &StoreNodes,
         NeedRotate = true;
       }
     }
+    // If the stores write bytes in the reverse order of the loads, merge them
+    // into a load, a byte swap and a store. Before legalization the byte swap
+    // may be illegal; it is expanded later, or folded into a byte-reversed
+    // load or store.
+    unsigned BswapElts = 0;
+    if (!NeedRotate && MemVT == MVT::i8) {
+      for (unsigned N : {8u, 4u}) {
+        EVT WideVT = EVT::getIntegerVT(Context, N * 8);
+        if (NumConsecutiveStores < N || LoadNodes.size() < N ||
+            !TLI.isTypeLegal(WideVT) ||
+            (LegalOperations && !hasOperation(ISD::BSWAP, WideVT)))
+          continue;
+        int64_t Offset0 = LoadNodes[0].OffsetFromBase;
+        bool Reversed = true;
+        for (unsigned i = 1; i < N && Reversed; ++i)
+          Reversed = LoadNodes[i].OffsetFromBase == Offset0 - int64_t(i);
+        if (Reversed) {
+          std::reverse(LoadNodes.begin(), LoadNodes.begin() + N);
+          BswapElts = N;
+          break;
+        }
+      }
+    }
     LSBaseSDNode *FirstInChain = StoreNodes[0].MemNode;
     unsigned FirstStoreAS = FirstInChain->getAddressSpace();
     Align FirstStoreAlign = FirstInChain->getAlign();
@@ -24077,7 +24100,7 @@ bool DAGCombiner::tryStoreMergeOfLoads(SmallVectorImpl<MemOpLink> &StoreNodes,
       // legality checks for the integer type, but we can't handle the rotate
       // case with vectors.
       // FIXME: We could use a shuffle in place of the rotate.
-      if (!NeedRotate && TLI.isTypeLegal(StoreTy) &&
+      if (!NeedRotate && !BswapElts && TLI.isTypeLegal(StoreTy) &&
           TLI.canMergeStoresTo(FirstStoreAS, StoreTy,
                                DAG.getMachineFunction()) &&
           TLI.allowsMemoryAccess(Context, DL, StoreTy,
@@ -24144,6 +24167,16 @@ bool DAGCombiner::tryStoreMergeOfLoads(SmallVectorImpl<MemOpLink> &StoreNodes,
     unsigned NumElem = std::min(NumConsecutiveStores, LastConsecutiveLoad + 1);
     NumElem = std::min(LastLegalType, NumElem);
     Align FirstLoadAlign = FirstLoad->getAlign();
+
+    // A byte swap covers exactly the reversed bytes. If they cannot all be
+    // merged, nothing starting at the first of them can be.
+    if (BswapElts && NumElem != BswapElts) {
+      std::reverse(LoadNodes.begin(), LoadNodes.begin() + BswapElts);
+      StoreNodes.erase(StoreNodes.begin());
+      LoadNodes.erase(LoadNodes.begin());
+      NumConsecutiveStores -= 1;
+      continue;
+    }
 
     if (NumElem < 2) {
       // We know that candidate stores are in order and of correct
@@ -24233,6 +24266,8 @@ bool DAGCombiner::tryStoreMergeOfLoads(SmallVectorImpl<MemOpLink> &StoreNodes,
             DAG.getShiftAmountConstant(LoadWidth / 2, JointMemOpVT, LoadDL);
         // Target can convert to the identical ROTR if it does not have ROTL.
         StoreOp = DAG.getNode(ISD::ROTL, LoadDL, JointMemOpVT, NewLoad, RotAmt);
+      } else if (BswapElts) {
+        StoreOp = DAG.getNode(ISD::BSWAP, LoadDL, JointMemOpVT, NewLoad);
       }
       NewStore = DAG.getStore(
           NewStoreChain, StoreDL, StoreOp, FirstInChain->getBasePtr(),
