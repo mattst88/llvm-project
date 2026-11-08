@@ -299,7 +299,10 @@ PARISCDelaySlotFiller::findCandidate(MachineBasicBlock &MBB,
   MachineBasicBlock::instr_iterator I = Slot;
   while (I != MBB.instr_begin() && Limit) {
     --I;
-    if (I->isDebugInstr())
+    // A nop here is one divide polarity reserved, which it has to find where
+    // it put it: filling the slot with it gains nothing, and crossing it is
+    // safe.
+    if (I->isDebugInstr() || I->getOpcode() == PARISC::NOP)
       continue;
     // Stop at any instruction already bundled into an earlier branch's delay
     // slot: such a bundle wraps a (barrier) call, and stealing its slot

@@ -8,24 +8,25 @@
 //
 // The PA-8000 line has two divide/square-root units, each unpipelined, and each
 // takes instructions of one polarity: the parity of the instruction's slot in
-// the ALU queue, which holds everything but loads and stores.  Two divides run
-// together only at opposite polarity.  On a PA-8900 a loop of one independent
-// fdiv runs at 15.4 cycles a divide when its length in ALU queue slots is odd,
-// so that the polarity flips every iteration, and 30.8 when it is even.
+// the ALU queue, which holds everything but loads and stores, though their
+// base updates take a slot.  Two divides run together only at opposite
+// polarity.  On a PA-8900 a loop of one independent fdiv runs at 15.4 cycles a
+// divide when its length in ALU queue slots is odd, so that the polarity flips
+// every iteration, and 30.8 when it is even.
 //
 // So a divide after another in a block should be an odd number of slots after
-// it, and a loop that is one block should come back to its first divide at the
-// opposite polarity to its last.  A nop fixes either (Holler, "Compiler
-// Optimizations for the PA-8000", section 3.6, describes the same thing in HP's
-// compilers).
+// it, and a loop that is one block, if its divides take one polarity more than
+// the other, should be an odd number of slots long.  A nop fixes either
+// (Holler, "Compiler Optimizations for the PA-8000", section 3.6, describes the
+// same thing in HP's compilers).
 //
 // A loop whose divides all take the result of another, round the back edge,
 // is the exception.  They run one at a time, so the nop only costs: dropping it
 // took 2.4% off seidel2d.  One divide taking another's result is not enough:
-// nbody's fdiv follows its fsqrt, but overlaps the next iteration's, and letting
-// that take the pair's polarity cost 17%.  In a block that is not a loop there
-// is no next iteration, so a divide taking the result of the divide before it
-// needs no nop: that took 0.9% off bh.
+// nbody's fdiv follows its fsqrt, but overlaps the next iteration's, and
+// letting that take the pair's polarity cost 17%.  In a block that is not a
+// loop there is no next iteration, so a divide taking the result of the divide
+// before it needs no nop: that took 0.9% off bh.
 //
 // The count needs the delay slots filled, but a nop added after branch
 // relaxation could put a branch out of range.  So the pass runs twice: before
@@ -68,13 +69,25 @@ bool isDivide(const MachineInstr &MI) {
   }
 }
 
-// ALU queue slots MI takes: none for a load or store, and with a delay slot
-// the printer will fill, one for the nop.
+// Whether MI, a load or store, writes its base register: a def tied to the
+// base, as code generation's ,ma and ,mb forms have.
+bool isBaseModify(const MachineInstr &MI) {
+  for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I)
+    if (MI.getOperand(I).isReg() && MI.getOperand(I).isDef() &&
+        MI.isRegTiedToUseOperand(I))
+      return true;
+  return false;
+}
+
+// ALU queue slots MI takes: none for a load or store, but one for a base
+// update, FP or integer, load or store (an fldd,ma 40(r9) in spectral-norm's
+// loop moved its last divide to the other unit, which held it 31 cycles on a
+// PA-8900), and with a delay slot the printer will fill, one for the nop.
 unsigned aluSlots(const MachineInstr &MI) {
   if (MI.isMetaInstruction() || MI.isBundle())
     return 0;
   if ((MI.mayLoad() || MI.mayStore()) && !MI.isCall())
-    return 0;
+    return isBaseModify(MI);
   return PARISC::hasDelaySlot(MI) && !MI.isBundledWithSucc() ? 2 : 1;
 }
 
@@ -209,7 +222,10 @@ bool PARISCDivPolarity::runOnMachineFunction(MachineFunction &MF) {
       Slot += aluSlots(MI);
     }
     // Round a loop, the next first divide has to differ from the last, which
-    // takes a length of the same parity as the number of divides.
+    // takes a length of the same parity as the number of divides.  That holds
+    // even when the divides split evenly between the units: spectral-norm's
+    // eight independent divides, four of each polarity, ran 0.4 cycles an
+    // iteration faster on a PA-8900 with the nop than without it.
     bool Loop = MBB.isSuccessor(&MBB);
     if (First && (!Loop || !Divides || ((Slot ^ Divides) & 1) == 0))
       Dead.push_back(First);

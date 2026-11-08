@@ -5,7 +5,8 @@
 ; The two divide units take opposite polarities, the parity of a slot in the
 ; ALU queue, so a loop of one independent divide needs an odd number of ALU
 ; queue slots to run its divides in both.  The fdiv, ldo and addib and its
-; delay slot are four: a nop makes five.  (Loads and stores do not count.)
+; delay slot are four: a nop makes five.  (Loads and stores do not count, but
+; for a base update.)
 
 @a = external global [100 x double]
 @b = external global [100 x double]
@@ -122,4 +123,56 @@ define double @straight_chain(double %x, double %y, double %z) {
   %b = fsub double %z, %a
   %c = fdiv double %b, %y
   ret double %c
+}
+
+; A load that steps its base takes an ALU queue slot for the update: the fldd,ma,
+; fdiv, addib and the fadd in its delay slot are four, and the nop makes five.
+define double @stepped_base(ptr %b, i32 %n, double %x) {
+; CHECK-LABEL: stepped_base:
+; CHECK:       fldd,ma
+; CHECK-NEXT:  nop
+; CHECK-NEXT:  fdiv,dbl
+; CHECK-NEXT:  addib
+; CHECK-NEXT:  fadd,dbl
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]
+  %s = phi double [ 0.0, %entry ], [ %s1, %loop ]
+  %pb = getelementptr [3 x double], ptr %b, i32 %i
+  %v = load double, ptr %pb
+  %d = fdiv double %x, %v
+  %s1 = fadd double %s, %d
+  %i1 = add i32 %i, 1
+  %e = icmp eq i32 %i1, %n
+  br i1 %e, label %exit, label %loop
+exit:
+  ret double %s1
+}
+
+; An integer store that steps its base counts as well: the stw,ma, fadd, fdiv,
+; addib and the ldo in its delay slot are five, and want no nop.
+define void @stepped_int_base(ptr %b, ptr %q, i32 %n, double %x, double %y) {
+; CHECK-LABEL: stepped_int_base:
+; CHECK:       stw,ma
+; CHECK-NOT:   nop
+; CHECK:       addib
+; CHECK-NEXT:  ldo
+; CHECK-NOT:   nop
+; CHECK:       .Lfunc_end
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]
+  %s = phi double [ %y, %entry ], [ %s1, %loop ]
+  %pb = getelementptr [2 x i32], ptr %b, i32 %i
+  store i32 %i, ptr %pb
+  %s1 = fadd double %s, %y
+  %d = fdiv double %x, %s1
+  store volatile double %d, ptr %q
+  %i1 = add i32 %i, 1
+  %e = icmp eq i32 %i1, %n
+  br i1 %e, label %exit, label %loop
+exit:
+  ret void
 }
