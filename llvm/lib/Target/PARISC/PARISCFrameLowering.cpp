@@ -264,6 +264,12 @@ static void collapseTransferSlots(MachineFunction &MF) {
       Colours.push_back({FI, R.MBB, R.Last});
       continue;
     }
+    // A doubleword's slot can take a word's colour, so the shared slot has
+    // to hold the larger of them.
+    if (MFI.getObjectSize(FI) > MFI.getObjectSize(Free->FI))
+      MFI.setObjectSize(Free->FI, MFI.getObjectSize(FI));
+    if (MFI.getObjectAlign(FI) > MFI.getObjectAlign(Free->FI))
+      MFI.setObjectAlignment(Free->FI, MFI.getObjectAlign(FI));
     Moved[FI] = Free->FI;
     Free->MBB = R.MBB;
     Free->Last = R.Last;
