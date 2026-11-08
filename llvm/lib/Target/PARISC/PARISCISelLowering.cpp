@@ -33,6 +33,10 @@
 
 using namespace llvm;
 
+static cl::opt<bool> UnalignedLoadWords(
+    "parisc-unaligned-load-words", cl::Hidden, cl::init(true),
+    cl::desc("Load an unaligned word as two aligned words and a shift"));
+
 static cl::opt<bool> MulOperandInFPReg(
     "parisc-mul-operand-in-fpreg", cl::Hidden, cl::init(true),
     cl::desc("Let a multiply's operands stay in FP registers"));
@@ -433,6 +437,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setTargetDAGCombine(ISD::SINT_TO_FP);
   setTargetDAGCombine(ISD::BR_CC);
   setTargetDAGCombine(ISD::STORE);
+  setTargetDAGCombine(ISD::LOAD);
   // The high word of the same product, which is what a divide by a constant
   // becomes, as gcc does it; the signed one is corrected from the unsigned.
   // Both words of one product make a doubleword multiply.
@@ -818,6 +823,112 @@ static SDValue combineUnalignedStore(StoreSDNode *St, SelectionDAG &DAG,
                                  St->getMemOperand());
 }
 
+// A word of alignment below four at p is in the aligned words at p & ~3 and
+// (p + 3) & ~3, each holding at least one of its bytes, so neither load can
+// fault where the word itself would not.  The word is the pair shifted right
+// by -8p mod 32, as vshd does: when p is aligned that is no shift, which
+// returns the second word, the same word as the first.  Four ldb and three
+// deposits become two ldw, a mtsar and a vshd; on the PA-8900 that halves
+// the cost of a stream of reads (zstd's XXH64 -12% on hw), though it adds
+// a cycle or two to a read whose address waits on the one before.  A word
+// of alignment two stays two ldh and a deposit, which is shorter: CPython's
+// inline caches are such words, and as pairs of words cost it 0.9% on the
+// model.
+//
+// The words reach up to three bytes either side of the access, into what
+// may be another object, but only to bytes that are thrown away, so a store
+// there may pass them.  So their memory operands keep the pointer, with an
+// extent of either side, which lets them move past the stack slots: pinned
+// behind a transfer slot's stores they cost XXH64 a third more cycles.
+static SDValue loadUnalignedWord(SelectionDAG &DAG, const SDLoc &DL,
+                                 SDValue Chain, SDValue P, LoadSDNode *Ld,
+                                 SmallVectorImpl<SDValue> &Chains) {
+  EVT PtrVT = P.getValueType();
+  MachineFunction &MF = DAG.getMachineFunction();
+  auto Mem = [&]() {
+    return MF.getMachineMemOperand(
+        Ld->getPointerInfo(), Ld->getMemOperand()->getFlags(),
+        LocationSize::beforeOrAfterPointer(), Align(4));
+  };
+  auto Load = [&](SDValue A) {
+    SDValue W = DAG.getLoad(MVT::i32, DL, Chain, A, Mem());
+    Chains.push_back(W.getValue(1));
+    return W;
+  };
+  // Known low bits, from a global's or a struct's alignment, put the words
+  // at constant offsets and make the shift a constant: a shd.
+  std::optional<int64_t> Low;
+  KnownBits Known = DAG.computeKnownBits(P);
+  if ((Known.Zero | Known.One).extractBitsAsZExtValue(2, 0) == 3)
+    Low = Known.One.extractBitsAsZExtValue(2, 0);
+  else if (const Value *V =
+               dyn_cast_if_present<const Value *>(Ld->getPointerInfo().V)) {
+    const DataLayout &Layout = DAG.getDataLayout();
+    APInt Off(Layout.getIndexTypeSizeInBits(V->getType()),
+              Ld->getPointerInfo().Offset, /*isSigned=*/true);
+    const Value *Base = V->stripAndAccumulateConstantOffsets(
+        Layout, Off, /*AllowNonInbounds=*/true);
+    if (Base->getPointerAlignment(Layout) >= Align(4))
+      Low = Off.getZExtValue() & 3;
+  }
+  if (Low) {
+    int64_t K = *Low;
+    SDValue W0 = Load(DAG.getNode(ISD::ADD, DL, PtrVT, P,
+                                  DAG.getSignedConstant(-K, DL, PtrVT)));
+    if (K == 0)
+      return W0;
+    SDValue W1 = Load(
+        DAG.getNode(ISD::ADD, DL, PtrVT, P, DAG.getConstant(4 - K, DL, PtrVT)));
+    return DAG.getNode(ISD::FSHR, DL, MVT::i32, W0, W1,
+                       DAG.getConstant(32 - 8 * K, DL, MVT::i32));
+  }
+  // Whole words of a constant offset stay out of the masking, so the words
+  // of an i64's halves share their base and their shift.
+  int64_t Off = 0;
+  while (DAG.isBaseWithConstantOffset(P)) {
+    Off += cast<ConstantSDNode>(P.getOperand(1))->getSExtValue();
+    P = P.getOperand(0);
+  }
+  int64_t Words = Off & ~int64_t(3);
+  if (Off & 3)
+    P = DAG.getNode(ISD::ADD, DL, PtrVT, P,
+                    DAG.getConstant(Off & 3, DL, PtrVT));
+  SDValue Mask = DAG.getSignedConstant(-4, DL, PtrVT);
+  auto Word = [&](int64_t Add) {
+    SDValue A = DAG.getNode(
+        ISD::AND, DL, PtrVT,
+        DAG.getNode(ISD::ADD, DL, PtrVT, P, DAG.getConstant(Add, DL, PtrVT)),
+        Mask);
+    return DAG.getNode(ISD::ADD, DL, PtrVT, A,
+                       DAG.getSignedConstant(Words, DL, PtrVT));
+  };
+  SDValue A0 = Word(0), A1 = Word(3);
+  SDValue W0 = Load(A0), W1 = Load(A1);
+  SDValue Amt = DAG.getNode(
+      ISD::SUB, DL, MVT::i32, DAG.getConstant(0, DL, MVT::i32),
+      DAG.getNode(ISD::SHL, DL, MVT::i32, DAG.getZExtOrTrunc(P, DL, MVT::i32),
+                  DAG.getConstant(3, DL, MVT::i32)));
+  return DAG.getNode(ISD::FSHR, DL, MVT::i32, W0, W1, Amt);
+}
+
+static SDValue combineUnalignedLoad(LoadSDNode *Ld,
+                                    TargetLowering::DAGCombinerInfo &DCI,
+                                    const PARISCSubtarget &Subtarget) {
+  EVT VT = Ld->getValueType(0);
+  if (!UnalignedLoadWords || !Subtarget.hasPA20Insns() || Subtarget.isWide() ||
+      !Ld->isSimple() || !Ld->isUnindexed() ||
+      Ld->getExtensionType() != ISD::NON_EXTLOAD || VT != MVT::i32 ||
+      Ld->getAlign() != Align(1))
+    return SDValue();
+  SelectionDAG &DAG = DCI.DAG;
+  SDLoc DL(Ld);
+  SDValue P = Ld->getBasePtr();
+  SmallVector<SDValue, 4> Chains;
+  SDValue Val = loadUnalignedWord(DAG, DL, Ld->getChain(), P, Ld, Chains);
+  SDValue Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Chains);
+  return DCI.CombineTo(Ld, Val, Chain);
+}
+
 SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
                                                 DAGCombinerInfo &DCI) const {
   // A double truncated through a doubleword stays in its FP register, where
@@ -836,6 +947,8 @@ SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
     return combineFMANegatedProduct(N, DCI.DAG);
   if (N->getOpcode() == ISD::STORE)
     return combineUnalignedStore(cast<StoreSDNode>(N), DCI.DAG, Subtarget);
+  if (N->getOpcode() == ISD::LOAD)
+    return combineUnalignedLoad(cast<LoadSDNode>(N), DCI, Subtarget);
   if (N->getOpcode() == ISD::BR_CC || N->getOpcode() == PARISCISD::SELECT_CC) {
     // Late, so nothing folds the shift back into the mask.
     if (!DCI.isAfterLegalizeDAG())
