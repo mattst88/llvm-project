@@ -216,7 +216,7 @@ define void @store_release_i32(ptr %p, i32 %v) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl __sync_lock_test_and_set_4, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -227,7 +227,7 @@ define void @store_release_i32(ptr %p, i32 %v) nounwind {
 ; WIDE-NEXT:    extrd,u %r25, 63, 32, %r25
 ; WIDE-NEXT:    b,l __sync_lock_test_and_set_4, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;
@@ -236,7 +236,7 @@ define void @store_release_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    bl __sync_lock_test_and_set_4, %r2
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -247,7 +247,7 @@ define void @store_release_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-WIDE-NEXT:    extrd,s %r25, 63, 32, %r25
 ; GISEL-WIDE-NEXT:    b,l __sync_lock_test_and_set_4, %r2
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
-; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
   store atomic i32 %v, ptr %p release, align 4
@@ -261,7 +261,7 @@ define void @store_monotonic_i8(ptr %p, i8 %v) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl __sync_lock_test_and_set_1, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -272,7 +272,7 @@ define void @store_monotonic_i8(ptr %p, i8 %v) nounwind {
 ; WIDE-NEXT:    extrd,u %r25, 63, 32, %r25
 ; WIDE-NEXT:    b,l __sync_lock_test_and_set_1, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;
@@ -281,7 +281,7 @@ define void @store_monotonic_i8(ptr %p, i8 %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    bl __sync_lock_test_and_set_1, %r2
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -292,7 +292,7 @@ define void @store_monotonic_i8(ptr %p, i8 %v) nounwind {
 ; GISEL-WIDE-NEXT:    extrd,s %r25, 63, 32, %r25
 ; GISEL-WIDE-NEXT:    b,l __sync_lock_test_and_set_1, %r2
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
-; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
   store atomic i8 %v, ptr %p monotonic, align 1
@@ -306,7 +306,7 @@ define void @store_seq_cst_i64(ptr %p, i64 %v) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl __sync_lock_test_and_set_8, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -316,7 +316,7 @@ define void @store_seq_cst_i64(ptr %p, i64 %v) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l __sync_lock_test_and_set_8, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;
@@ -325,7 +325,7 @@ define void @store_seq_cst_i64(ptr %p, i64 %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    bl __sync_lock_test_and_set_8, %r2
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -335,7 +335,7 @@ define void @store_seq_cst_i64(ptr %p, i64 %v) nounwind {
 ; GISEL-WIDE-NEXT:    ldo 128(%r30), %r30
 ; GISEL-WIDE-NEXT:    b,l __sync_lock_test_and_set_8, %r2
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
-; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
   store atomic i64 %v, ptr %p seq_cst, align 8
@@ -349,7 +349,7 @@ define i32 @rmw_add_i32(ptr %p, i32 %v) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl __sync_fetch_and_add_4, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -360,7 +360,7 @@ define i32 @rmw_add_i32(ptr %p, i32 %v) nounwind {
 ; WIDE-NEXT:    extrd,u %r25, 63, 32, %r25
 ; WIDE-NEXT:    b,l __sync_fetch_and_add_4, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;
@@ -369,7 +369,7 @@ define i32 @rmw_add_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    bl __sync_fetch_and_add_4, %r2
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -380,7 +380,7 @@ define i32 @rmw_add_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-WIDE-NEXT:    extrd,s %r25, 63, 32, %r25
 ; GISEL-WIDE-NEXT:    b,l __sync_fetch_and_add_4, %r2
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
-; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
   %r = atomicrmw add ptr %p, i32 %v seq_cst
@@ -394,7 +394,7 @@ define i16 @rmw_sub_i16(ptr %p, i16 %v) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl __sync_fetch_and_add_2, %r2
 ; CHECK-NEXT:    sub %r0, %r25, %r25
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -406,7 +406,7 @@ define i16 @rmw_sub_i16(ptr %p, i16 %v) nounwind {
 ; WIDE-NEXT:    extrd,u %r19, 63, 32, %r25
 ; WIDE-NEXT:    b,l __sync_fetch_and_add_2, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;
@@ -415,7 +415,7 @@ define i16 @rmw_sub_i16(ptr %p, i16 %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    bl __sync_fetch_and_sub_2, %r2
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -426,7 +426,7 @@ define i16 @rmw_sub_i16(ptr %p, i16 %v) nounwind {
 ; GISEL-WIDE-NEXT:    extrd,s %r25, 63, 32, %r25
 ; GISEL-WIDE-NEXT:    b,l __sync_fetch_and_sub_2, %r2
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
-; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
   %r = atomicrmw sub ptr %p, i16 %v seq_cst
@@ -440,7 +440,7 @@ define i8 @rmw_nand_i8(ptr %p, i8 %v) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl __sync_fetch_and_nand_1, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -451,7 +451,7 @@ define i8 @rmw_nand_i8(ptr %p, i8 %v) nounwind {
 ; WIDE-NEXT:    extrd,u %r25, 63, 32, %r25
 ; WIDE-NEXT:    b,l __sync_fetch_and_nand_1, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;
@@ -460,7 +460,7 @@ define i8 @rmw_nand_i8(ptr %p, i8 %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    bl __sync_fetch_and_nand_1, %r2
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -471,7 +471,7 @@ define i8 @rmw_nand_i8(ptr %p, i8 %v) nounwind {
 ; GISEL-WIDE-NEXT:    extrd,s %r25, 63, 32, %r25
 ; GISEL-WIDE-NEXT:    b,l __sync_fetch_and_nand_1, %r2
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
-; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
   %r = atomicrmw nand ptr %p, i8 %v acq_rel
@@ -485,7 +485,7 @@ define i64 @rmw_xchg_i64(ptr %p, i64 %v) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl __sync_lock_test_and_set_8, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -495,7 +495,7 @@ define i64 @rmw_xchg_i64(ptr %p, i64 %v) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l __sync_lock_test_and_set_8, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;
@@ -504,7 +504,7 @@ define i64 @rmw_xchg_i64(ptr %p, i64 %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    bl __sync_lock_test_and_set_8, %r2
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -514,7 +514,7 @@ define i64 @rmw_xchg_i64(ptr %p, i64 %v) nounwind {
 ; GISEL-WIDE-NEXT:    ldo 128(%r30), %r30
 ; GISEL-WIDE-NEXT:    b,l __sync_lock_test_and_set_8, %r2
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
-; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
   %r = atomicrmw xchg ptr %p, i64 %v seq_cst
@@ -527,32 +527,28 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    stw %r19, -32(%r30)
 ; CHECK-NEXT:    ldo 64(%r30), %r30
-; CHECK-NEXT:    stw %r3, -56(%r30)
-; CHECK-NEXT:    stw %r4, -60(%r30)
-; CHECK-NEXT:    stw %r5, -64(%r30)
+; CHECK-NEXT:    stw %r3, -56(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r4, -60(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r5, -64(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    copy %r26, %r3
-; CHECK-NEXT:    ldw 0(%r26), %r4
-; CHECK-NEXT:    copy %r25, %r5
+; CHECK-NEXT:    ldw 0(%r26), %r28
+; CHECK-NEXT:    copy %r25, %r4
 ; CHECK-NEXT:  .LBB12_1: ; %atomicrmw.start
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    copy %r5, %r24
-; CHECK-NEXT:    cmpclr,<= %r4, %r5, %r0
-; CHECK-NEXT:    ldo 0(%r4), %r24
+; CHECK-NEXT:    copy %r28, %r5
+; CHECK-NEXT:    copy %r4, %r24
+; CHECK-NEXT:    cmpclr,<= %r28, %r4, %r0
+; CHECK-NEXT:    ldo 0(%r28), %r24
 ; CHECK-NEXT:    copy %r3, %r26
 ; CHECK-NEXT:    bl __sync_val_compare_and_swap_4, %r2
-; CHECK-NEXT:    copy %r4, %r25
+; CHECK-NEXT:    copy %r28, %r25
+; CHECK-NEXT:    comb,<> %r28, %r5, .LBB12_1
 ; CHECK-NEXT:    ldw -96(%r30), %r19
-; CHECK-NEXT:    copy %r0, %r20
-; CHECK-NEXT:    cmpclr,<> %r28, %r4, %r0
-; CHECK-NEXT:    ldo 1(%r0), %r20
-; CHECK-NEXT:    cmpib,<> 1, %r20, .LBB12_1
-; CHECK-NEXT:    copy %r28, %r4
 ; CHECK-NEXT:  ; %bb.2: ; %atomicrmw.end
-; CHECK-NEXT:    copy %r4, %r28
-; CHECK-NEXT:    ldw -64(%r30), %r5
-; CHECK-NEXT:    ldw -60(%r30), %r4
-; CHECK-NEXT:    ldw -56(%r30), %r3
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -64(%r30), %r5 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -60(%r30), %r4 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -56(%r30), %r3 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -560,39 +556,36 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 192(%r30), %r30
-; WIDE-NEXT:    std %r3, -168(%r30)
-; WIDE-NEXT:    std %r4, -176(%r30)
-; WIDE-NEXT:    std %r5, -184(%r30)
-; WIDE-NEXT:    std %r6, -192(%r30)
+; WIDE-NEXT:    std %r3, -168(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r4, -176(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r5, -184(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r6, -192(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    copy %r26, %r3
-; WIDE-NEXT:    ldw 0(%r26), %r5
-; WIDE-NEXT:    copy %r25, %r4
+; WIDE-NEXT:    ldw 0(%r26), %r4
+; WIDE-NEXT:    copy %r25, %r5
 ; WIDE-NEXT:    copy %r27, %r6
 ; WIDE-NEXT:  .LBB12_1: ; %atomicrmw.start
 ; WIDE-NEXT:    ; =>This Inner Loop Header: Depth=1
-; WIDE-NEXT:    copy %r4, %r19
-; WIDE-NEXT:    cmpclr,<= %r5, %r4, %r0
-; WIDE-NEXT:    ldo 0(%r5), %r19
+; WIDE-NEXT:    copy %r5, %r19
+; WIDE-NEXT:    cmpclr,<= %r4, %r5, %r0
+; WIDE-NEXT:    ldo 0(%r4), %r19
 ; WIDE-NEXT:    extrd,u %r19, 63, 32, %r24
-; WIDE-NEXT:    extrd,u %r5, 63, 32, %r25
+; WIDE-NEXT:    extrd,u %r4, 63, 32, %r25
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    b,l __sync_val_compare_and_swap_4, %r2
 ; WIDE-NEXT:    copy %r3, %r26
 ; WIDE-NEXT:    copy %r6, %r27
-; WIDE-NEXT:    copy %r0, %r19
-; WIDE-NEXT:    extrd,s %r5, 63, 32, %r21
-; WIDE-NEXT:    extrd,s %r28, 63, 32, %r20
-; WIDE-NEXT:    cmpclr,*<> %r20, %r21, %r0
-; WIDE-NEXT:    ldo 1(%r0), %r19
-; WIDE-NEXT:    cmpib,<> 1, %r19, .LBB12_1
-; WIDE-NEXT:    copy %r28, %r5
+; WIDE-NEXT:    extrd,s %r4, 63, 32, %r20
+; WIDE-NEXT:    extrd,s %r28, 63, 32, %r19
+; WIDE-NEXT:    cmpb,*<> %r19, %r20, .LBB12_1
+; WIDE-NEXT:    copy %r28, %r4
 ; WIDE-NEXT:  ; %bb.2: ; %atomicrmw.end
-; WIDE-NEXT:    copy %r5, %r28
-; WIDE-NEXT:    ldd -192(%r30), %r6
-; WIDE-NEXT:    ldd -184(%r30), %r5
-; WIDE-NEXT:    ldd -176(%r30), %r4
-; WIDE-NEXT:    ldd -168(%r30), %r3
-; WIDE-NEXT:    ldd -208(%r30), %r2
+; WIDE-NEXT:    copy %r4, %r28
+; WIDE-NEXT:    ldd -192(%r30), %r6 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -184(%r30), %r5 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -176(%r30), %r4 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -168(%r30), %r3 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -208(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -192(%r30), %r30
 ;
@@ -601,9 +594,9 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    stw %r19, -32(%r30)
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    stw %r3, -56(%r30)
-; GISEL-NEXT:    stw %r4, -60(%r30)
-; GISEL-NEXT:    stw %r5, -64(%r30)
+; GISEL-NEXT:    stw %r3, -56(%r30) ; 4-byte Folded Spill
+; GISEL-NEXT:    stw %r4, -60(%r30) ; 4-byte Folded Spill
+; GISEL-NEXT:    stw %r5, -64(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    copy %r26, %r3
 ; GISEL-NEXT:    ldw 0(%r26), %r5
 ; GISEL-NEXT:    copy %r25, %r4
@@ -632,10 +625,10 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-NEXT:    comb,<> %r20, %r0, .LBB12_1
 ; GISEL-NEXT:    copy %r28, %r5
 ; GISEL-NEXT:  ; %bb.6: ; %atomicrmw.end
-; GISEL-NEXT:    ldw -64(%r30), %r5
-; GISEL-NEXT:    ldw -60(%r30), %r4
-; GISEL-NEXT:    ldw -56(%r30), %r3
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -64(%r30), %r5 ; 4-byte Folded Reload
+; GISEL-NEXT:    ldw -60(%r30), %r4 ; 4-byte Folded Reload
+; GISEL-NEXT:    ldw -56(%r30), %r3 ; 4-byte Folded Reload
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -643,11 +636,11 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-WIDE:       ; %bb.0:
 ; GISEL-WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; GISEL-WIDE-NEXT:    ldo 192(%r30), %r30
-; GISEL-WIDE-NEXT:    std %r3, -160(%r30)
-; GISEL-WIDE-NEXT:    std %r4, -168(%r30)
-; GISEL-WIDE-NEXT:    std %r5, -176(%r30)
-; GISEL-WIDE-NEXT:    std %r6, -184(%r30)
-; GISEL-WIDE-NEXT:    std %r7, -192(%r30)
+; GISEL-WIDE-NEXT:    std %r3, -160(%r30) ; 8-byte Folded Spill
+; GISEL-WIDE-NEXT:    std %r4, -168(%r30) ; 8-byte Folded Spill
+; GISEL-WIDE-NEXT:    std %r5, -176(%r30) ; 8-byte Folded Spill
+; GISEL-WIDE-NEXT:    std %r6, -184(%r30) ; 8-byte Folded Spill
+; GISEL-WIDE-NEXT:    std %r7, -192(%r30) ; 8-byte Folded Spill
 ; GISEL-WIDE-NEXT:    copy %r26, %r3
 ; GISEL-WIDE-NEXT:    ldw 0(%r26), %r7
 ; GISEL-WIDE-NEXT:    copy %r25, %r4
@@ -679,12 +672,12 @@ define i32 @rmw_max_i32(ptr %p, i32 %v) nounwind {
 ; GISEL-WIDE-NEXT:    cmpb,*<> %r19, %r0, .LBB12_1
 ; GISEL-WIDE-NEXT:    copy %r28, %r7
 ; GISEL-WIDE-NEXT:  ; %bb.6: ; %atomicrmw.end
-; GISEL-WIDE-NEXT:    ldd -192(%r30), %r7
-; GISEL-WIDE-NEXT:    ldd -184(%r30), %r6
-; GISEL-WIDE-NEXT:    ldd -176(%r30), %r5
-; GISEL-WIDE-NEXT:    ldd -168(%r30), %r4
-; GISEL-WIDE-NEXT:    ldd -160(%r30), %r3
-; GISEL-WIDE-NEXT:    ldd -208(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -192(%r30), %r7 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    ldd -184(%r30), %r6 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    ldd -176(%r30), %r5 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    ldd -168(%r30), %r4 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    ldd -160(%r30), %r3 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    ldd -208(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -192(%r30), %r30
   %r = atomicrmw max ptr %p, i32 %v seq_cst
@@ -697,19 +690,18 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    stw %r19, -32(%r30)
 ; CHECK-NEXT:    ldo 64(%r30), %r30
-; CHECK-NEXT:    stw %r3, -52(%r30)
-; CHECK-NEXT:    stw %r4, -56(%r30)
+; CHECK-NEXT:    stw %r3, -52(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r4, -56(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    ldo -64(%r30), %r1
-; CHECK-NEXT:    fstds %fr12, 0(%r1)
+; CHECK-NEXT:    fstds %fr12, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    copy %r26, %r3
 ; CHECK-NEXT:    ldw 0(%r26), %r20
 ; CHECK-NEXT:    stw %r20, -16(%r30)
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
 ; CHECK-NEXT:    fcpy,sgl %fr5L, %fr12L
-; CHECK-NEXT:  ; %bb.1: ; %atomicrmw.start
-; CHECK-NEXT:    fadd,sgl %fr4L, %fr12L, %fr5L
-; CHECK-NEXT:  .LBB13_3: ; %atomicrmw.start
+; CHECK-NEXT:  .LBB13_1: ; %atomicrmw.start
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
+; CHECK-NEXT:    fadd,sgl %fr4L, %fr12L, %fr5L
 ; CHECK-NEXT:    fstws %fr4L, -16(%r30)
 ; CHECK-NEXT:    ldw -16(%r30), %r4
 ; CHECK-NEXT:    fstws %fr5L, -16(%r30)
@@ -719,18 +711,14 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; CHECK-NEXT:    copy %r4, %r25
 ; CHECK-NEXT:    ldw -96(%r30), %r19
 ; CHECK-NEXT:    stw %r28, -16(%r30)
+; CHECK-NEXT:    comb,<> %r28, %r4, .LBB13_1
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
-; CHECK-NEXT:    copy %r0, %r20
-; CHECK-NEXT:    cmpclr,<> %r28, %r4, %r0
-; CHECK-NEXT:    ldo 1(%r0), %r20
-; CHECK-NEXT:    cmpib,<>,n 1, %r20, .LBB13_3
-; CHECK-NEXT:    fadd,sgl %fr4L, %fr12L, %fr5L
 ; CHECK-NEXT:  ; %bb.2: ; %atomicrmw.end
 ; CHECK-NEXT:    ldo -64(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr12
-; CHECK-NEXT:    ldw -56(%r30), %r4
-; CHECK-NEXT:    ldw -52(%r30), %r3
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    fldds 0(%r1), %fr12 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldw -56(%r30), %r4 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -52(%r30), %r3 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -738,44 +726,39 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 192(%r30), %r30
-; WIDE-NEXT:    std %r3, -168(%r30)
-; WIDE-NEXT:    std %r4, -176(%r30)
-; WIDE-NEXT:    std %r5, -184(%r30)
-; WIDE-NEXT:    fstd %fr12, -192(%r30)
+; WIDE-NEXT:    std %r3, -168(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r4, -176(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r5, -184(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr12, -192(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    copy %r26, %r3
 ; WIDE-NEXT:    ldw 0(%r26), %r19
-; WIDE-NEXT:    stw %r19, -160(%r30)
-; WIDE-NEXT:    fldw -160(%r30), %fr4L
+; WIDE-NEXT:    stw %r19, -160(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -160(%r30), %fr4L ; 4-byte Folded Reload
 ; WIDE-NEXT:    fcpy,sgl %fr5L, %fr12L
 ; WIDE-NEXT:    copy %r27, %r4
-; WIDE-NEXT:  ; %bb.1: ; %atomicrmw.start
-; WIDE-NEXT:    fadd,sgl %fr4L, %fr12L, %fr5L
-; WIDE-NEXT:  .LBB13_3: ; %atomicrmw.start
+; WIDE-NEXT:  .LBB13_1: ; %atomicrmw.start
 ; WIDE-NEXT:    ; =>This Inner Loop Header: Depth=1
-; WIDE-NEXT:    fstw %fr5L, -152(%r30)
-; WIDE-NEXT:    ldw -152(%r30), %r24
-; WIDE-NEXT:    fstw %fr4L, -148(%r30)
-; WIDE-NEXT:    ldw -148(%r30), %r5
+; WIDE-NEXT:    fadd,sgl %fr4L, %fr12L, %fr5L
+; WIDE-NEXT:    fstw %fr5L, -152(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    ldw -152(%r30), %r24 ; 4-byte Folded Reload
+; WIDE-NEXT:    fstw %fr4L, -148(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    ldw -148(%r30), %r5 ; 4-byte Folded Reload
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    extrd,u %r5, 63, 32, %r25
 ; WIDE-NEXT:    b,l __sync_val_compare_and_swap_4, %r2
 ; WIDE-NEXT:    copy %r3, %r26
 ; WIDE-NEXT:    copy %r4, %r27
-; WIDE-NEXT:    copy %r0, %r19
-; WIDE-NEXT:    extrd,s %r28, 63, 32, %r20
-; WIDE-NEXT:    stw %r28, -156(%r30)
+; WIDE-NEXT:    stw %r28, -156(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    extrd,s %r28, 63, 32, %r19
+; WIDE-NEXT:    extrd,s %r5, 63, 32, %r20
+; WIDE-NEXT:    cmpb,*<> %r19, %r20, .LBB13_1 ; 4-byte Folded Reload
 ; WIDE-NEXT:    fldw -156(%r30), %fr4L
-; WIDE-NEXT:    extrd,s %r5, 63, 32, %r21
-; WIDE-NEXT:    cmpclr,*<> %r20, %r21, %r0
-; WIDE-NEXT:    ldo 1(%r0), %r19
-; WIDE-NEXT:    cmpib,<>,n 1, %r19, .LBB13_3
-; WIDE-NEXT:    fadd,sgl %fr4L, %fr12L, %fr5L
 ; WIDE-NEXT:  ; %bb.2: ; %atomicrmw.end
-; WIDE-NEXT:    fldd -192(%r30), %fr12
-; WIDE-NEXT:    ldd -184(%r30), %r5
-; WIDE-NEXT:    ldd -176(%r30), %r4
-; WIDE-NEXT:    ldd -168(%r30), %r3
-; WIDE-NEXT:    ldd -208(%r30), %r2
+; WIDE-NEXT:    fldd -192(%r30), %fr12 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -184(%r30), %r5 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -176(%r30), %r4 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -168(%r30), %r3 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -208(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -192(%r30), %r30
 ;
@@ -784,11 +767,11 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    stw %r19, -32(%r30)
 ; GISEL-NEXT:    ldo 128(%r30), %r30
-; GISEL-NEXT:    stw %r3, -112(%r30)
+; GISEL-NEXT:    stw %r3, -112(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    ldo -120(%r30), %r1
-; GISEL-NEXT:    fstds %fr12, 0(%r1)
+; GISEL-NEXT:    fstds %fr12, 0(%r1) ; 8-byte Folded Spill
 ; GISEL-NEXT:    ldo -128(%r30), %r1
-; GISEL-NEXT:    fstds %fr13, 0(%r1)
+; GISEL-NEXT:    fstds %fr13, 0(%r1) ; 8-byte Folded Spill
 ; GISEL-NEXT:    copy %r26, %r3
 ; GISEL-NEXT:    fldws 0(%r26), %fr13L
 ; GISEL-NEXT:    fcpy,sgl %fr5L, %fr12L
@@ -820,11 +803,11 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-NEXT:    stw %r28, -16(%r30)
 ; GISEL-NEXT:    fldws -16(%r30), %fr4L
 ; GISEL-NEXT:    ldo -128(%r30), %r1
-; GISEL-NEXT:    fldds 0(%r1), %fr13
+; GISEL-NEXT:    fldds 0(%r1), %fr13 ; 8-byte Folded Reload
 ; GISEL-NEXT:    ldo -120(%r30), %r1
-; GISEL-NEXT:    fldds 0(%r1), %fr12
-; GISEL-NEXT:    ldw -112(%r30), %r3
-; GISEL-NEXT:    ldw -148(%r30), %r2
+; GISEL-NEXT:    fldds 0(%r1), %fr12 ; 8-byte Folded Reload
+; GISEL-NEXT:    ldw -112(%r30), %r3 ; 4-byte Folded Reload
+; GISEL-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -128(%r30), %r30
 ;
@@ -832,10 +815,10 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-WIDE:       ; %bb.0:
 ; GISEL-WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; GISEL-WIDE-NEXT:    ldo 192(%r30), %r30
-; GISEL-WIDE-NEXT:    std %r3, -168(%r30)
-; GISEL-WIDE-NEXT:    std %r4, -176(%r30)
-; GISEL-WIDE-NEXT:    fstd %fr12, -184(%r30)
-; GISEL-WIDE-NEXT:    fstd %fr13, -192(%r30)
+; GISEL-WIDE-NEXT:    std %r3, -168(%r30) ; 8-byte Folded Spill
+; GISEL-WIDE-NEXT:    std %r4, -176(%r30) ; 8-byte Folded Spill
+; GISEL-WIDE-NEXT:    fstd %fr12, -184(%r30) ; 8-byte Folded Spill
+; GISEL-WIDE-NEXT:    fstd %fr13, -192(%r30) ; 8-byte Folded Spill
 ; GISEL-WIDE-NEXT:    copy %r26, %r3
 ; GISEL-WIDE-NEXT:    fldws 0(%r26), %fr13L
 ; GISEL-WIDE-NEXT:    fcpy,sgl %fr5L, %fr12L
@@ -870,11 +853,11 @@ define float @rmw_fadd_f32(ptr %p, float %v) nounwind {
 ; GISEL-WIDE-NEXT:  ; %bb.4: ; %atomicrmw.end
 ; GISEL-WIDE-NEXT:    stw %r28, -160(%r30)
 ; GISEL-WIDE-NEXT:    fldw -160(%r30), %fr4L
-; GISEL-WIDE-NEXT:    fldd -192(%r30), %fr13
-; GISEL-WIDE-NEXT:    fldd -184(%r30), %fr12
-; GISEL-WIDE-NEXT:    ldd -176(%r30), %r4
-; GISEL-WIDE-NEXT:    ldd -168(%r30), %r3
-; GISEL-WIDE-NEXT:    ldd -208(%r30), %r2
+; GISEL-WIDE-NEXT:    fldd -192(%r30), %fr13 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    fldd -184(%r30), %fr12 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    ldd -176(%r30), %r4 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    ldd -168(%r30), %r3 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    ldd -208(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -192(%r30), %r30
   %r = atomicrmw fadd ptr %p, float %v seq_cst
@@ -886,13 +869,13 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    ldo 64(%r30), %r30
-; CHECK-NEXT:    stw %r3, -64(%r30)
+; CHECK-NEXT:    stw %r3, -64(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    bl __sync_val_compare_and_swap_4, %r2
 ; CHECK-NEXT:    copy %r25, %r3
 ; CHECK-NEXT:    cmpclr,<> %r28, %r3, %r28
 ; CHECK-NEXT:    ldo 1(%r0), %r28
-; CHECK-NEXT:    ldw -64(%r30), %r3
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -64(%r30), %r3 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -900,7 +883,7 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 128(%r30), %r30
-; WIDE-NEXT:    std %r3, -128(%r30)
+; WIDE-NEXT:    std %r3, -128(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    copy %r25, %r3
 ; WIDE-NEXT:    extrd,u %r25, 63, 32, %r25
 ; WIDE-NEXT:    extrd,u %r24, 63, 32, %r24
@@ -910,8 +893,8 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; WIDE-NEXT:    extrd,s %r3, 63, 32, %r20
 ; WIDE-NEXT:    cmpclr,*<> %r19, %r20, %r28
 ; WIDE-NEXT:    ldo 1(%r0), %r28
-; WIDE-NEXT:    ldd -128(%r30), %r3
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -128(%r30), %r3 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;
@@ -919,15 +902,15 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; GISEL:       ; %bb.0:
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    ldo 64(%r30), %r30
-; GISEL-NEXT:    stw %r3, -64(%r30)
+; GISEL-NEXT:    stw %r3, -64(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    bl __sync_val_compare_and_swap_4, %r2
 ; GISEL-NEXT:    copy %r25, %r3
 ; GISEL-NEXT:    comb,=,n %r28, %r3, .LBB14_3
 ; GISEL-NEXT:    ldo 0(%r0), %r28
 ; GISEL-NEXT:  ; %bb.1:
 ; GISEL-NEXT:  .LBB14_2:
-; GISEL-NEXT:    ldw -64(%r30), %r3
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -64(%r30), %r3 ; 4-byte Folded Reload
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ; GISEL-NEXT:  .LBB14_3:
@@ -938,7 +921,7 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; GISEL-WIDE:       ; %bb.0:
 ; GISEL-WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; GISEL-WIDE-NEXT:    ldo 128(%r30), %r30
-; GISEL-WIDE-NEXT:    std %r3, -128(%r30)
+; GISEL-WIDE-NEXT:    std %r3, -128(%r30) ; 8-byte Folded Spill
 ; GISEL-WIDE-NEXT:    copy %r25, %r3
 ; GISEL-WIDE-NEXT:    extrd,s %r25, 63, 32, %r25
 ; GISEL-WIDE-NEXT:    extrd,s %r24, 63, 32, %r24
@@ -948,8 +931,8 @@ define i1 @cmpxchg_i32(ptr %p, i32 %old, i32 %new) nounwind {
 ; GISEL-WIDE-NEXT:    ldo 0(%r0), %r28
 ; GISEL-WIDE-NEXT:  ; %bb.1:
 ; GISEL-WIDE-NEXT:  .LBB14_2:
-; GISEL-WIDE-NEXT:    ldd -128(%r30), %r3
-; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -128(%r30), %r3 ; 8-byte Folded Reload
+; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
 ; GISEL-WIDE-NEXT:  .LBB14_3:
@@ -970,7 +953,7 @@ define i64 @cmpxchg_i64(ptr %p, i64 %old, i64 %new) nounwind {
 ; CHECK-NEXT:    stw %r21, -52(%r30)
 ; CHECK-NEXT:    bl __sync_val_compare_and_swap_8, %r2
 ; CHECK-NEXT:    stw %r20, -56(%r30)
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -980,7 +963,7 @@ define i64 @cmpxchg_i64(ptr %p, i64 %old, i64 %new) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l __sync_val_compare_and_swap_8, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ;
@@ -993,7 +976,7 @@ define i64 @cmpxchg_i64(ptr %p, i64 %old, i64 %new) nounwind {
 ; GISEL-NEXT:    stw %r21, -52(%r30)
 ; GISEL-NEXT:    bl __sync_val_compare_and_swap_8, %r2
 ; GISEL-NEXT:    stw %r20, -56(%r30)
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -1003,7 +986,7 @@ define i64 @cmpxchg_i64(ptr %p, i64 %old, i64 %new) nounwind {
 ; GISEL-WIDE-NEXT:    ldo 128(%r30), %r30
 ; GISEL-WIDE-NEXT:    b,l __sync_val_compare_and_swap_8, %r2
 ; GISEL-WIDE-NEXT:    ldo -48(%r30), %r29
-; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2
+; GISEL-WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; GISEL-WIDE-NEXT:    bve (%r2)
 ; GISEL-WIDE-NEXT:    ldo -128(%r30), %r30
   %r = cmpxchg ptr %p, i64 %old, i64 %new acquire monotonic

@@ -34,6 +34,11 @@
 
 using namespace llvm;
 
+static cl::opt<bool> FoldFlagTests(
+    "parisc-fold-flag-tests", cl::Hidden, cl::init(true),
+    cl::desc("Branch or select on a condition instead of on the 0/1 flag "
+             "materialized from it"));
+
 static cl::opt<bool> UnmaskRangeChecks(
     "parisc-unmask-range-checks", cl::Hidden, cl::init(true),
     cl::desc("Test a widened range check on a loaded byte or half without "
@@ -1044,6 +1049,58 @@ SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
     unsigned LHSIdx = IsBranch ? 2 : 0;
     unsigned CCIdx = IsBranch ? 1 : 4;
     ISD::CondCode CC = cast<CondCodeSDNode>(N->getOperand(CCIdx))->get();
+    // A test of a materialized condition, (select_cc a, b, T, F, cc) ==/!= K
+    // with K one of the arms, is a test of cc itself.  Setccs made during
+    // legalization, such as a uaddo's overflow, are lowered to that select
+    // after the generic combine has already folded brcond(setcc) into
+    // br_cc, so without this the flag is built in a register and compared.
+    {
+      SDValue Inner = N->getOperand(LHSIdx);
+      auto *K = dyn_cast<ConstantSDNode>(N->getOperand(LHSIdx + 1));
+      unsigned Bits = Inner.getValueSizeInBits();
+      // hppa64 widens an i32 setcc's select to i64 and truncates it.  A
+      // branch can test the wider operands directly; a select_cc's own
+      // compare must keep its width.
+      if (IsBranch && Inner.getOpcode() == ISD::TRUNCATE)
+        Inner = Inner.getOperand(0);
+      if (FoldFlagTests && K && (CC == ISD::SETEQ || CC == ISD::SETNE) &&
+          Inner.getOpcode() == PARISCISD::SELECT_CC &&
+          (IsBranch || Inner.getOperand(0).getValueType() ==
+                           N->getOperand(0).getValueType())) {
+        EVT CmpVT = Inner.getOperand(0).getValueType();
+        auto *T = dyn_cast<ConstantSDNode>(Inner.getOperand(2));
+        auto *F = dyn_cast<ConstantSDNode>(Inner.getOperand(3));
+        if (T && F && CmpVT.isScalarInteger()) {
+          APInt TV = T->getAPIntValue().trunc(Bits);
+          APInt FV = F->getAPIntValue().trunc(Bits);
+          const APInt &KV = K->getAPIntValue();
+          if (TV != FV && (KV == TV || KV == FV)) {
+            ISD::CondCode ICC =
+                cast<CondCodeSDNode>(Inner.getOperand(4))->get();
+            // Taken (or selecting the true arm) when the inner condition
+            // holds, unless K picks the other arm or the test is inverted.
+            if ((KV == TV) != (CC == ISD::SETEQ))
+              ICC = ISD::getSetCCInverse(ICC, CmpVT);
+            SDValue A = Inner.getOperand(0), B = Inner.getOperand(1);
+            // x + C ==/!= D is x ==/!= D - C, which keeps the sum's live
+            // range from reaching the branch.
+            if ((ICC == ISD::SETEQ || ICC == ISD::SETNE) &&
+                A.getOpcode() == ISD::ADD && isa<ConstantSDNode>(B) &&
+                isa<ConstantSDNode>(A.getOperand(1))) {
+              B = DCI.DAG.getConstant(cast<ConstantSDNode>(B)->getAPIntValue() -
+                                          A.getConstantOperandAPInt(1),
+                                      SDLoc(N), CmpVT);
+              A = A.getOperand(0);
+            }
+            SmallVector<SDValue, 5> Ops(N->ops());
+            Ops[LHSIdx] = A;
+            Ops[LHSIdx + 1] = B;
+            Ops[CCIdx] = DCI.DAG.getCondCode(ICC);
+            return SDValue(DCI.DAG.UpdateNodeOperands(N, Ops), 0);
+          }
+        }
+      }
+    }
     if (UnmaskRangeChecks && !DCI.isBeforeLegalize()) {
       SDValue LHS = N->getOperand(LHSIdx), RHS = N->getOperand(LHSIdx + 1);
       if (unmaskRangeCheck(LHS, RHS, CC, DCI.DAG)) {

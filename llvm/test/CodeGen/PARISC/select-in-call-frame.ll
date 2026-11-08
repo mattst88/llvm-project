@@ -52,8 +52,6 @@ define void @narrow_args(i1 %c) {
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    extrd,u %r26, 63, 1, %r19
-; WIDE-NEXT:    cmpclr,*= %r19, %r0, %r19
-; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB0_3
 ; WIDE-NEXT:    ldil L%.LCPI0_0, %r19
 ; WIDE-NEXT:  ; %bb.1:
@@ -125,8 +123,6 @@ define void @wide_args(i1 %c) {
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    extrd,u %r26, 63, 1, %r19
-; WIDE-NEXT:    cmpclr,*= %r19, %r0, %r19
-; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB1_3
 ; WIDE-NEXT:    ldil L%.LCPI1_0, %r19
 ; WIDE-NEXT:  ; %bb.1:

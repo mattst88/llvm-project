@@ -36,9 +36,7 @@ define float @u64_to_f32(i64 %x) {
 define double @fsel_i64_cond(i64 %a, i64 %b, double %t, double %f) {
 ; CHECK-LABEL: fsel_i64_cond:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    cmpclr,*>>= %r26, %r25, %r19
-; CHECK-NEXT:    ldo 1(%r0), %r19
-; CHECK-NEXT:    comb,<> %r19, %r0, .LBB2_2
+; CHECK-NEXT:    comb,<< %r26, %r25, .LBB2_2
 ; CHECK-NEXT:    fcpy,dbl %fr6, %fr4
 ; CHECK-NEXT:  ; %bb.1:
 ; CHECK-NEXT:    fcpy,dbl %fr7, %fr4
