@@ -53,8 +53,10 @@ public:
     if (Replace.empty())
       return false;
 
+    // Every instruction, not just every bundle: in static code the ldil of a
+    // table's address may sit in a delay slot, apart from its ldo.
     for (MachineBasicBlock &MBB : MF)
-      for (MachineInstr &MI : MBB)
+      for (MachineInstr &MI : MBB.instrs())
         for (MachineOperand &MO : MI.operands())
           if (MO.isJTI())
             if (auto R = Replace.find(MO.getIndex()); R != Replace.end())
