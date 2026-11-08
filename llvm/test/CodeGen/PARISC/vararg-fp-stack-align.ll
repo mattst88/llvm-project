@@ -91,11 +91,11 @@ define void @call_mixed(double %a, double %b, i32 %i, double %c, i32 %j) {
 ; NARROW-NEXT:    stw %r20, -56(%r30)
 ; NARROW-NEXT:    ldw -128(%r30), %r23
 ; NARROW-NEXT:    ldw -124(%r30), %r24
-; NARROW-NEXT:    addil LT'.L.str, %r19
-; NARROW-NEXT:    ldw RT'.L.str(%r1), %r26
+; NARROW-NEXT:    ldil L%.L.str, %r20
+; NARROW-NEXT:    ldo R%.L.str(%r20), %r26
 ; NARROW-NEXT:    bl printf, %r2
 ; NARROW-NEXT:    fcpy,dbl %fr5, %fr7
-; NARROW-NEXT:    ldw -148(%r30), %r2
+; NARROW-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30
 ;
@@ -107,13 +107,13 @@ define void @call_mixed(double %a, double %b, i32 %i, double %c, i32 %j) {
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    copy %r22, %r19
 ; WIDE-NEXT:    fcpy,dbl %fr5, %fr6
-; WIDE-NEXT:    fstd %fr4, -176(%r30)
-; WIDE-NEXT:    fstd %fr5, -184(%r30)
-; WIDE-NEXT:    fstd %fr7, -192(%r30)
+; WIDE-NEXT:    fstd %fr4, -176(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr5, -184(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr7, -192(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    extrd,s %r24, 63, 32, %r23
-; WIDE-NEXT:    ldd -176(%r30), %r25
-; WIDE-NEXT:    ldd -184(%r30), %r24
-; WIDE-NEXT:    ldd -192(%r30), %r22
+; WIDE-NEXT:    ldd -176(%r30), %r25 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -184(%r30), %r24 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -192(%r30), %r22 ; 8-byte Folded Reload
 ; WIDE-NEXT:    extrd,s %r19, 63, 32, %r21
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    addil LT'.L.str, %r27
@@ -121,7 +121,7 @@ define void @call_mixed(double %a, double %b, i32 %i, double %c, i32 %j) {
 ; WIDE-NEXT:    fcpy,dbl %fr4, %fr5
 ; WIDE-NEXT:    b,l printf, %r2
 ; WIDE-NEXT:    fcpy,dbl %fr7, %fr8
-; WIDE-NEXT:    ldd -208(%r30), %r2
+; WIDE-NEXT:    ldd -208(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -192(%r30), %r30
   %r = tail call i32 (ptr, ...) @printf(ptr @.str, double %a, double %b, i32 %i, double %c, i32 %j)

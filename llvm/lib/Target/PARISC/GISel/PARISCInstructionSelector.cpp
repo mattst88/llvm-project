@@ -816,6 +816,20 @@ bool PARISCInstructionSelector::selectGlobalValue(
     const GlobalValue *G = GV.getGlobal();
     if (G->isThreadLocal() || GV.getOffset() != 0)
       return false;
+    // Static narrow code names a global in this module by its absolute
+    // address, as the SelectionDAG path does.
+    if (!Wide && !TM.isPositionIndependent() && !isFunctionAddress(G) &&
+        TM.shouldAssumeDSOLocal(G)) {
+      Register Hi = MRI.createVirtualRegister(&PARISC::GPRCRegClass);
+      auto IHi = MIB.buildInstr(PARISC::LDIL, {Hi}, {})
+                     .addGlobalAddress(G, 0, PARISCMO::MO_HI);
+      constrainSelectedInstRegOperands(*IHi, TII, TRI, RBI);
+      auto ILo = MIB.buildInstr(PARISC::LDO, {MI.getOperand(0).getReg()}, {Hi})
+                     .addGlobalAddress(G, 0, PARISCMO::MO_LO);
+      constrainSelectedInstRegOperands(*ILo, TII, TRI, RBI);
+      MI.eraseFromParent();
+      return true;
+    }
     unsigned Opc =
         isFunctionAddress(G)
             ? (Wide ? PARISC::LOAD_FUNC_PLABEL64 : PARISC::LOAD_FUNC_PLABEL)

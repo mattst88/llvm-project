@@ -810,8 +810,7 @@ define i32 @m123456789(i32 %a) {
 ; WDAG-NEXT:    stw %r26, -56(%r30) ; 4-byte Folded Spill
 ; WDAG-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
 ; WDAG-NEXT:    ldil L%.LCPI30_0, %r19
-; WDAG-NEXT:    ldo R%.LCPI30_0(%r19), %r19
-; WDAG-NEXT:    fldws 0(%r19), %fr5L
+; WDAG-NEXT:    fldw R%.LCPI30_0(%r19), %fr5L
 ; WDAG-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; WDAG-NEXT:    fstd %fr4, -64(%r30) ; 8-byte Folded Spill
 ; WDAG-NEXT:    ldw -60(%r30), %r28 ; 4-byte Folded Reload
@@ -1031,12 +1030,10 @@ define i64 @mbigw(i64 %a) {
 ; WDAG-NEXT:    stw %r19, -36(%r30) ; 4-byte Folded Spill
 ; WDAG-NEXT:    fldw -40(%r30), %fr4L ; 4-byte Folded Reload
 ; WDAG-NEXT:    ldil L%.LCPI33_0, %r19
-; WDAG-NEXT:    ldo R%.LCPI33_0(%r19), %r19
-; WDAG-NEXT:    fldws 0(%r19), %fr6L
+; WDAG-NEXT:    fldw R%.LCPI33_0(%r19), %fr6L
 ; WDAG-NEXT:    fldw -36(%r30), %fr5L ; 4-byte Folded Reload
 ; WDAG-NEXT:    ldil L%.LCPI33_1, %r19
-; WDAG-NEXT:    ldo R%.LCPI33_1(%r19), %r19
-; WDAG-NEXT:    fldws 0(%r19), %fr7L
+; WDAG-NEXT:    fldw R%.LCPI33_1(%r19), %fr7L
 ; WDAG-NEXT:    xmpyu %fr4L, %fr6L, %fr6
 ; WDAG-NEXT:    xmpyu %fr5L, %fr7L, %fr5
 ; WDAG-NEXT:    xmpyu %fr4L, %fr7L, %fr4

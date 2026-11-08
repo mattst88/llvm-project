@@ -3,7 +3,7 @@
 ; RUN:     -verify-machineinstrs < %s | FileCheck %s --check-prefixes=NARROW,N-GISEL
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
 ; RUN:     -relocation-model=pic -verify-machineinstrs < %s \
-; RUN:     | FileCheck %s --check-prefixes=NARROW,N-GISEL
+; RUN:     | FileCheck %s --check-prefixes=NARROW,N-PIC
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:     | FileCheck %s --check-prefixes=NARROW,N-SDAG
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -global-isel -global-isel-abort=1 \
@@ -35,8 +35,8 @@ define i32 @v_dbl(double %d) {
 ; N-GISEL-NEXT:    ldo 64(%r30), %r30
 ; N-GISEL-NEXT:    .cfi_def_cfa_offset -64
 ; N-GISEL-NEXT:    .cfi_offset 2, -20
-; N-GISEL-NEXT:    addil LT's, %r19
-; N-GISEL-NEXT:    ldw RT's(%r1), %r26
+; N-GISEL-NEXT:    ldil L%s, %r20
+; N-GISEL-NEXT:    ldo R%s(%r20), %r26
 ; N-GISEL-NEXT:    fstds %fr5, -16(%r30)
 ; N-GISEL-NEXT:    ldw -16(%r30), %r23
 ; N-GISEL-NEXT:    ldw -12(%r30), %r24
@@ -45,6 +45,23 @@ define i32 @v_dbl(double %d) {
 ; N-GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; N-GISEL-NEXT:    bv %r0(%r2)
 ; N-GISEL-NEXT:    ldo -64(%r30), %r30
+;
+; N-PIC-LABEL: v_dbl:
+; N-PIC:       ; %bb.0:
+; N-PIC-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; N-PIC-NEXT:    ldo 64(%r30), %r30
+; N-PIC-NEXT:    .cfi_def_cfa_offset -64
+; N-PIC-NEXT:    .cfi_offset 2, -20
+; N-PIC-NEXT:    addil LT's, %r19
+; N-PIC-NEXT:    ldw RT's(%r1), %r26
+; N-PIC-NEXT:    fstds %fr5, -16(%r30)
+; N-PIC-NEXT:    ldw -16(%r30), %r23
+; N-PIC-NEXT:    ldw -12(%r30), %r24
+; N-PIC-NEXT:    bl vf, %r2
+; N-PIC-NEXT:    fcpy,dbl %fr5, %fr7
+; N-PIC-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
+; N-PIC-NEXT:    bv %r0(%r2)
+; N-PIC-NEXT:    ldo -64(%r30), %r30
 ;
 ; N-SDAG-LABEL: v_dbl:
 ; N-SDAG:       ; %bb.0:
@@ -56,8 +73,8 @@ define i32 @v_dbl(double %d) {
 ; N-SDAG-NEXT:    fstds %fr5, 0(%r20)
 ; N-SDAG-NEXT:    ldw -64(%r30), %r23
 ; N-SDAG-NEXT:    ldw -60(%r30), %r24
-; N-SDAG-NEXT:    addil LT's, %r19
-; N-SDAG-NEXT:    ldw RT's(%r1), %r26
+; N-SDAG-NEXT:    ldil L%s, %r20
+; N-SDAG-NEXT:    ldo R%s(%r20), %r26
 ; N-SDAG-NEXT:    bl vf, %r2
 ; N-SDAG-NEXT:    fcpy,dbl %fr5, %fr7
 ; N-SDAG-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
@@ -108,14 +125,29 @@ define i32 @v_flt(float %f) {
 ; N-GISEL-NEXT:    ldo 64(%r30), %r30
 ; N-GISEL-NEXT:    .cfi_def_cfa_offset -64
 ; N-GISEL-NEXT:    .cfi_offset 2, -20
-; N-GISEL-NEXT:    addil LT's, %r19
-; N-GISEL-NEXT:    ldw RT's(%r1), %r26
+; N-GISEL-NEXT:    ldil L%s, %r20
+; N-GISEL-NEXT:    ldo R%s(%r20), %r26
 ; N-GISEL-NEXT:    fstws %fr4L, -16(%r30)
 ; N-GISEL-NEXT:    bl vf, %r2
 ; N-GISEL-NEXT:    ldw -16(%r30), %r25
 ; N-GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; N-GISEL-NEXT:    bv %r0(%r2)
 ; N-GISEL-NEXT:    ldo -64(%r30), %r30
+;
+; N-PIC-LABEL: v_flt:
+; N-PIC:       ; %bb.0:
+; N-PIC-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; N-PIC-NEXT:    ldo 64(%r30), %r30
+; N-PIC-NEXT:    .cfi_def_cfa_offset -64
+; N-PIC-NEXT:    .cfi_offset 2, -20
+; N-PIC-NEXT:    addil LT's, %r19
+; N-PIC-NEXT:    ldw RT's(%r1), %r26
+; N-PIC-NEXT:    fstws %fr4L, -16(%r30)
+; N-PIC-NEXT:    bl vf, %r2
+; N-PIC-NEXT:    ldw -16(%r30), %r25
+; N-PIC-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
+; N-PIC-NEXT:    bv %r0(%r2)
+; N-PIC-NEXT:    ldo -64(%r30), %r30
 ;
 ; N-SDAG-LABEL: v_flt:
 ; N-SDAG:       ; %bb.0:
@@ -126,10 +158,9 @@ define i32 @v_flt(float %f) {
 ; N-SDAG-NEXT:    ldo -64(%r30), %r20
 ; N-SDAG-NEXT:    fstws %fr4L, 0(%r20)
 ; N-SDAG-NEXT:    ldw -64(%r30), %r25
-; N-SDAG-NEXT:    addil LT's, %r19
-; N-SDAG-NEXT:    ldw RT's(%r1), %r26
+; N-SDAG-NEXT:    ldil L%s, %r20
 ; N-SDAG-NEXT:    bl vf, %r2
-; N-SDAG-NEXT:    nop
+; N-SDAG-NEXT:    ldo R%s(%r20), %r26
 ; N-SDAG-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; N-SDAG-NEXT:    bv %r0(%r2)
 ; N-SDAG-NEXT:    ldo -64(%r30), %r30
@@ -182,8 +213,8 @@ define i32 @v_mix(i32 %a, double %d, i64 %l) {
 ; N-GISEL-NEXT:    ldw -116(%r30), %r21
 ; N-GISEL-NEXT:    ldw -120(%r30), %r20
 ; N-GISEL-NEXT:    copy %r26, %r25
-; N-GISEL-NEXT:    addil LT's, %r19
-; N-GISEL-NEXT:    ldw RT's(%r1), %r26
+; N-GISEL-NEXT:    ldil L%s, %r22
+; N-GISEL-NEXT:    ldo R%s(%r22), %r26
 ; N-GISEL-NEXT:    fstds %fr7, -16(%r30)
 ; N-GISEL-NEXT:    ldw -16(%r30), %r23
 ; N-GISEL-NEXT:    ldw -12(%r30), %r24
@@ -198,6 +229,32 @@ define i32 @v_mix(i32 %a, double %d, i64 %l) {
 ; N-GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; N-GISEL-NEXT:    bv %r0(%r2)
 ; N-GISEL-NEXT:    ldo -64(%r30), %r30
+;
+; N-PIC-LABEL: v_mix:
+; N-PIC:       ; %bb.0:
+; N-PIC-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; N-PIC-NEXT:    ldo 64(%r30), %r30
+; N-PIC-NEXT:    .cfi_def_cfa_offset -64
+; N-PIC-NEXT:    .cfi_offset 2, -20
+; N-PIC-NEXT:    ldw -116(%r30), %r21
+; N-PIC-NEXT:    ldw -120(%r30), %r20
+; N-PIC-NEXT:    copy %r26, %r25
+; N-PIC-NEXT:    addil LT's, %r19
+; N-PIC-NEXT:    ldw RT's(%r1), %r26
+; N-PIC-NEXT:    fstds %fr7, -16(%r30)
+; N-PIC-NEXT:    ldw -16(%r30), %r23
+; N-PIC-NEXT:    ldw -12(%r30), %r24
+; N-PIC-NEXT:    stw %r21, -52(%r30)
+; N-PIC-NEXT:    stw %r20, -56(%r30)
+; N-PIC-NEXT:    fstds %fr7, -16(%r30)
+; N-PIC-NEXT:    ldw -12(%r30), %r21
+; N-PIC-NEXT:    ldw -16(%r30), %r20
+; N-PIC-NEXT:    stw %r21, -60(%r30)
+; N-PIC-NEXT:    bl vf, %r2
+; N-PIC-NEXT:    stw %r20, -64(%r30)
+; N-PIC-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
+; N-PIC-NEXT:    bv %r0(%r2)
+; N-PIC-NEXT:    ldo -64(%r30), %r30
 ;
 ; N-SDAG-LABEL: v_mix:
 ; N-SDAG:       ; %bb.0:
@@ -220,10 +277,9 @@ define i32 @v_mix(i32 %a, double %d, i64 %l) {
 ; N-SDAG-NEXT:    stw %r20, -56(%r30)
 ; N-SDAG-NEXT:    ldw -128(%r30), %r23
 ; N-SDAG-NEXT:    ldw -124(%r30), %r24
-; N-SDAG-NEXT:    addil LT's, %r19
-; N-SDAG-NEXT:    ldw RT's(%r1), %r26
+; N-SDAG-NEXT:    ldil L%s, %r20
 ; N-SDAG-NEXT:    bl vf, %r2
-; N-SDAG-NEXT:    nop
+; N-SDAG-NEXT:    ldo R%s(%r20), %r26
 ; N-SDAG-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; N-SDAG-NEXT:    bv %r0(%r2)
 ; N-SDAG-NEXT:    ldo -128(%r30), %r30
@@ -285,8 +341,8 @@ define i32 @v_many(i32 %a, double %d, i64 %l) {
 ; N-GISEL-NEXT:    ldw -180(%r30), %r21
 ; N-GISEL-NEXT:    ldw -184(%r30), %r20
 ; N-GISEL-NEXT:    copy %r26, %r25
-; N-GISEL-NEXT:    addil LT's, %r19
-; N-GISEL-NEXT:    ldw RT's(%r1), %r26
+; N-GISEL-NEXT:    ldil L%s, %r22
+; N-GISEL-NEXT:    ldo R%s(%r22), %r26
 ; N-GISEL-NEXT:    fstds %fr7, -16(%r30)
 ; N-GISEL-NEXT:    ldw -16(%r30), %r23
 ; N-GISEL-NEXT:    ldw -12(%r30), %r24
@@ -320,6 +376,51 @@ define i32 @v_many(i32 %a, double %d, i64 %l) {
 ; N-GISEL-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; N-GISEL-NEXT:    bv %r0(%r2)
 ; N-GISEL-NEXT:    ldo -128(%r30), %r30
+;
+; N-PIC-LABEL: v_many:
+; N-PIC:       ; %bb.0:
+; N-PIC-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
+; N-PIC-NEXT:    ldo 128(%r30), %r30
+; N-PIC-NEXT:    .cfi_def_cfa_offset -128
+; N-PIC-NEXT:    .cfi_offset 2, -20
+; N-PIC-NEXT:    ldw -180(%r30), %r21
+; N-PIC-NEXT:    ldw -184(%r30), %r20
+; N-PIC-NEXT:    copy %r26, %r25
+; N-PIC-NEXT:    addil LT's, %r19
+; N-PIC-NEXT:    ldw RT's(%r1), %r26
+; N-PIC-NEXT:    fstds %fr7, -16(%r30)
+; N-PIC-NEXT:    ldw -16(%r30), %r23
+; N-PIC-NEXT:    ldw -12(%r30), %r24
+; N-PIC-NEXT:    stw %r21, -52(%r30)
+; N-PIC-NEXT:    stw %r20, -56(%r30)
+; N-PIC-NEXT:    fstds %fr7, -16(%r30)
+; N-PIC-NEXT:    ldw -12(%r30), %r28
+; N-PIC-NEXT:    ldw -16(%r30), %r22
+; N-PIC-NEXT:    stw %r28, -60(%r30)
+; N-PIC-NEXT:    stw %r22, -64(%r30)
+; N-PIC-NEXT:    stw %r25, -68(%r30)
+; N-PIC-NEXT:    fstds %fr7, -16(%r30)
+; N-PIC-NEXT:    ldw -12(%r30), %r28
+; N-PIC-NEXT:    ldw -16(%r30), %r22
+; N-PIC-NEXT:    stw %r28, -76(%r30)
+; N-PIC-NEXT:    stw %r22, -80(%r30)
+; N-PIC-NEXT:    stw %r21, -84(%r30)
+; N-PIC-NEXT:    stw %r20, -88(%r30)
+; N-PIC-NEXT:    fstds %fr7, -16(%r30)
+; N-PIC-NEXT:    ldw -12(%r30), %r21
+; N-PIC-NEXT:    ldw -16(%r30), %r20
+; N-PIC-NEXT:    stw %r21, -92(%r30)
+; N-PIC-NEXT:    stw %r20, -96(%r30)
+; N-PIC-NEXT:    stw %r25, -100(%r30)
+; N-PIC-NEXT:    fstds %fr7, -16(%r30)
+; N-PIC-NEXT:    ldw -12(%r30), %r21
+; N-PIC-NEXT:    ldw -16(%r30), %r20
+; N-PIC-NEXT:    stw %r21, -108(%r30)
+; N-PIC-NEXT:    bl vf, %r2
+; N-PIC-NEXT:    stw %r20, -112(%r30)
+; N-PIC-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
+; N-PIC-NEXT:    bv %r0(%r2)
+; N-PIC-NEXT:    ldo -128(%r30), %r30
 ;
 ; N-SDAG-LABEL: v_many:
 ; N-SDAG:       ; %bb.0:
@@ -364,10 +465,9 @@ define i32 @v_many(i32 %a, double %d, i64 %l) {
 ; N-SDAG-NEXT:    stw %r20, -56(%r30)
 ; N-SDAG-NEXT:    ldw -192(%r30), %r23
 ; N-SDAG-NEXT:    ldw -188(%r30), %r24
-; N-SDAG-NEXT:    addil LT's, %r19
-; N-SDAG-NEXT:    ldw RT's(%r1), %r26
+; N-SDAG-NEXT:    ldil L%s, %r20
 ; N-SDAG-NEXT:    bl vf, %r2
-; N-SDAG-NEXT:    nop
+; N-SDAG-NEXT:    ldo R%s(%r20), %r26
 ; N-SDAG-NEXT:    ldw -212(%r30), %r2 ; 4-byte Folded Reload
 ; N-SDAG-NEXT:    bv %r0(%r2)
 ; N-SDAG-NEXT:    ldo -192(%r30), %r30

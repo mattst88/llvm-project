@@ -126,6 +126,9 @@ bool PARISCAsmPrinter::lowerOperand(const MachineOperand &MO,
   case MachineOperand::MO_GlobalAddress: {
     const MCSymbol *Sym = getSymbol(MO.getGlobal());
     const MCExpr *Expr = MCSymbolRefExpr::create(Sym, Ctx);
+    if (MO.getOffset())
+      Expr = MCBinaryExpr::createAdd(
+          Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
     if (unsigned TF = MO.getTargetFlags()) {
       uint16_t Spec;
       switch (TF) {

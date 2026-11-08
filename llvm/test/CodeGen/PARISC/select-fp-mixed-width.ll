@@ -29,8 +29,7 @@ define float @sel_f32_on_f64(double %x, float %a, float %b) {
 ; WIDE-LABEL: sel_f32_on_f64:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldil L%.LCPI0_0, %r19
-; WIDE-NEXT:    ldo R%.LCPI0_0(%r19), %r19
-; WIDE-NEXT:    fldds 0(%r19), %fr7
+; WIDE-NEXT:    fldd R%.LCPI0_0(%r19), %fr7
 ; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    fcmp,dbl,!>= %fr4, %fr7
 ; WIDE-NEXT:    ftest
@@ -67,8 +66,7 @@ define double @sel_f64_on_f32(float %x, double %a, double %b) {
 ; WIDE-LABEL: sel_f64_on_f32:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldil L%.LCPI1_0, %r19
-; WIDE-NEXT:    ldo R%.LCPI1_0(%r19), %r19
-; WIDE-NEXT:    fldws 0(%r19), %fr7L
+; WIDE-NEXT:    fldw R%.LCPI1_0(%r19), %fr7L
 ; WIDE-NEXT:    ldo 1(%r0), %r19
 ; WIDE-NEXT:    fcmp,sgl,< %fr4L, %fr7L
 ; WIDE-NEXT:    ftest

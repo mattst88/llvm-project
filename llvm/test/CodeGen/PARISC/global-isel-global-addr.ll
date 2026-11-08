@@ -8,12 +8,13 @@
 ; RUN: llc -mtriple=hppa64-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:     | FileCheck %s --check-prefixes=WIDE
 
-; A global's address, against the SelectionDAG path.  It comes from the
-; linkage table whether or not the code is PIC.  A function's address is its
-; plabel, loaded from a .LPL slot the linkage table points at: a function
-; pointer in this ABI is a descriptor, so the bare code address would send
-; an indirect call through garbage.  A thread-local variable's address is
-; checked in tls.ll, tls-models.ll and tls-dynamic.ll.
+; A global's address, against the SelectionDAG path.  Narrow static code
+; builds a dso_local variable's address from ldil and ldo; anything else, and
+; everything on the wide target, comes from the linkage table.  A function's
+; address is its plabel, loaded from a .LPL slot the linkage table points at:
+; a function pointer in this ABI is a descriptor, so the bare code address
+; would send an indirect call through garbage.  A thread-local variable's
+; address is checked in tls.ll, tls-models.ll and tls-dynamic.ll.
 
 @g = external global i32
 @h = dso_local global i32 0
@@ -49,9 +50,9 @@ define ptr @data_ext() {
 define ptr @data_local() {
 ; NARROW-LABEL: data_local:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    addil LT'h, %r19
-; NARROW-NEXT:    ldw RT'h(%r1), %r28
-; NARROW-NEXT:    bv,n %r0(%r2)
+; NARROW-NEXT:    ldil L%h, %r20
+; NARROW-NEXT:    bv %r0(%r2)
+; NARROW-NEXT:    ldo R%h(%r20), %r28
 ;
 ; WIDE-LABEL: data_local:
 ; WIDE:       ; %bb.0:

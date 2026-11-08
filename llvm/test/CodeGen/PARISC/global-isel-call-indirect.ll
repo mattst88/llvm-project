@@ -27,7 +27,7 @@ define i32 @ind(ptr %f, i32 %a) {
 ; N-GISEL-NEXT:    ldo 7(%r0), %r25
 ; N-GISEL-NEXT:    bl $$dyncall, %r31
 ; N-GISEL-NEXT:    or %r0, %r31, %r2
-; N-GISEL-NEXT:    ldw -84(%r30), %r2
+; N-GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; N-GISEL-NEXT:    bv %r0(%r2)
 ; N-GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -43,7 +43,7 @@ define i32 @ind(ptr %f, i32 %a) {
 ; N-SDAG-NEXT:    copy %r20, %r26
 ; N-SDAG-NEXT:    bl $$dyncall, %r31
 ; N-SDAG-NEXT:    or %r0, %r31, %r2
-; N-SDAG-NEXT:    ldw -84(%r30), %r2
+; N-SDAG-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; N-SDAG-NEXT:    bv %r0(%r2)
 ; N-SDAG-NEXT:    ldo -64(%r30), %r30
 ;
@@ -60,7 +60,7 @@ define i32 @ind(ptr %f, i32 %a) {
 ; W-GISEL-NEXT:    ldd 16(%r19), %r1
 ; W-GISEL-NEXT:    bve,l (%r1),%r2
 ; W-GISEL-NEXT:    ldd 24(%r19), %r27
-; W-GISEL-NEXT:    ldd -144(%r30), %r2
+; W-GISEL-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; W-GISEL-NEXT:    bve (%r2)
 ; W-GISEL-NEXT:    ldo -128(%r30), %r30
 ;
@@ -77,7 +77,7 @@ define i32 @ind(ptr %f, i32 %a) {
 ; W-SDAG-NEXT:    ldd 16(%r19), %r1
 ; W-SDAG-NEXT:    bve,l (%r1),%r2
 ; W-SDAG-NEXT:    ldd 24(%r19), %r27
-; W-SDAG-NEXT:    ldd -144(%r30), %r2
+; W-SDAG-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; W-SDAG-NEXT:    bve (%r2)
 ; W-SDAG-NEXT:    ldo -128(%r30), %r30
   %r = call i32 %f(i32 %a, i32 7)
@@ -94,7 +94,7 @@ define void @ind_void(ptr %f) {
 ; NARROW-NEXT:    copy %r26, %r22
 ; NARROW-NEXT:    bl $$dyncall, %r31
 ; NARROW-NEXT:    or %r0, %r31, %r2
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
 ;
@@ -108,7 +108,7 @@ define void @ind_void(ptr %f) {
 ; WIDE-NEXT:    ldd 16(%r26), %r1
 ; WIDE-NEXT:    bve,l (%r1),%r2
 ; WIDE-NEXT:    ldd 24(%r26), %r27
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
   call void %f()
@@ -121,8 +121,8 @@ define i64 @ind_stack(ptr %f) {
 ; N-GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; N-GISEL-NEXT:    ldo 128(%r30), %r30
 ; N-GISEL-NEXT:    .cfi_def_cfa_offset -128
-; N-GISEL-NEXT:    stw %r3, -124(%r30)
-; N-GISEL-NEXT:    stw %r4, -128(%r30)
+; N-GISEL-NEXT:    stw %r3, -124(%r30) ; 4-byte Folded Spill
+; N-GISEL-NEXT:    stw %r4, -128(%r30) ; 4-byte Folded Spill
 ; N-GISEL-NEXT:    .cfi_offset 2, -20
 ; N-GISEL-NEXT:    .cfi_offset 3, 4
 ; N-GISEL-NEXT:    .cfi_offset 4, 0
@@ -145,9 +145,9 @@ define i64 @ind_stack(ptr %f) {
 ; N-GISEL-NEXT:    stw %r20, -72(%r30)
 ; N-GISEL-NEXT:    bl $$dyncall, %r31
 ; N-GISEL-NEXT:    or %r0, %r31, %r2
-; N-GISEL-NEXT:    ldw -128(%r30), %r4
-; N-GISEL-NEXT:    ldw -124(%r30), %r3
-; N-GISEL-NEXT:    ldw -148(%r30), %r2
+; N-GISEL-NEXT:    ldw -128(%r30), %r4 ; 4-byte Folded Reload
+; N-GISEL-NEXT:    ldw -124(%r30), %r3 ; 4-byte Folded Reload
+; N-GISEL-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; N-GISEL-NEXT:    bv %r0(%r2)
 ; N-GISEL-NEXT:    ldo -128(%r30), %r30
 ;
@@ -176,7 +176,7 @@ define i64 @ind_stack(ptr %f) {
 ; N-SDAG-NEXT:    stw %r20, -52(%r30)
 ; N-SDAG-NEXT:    bl $$dyncall, %r31
 ; N-SDAG-NEXT:    or %r0, %r31, %r2
-; N-SDAG-NEXT:    ldw -148(%r30), %r2
+; N-SDAG-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; N-SDAG-NEXT:    bv %r0(%r2)
 ; N-SDAG-NEXT:    ldo -128(%r30), %r30
 ;
@@ -185,7 +185,7 @@ define i64 @ind_stack(ptr %f) {
 ; W-GISEL-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; W-GISEL-NEXT:    ldo 192(%r30), %r30
 ; W-GISEL-NEXT:    .cfi_def_cfa_offset -192
-; W-GISEL-NEXT:    std %r3, -192(%r30)
+; W-GISEL-NEXT:    std %r3, -192(%r30) ; 8-byte Folded Spill
 ; W-GISEL-NEXT:    .cfi_offset 2, -16
 ; W-GISEL-NEXT:    .cfi_offset 3, 0
 ; W-GISEL-NEXT:    copy %r26, %r28
@@ -205,8 +205,8 @@ define i64 @ind_stack(ptr %f) {
 ; W-GISEL-NEXT:    ldd 16(%r28), %r1
 ; W-GISEL-NEXT:    bve,l (%r1),%r2
 ; W-GISEL-NEXT:    ldd 24(%r28), %r27
-; W-GISEL-NEXT:    ldd -192(%r30), %r3
-; W-GISEL-NEXT:    ldd -208(%r30), %r2
+; W-GISEL-NEXT:    ldd -192(%r30), %r3 ; 8-byte Folded Reload
+; W-GISEL-NEXT:    ldd -208(%r30), %r2 ; 8-byte Folded Reload
 ; W-GISEL-NEXT:    bve (%r2)
 ; W-GISEL-NEXT:    ldo -192(%r30), %r30
 ;
@@ -215,7 +215,7 @@ define i64 @ind_stack(ptr %f) {
 ; W-SDAG-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; W-SDAG-NEXT:    ldo 192(%r30), %r30
 ; W-SDAG-NEXT:    .cfi_def_cfa_offset -192
-; W-SDAG-NEXT:    std %r3, -192(%r30)
+; W-SDAG-NEXT:    std %r3, -192(%r30) ; 8-byte Folded Spill
 ; W-SDAG-NEXT:    .cfi_offset 2, -16
 ; W-SDAG-NEXT:    .cfi_offset 3, 0
 ; W-SDAG-NEXT:    copy %r26, %r28
@@ -235,8 +235,8 @@ define i64 @ind_stack(ptr %f) {
 ; W-SDAG-NEXT:    ldd 16(%r28), %r1
 ; W-SDAG-NEXT:    bve,l (%r1),%r2
 ; W-SDAG-NEXT:    ldd 24(%r28), %r27
-; W-SDAG-NEXT:    ldd -192(%r30), %r3
-; W-SDAG-NEXT:    ldd -208(%r30), %r2
+; W-SDAG-NEXT:    ldd -192(%r30), %r3 ; 8-byte Folded Reload
+; W-SDAG-NEXT:    ldd -208(%r30), %r2 ; 8-byte Folded Reload
 ; W-SDAG-NEXT:    bve (%r2)
 ; W-SDAG-NEXT:    ldo -192(%r30), %r30
   %r = call i64 %f(i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10)
@@ -257,7 +257,7 @@ define double @ind_fp(ptr %f, double %d) {
 ; N-GISEL-NEXT:    fcpy,dbl %fr7, %fr5
 ; N-GISEL-NEXT:    bl $$dyncall, %r31
 ; N-GISEL-NEXT:    or %r0, %r31, %r2
-; N-GISEL-NEXT:    ldw -84(%r30), %r2
+; N-GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; N-GISEL-NEXT:    bv %r0(%r2)
 ; N-GISEL-NEXT:    ldo -64(%r30), %r30
 ;
@@ -274,7 +274,7 @@ define double @ind_fp(ptr %f, double %d) {
 ; N-SDAG-NEXT:    fldws 0(%r20), %fr6L
 ; N-SDAG-NEXT:    bl $$dyncall, %r31
 ; N-SDAG-NEXT:    or %r0, %r31, %r2
-; N-SDAG-NEXT:    ldw -84(%r30), %r2
+; N-SDAG-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; N-SDAG-NEXT:    bv %r0(%r2)
 ; N-SDAG-NEXT:    ldo -64(%r30), %r30
 ;
@@ -293,7 +293,7 @@ define double @ind_fp(ptr %f, double %d) {
 ; W-GISEL-NEXT:    ldd 16(%r26), %r1
 ; W-GISEL-NEXT:    bve,l (%r1),%r2
 ; W-GISEL-NEXT:    ldd 24(%r26), %r27
-; W-GISEL-NEXT:    ldd -144(%r30), %r2
+; W-GISEL-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; W-GISEL-NEXT:    bve (%r2)
 ; W-GISEL-NEXT:    ldo -128(%r30), %r30
 ;
@@ -305,13 +305,12 @@ define double @ind_fp(ptr %f, double %d) {
 ; W-SDAG-NEXT:    .cfi_offset 2, -16
 ; W-SDAG-NEXT:    fcpy,dbl %fr5, %fr4
 ; W-SDAG-NEXT:    ldil L%.LCPI3_0, %r19
-; W-SDAG-NEXT:    ldo R%.LCPI3_0(%r19), %r19
-; W-SDAG-NEXT:    fldws 0(%r19), %fr5L
+; W-SDAG-NEXT:    fldw R%.LCPI3_0(%r19), %fr5L
 ; W-SDAG-NEXT:    ldo -48(%r30), %r29
 ; W-SDAG-NEXT:    ldd 16(%r26), %r1
 ; W-SDAG-NEXT:    bve,l (%r1),%r2
 ; W-SDAG-NEXT:    ldd 24(%r26), %r27
-; W-SDAG-NEXT:    ldd -144(%r30), %r2
+; W-SDAG-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; W-SDAG-NEXT:    bve (%r2)
 ; W-SDAG-NEXT:    ldo -128(%r30), %r30
   %r = call double %f(double %d, float 1.0)

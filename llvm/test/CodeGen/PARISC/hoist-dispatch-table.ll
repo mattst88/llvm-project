@@ -9,8 +9,8 @@
 ; takes it once, in the entry block, rather than in every copy.
 
 ; CHECK-LABEL: run:
-; CHECK:       addil LT'run.targets, %r19
-; CHECK-NEXT:  ldw RT'run.targets(%r1), [[T:%r[0-9]+]]
+; CHECK:       ldil L%run.targets, [[H:%r[0-9]+]]
+; CHECK-NEXT:  ldo R%run.targets([[H]]), [[T:%r[0-9]+]]
 ; CHECK:       ldwx,s %r20([[T]]), %r20
 ; CHECK-NEXT:  bv,n %r0(%r20)
 ; CHECK:       b,l f, %r2
@@ -21,10 +21,10 @@
 ; CHECK:       .Lfunc_end0:
 
 ; OFF-LABEL:   run:
-; OFF:         addil LT'run.targets, %r19
+; OFF:         ldil L%run.targets
 ; OFF:         bv,n %r0(%r20)
 ; OFF:         b,l f, %r2
-; OFF:         addil LT'run.targets, %r19
+; OFF:         ldil L%run.targets
 ; OFF:         bv,n %r0(%r20)
 
 @run.targets = internal unnamed_addr constant [4 x ptr] [ptr blockaddress(@run, %op0), ptr blockaddress(@run, %op1), ptr blockaddress(@run, %op2), ptr blockaddress(@run, %op3)], align 4

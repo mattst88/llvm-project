@@ -1895,10 +1895,27 @@ SDValue PARISCTargetLowering::LowerGlobalAddress(SDValue Op,
     return DAG.getNode(PARISCISD::PLABEL_ADDR, DL, FVT, GA);
   }
 
+  // Static narrow code names a global in this module by its absolute address,
+  // as gcc -fno-pie does (relative to $global$ there, which costs the same):
+  // ldil L'sym, and an R' half that a load or store takes as its displacement
+  // (selectAddrImm) instead of an ldo.  The L' half's addend is rounded the
+  // way the linker rounds it (LR'), so accesses to fields within 4096 bytes
+  // of each other share one ldil.
+  MVT PtrVT = Subtarget.isWide() ? MVT::i64 : MVT::i32;
+  if (!isPositionIndependent() && !Subtarget.isWide() &&
+      getTargetMachine().shouldAssumeDSOLocal(GV) && !GV->isThreadLocal()) {
+    int64_t HiOffset = (Offset + 0x1000) & -0x2000;
+    SDValue Hi = DAG.getNode(
+        PARISCISD::HI, DL, PtrVT,
+        DAG.getTargetGlobalAddress(GV, DL, PtrVT, HiOffset, PARISCMO::MO_HI));
+    return DAG.getNode(
+        PARISCISD::LO, DL, PtrVT, Hi,
+        DAG.getTargetGlobalAddress(GV, DL, PtrVT, Offset, PARISCMO::MO_LO));
+  }
+
   // Non-function globals: use GOT-relative addressing to avoid TEXTREL in PIE.
   // The GOT entry holds the runtime address; DLTIND relocations are used.  In
   // wide mode the GOT slot is 64-bit (ldd), so the address is i64.
-  MVT PtrVT = Subtarget.isWide() ? MVT::i64 : MVT::i32;
   SDValue GA = DAG.getTargetGlobalAddress(GV, DL, PtrVT, 0);
   SDValue Addr = DAG.getNode(PARISCISD::GOT_ADDR, DL, PtrVT, GA);
   // The offset is signed (a negative offset into a global is valid), so it has

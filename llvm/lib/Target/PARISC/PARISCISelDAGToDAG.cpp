@@ -61,6 +61,47 @@ public:
                                     InlineAsm::ConstraintCode ConstraintID,
                                     std::vector<SDValue> &OutOps) override;
 
+  /// For selectAddrImm, the R' half of a static address, which the linker fits
+  /// in 14 bits.  It keeps the low bits of the address, so a multiple of Align
+  /// needs an address aligned to Align.  A constant added to it (as the
+  /// legalizer adds to split an access) joins its addend if the linker rounds
+  /// the sum to the L' half's addend, as it rounds each half on its own.
+  template <unsigned Bits, unsigned Align>
+  bool selectStaticLo(SDValue Addr, SDValue &Base, SDValue &Off) {
+    SDValue LoAddr = Addr;
+    int64_t Add = 0;
+    if (CurDAG->isBaseWithConstantOffset(Addr) &&
+        Addr.getOperand(0).getOpcode() == PARISCISD::LO) {
+      LoAddr = Addr.getOperand(0);
+      Add = cast<ConstantSDNode>(Addr.getOperand(1))->getSExtValue();
+    }
+    if (Bits < 14 || LoAddr.getOpcode() != PARISCISD::LO ||
+        LoAddr.getOperand(0).getOpcode() != PARISCISD::HI)
+      return false;
+    SDValue Lo = LoAddr.getOperand(1);
+    SDValue Hi = LoAddr.getOperand(0).getOperand(0);
+    auto Round = [](int64_t A) { return (A + 0x1000) & -0x2000; };
+    if (auto *GA = dyn_cast<GlobalAddressSDNode>(Lo)) {
+      int64_t O = GA->getOffset() + Add;
+      auto *HGA = dyn_cast<GlobalAddressSDNode>(Hi);
+      if (!HGA || Round(HGA->getOffset()) != Round(O) || O % Align != 0 ||
+          GA->getGlobal()->getPointerAlignment(CurDAG->getDataLayout()) < Align)
+        return false;
+      if (Add)
+        Lo = CurDAG->getTargetGlobalAddress(GA->getGlobal(), SDLoc(Addr),
+                                            Lo.getValueType(), O,
+                                            GA->getTargetFlags());
+    } else if (auto *CP = dyn_cast<ConstantPoolSDNode>(Lo)) {
+      if (Add || CP->getOffset() % Align != 0 || CP->getAlign() < Align)
+        return false;
+    } else {
+      return false;
+    }
+    Base = LoAddr.getOperand(0);
+    Off = Lo;
+    return true;
+  }
+
   /// An address that is a base plus a constant that fits a Bits-bit signed
   /// displacement, and is a multiple of Align: split it for a load or store.
   /// An or of bits the base has clear is such an add too.  With FI, a frame
@@ -69,6 +110,8 @@ public:
   /// -16(%sp).
   template <unsigned Bits, unsigned Align, bool FI = true>
   bool selectAddrImm(SDValue Addr, SDValue &Base, SDValue &Off) {
+    if (selectStaticLo<Bits, Align>(Addr, Base, Off))
+      return true;
     int64_t C = 0;
     if (CurDAG->isBaseWithConstantOffset(Addr)) {
       C = cast<ConstantSDNode>(Addr.getOperand(1))->getSExtValue();
@@ -103,7 +146,8 @@ public:
       Base = CurDAG->getTargetFrameIndex(FIN->getIndex(), MVT::i32);
       return true;
     }
-    if (isInt<5>(cast<ConstantSDNode>(Off)->getSExtValue()))
+    if (auto *C = dyn_cast<ConstantSDNode>(Off);
+        C && isInt<5>(C->getSExtValue()))
       return false;
     SDLoc DL(Addr);
     Base = SDValue(

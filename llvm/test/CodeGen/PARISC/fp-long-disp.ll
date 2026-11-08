@@ -203,7 +203,7 @@ define double @local() {
 ; WDAG-NEXT:    fldd -528(%r30), %fr4
 ; WDAG-NEXT:    fldd -1712(%r30), %fr5
 ; WDAG-NEXT:    fadd,dbl %fr4, %fr5, %fr4
-; WDAG-NEXT:    ldd -1744(%r30), %r2
+; WDAG-NEXT:    ldd -1744(%r30), %r2 ; 8-byte Folded Reload
 ; WDAG-NEXT:    bve (%r2)
 ; WDAG-NEXT:    ldo -1728(%r30), %r30
 ;
@@ -219,7 +219,7 @@ define double @local() {
 ; WGI-NEXT:    fldd -528(%r30), %fr4
 ; WGI-NEXT:    fldd -1712(%r30), %fr5
 ; WGI-NEXT:    fadd,dbl %fr4, %fr5, %fr4
-; WGI-NEXT:    ldd -1744(%r30), %r2
+; WGI-NEXT:    ldd -1744(%r30), %r2 ; 8-byte Folded Reload
 ; WGI-NEXT:    bve (%r2)
 ; WGI-NEXT:    ldo -1728(%r30), %r30
 ;
@@ -228,7 +228,7 @@ define double @local() {
 ; N-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; N-NEXT:    ldo 1664(%r30), %r30
 ; N-NEXT:    .cfi_def_cfa_offset -1664
-; N-NEXT:    stw %r3, -1664(%r30)
+; N-NEXT:    stw %r3, -1664(%r30) ; 4-byte Folded Spill
 ; N-NEXT:    .cfi_offset 2, -20
 ; N-NEXT:    .cfi_offset 3, 0
 ; N-NEXT:    ldo -1656(%r30), %r3
@@ -239,8 +239,8 @@ define double @local() {
 ; N-NEXT:    ldo 16(%r3), %r20
 ; N-NEXT:    fldds 0(%r20), %fr5
 ; N-NEXT:    fadd,dbl %fr4, %fr5, %fr4
-; N-NEXT:    ldw -1664(%r30), %r3
-; N-NEXT:    ldw -1684(%r30), %r2
+; N-NEXT:    ldw -1664(%r30), %r3 ; 4-byte Folded Reload
+; N-NEXT:    ldw -1684(%r30), %r2 ; 4-byte Folded Reload
 ; N-NEXT:    bv %r0(%r2)
 ; N-NEXT:    ldo -1664(%r30), %r30
 entry:
@@ -263,7 +263,7 @@ define double @spill(double %x) {
 ; WDAG-NEXT:    ldo -256(%r1), %r30
 ; WDAG-NEXT:    .cfi_def_cfa_offset -16128
 ; WDAG-NEXT:    addil -8, %r30
-; WDAG-NEXT:    fstd %fr12, 256(%r1)
+; WDAG-NEXT:    fstd %fr12, 256(%r1) ; 8-byte Folded Spill
 ; WDAG-NEXT:    .cfi_offset 2, -16
 ; WDAG-NEXT:    .cfi_offset 40, 0
 ; WDAG-NEXT:    fcpy,dbl %fr4, %fr12
@@ -272,13 +272,12 @@ define double @spill(double %x) {
 ; WDAG-NEXT:    b,l g, %r2
 ; WDAG-NEXT:    ldo 264(%r1), %r26
 ; WDAG-NEXT:    ldil L%.LCPI10_0, %r19
-; WDAG-NEXT:    ldo R%.LCPI10_0(%r19), %r19
-; WDAG-NEXT:    fldds 0(%r19), %fr4
+; WDAG-NEXT:    fldd R%.LCPI10_0(%r19), %fr4
 ; WDAG-NEXT:    fadd,dbl %fr12, %fr4, %fr4
 ; WDAG-NEXT:    addil -8, %r30
-; WDAG-NEXT:    fldd 256(%r1), %fr12
+; WDAG-NEXT:    fldd 256(%r1), %fr12 ; 8-byte Folded Reload
 ; WDAG-NEXT:    addil -8, %r30
-; WDAG-NEXT:    ldd 240(%r1), %r2
+; WDAG-NEXT:    ldd 240(%r1), %r2 ; 8-byte Folded Reload
 ; WDAG-NEXT:    addil -8, %r30
 ; WDAG-NEXT:    bve (%r2)
 ; WDAG-NEXT:    ldo 256(%r1), %r30
@@ -290,9 +289,9 @@ define double @spill(double %x) {
 ; WGI-NEXT:    ldo -192(%r1), %r30
 ; WGI-NEXT:    .cfi_def_cfa_offset -16192
 ; WGI-NEXT:    addil -8, %r30
-; WGI-NEXT:    fstd %fr12, 200(%r1)
+; WGI-NEXT:    fstd %fr12, 200(%r1) ; 8-byte Folded Spill
 ; WGI-NEXT:    addil -8, %r30
-; WGI-NEXT:    fstd %fr13, 192(%r1)
+; WGI-NEXT:    fstd %fr13, 192(%r1) ; 8-byte Folded Spill
 ; WGI-NEXT:    .cfi_offset 2, -16
 ; WGI-NEXT:    .cfi_offset 40, 8
 ; WGI-NEXT:    .cfi_offset 41, 0
@@ -307,11 +306,11 @@ define double @spill(double %x) {
 ; WGI-NEXT:    ldo -48(%r30), %r29
 ; WGI-NEXT:    fadd,dbl %fr12, %fr13, %fr4
 ; WGI-NEXT:    addil -8, %r30
-; WGI-NEXT:    fldd 192(%r1), %fr13
+; WGI-NEXT:    fldd 192(%r1), %fr13 ; 8-byte Folded Reload
 ; WGI-NEXT:    addil -8, %r30
-; WGI-NEXT:    fldd 200(%r1), %fr12
+; WGI-NEXT:    fldd 200(%r1), %fr12 ; 8-byte Folded Reload
 ; WGI-NEXT:    addil -8, %r30
-; WGI-NEXT:    ldd 176(%r1), %r2
+; WGI-NEXT:    ldd 176(%r1), %r2 ; 8-byte Folded Reload
 ; WGI-NEXT:    addil -8, %r30
 ; WGI-NEXT:    bve (%r2)
 ; WGI-NEXT:    ldo 192(%r1), %r30
@@ -324,7 +323,7 @@ define double @spill(double %x) {
 ; NDAG-NEXT:    .cfi_def_cfa_offset -16064
 ; NDAG-NEXT:    addil -8, %r30
 ; NDAG-NEXT:    ldo 320(%r1), %r1
-; NDAG-NEXT:    fstds %fr12, 0(%r1)
+; NDAG-NEXT:    fstds %fr12, 0(%r1) ; 8-byte Folded Spill
 ; NDAG-NEXT:    .cfi_offset 2, -20
 ; NDAG-NEXT:    .cfi_offset 48, 0
 ; NDAG-NEXT:    .cfi_offset 49, 4
@@ -338,9 +337,9 @@ define double @spill(double %x) {
 ; NDAG-NEXT:    fadd,dbl %fr12, %fr4, %fr4
 ; NDAG-NEXT:    addil -8, %r30
 ; NDAG-NEXT:    ldo 320(%r1), %r1
-; NDAG-NEXT:    fldds 0(%r1), %fr12
+; NDAG-NEXT:    fldds 0(%r1), %fr12 ; 8-byte Folded Reload
 ; NDAG-NEXT:    addil -8, %r30
-; NDAG-NEXT:    ldw 300(%r1), %r2
+; NDAG-NEXT:    ldw 300(%r1), %r2 ; 4-byte Folded Reload
 ; NDAG-NEXT:    addil -8, %r30
 ; NDAG-NEXT:    bv %r0(%r2)
 ; NDAG-NEXT:    ldo 320(%r1), %r30
@@ -353,10 +352,10 @@ define double @spill(double %x) {
 ; NGI-NEXT:    .cfi_def_cfa_offset -16064
 ; NGI-NEXT:    addil -8, %r30
 ; NGI-NEXT:    ldo 328(%r1), %r1
-; NGI-NEXT:    fstds %fr12, 0(%r1)
+; NGI-NEXT:    fstds %fr12, 0(%r1) ; 8-byte Folded Spill
 ; NGI-NEXT:    addil -8, %r30
 ; NGI-NEXT:    ldo 320(%r1), %r1
-; NGI-NEXT:    fstds %fr13, 0(%r1)
+; NGI-NEXT:    fstds %fr13, 0(%r1) ; 8-byte Folded Spill
 ; NGI-NEXT:    .cfi_offset 2, -20
 ; NGI-NEXT:    .cfi_offset 48, 8
 ; NGI-NEXT:    .cfi_offset 49, 12
@@ -373,12 +372,12 @@ define double @spill(double %x) {
 ; NGI-NEXT:    fadd,dbl %fr12, %fr13, %fr4
 ; NGI-NEXT:    addil -8, %r30
 ; NGI-NEXT:    ldo 320(%r1), %r1
-; NGI-NEXT:    fldds 0(%r1), %fr13
+; NGI-NEXT:    fldds 0(%r1), %fr13 ; 8-byte Folded Reload
 ; NGI-NEXT:    addil -8, %r30
 ; NGI-NEXT:    ldo 328(%r1), %r1
-; NGI-NEXT:    fldds 0(%r1), %fr12
+; NGI-NEXT:    fldds 0(%r1), %fr12 ; 8-byte Folded Reload
 ; NGI-NEXT:    addil -8, %r30
-; NGI-NEXT:    ldw 300(%r1), %r2
+; NGI-NEXT:    ldw 300(%r1), %r2 ; 4-byte Folded Reload
 ; NGI-NEXT:    addil -8, %r30
 ; NGI-NEXT:    bv %r0(%r2)
 ; NGI-NEXT:    ldo 320(%r1), %r30

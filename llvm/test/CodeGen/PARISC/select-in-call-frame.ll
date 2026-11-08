@@ -57,8 +57,7 @@ define void @narrow_args(i1 %c) {
 ; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB0_3
 ; WIDE-NEXT:    ldil L%.LCPI0_0, %r19
 ; WIDE-NEXT:  ; %bb.1:
-; WIDE-NEXT:    ldo R%.LCPI0_0(%r19), %r19
-; WIDE-NEXT:    fldds 0(%r19), %fr5
+; WIDE-NEXT:    fldd R%.LCPI0_0(%r19), %fr5
 ; WIDE-NEXT:  .LBB0_2:
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    copy %r0, %r26
@@ -72,9 +71,8 @@ define void @narrow_args(i1 %c) {
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB0_3:
 ; WIDE-NEXT:    ldil L%.LCPI0_1, %r19
-; WIDE-NEXT:    ldo R%.LCPI0_1(%r19), %r19
 ; WIDE-NEXT:    b .LBB0_2
-; WIDE-NEXT:    fldds 0(%r19), %fr5
+; WIDE-NEXT:    fldd R%.LCPI0_1(%r19), %fr5
   %v = select i1 %c, double 1.0, double 2.0
   call void @h(ptr null, double %v, i64 0, i64 0, i64 0, i32 0)
   ret void
@@ -132,8 +130,7 @@ define void @wide_args(i1 %c) {
 ; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB1_3
 ; WIDE-NEXT:    ldil L%.LCPI1_0, %r19
 ; WIDE-NEXT:  ; %bb.1:
-; WIDE-NEXT:    ldo R%.LCPI1_0(%r19), %r19
-; WIDE-NEXT:    fldds 0(%r19), %fr5
+; WIDE-NEXT:    fldd R%.LCPI1_0(%r19), %fr5
 ; WIDE-NEXT:  .LBB1_2:
 ; WIDE-NEXT:    std %r0, -56(%r30)
 ; WIDE-NEXT:    ldo -64(%r30), %r29
@@ -151,9 +148,8 @@ define void @wide_args(i1 %c) {
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB1_3:
 ; WIDE-NEXT:    ldil L%.LCPI1_1, %r19
-; WIDE-NEXT:    ldo R%.LCPI1_1(%r19), %r19
 ; WIDE-NEXT:    b .LBB1_2
-; WIDE-NEXT:    fldds 0(%r19), %fr5
+; WIDE-NEXT:    fldd R%.LCPI1_1(%r19), %fr5
   %v = select i1 %c, double 1.0, double 2.0
   call void @hw(ptr null, double %v, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i32 0)
   ret void
