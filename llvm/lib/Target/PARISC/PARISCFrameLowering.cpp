@@ -231,20 +231,30 @@ static void collapseTransferSlots(MachineFunction &MF) {
       return A.second.MBB->getNumber() < B.second.MBB->getNumber();
     return A.second.First < B.second.First;
   });
-  // Where each slot goes: the fixed slot, or another frame slot that is free
-  // for its range.
-  SmallDenseMap<int, int, 8> Moved;
+  // Where each slot goes, and how far into it: the fixed slot, or another
+  // frame slot that is free for its range.
+  SmallDenseMap<int, std::pair<int, unsigned>, 8> Moved;
   struct Colour {
     int FI;
     const MachineBasicBlock *MBB;
     unsigned Last;
   };
   SmallVector<Colour, 8> Colours;
+  // The fixed slot's two words, each free after the range it last took: a
+  // word's transfer takes either, which lets the two operands of a divide
+  // both go there, and a doubleword's takes both.
   int SlotFI = INT_MAX;
-  const MachineBasicBlock *PrevMBB = nullptr;
-  unsigned PrevLast = 0;
+  const MachineBasicBlock *PrevMBB[2] = {nullptr, nullptr};
+  unsigned PrevLast[2] = {0, 0};
   for (auto &[FI, R] : Cands) {
-    if ((R.MBB != PrevMBB || R.First > PrevLast) &&
+    auto FreeWord = [&, &R = R](unsigned W) {
+      return R.MBB != PrevMBB[W] || R.First > PrevLast[W];
+    };
+    bool Word = MFI.getObjectSize(FI) <= 4;
+    int W = FreeWord(0) && (Word || FreeWord(1)) ? 0
+            : Word && FreeWord(1)                ? 1
+                                                 : -1;
+    if (W >= 0 &&
         llvm::none_of(Barriers.lookup(R.MBB), [&, &R = R](unsigned B) {
           return B > R.First && B < R.Last;
         })) {
@@ -252,9 +262,11 @@ static void collapseTransferSlots(MachineFunction &MF) {
         SlotFI = MFI.CreateFixedObject(8, -16, /*IsImmutable=*/false);
         FuncInfo->setTransferSlotFI(SlotFI);
       }
-      Moved[FI] = SlotFI;
-      PrevMBB = R.MBB;
-      PrevLast = R.Last;
+      Moved[FI] = {SlotFI, 4 * W};
+      for (int I = W, E = Word ? W + 1 : 2; I != E; ++I) {
+        PrevMBB[I] = R.MBB;
+        PrevLast[I] = R.Last;
+      }
       continue;
     }
     auto Free = llvm::find_if(Colours, [&, &R = R](const Colour &C) {
@@ -270,7 +282,7 @@ static void collapseTransferSlots(MachineFunction &MF) {
       MFI.setObjectSize(Free->FI, MFI.getObjectSize(FI));
     if (MFI.getObjectAlign(FI) > MFI.getObjectAlign(Free->FI))
       MFI.setObjectAlignment(Free->FI, MFI.getObjectAlign(FI));
-    Moved[FI] = Free->FI;
+    Moved[FI] = {Free->FI, 0};
     Free->MBB = R.MBB;
     Free->Last = R.Last;
   }
@@ -280,9 +292,15 @@ static void collapseTransferSlots(MachineFunction &MF) {
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : MBB) {
       bool Changed = false;
-      for (MachineOperand &MO : MI.operands()) {
+      for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I) {
+        MachineOperand &MO = MI.getOperand(I);
         if (MO.isFI() && Moved.count(MO.getIndex())) {
-          MO.setIndex(Moved.lookup(MO.getIndex()));
+          auto [To, Delta] = Moved.lookup(MO.getIndex());
+          MO.setIndex(To);
+          // Only slots whose every reference is a load or store, with its
+          // offset next, go to the second word.
+          if (Delta)
+            MI.getOperand(I + 1).setImm(MI.getOperand(I + 1).getImm() + Delta);
           Changed = true;
         }
       }
@@ -294,12 +312,13 @@ static void collapseTransferSlots(MachineFunction &MF) {
       for (MachineMemOperand *MMO : MI.memoperands()) {
         auto *PSV = dyn_cast_if_present<FixedStackPseudoSourceValue>(
             MMO->getPseudoValue());
-        if (PSV && Moved.count(PSV->getFrameIndex()))
-          MMO = MF.getMachineMemOperand(
-              MMO,
-              MachinePointerInfo::getFixedStack(
-                  MF, Moved.lookup(PSV->getFrameIndex()), MMO->getOffset()),
-              MMO->getMemoryType());
+        if (PSV && Moved.count(PSV->getFrameIndex())) {
+          auto [To, Delta] = Moved.lookup(PSV->getFrameIndex());
+          MMO = MF.getMachineMemOperand(MMO,
+                                        MachinePointerInfo::getFixedStack(
+                                            MF, To, MMO->getOffset() + Delta),
+                                        MMO->getMemoryType());
+        }
         MMOs.push_back(MMO);
       }
       MI.setMemRefs(MF, MMOs);
