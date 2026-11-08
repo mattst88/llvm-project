@@ -167,7 +167,19 @@ bool PARISCELFObjectWriter::needsRelocateWithSymbol(const MCValue &,
   // by the relocation's symbol and ignores the addend, so a reduced
   // "section+offset" branch stubs to the section base instead of the callee.
   // GNU as keeps the symbol for these (hppa_fix_adjustable); match it.
+  //
+  // The linker rounds the addend of each half of an LR'/RR' pair on its own
+  // (L' takes the symbol plus the addend rounded to a multiple of 8192, R'
+  // the rest), so the halves agree only if they name the same symbol.  A
+  // reference to a local symbol in a mergeable section with a nonzero addend
+  // keeps its symbol and one with no addend does not, which would split a
+  // pair between the symbol and its section.  GNU as never reduces these.
   switch (Type) {
+  case ELF::R_PARISC_DIR21L:
+  case ELF::R_PARISC_DIR14R:
+  case ELF::R_PARISC_DIR17R:
+  case ELF::R_PARISC_DPREL21L:
+  case ELF::R_PARISC_DPREL14R:
   case ELF::R_PARISC_DLTIND21L:
   case ELF::R_PARISC_DLTIND14R:
   case ELF::R_PARISC_PLABEL32:
