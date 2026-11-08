@@ -16,6 +16,12 @@
 // exact because each term fits in 53 bits.  Signed words convert with
 // fcnvxf and back with fcnvfxt, by the same argument.
 //
+// An fdiv,sgl takes 17 cycles on the PA-8900 to fdiv,dbl's 31, and it is
+// exact enough when both words are below 2^23: half an ulp of the quotient
+// is then below 1/b, since b * 2^e <= 2a < 2^24, and the remainder fits in
+// 24 bits.  So a divide tests (a | b) >> 23 and takes singles when it is
+// zero, unless known bits settle the test either way.
+//
 // Millicode answers a power-of-two divisor in a few cycles, which hash tables
 // lean on, so a remainder tests for one first (and, if signed, for a dividend
 // that is not negative) and masks.  A quotient does not: keeping millicode for
@@ -26,6 +32,7 @@
 #include "PARISC.h"
 #include "PARISCSubtarget.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
@@ -40,6 +47,10 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "parisc-fp-word-divide"
+
+static cl::opt<bool>
+    SmallDivide("parisc-fp-word-divide-small", cl::Hidden, cl::init(true),
+                cl::desc("Divide words below 2^23 in singles"));
 
 static cl::opt<bool>
     DivideSigned("parisc-fp-word-divide-signed", cl::Hidden, cl::init(true),
@@ -71,14 +82,6 @@ FunctionPass *llvm::createPARISCFPWordDividePass() {
   return new PARISCFPWordDivide();
 }
 
-// The quotient of A and B in a double, truncated.
-static Value *truncQuotient(IRBuilder<> &B, Value *AD, Value *BD) {
-  Value *Q = B.CreateFDiv(AD, BD);
-  // A truncation through a doubleword, which the backend keeps in an FP
-  // register.
-  return B.CreateSIToFP(B.CreateFPToSI(Q, B.getInt64Ty()), B.getDoubleTy());
-}
-
 bool PARISCFPWordDivide::runOnFunction(Function &F) {
   if (skipFunction(F))
     return false;
@@ -101,53 +104,96 @@ bool PARISCFPWordDivide::runOnFunction(Function &F) {
       }
 
   Type *DblTy = Type::getDoubleTy(F.getContext());
+  Type *FltTy = Type::getFloatTy(F.getContext());
+  const DataLayout &DL = F.getDataLayout();
   for (BinaryOperator *BO : Divs) {
     Value *A = BO->getOperand(0), *D = BO->getOperand(1);
     unsigned Opc = BO->getOpcode();
     bool Signed = Opc == Instruction::SDiv || Opc == Instruction::SRem;
-    auto ToFP = [&](IRBuilder<> &B, Value *V) {
-      return Signed ? B.CreateSIToFP(V, DblTy) : B.CreateUIToFP(V, DblTy);
-    };
-    auto ToInt = [&](IRBuilder<> &B, Value *V) {
-      return Signed ? B.CreateFPToSI(V, BO->getType())
-                    : B.CreateFPToUI(V, BO->getType());
-    };
+    bool IsDiv = Opc == Instruction::UDiv || Opc == Instruction::SDiv;
+    Type *Ty = BO->getType();
+    BasicBlock *Head = BO->getParent();
     IRBuilder<> B(BO);
-    if (Opc == Instruction::UDiv || Opc == Instruction::SDiv) {
-      Value *Q = ToInt(B, B.CreateFDiv(ToFP(B, A), ToFP(B, D)));
-      Q->takeName(BO);
-      BO->replaceAllUsesWith(Q);
-      BO->eraseFromParent();
-      continue;
-    }
+    // The top nine bits of A | D, before anything is inserted.
+    KnownBits KnownHigh =
+        (computeKnownBits(A, DL) | computeKnownBits(D, DL)).extractBits(9, 23);
 
     // A power-of-two divisor, with a dividend that is not negative when
-    // signed, becomes a mask.
-    BasicBlock *Head = BO->getParent();
-    Value *Mask = B.CreateAdd(D, B.getInt32(-1));
-    Value *Test = B.CreateAnd(D, Mask);
-    if (Signed)
-      Test = B.CreateOr(Test, B.CreateAnd(A, B.getInt32(0x80000000)));
-    Value *IsPow2 = B.CreateICmpEQ(Test, B.getInt32(0));
+    // signed, makes a remainder a mask.
+    Value *Mask = nullptr, *Fast = nullptr;
+    Instruction *Rest = BO;
+    if (!IsDiv) {
+      Mask = B.CreateAdd(D, B.getInt32(-1));
+      Value *Test = B.CreateAnd(D, Mask);
+      if (Signed)
+        Test = B.CreateOr(Test, B.CreateAnd(A, B.getInt32(0x80000000)));
+      Fast = B.CreateAnd(A, Mask);
+      Rest = SplitBlockAndInsertIfElse(B.CreateICmpEQ(Test, B.getInt32(0)),
+                                       BO->getIterator(),
+                                       /*Unreachable=*/false);
+    }
 
-    // r = a & (d - 1) for a power of two, else r = a - trunc(a/d) * d.
-    Value *Fast = B.CreateAnd(A, Mask);
-    Instruction *Then = SplitBlockAndInsertIfElse(IsPow2, BO->getIterator(),
-                                                  /*Unreachable=*/false);
-    B.SetInsertPoint(Then);
-    // Exact either way, so an fmpynfadd may do it.
-    FastMathFlags FMF;
-    FMF.setAllowContract();
-    B.setFastMathFlags(FMF);
-    Value *AD = ToFP(B, A);
-    Value *DD = ToFP(B, D);
-    Value *RD = B.CreateFSub(AD, B.CreateFMul(truncQuotient(B, AD, DD), DD));
-    Value *Slow = ToInt(B, RD);
-    B.SetInsertPoint(BO);
-    B.clearFastMathFlags();
-    PHINode *R = B.CreatePHI(BO->getType(), 2);
-    R->addIncoming(Fast, Head);
-    R->addIncoming(Slow, Then->getParent());
+    // Operands below 2^23 divide in singles, unless one is known not to be.
+    Instruction *SmallT = nullptr, *LargeT = Rest;
+    if (SmallDivide && !KnownHigh.One.isZero()) {
+      // Known large: the double alone.
+    } else if (SmallDivide && KnownHigh.Zero.isAllOnes()) {
+      SmallT = Rest;
+      LargeT = nullptr;
+    } else if (SmallDivide) {
+      B.SetInsertPoint(Rest);
+      Value *Small =
+          B.CreateICmpEQ(B.CreateLShr(B.CreateOr(A, D), 23), B.getInt32(0));
+      SplitBlockAndInsertIfThenElse(Small, Rest->getIterator(), &SmallT,
+                                    &LargeT);
+    }
+
+    auto Emit = [&](Instruction *At, Type *FTy, bool Sgn) -> Value * {
+      IRBuilder<> E(At);
+      auto ToFP = [&](Value *V) {
+        return Sgn ? E.CreateSIToFP(V, FTy) : E.CreateUIToFP(V, FTy);
+      };
+      auto ToInt = [&](Value *V) {
+        return Sgn ? E.CreateFPToSI(V, Ty) : E.CreateFPToUI(V, Ty);
+      };
+      Value *DD = ToFP(D);
+      Value *AD = ToFP(A);
+      if (IsDiv)
+        return ToInt(E.CreateFDiv(AD, DD));
+      // Exact either way, so an fmpynfadd may do it.
+      FastMathFlags FMF;
+      FMF.setAllowContract();
+      E.setFastMathFlags(FMF);
+      Value *Q = E.CreateFDiv(AD, DD);
+      // A truncation through a doubleword, which the backend keeps in an FP
+      // register; a single truncates through a word.
+      Type *ITy = FTy->isDoubleTy() ? E.getInt64Ty() : E.getInt32Ty();
+      Q = E.CreateSIToFP(E.CreateFPToSI(Q, ITy), FTy);
+      return ToInt(E.CreateFSub(AD, E.CreateFMul(Q, DD)));
+    };
+
+    Value *R;
+    if (!LargeT) {
+      R = Emit(SmallT, FltTy, /*Sgn=*/true);
+    } else if (!SmallT) {
+      R = Emit(LargeT, DblTy, Signed);
+    } else {
+      Value *Large = Emit(LargeT, DblTy, Signed);
+      // Both operands are below 2^23, so signed conversions are exact.
+      Value *SmallV = Emit(SmallT, FltTy, /*Sgn=*/true);
+      B.SetInsertPoint(Rest->getParent(), Rest->getParent()->begin());
+      PHINode *P = B.CreatePHI(Ty, 2);
+      P->addIncoming(SmallV, SmallT->getParent());
+      P->addIncoming(Large, LargeT->getParent());
+      R = P;
+    }
+    if (!IsDiv) {
+      B.SetInsertPoint(BO);
+      PHINode *P = B.CreatePHI(Ty, 2);
+      P->addIncoming(Fast, Head);
+      P->addIncoming(R, Rest->getParent());
+      R = P;
+    }
     R->takeName(BO);
     BO->replaceAllUsesWith(R);
     BO->eraseFromParent();
