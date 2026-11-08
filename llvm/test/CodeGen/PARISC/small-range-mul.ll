@@ -62,12 +62,40 @@ define i32 @threebits(i32 %tag, i32 %x) {
   ret i32 %m
 }
 
-; Four are too many.
+; Four, as in CoreMark's product of two bit fields, fold into shNaddl too.
 ; CHECK-LABEL: fourbits:
-; CHECK:         xmpyu
+; CHECK-NOT:     xmpyu
+; CHECK:         sh3addl
+; CHECK-NOT:     xmpyu
+; CHECK:         .size fourbits
 define i32 @fourbits(i32 %tag, i32 %x) {
   %and = and i32 %tag, 15
   %m = mul i32 %and, %x
+  ret i32 %m
+}
+
+; Five are too many.
+; CHECK-LABEL: fivebits:
+; CHECK:         xmpyu
+define i32 @fivebits(i32 %tag, i32 %x) {
+  %and = and i32 %tag, 31
+  %m = mul i32 %and, %x
+  ret i32 %m
+}
+
+; Of two bounded factors, the one with fewer unknown bits is expanded: four
+; terms, not seven.
+; CHECK-LABEL: fields:
+; CHECK-NOT:     xmpyu
+; CHECK-COUNT-4: extrs
+; CHECK-NOT:     extrs
+; CHECK:         .size fields
+define i32 @fields(i32 %p) {
+  %s1 = lshr i32 %p, 2
+  %a = and i32 %s1, 15
+  %s2 = lshr i32 %p, 5
+  %b = and i32 %s2, 127
+  %m = mul i32 %b, %a
   ret i32 %m
 }
 
@@ -121,7 +149,7 @@ define i32 @select(i1 %c, i32 %n) {
 ; CHECK-LABEL: notpow2:
 ; CHECK:         xmpyu
 define i32 @notpow2(i1 %c, i32 %n) {
-  %k = select i1 %c, i32 3, i32 12
+  %k = select i1 %c, i32 7, i32 56
   %m = mul i32 %k, %n
   ret i32 %m
 }

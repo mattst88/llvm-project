@@ -17,8 +17,9 @@
 // cycles on the PA-8900. But the factor takes only the values -2 to 1.
 //
 // When one factor S of a multiply is a small constant plus or minus a value
-// with at most three unknown bits, like the sign or a string's kind, this pass
-// writes the product of X and S as, for the sign,
+// with at most four unknown bits, like the sign, a string's kind or one of
+// CoreMark's bit fields, this pass writes the product of X and S as, for the
+// sign,
 //
 //   X - ((X & -bit0(tag)) + ((X & -bit1(tag)) << 1))
 //
@@ -74,10 +75,11 @@ FunctionPass *llvm::createPARISCSmallRangeMulPass() {
   return new PARISCSmallRangeMul();
 }
 
-// A multiply through the FP unit costs some twenty cycles on the PA-8900; three
-// bits, CPython's string kind, cost an extract, an and and an add each.
+// A multiply through the FP unit costs some twenty cycles on the PA-8900; four
+// bits cost an extract, an and and an add each, and the shifts of the first
+// three positions fold into shNaddl.
 static cl::opt<unsigned> MaxBits(
-    "parisc-small-range-mul-bits", cl::Hidden, cl::init(3),
+    "parisc-small-range-mul-bits", cl::Hidden, cl::init(4),
     cl::desc("The most unknown bits of a factor to expand a multiply by"));
 
 static cl::opt<bool> SplitWideCmp(
@@ -175,11 +177,17 @@ bool PARISCSmallRangeMul::runOnFunction(Function &F) {
       Shifts.push_back(Mul);
       continue;
     }
+    // The factor with fewer unknown bits, which costs fewer terms.
+    std::optional<SmallFactor> Best;
+    unsigned BestOp = 0;
     for (unsigned Op : {1, 0})
-      if (auto SF = getSmallFactor(Mul->getOperand(Op), DL)) {
-        Muls.emplace_back(Mul, Op, std::move(*SF));
-        break;
-      }
+      if (auto SF = getSmallFactor(Mul->getOperand(Op), DL))
+        if (!Best || SF->Bits.size() < Best->Bits.size()) {
+          Best = std::move(SF);
+          BestOp = Op;
+        }
+    if (Best)
+      Muls.emplace_back(Mul, BestOp, std::move(*Best));
   }
 
   for (auto &[Mul, Op, SF] : Muls) {
