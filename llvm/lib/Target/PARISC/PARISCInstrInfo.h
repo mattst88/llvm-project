@@ -118,6 +118,9 @@ bool hasDelaySlot(const MachineInstr &MI);
 
 /// One of the narrow far-call pseudos PARISCFarCalls forms.
 bool isFarCall(unsigned Opc);
+/// Whether \p MI is a far call whose expansion ends in bve,l and a nop, a
+/// slot the delay-slot filler may fill: a FAR_CALL or FAR_DYNCALL on PA2.0.
+bool hasFreeFarCallSlot(const MachineInstr &MI);
 /// Whether a FAR_CALL or FAR_TAIL_CALL reaches its callee relative to the
 /// call, rather than through the callee's plabel: true of a function defined
 /// in this module, which neither moves to another module nor needs its %r19.

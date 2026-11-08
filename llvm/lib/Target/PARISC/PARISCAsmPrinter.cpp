@@ -640,9 +640,13 @@ void PARISCAsmPrinter::emitFarCall(const MachineInstr *MI) {
     Bve.setOpcode(PARISC::BVE_L);
     Bve.addOperand(MCOperand::createReg(Target));
     emitMC(Bve);
-    MCInst Nop;
-    Nop.setOpcode(PARISC::NOP);
-    emitMC(Nop);
+    // The delay-slot filler may have bundled an instruction to run here; the
+    // bundle walker emits it next.
+    if (!MI->isBundledWithSucc()) {
+      MCInst Nop;
+      Nop.setOpcode(PARISC::NOP);
+      emitMC(Nop);
+    }
     return;
   }
 

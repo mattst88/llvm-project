@@ -264,8 +264,10 @@ PARISCDelaySlotFiller::findCandidate(MachineBasicBlock &MBB,
   }
   // A call's def of the linkage register is the callee leaving its own
   // there, which happens after the slot has run; the slot may still save or
-  // restore the caller's.
-  if (Slot->isCall())
+  // restore the caller's.  A far call's expansion loads the callee's %r19
+  // before its bve,l, though, so there it stays.
+  bool FarCall = PARISC::isFarCall(Slot->getOpcode());
+  if (Slot->isCall() && !FarCall)
     llvm::erase(SlotDefs,
                 MBB.getParent()->getSubtarget<PARISCSubtarget>().isWide()
                     ? PARISC::R27
@@ -288,6 +290,16 @@ PARISCDelaySlotFiller::findCandidate(MachineBasicBlock &MBB,
           MO.getReg() != PARISC::R30 &&
           !is_contained(Slot->getDesc().implicit_defs(), MO.getReg()))
         llvm::erase(SlotDefs, MO.getReg());
+  // A far call's slot runs after its whole expansion: the plabel load through
+  // %dp, the function pointer it reads from %r22 and the descriptor loads.
+  // Its defs are all the registers that expansion writes.  Neither a load nor
+  // a store goes there: a store stays on its side of the descriptor loads,
+  // which may read what it writes, and a load there made python 0.4% slower on
+  // a PA-8900 than leaving it where it was.
+  if (FarCall) {
+    SlotUses.push_back(PARISC::R22);
+    SlotUses.push_back(PARISC::R27);
+  }
 
   // Registers defined/used by the instructions between the candidate and the
   // slot; a candidate may not conflict with any of them.
@@ -345,6 +357,7 @@ PARISCDelaySlotFiller::findCandidate(MachineBasicBlock &MBB,
     Hazard |= overlaps(Defs, BetweenRegs) || overlaps(Uses, BetweenRegs);
     // Memory instructions keep their order among themselves.
     Hazard |= I->mayLoadOrStore() && MemBetween;
+    Hazard |= FarCall && I->mayLoadOrStore();
 
     if (!Hazard)
       return I;

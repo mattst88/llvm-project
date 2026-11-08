@@ -185,13 +185,20 @@ bool PARISCInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
 }
 
 bool PARISC::hasDelaySlot(const MachineInstr &MI) {
-  // The far calls fill their own slots.
+  // The far calls fill their own slots, but for the PA2.0 calls that end in
+  // bve,l: the slot after it is a nop the delay-slot filler may replace.
   if (isFarCall(MI.getOpcode()))
-    return false;
+    return hasFreeFarCallSlot(MI);
   return MI.isCall() || (MI.isBranch() && !MI.isBarrier()) ||
          MI.getOpcode() == PARISC::BL_MILLI_DIV ||
          MI.getOpcode() == PARISC::BL_MILLI_DIV_W ||
          MI.getOpcode() == PARISC::BL_MILLI_DIV_LONG;
+}
+
+bool PARISC::hasFreeFarCallSlot(const MachineInstr &MI) {
+  return (MI.getOpcode() == PARISC::FAR_CALL ||
+          MI.getOpcode() == PARISC::FAR_DYNCALL) &&
+         MI.getMF()->getSubtarget<PARISCSubtarget>().hasPA20();
 }
 
 bool PARISC::isFarCall(unsigned Opc) {

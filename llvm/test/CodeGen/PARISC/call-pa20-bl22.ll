@@ -50,7 +50,7 @@ define i32 @indirect(ptr %f, i32 %x) {
 ; CHECK-NEXT:    ldw 0(%r22), %r22
 ; CHECK-NEXT:  [[L]]:
 ; CHECK-NEXT:    bve,l (%r22),%r2
-; CHECK-NEXT:    nop
+; CHECK-NEXT:    copy %r25, %r26
 ; CHECK:         bv %r0(%r2)
 ; OBJ-LABEL:   <indirect>:
 ; OBJ:           bve,l (%r22),%r2
