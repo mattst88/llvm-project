@@ -19,4 +19,5 @@
 FUNCTION_PASS("parisc-defer-math-errno", PARISCDeferMathErrnoPass())
 FUNCTION_PASS("parisc-load-reuse", PARISCLoadReusePass())
 FUNCTION_PASS("parisc-mul-recurrence", PARISCMulRecurrencePass())
+FUNCTION_PASS("parisc-mul-alias-version", PARISCMulAliasVersionPass())
 #undef FUNCTION_PASS

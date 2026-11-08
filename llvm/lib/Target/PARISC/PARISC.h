@@ -70,6 +70,11 @@ struct PARISCMulRecurrencePass
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
 
+struct PARISCMulAliasVersionPass
+    : OptionalPassInfoMixin<PARISCMulAliasVersionPass> {
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
+
 FunctionPass *createPARISCPreLegalizerCombiner();
 void initializePARISCPreLegalizerCombinerPass(PassRegistry &);
 

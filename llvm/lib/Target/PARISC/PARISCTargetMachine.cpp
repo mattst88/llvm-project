@@ -245,6 +245,10 @@ static cl::opt<bool> EnableLoadReuse(
     "parisc-load-reuse", cl::Hidden, cl::init(true),
     cl::desc("Reuse a load from the previous iteration of a loop"));
 
+static cl::opt<bool> EnableMulAliasVersion(
+    "parisc-mul-alias-version", cl::Hidden, cl::init(true),
+    cl::desc("Version loops of word multiplies on their pointers aliasing"));
+
 static cl::opt<bool> EnableMulRecurrence(
     "parisc-mul-recurrence", cl::Hidden, cl::init(true),
     cl::desc("Replace a multiply of induction variables with additions"));
@@ -381,8 +385,12 @@ void PARISCTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
 
   PB.registerVectorizerStartEPCallback(
       [](FunctionPassManager &FPM, OptimizationLevel Level) {
-        if (!EnableDeferMathErrno || (Level != OptimizationLevel::O2 &&
-                                      Level != OptimizationLevel::O3))
+        if (Level != OptimizationLevel::O2 && Level != OptimizationLevel::O3)
+          return;
+        // Before unrolling, which then copies the checked loop.
+        if (EnableMulAliasVersion)
+          FPM.addPass(PARISCMulAliasVersionPass());
+        if (!EnableDeferMathErrno)
           return;
         // LICM takes the loads that the calls kept in the loop.
         FPM.addPass(PARISCDeferMathErrnoPass());
