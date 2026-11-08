@@ -411,9 +411,47 @@ PARISCTargetMachine::getTargetTransformInfo(const Function &F) const {
   return TargetTransformInfo(std::make_unique<PARISCTTIImpl>(this, F));
 }
 
+static cl::opt<bool> IndirectBranchLatency(
+    "parisc-indirect-branch-latency", cl::Hidden, cl::init(true),
+    cl::desc("Schedule regions that end in an indirect branch for latency"));
+
+namespace {
+// The out-of-order PA 8000 model leaves the generic scheduler picking mostly
+// by source order, but nothing past an indirect branch issues until its target
+// is known.  In an interpreter's dispatch the loads of the next opcode, the
+// table and its entry are the region's critical path, so start them first.
+class PARISCPreRASchedStrategy : public GenericScheduler {
+  bool EndsInIndirectBranch = false;
+
+public:
+  PARISCPreRASchedStrategy(const MachineSchedContext *C)
+      : GenericScheduler(C) {}
+
+  void initPolicy(MachineBasicBlock::iterator Begin,
+                  MachineBasicBlock::iterator End,
+                  unsigned NumRegionInstrs) override {
+    GenericScheduler::initPolicy(Begin, End, NumRegionInstrs);
+    MachineBasicBlock *MBB = Begin->getParent();
+    EndsInIndirectBranch =
+        IndirectBranchLatency && End != MBB->end() && End->isIndirectBranch();
+  }
+
+protected:
+  bool tryCandidate(SchedCandidate &Cand, SchedCandidate &TryCand,
+                    SchedBoundary *Zone) const override {
+    if (EndsInIndirectBranch && Cand.isValid() && Zone &&
+        !Zone->getCurrMOps() && tryLatency(TryCand, Cand, *Zone))
+      return TryCand.Reason != NoCand;
+    return GenericScheduler::tryCandidate(Cand, TryCand, Zone);
+  }
+};
+} // namespace
+
 ScheduleDAGInstrs *
 PARISCTargetMachine::createMachineScheduler(MachineSchedContext *C) const {
-  ScheduleDAGMILive *DAG = createSchedLive(C);
+  ScheduleDAGMILive *DAG =
+      new ScheduleDAGMILive(C, std::make_unique<PARISCPreRASchedStrategy>(C));
+  DAG->addMutation(createCopyConstrainDAGMutation(DAG->TII, DAG->TRI));
   if (C->MF->getSubtarget<PARISCSubtarget>().hasPA20Insns()) {
     DAG->addMutation(createPARISCStoreOrderMutation());
     DAG->addMutation(createPARISCFPReloadMutation());
