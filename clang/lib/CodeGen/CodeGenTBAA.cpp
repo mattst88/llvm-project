@@ -359,6 +359,30 @@ TBAAAccessInfo CodeGenTBAA::getVTablePtrAccessInfo(llvm::Type *VTablePtrType) {
                         Size);
 }
 
+llvm::MDNode *CodeGenTBAA::getUnionMemberTypeInfo(const RecordDecl *RD) {
+  RD = RD->getDefinition();
+  if (!RD || !RD->isUnion() || RD->hasAttr<MayAliasAttr>())
+    return nullptr;
+
+  CharUnits UnionSize = Context.getASTRecordLayout(RD).getSize();
+  llvm::MDNode *MemberType = nullptr;
+  for (const FieldDecl *FD : RD->fields()) {
+    if (FD->isBitField())
+      return nullptr;
+    QualType FieldQTy = FD->getType();
+    if (!FieldQTy->isScalarType() || FieldQTy->isAnyComplexType() ||
+        FieldQTy->isMemberPointerType())
+      return nullptr;
+    if (Context.getTypeSizeInChars(FieldQTy) != UnionSize)
+      return nullptr;
+    llvm::MDNode *T = getTypeInfo(FieldQTy);
+    if (!T || T == getChar() || (MemberType && T != MemberType))
+      return nullptr;
+    MemberType = T;
+  }
+  return MemberType;
+}
+
 bool
 CodeGenTBAA::CollectFields(uint64_t BaseOffset,
                            QualType QTy,
@@ -370,7 +394,10 @@ CodeGenTBAA::CollectFields(uint64_t BaseOffset,
   if (const auto *TTy = QTy->getAsCanonical<RecordType>()) {
     if (TTy->isUnionType()) {
       uint64_t Size = Context.getTypeSizeInChars(QTy).getQuantity();
-      llvm::MDNode *TBAAType = getChar();
+      llvm::MDNode *TBAAType =
+          MayAlias ? nullptr : getUnionMemberTypeInfo(TTy->getDecl());
+      if (!TBAAType)
+        TBAAType = getChar();
       llvm::MDNode *TBAATag = getAccessTagInfo(TBAAAccessInfo(TBAAType, Size));
       Fields.push_back(
           llvm::MDBuilder::TBAAStructField(BaseOffset, Size, TBAATag));
