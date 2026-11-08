@@ -2123,6 +2123,12 @@ llvm::MDNode *CodeGenModule::getTBAATypeInfo(QualType QTy) {
   return TBAA->getTypeInfo(QTy);
 }
 
+llvm::MDNode *CodeGenModule::getTBAAUnionMemberTypeInfo(const RecordDecl *RD) {
+  if (!TBAA)
+    return nullptr;
+  return TBAA->getUnionMemberTypeInfo(RD);
+}
+
 TBAAAccessInfo CodeGenModule::getTBAAAccessInfo(QualType AccessType) {
   if (!TBAA)
     return TBAAAccessInfo();

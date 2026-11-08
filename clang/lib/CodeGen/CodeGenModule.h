@@ -971,6 +971,10 @@ public:
 
   llvm::MDNode *getTBAAStructInfo(QualType QTy);
 
+  /// getTBAAUnionMemberTypeInfo - Get the type metadata shared by every member
+  /// of the given union, or null if its members may be used for type punning.
+  llvm::MDNode *getTBAAUnionMemberTypeInfo(const RecordDecl *RD);
+
   /// getTBAABaseTypeInfo - Get metadata that describes the given base access
   /// type. Return null if the type is not suitable for use in TBAA access tags.
   llvm::MDNode *getTBAABaseTypeInfo(QualType QTy);

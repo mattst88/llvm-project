@@ -206,6 +206,13 @@ public:
   /// considered to be equivalent to it.
   llvm::MDNode *getChar();
 
+  /// getUnionMemberTypeInfo - If every member of the union \p RD is a scalar
+  /// that fills the union and has the same non-char type metadata, return
+  /// that metadata. Members of such a union cannot be used to pun between
+  /// types, so accesses to them can be described by that type. Return null
+  /// otherwise.
+  llvm::MDNode *getUnionMemberTypeInfo(const RecordDecl *RD);
+
   /// mergeTBAAInfoForCast - Get merged TBAA information for the purpose of
   /// type casts.
   TBAAAccessInfo mergeTBAAInfoForCast(TBAAAccessInfo SourceInfo,

@@ -6027,8 +6027,12 @@ LValue CodeGenFunction::EmitLValueForField(LValue base, const FieldDecl *field,
           rec->hasAttr<MayAliasAttr>() || FieldType->isVectorType()) {
     FieldTBAAInfo = TBAAAccessInfo::getMayAliasInfo();
   } else if (rec->isUnion()) {
-    // TODO: Support TBAA for unions.
-    FieldTBAAInfo = TBAAAccessInfo::getMayAliasInfo();
+    // TODO: Support TBAA for unions whose members have different types.
+    if (llvm::MDNode *MemberType = CGM.getTBAAUnionMemberTypeInfo(rec))
+      FieldTBAAInfo = TBAAAccessInfo(
+          MemberType, getContext().getTypeSizeInChars(FieldType).getQuantity());
+    else
+      FieldTBAAInfo = TBAAAccessInfo::getMayAliasInfo();
   } else {
     // If no base type been assigned for the base access, then try to generate
     // one for this base lvalue.
