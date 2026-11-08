@@ -24,6 +24,7 @@
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/Support/Alignment.h"
@@ -2167,12 +2168,75 @@ SDValue PARISCTargetLowering::LowerRETURNADDR(SDValue Op,
   return DAG.getCopyFromReg(DAG.getEntryNode(), DL, RA, VT);
 }
 
+// Whether every llvm.frameaddress(0) in F is only computed with and compared,
+// so that nothing outside F can see it or tell it from a frame pointer.
+static bool frameAddressStaysLocal(const Function &F) {
+  SmallVector<const Value *, 16> Work;
+  for (const BasicBlock &BB : F)
+    for (const Instruction &I : BB)
+      if (const auto *II = dyn_cast<IntrinsicInst>(&I)) {
+        if (II->getIntrinsicID() == Intrinsic::eh_sjlj_setjmp)
+          return false;
+        if (II->getIntrinsicID() == Intrinsic::frameaddress &&
+            cast<ConstantInt>(II->getArgOperand(0))->isZero())
+          Work.push_back(II);
+      }
+  SmallPtrSet<const Value *, 16> Seen;
+  while (!Work.empty()) {
+    const Value *V = Work.pop_back_val();
+    if (!Seen.insert(V).second)
+      continue;
+    for (const User *U : V->users()) {
+      if (isa<ICmpInst>(U))
+        continue;
+      if (isa<PtrToIntInst>(U) || isa<BinaryOperator>(U) || isa<TruncInst>(U) ||
+          isa<ZExtInst>(U) || isa<SExtInst>(U) || isa<PHINode>(U) ||
+          (isa<SelectInst>(U) && cast<SelectInst>(U)->getCondition() != V)) {
+        Work.push_back(U);
+        continue;
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
+static cl::opt<bool> EnableFrameAddressFromSP(
+    "parisc-frame-address-from-sp", cl::Hidden, cl::init(true),
+    cl::desc("Compute a fixed-size frame's own address from the stack "
+             "pointer instead of keeping a frame pointer for it"));
+
 SDValue PARISCTargetLowering::LowerFRAMEADDR(SDValue Op,
                                              SelectionDAG &DAG) const {
   MachineFunction &MF = DAG.getMachineFunction();
-  MF.getFrameInfo().setFrameAddressIsTaken(true);
+  MachineFrameInfo &MFI = MF.getFrameInfo();
   SDLoc DL(Op);
   EVT VT = Op.getValueType();
+  unsigned Depth = Op.getConstantOperandVal(0);
+
+  // This frame's own address is the incoming stack pointer, which a frame of
+  // fixed size reaches from the stack pointer as well as a frame pointer can.
+  // CPython does so in every _Py_Dealloc, to measure the stack left.  But gcc
+  // keeps a frame pointer for it, so that a callee's
+  // __builtin_frame_address(1) finds this frame (libomp's OMPT support
+  // compares the two), and the kernel's lkdtm loads through it; a
+  // __builtin_longjmp to this function also loads R3 from what
+  // __builtin_setjmp stored.  So only take the address from the stack pointer
+  // where every use of it is arithmetic or a comparison.
+  if (Depth == 0 && EnableFrameAddressFromSP &&
+      frameAddressStaysLocal(MF.getFunction())) {
+    unsigned Size = VT.getStoreSize();
+    int FI = MFI.CreateFixedObject(Size, -(int64_t)Size, /*IsImmutable=*/true);
+    // Select the ldo here, before the combiner moves the offset past what
+    // the address is used for and leaves it in an ldo of its own.
+    unsigned Opc = VT == MVT::i64 ? PARISC::LDO64 : PARISC::LDO;
+    return SDValue(
+        DAG.getMachineNode(Opc, DL, VT, DAG.getTargetFrameIndex(FI, VT),
+                           DAG.getTargetConstant(Size, DL, MVT::i32)),
+        0);
+  }
+
+  MFI.setFrameAddressIsTaken(true);
   // The frame's base is R3: taking the frame address forces a frame pointer.
   // Each frame keeps its caller's R3 in the word (doubleword in the wide ABI)
   // at its own base, which is gcc's layout too, so an outer frame is one load
@@ -2184,7 +2248,7 @@ SDValue PARISCTargetLowering::LowerFRAMEADDR(SDValue Op,
   // LiveIntervals tracks only the definitions of a reserved register, never
   // its uses.
   SDValue FrameAddr = DAG.getCopyFromReg(DAG.getEntryNode(), DL, FrameReg, VT);
-  for (unsigned Depth = Op.getConstantOperandVal(0); Depth; --Depth)
+  for (; Depth; --Depth)
     FrameAddr = DAG.getLoad(VT, DL, DAG.getEntryNode(), FrameAddr,
                             MachinePointerInfo());
   return FrameAddr;
