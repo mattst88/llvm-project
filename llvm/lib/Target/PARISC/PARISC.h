@@ -38,6 +38,8 @@ void initializePARISCEarlyReturnPass(PassRegistry &);
 
 FunctionPass *createPARISCFoldAddressPhisPass();
 FunctionPass *createPARISCSplitZeroMulPass();
+FunctionPass *createPARISCFPWordDividePass();
+void initializePARISCFPWordDividePass(PassRegistry &);
 void initializePARISCFoldAddressPhisPass(PassRegistry &);
 void initializePARISCSplitZeroMulPass(PassRegistry &);
 

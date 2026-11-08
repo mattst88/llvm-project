@@ -430,6 +430,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   // A multiply by a constant is shifts and adds, when few enough.
   setTargetDAGCombine(ISD::MUL);
   setTargetDAGCombine(ISD::FMA);
+  setTargetDAGCombine(ISD::SINT_TO_FP);
   setTargetDAGCombine(ISD::BR_CC);
   setTargetDAGCombine(ISD::STORE);
   // The high word of the same product, which is what a divide by a constant
@@ -819,6 +820,18 @@ static SDValue combineUnalignedStore(StoreSDNode *St, SelectionDAG &DAG,
 
 SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
                                                 DAGCombinerInfo &DCI) const {
+  // A double truncated through a doubleword stays in its FP register, where
+  // fcnv converts both ways, instead of a round trip through the stack.
+  if (N->getOpcode() == ISD::SINT_TO_FP && N->getValueType(0) == MVT::f64 &&
+      N->getOperand(0).getOpcode() == ISD::FP_TO_SINT &&
+      N->getOperand(0).getValueType() == MVT::i64 &&
+      N->getOperand(0).getOperand(0).getValueType() == MVT::f64 &&
+      N->getOperand(0).hasOneUse() && !Subtarget.useSoftFloat()) {
+    SDLoc DL(N);
+    SDValue Bits = DCI.DAG.getNode(PARISCISD::FP_TO_SINT64_F64, DL, MVT::f64,
+                                   N->getOperand(0).getOperand(0));
+    return DCI.DAG.getNode(PARISCISD::SINT_TO_FP64_D, DL, MVT::f64, Bits);
+  }
   if (N->getOpcode() == ISD::FMA)
     return combineFMANegatedProduct(N, DCI.DAG);
   if (N->getOpcode() == ISD::STORE)
