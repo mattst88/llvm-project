@@ -115,6 +115,16 @@ PARISCRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   return CSR_PARISC_SaveList;
 }
 
+// Under IPRA a local function's callers learn what it clobbers from its
+// regmask, which says nothing of registers the caller keeps reserved.  The
+// callee must still save %rp, which its own calls overwrite and its return
+// reads, and %r3, which a caller may be using as its frame pointer -- the
+// registers preserve_none saves, for the same reasons.
+const MCPhysReg *
+PARISCRegisterInfo::getIPRACSRegs(const MachineFunction *MF) const {
+  return CSR_PARISC_PreserveNone_SaveList;
+}
+
 const uint32_t *
 PARISCRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
                                          CallingConv::ID CC) const {
