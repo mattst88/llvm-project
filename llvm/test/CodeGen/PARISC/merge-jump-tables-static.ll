@@ -1,6 +1,8 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=static \
+; RUN:     -parisc-enable-split-fast-path=false \
 ; RUN:     -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=static \
+; RUN:     -parisc-enable-split-fast-path=false \
 ; RUN:     -filetype=obj < %s -o /dev/null
 
 ; Two switches over the same blocks share one jump table.  Static code builds

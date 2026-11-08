@@ -1,4 +1,5 @@
-; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 -verify-machineinstrs \
+; RUN:     -parisc-enable-split-fast-path=false < %s | FileCheck %s
 
 ; The branch folder moves %return.early (a copy and a branch to %return,
 ; its layout successor at that point) up behind a predecessor that does not

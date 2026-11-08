@@ -221,6 +221,8 @@ FunctionPass *createPARISCHoistDispatchTablePass();
 void initializePARISCHoistDispatchTablePass(PassRegistry &);
 ModulePass *createPARISCThreadDispatchTablePass();
 void initializePARISCThreadDispatchTablePass(PassRegistry &);
+ModulePass *createPARISCSplitFastPathPass(const PARISCTargetMachine *TM);
+void initializePARISCSplitFastPathPass(PassRegistry &);
 FunctionPass *createPARISCMergeJumpTables();
 FunctionPass *createPARISCDupComputedGoto();
 void initializePARISCDupComputedGotoPass(PassRegistry &);

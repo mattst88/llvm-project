@@ -104,6 +104,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeGlobalISel(PR);
   initializePARISCAddImmBranchPass(PR);
+  initializePARISCSplitFastPathPass(PR);
   initializePARISCBaseModifyPass(PR);
   initializePARISCRedundantExtractPass(PR);
   initializePARISCRedundantReloadPass(PR);
@@ -294,6 +295,10 @@ void PARISCPassConfig::addIRPasses() {
       addPass(createPARISCWordBuffersPass());
     // Give each handler of a switch-dispatched interpreter its own bv.
     addPass(createPARISCReplicateDispatch());
+    // Return from the entry's frameless paths without the frame the rest of
+    // the function needs.
+    if (getOptLevel() >= CodeGenOptLevel::Default)
+      addPass(createPARISCSplitFastPathPass(&getPARISCTargetMachine()));
   }
 }
 
