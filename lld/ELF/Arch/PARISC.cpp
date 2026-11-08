@@ -19,6 +19,7 @@
 #include "Symbols.h"
 #include "SyntheticSections.h"
 #include "Target.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/Support/Endian.h"
 
 using namespace llvm;
@@ -240,11 +241,68 @@ static bool isDltRel(RelType type) {
          type == R_PARISC_TLS_GD21L || type == R_PARISC_TLS_LDM21L;
 }
 
+// Whether the DLT load whose addil carries rel21, followed by rel14, can be
+// relaxed to an ldo (see the DLTIND21L case below).  The symbol must sit at a
+// fixed distance from $global$, which rules out a preemptible one, an absolute
+// one (its address does not move with the load bias the way %r19 does), an
+// ifunc and a TLS symbol, and the instructions must be exactly addil, then a
+// plain ldw from %r1.
+template <class ELFT, class RelTy>
+static bool canRelaxDlt(Ctx &ctx, InputSectionBase &sec, Symbol &sym,
+                        const RelTy &rel21, const RelTy &rel14) {
+  if (!ctx.arg.relax || ctx.arg.is64)
+    return false;
+  if (rel14.getType(false) != R_PARISC_DLTIND14R ||
+      rel14.getSymbol(false) != rel21.getSymbol(false) ||
+      rel14.r_offset != rel21.r_offset + 4)
+    return false;
+  auto *d = dyn_cast<Defined>(&sym);
+  if (!d || !d->section || sym.isPreemptible || sym.isGnuIFunc() || sym.isTls())
+    return false;
+  ArrayRef<uint8_t> data = sec.content();
+  if (rel14.r_offset + 4 > data.size())
+    return false;
+  uint32_t addil = read32be(data.data() + rel21.r_offset);
+  uint32_t ldw = read32be(data.data() + rel14.r_offset);
+  // addil is major opcode 0x0a; ldw 0x12, with its base in bits 21-25 and a
+  // space selector in bits 14-15 that an ldo has no room for.
+  return (addil >> 26) == 0x0a && (ldw >> 26) == 0x12 &&
+         ((ldw >> 21) & 0x1f) == 1 && ((ldw >> 14) & 3) == 0;
+}
+
 template <class ELFT, class RelTy>
 void Parisc::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
                              unsigned shard) {
   RelocScan rs(ctx, &sec, shard);
   sec.relocations.reserve(rels.size());
+
+  // The symbols whose DLT loads may be relaxed: those for which every LT'
+  // and RT' half in this section is one of a pair placed back to back.  gcc
+  // schedules other instructions between the two halves, and the code the
+  // relaxation leaves only works if a %r1 written by a rewritten addil reaches
+  // no RT' half but the one beside it, and a rewritten ldo sees no %r1 but
+  // that addil's: a branch to the ldo from beside another LT' half of the
+  // same symbol would bring the slot's high part instead.
+  llvm::DenseSet<uint32_t> noRelax;
+  if (ctx.arg.relax && !ctx.arg.is64) {
+    auto pairs = [](const RelTy &hi, const RelTy &lo) {
+      return hi.getType(false) == R_PARISC_DLTIND21L &&
+             lo.getType(false) == R_PARISC_DLTIND14R &&
+             hi.getSymbol(false) == lo.getSymbol(false) &&
+             hi.r_offset + 4 == lo.r_offset;
+    };
+    for (auto it = rels.begin(), e = rels.end(); it != e; ++it) {
+      RelType type = it->getType(false);
+      if (type == R_PARISC_DLTIND21L) {
+        auto next = std::next(it);
+        if (next == e || !pairs(*it, *next))
+          noRelax.insert(it->getSymbol(false));
+      } else if (type == R_PARISC_DLTIND14R) {
+        if (it == rels.begin() || !pairs(*std::prev(it), *it))
+          noRelax.insert(it->getSymbol(false));
+      }
+    }
+  }
   for (auto it = rels.begin(); it != rels.end(); ++it) {
     const RelTy &rel = *it;
     uint32_t symIdx = rel.getSymbol(false);
@@ -292,6 +350,30 @@ void Parisc::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     case R_PARISC_TLS_LDO14R:
       expr = R_DTPREL;
       break;
+
+    // A DLT slot holding the address of a symbol in this module holds a link
+    // time constant's distance from $global$, so the load from the slot can
+    // become an ldo of that distance: the pair addil LT'sym ; ldw RT'sym(%r1)
+    // turns into addil LR'sym-$global$ ; ldo RR'sym-$global$(%r1), one load
+    // fewer in front of every use of the address.  The pair has to be the one
+    // the compiler emits back to back, so that no other instruction reads the
+    // %r1 the addil writes expecting the slot's high part.
+    case R_PARISC_DLTIND21L: {
+      auto next = std::next(it);
+      if (next != rels.end() && !noRelax.contains(symIdx) &&
+          canRelaxDlt<ELFT>(ctx, sec, sym, rel, *next)) {
+        int64_t nextAddend = rs.getAddend<ELFT>(*next, R_PARISC_DLTIND14R);
+        if (addend == 0 && nextAddend == 0) {
+          sec.addReloc({RE_PARISC_DPREL, type, offset, 0, &sym});
+          sec.addReloc(
+              {RE_PARISC_DPREL, R_PARISC_DLTIND14R, next->r_offset, 0, &sym});
+          it = next;
+          continue;
+        }
+      }
+      expr = getRelExpr(type, sym, sec.content().data() + offset);
+      break;
+    }
 
     // A procedure label needs a descriptor -- a linker-built pair holding the
     // function's address and the data pointer to run it with -- whenever the
@@ -531,6 +613,11 @@ void Parisc::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_PARISC_TLS_GD14R:
   case R_PARISC_TLS_LDM14R:
   case R_PARISC_TLS_LDO14R:
+    // A DLT load relaxed to the symbol's own distance from $global$: the ldw
+    // from the slot becomes an ldo, whose fields are ldw's with the space
+    // selector clear, which canRelaxDlt checked.
+    if (rel.type == R_PARISC_DLTIND14R && rel.expr == RE_PARISC_DPREL)
+      write32be(loc, (read32be(loc) & 0x03ffffff) | (0x0du << 26));
     // The eleven bits below the split.
     write14(loc, rel, lowPart(rel, val));
     break;

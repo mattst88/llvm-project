@@ -2,7 +2,7 @@
 # RUN: llvm-mc -filetype=obj -triple=hppa-unknown-linux-gnu %s -o %t.o
 # RUN: llvm-mc -filetype=obj -triple=hppa-unknown-linux-gnu %S/Inputs/hppa-import-stub.s -o %t.lib.o
 # RUN: ld.lld -shared -soname=lib.so %t.lib.o -o %t.so
-# RUN: ld.lld %t.o %t.so -o %t
+# RUN: ld.lld --no-relax %t.o %t.so -o %t
 # RUN: llvm-objdump -d %t | FileCheck %s
 # RUN: llvm-readelf -r %t | FileCheck --check-prefix=REL %s
 # RUN: llvm-readelf --dyn-syms %t | FileCheck --check-prefix=SYM %s

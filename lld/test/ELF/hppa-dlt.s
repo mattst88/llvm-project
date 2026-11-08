@@ -1,6 +1,6 @@
 # REQUIRES: parisc
 # RUN: llvm-mc -filetype=obj -triple=hppa-unknown-linux-gnu %s -o %t.o
-# RUN: ld.lld %t.o -o %t
+# RUN: ld.lld --no-relax %t.o -o %t
 # RUN: llvm-objdump -d --no-show-raw-insn %t | FileCheck %s
 # RUN: llvm-readelf -S -s -x .got %t | FileCheck --check-prefix=DLT %s
 
