@@ -667,6 +667,16 @@ ProfitableToMerge(MachineBasicBlock *MBB1, MachineBasicBlock *MBB2,
   bool FullBlockTail1 = I1 == MBB1->begin();
   bool FullBlockTail2 = I2 == MBB2->begin();
 
+  // Splitting a block that branches to itself leaves the loop two blocks with
+  // a branch between them on every iteration, and the other block then
+  // enters the loop through the common tail.  Leave such a loop whole unless
+  // optimizing for size.
+  if (((!FullBlockTail1 && MBB1->isSuccessor(MBB1)) ||
+       (!FullBlockTail2 && MBB2->isSuccessor(MBB2))) &&
+      !(llvm::shouldOptimizeForSize(MBB1, PSI, &MBBFreqInfo) &&
+        llvm::shouldOptimizeForSize(MBB2, PSI, &MBBFreqInfo)))
+    return false;
+
   // It's almost always profitable to merge any number of non-terminator
   // instructions with the block that falls through into the common successor.
   // This is true only for a single successor. For multiple successors, we are

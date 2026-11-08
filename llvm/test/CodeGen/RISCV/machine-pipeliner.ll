@@ -71,11 +71,11 @@ define void @test_pipelined_1(ptr noalias %in, ptr noalias %out, i32 signext %cn
 ; CHECK-PIPELINED-NEXT:    addi a7, a2, 1
 ; CHECK-PIPELINED-NEXT:    mv a2, a1
 ; CHECK-PIPELINED-NEXT:    lw a1, 0(a5)
+; CHECK-PIPELINED-NEXT:    addi a5, a5, 4
 ; CHECK-PIPELINED-NEXT:    sw a7, 0(a0)
 ; CHECK-PIPELINED-NEXT:    mv a0, a3
 ; CHECK-PIPELINED-NEXT:    mv a3, a6
 ; CHECK-PIPELINED-NEXT:    addi a6, a6, 4
-; CHECK-PIPELINED-NEXT:    addi a5, a5, 4
 ; CHECK-PIPELINED-NEXT:    bne a5, a4, .LBB1_3
 ; CHECK-PIPELINED-NEXT:  .LBB1_4:
 ; CHECK-PIPELINED-NEXT:    addi a2, a2, 1

@@ -73,20 +73,21 @@ define signext i32 @test(ptr nocapture %FP) local_unnamed_addr #0 {
 ; CHECKLX-NEXT:    ld 3, .LC0@toc@l(3)
 ; CHECKLX-NEXT:    ld 5, .LC1@toc@l(4)
 ; CHECKLX-NEXT:    lwz 6, 0(3)
-; CHECKLX-NEXT:    .p2align 5
-; CHECKLX-NEXT:  .LBB0_1: # %if.end
-; CHECKLX-NEXT:    #
 ; CHECKLX-NEXT:    lwz 7, 0(5)
 ; CHECKLX-NEXT:    lwz 4, 0(3)
 ; CHECKLX-NEXT:    cmpw 6, 7
-; CHECKLX-NEXT:    bgt 0, .LBB0_3
-; CHECKLX-NEXT:  # %bb.2: # %if.end
+; CHECKLX-NEXT:    bgt 0, .LBB0_2
+; CHECKLX-NEXT:    .p2align 5
+; CHECKLX-NEXT:  .LBB0_1: # %if.end
 ; CHECKLX-NEXT:    #
 ; CHECKLX-NEXT:    addi 4, 4, 1
 ; CHECKLX-NEXT:    stw 4, 0(3)
 ; CHECKLX-NEXT:    lwz 6, 0(3)
-; CHECKLX-NEXT:    b .LBB0_1
-; CHECKLX-NEXT:  .LBB0_3: # %if.then
+; CHECKLX-NEXT:    lwz 7, 0(5)
+; CHECKLX-NEXT:    lwz 4, 0(3)
+; CHECKLX-NEXT:    cmpw 6, 7
+; CHECKLX-NEXT:    ble 0, .LBB0_1
+; CHECKLX-NEXT:  .LBB0_2: # %if.then
 ; CHECKLX-NEXT:    mflr 0
 ; CHECKLX-NEXT:    stdu 1, -32(1)
 ; CHECKLX-NEXT:    std 2, 24(1)
@@ -106,19 +107,21 @@ define signext i32 @test(ptr nocapture %FP) local_unnamed_addr #0 {
 ; CHECKAIX:       # %bb.0: # %entry
 ; CHECKAIX-NEXT:    ld 5, L..C0(2) # @ga
 ; CHECKAIX-NEXT:    ld 6, L..C1(2) # @gb
-; CHECKAIX-NEXT:  L..BB0_1: # %if.end
-; CHECKAIX-NEXT:    #
 ; CHECKAIX-NEXT:    lwz 4, 0(5)
 ; CHECKAIX-NEXT:    lwz 7, 0(6)
 ; CHECKAIX-NEXT:    cmpw 4, 7
 ; CHECKAIX-NEXT:    lwz 4, 0(5)
-; CHECKAIX-NEXT:    bgt 0, L..BB0_3
-; CHECKAIX-NEXT:  # %bb.2: # %if.end
+; CHECKAIX-NEXT:    bgt 0, L..BB0_2
+; CHECKAIX-NEXT:  L..BB0_1: # %if.end
 ; CHECKAIX-NEXT:    #
 ; CHECKAIX-NEXT:    addi 4, 4, 1
 ; CHECKAIX-NEXT:    stw 4, 0(5)
-; CHECKAIX-NEXT:    b L..BB0_1
-; CHECKAIX-NEXT:  L..BB0_3: # %if.then
+; CHECKAIX-NEXT:    lwz 4, 0(5)
+; CHECKAIX-NEXT:    lwz 7, 0(6)
+; CHECKAIX-NEXT:    cmpw 4, 7
+; CHECKAIX-NEXT:    lwz 4, 0(5)
+; CHECKAIX-NEXT:    ble 0, L..BB0_1
+; CHECKAIX-NEXT:  L..BB0_2: # %if.then
 ; CHECKAIX-NEXT:    mflr 0
 ; CHECKAIX-NEXT:    stdu 1, -112(1)
 ; CHECKAIX-NEXT:    ld 5, 0(3)
@@ -139,19 +142,21 @@ define signext i32 @test(ptr nocapture %FP) local_unnamed_addr #0 {
 ; CHECKAIX32:       # %bb.0: # %entry
 ; CHECKAIX32-NEXT:    lwz 5, L..C0(2) # @ga
 ; CHECKAIX32-NEXT:    lwz 6, L..C1(2) # @gb
-; CHECKAIX32-NEXT:  L..BB0_1: # %if.end
-; CHECKAIX32-NEXT:    #
 ; CHECKAIX32-NEXT:    lwz 4, 0(5)
 ; CHECKAIX32-NEXT:    lwz 7, 0(6)
 ; CHECKAIX32-NEXT:    cmpw 4, 7
 ; CHECKAIX32-NEXT:    lwz 4, 0(5)
-; CHECKAIX32-NEXT:    bgt 0, L..BB0_3
-; CHECKAIX32-NEXT:  # %bb.2: # %if.end
+; CHECKAIX32-NEXT:    bgt 0, L..BB0_2
+; CHECKAIX32-NEXT:  L..BB0_1: # %if.end
 ; CHECKAIX32-NEXT:    #
 ; CHECKAIX32-NEXT:    addi 4, 4, 1
 ; CHECKAIX32-NEXT:    stw 4, 0(5)
-; CHECKAIX32-NEXT:    b L..BB0_1
-; CHECKAIX32-NEXT:  L..BB0_3: # %if.then
+; CHECKAIX32-NEXT:    lwz 4, 0(5)
+; CHECKAIX32-NEXT:    lwz 7, 0(6)
+; CHECKAIX32-NEXT:    cmpw 4, 7
+; CHECKAIX32-NEXT:    lwz 4, 0(5)
+; CHECKAIX32-NEXT:    ble 0, L..BB0_1
+; CHECKAIX32-NEXT:  L..BB0_2: # %if.then
 ; CHECKAIX32-NEXT:    mflr 0
 ; CHECKAIX32-NEXT:    stwu 1, -64(1)
 ; CHECKAIX32-NEXT:    lwz 5, 0(3)

@@ -505,39 +505,39 @@ define i32 @BinarySearch(i32 %Mask, ptr nocapture readonly %Curr, ptr nocapture 
 ; CHECK-LABEL: BinarySearch:
 ; CHECK:       # %bb.0: # %entry
 ; CHECK-NEXT:    movl (%rsi), %eax
-; CHECK-NEXT:    jmp .LBB5_2
+; CHECK-NEXT:    movl (%rdx), %ecx
+; CHECK-NEXT:    cmpl %ecx, %eax
+; CHECK-NEXT:    jbe .LBB5_2
 ; CHECK-NEXT:  .LBB5_1: # %while.body
-; CHECK-NEXT:    # in Loop: Header=BB5_2 Depth=1
+; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    movl %ecx, %eax
 ; CHECK-NEXT:    xorl %ecx, %ecx
 ; CHECK-NEXT:    btl %eax, %edi
 ; CHECK-NEXT:    setae %cl
 ; CHECK-NEXT:    movq 8(%rdx,%rcx,8), %rdx
-; CHECK-NEXT:  .LBB5_2: # %while.body
-; CHECK-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    movl (%rdx), %ecx
 ; CHECK-NEXT:    cmpl %ecx, %eax
 ; CHECK-NEXT:    ja .LBB5_1
-; CHECK-NEXT:  # %bb.3: # %while.end
+; CHECK-NEXT:  .LBB5_2: # %while.end
 ; CHECK-NEXT:    retq
 ;
 ; CHECK-FORCEALL-LABEL: BinarySearch:
 ; CHECK-FORCEALL:       # %bb.0: # %entry
 ; CHECK-FORCEALL-NEXT:    movl (%rsi), %eax
-; CHECK-FORCEALL-NEXT:    jmp .LBB5_2
+; CHECK-FORCEALL-NEXT:    movl (%rdx), %ecx
+; CHECK-FORCEALL-NEXT:    cmpl %ecx, %eax
+; CHECK-FORCEALL-NEXT:    jbe .LBB5_2
 ; CHECK-FORCEALL-NEXT:  .LBB5_1: # %while.body
-; CHECK-FORCEALL-NEXT:    # in Loop: Header=BB5_2 Depth=1
+; CHECK-FORCEALL-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-FORCEALL-NEXT:    movl %ecx, %eax
 ; CHECK-FORCEALL-NEXT:    xorl %ecx, %ecx
 ; CHECK-FORCEALL-NEXT:    btl %eax, %edi
 ; CHECK-FORCEALL-NEXT:    setae %cl
 ; CHECK-FORCEALL-NEXT:    movq 8(%rdx,%rcx,8), %rdx
-; CHECK-FORCEALL-NEXT:  .LBB5_2: # %while.body
-; CHECK-FORCEALL-NEXT:    # =>This Inner Loop Header: Depth=1
 ; CHECK-FORCEALL-NEXT:    movl (%rdx), %ecx
 ; CHECK-FORCEALL-NEXT:    cmpl %ecx, %eax
 ; CHECK-FORCEALL-NEXT:    ja .LBB5_1
-; CHECK-FORCEALL-NEXT:  # %bb.3: # %while.end
+; CHECK-FORCEALL-NEXT:  .LBB5_2: # %while.end
 ; CHECK-FORCEALL-NEXT:    retq
 entry:
   %0 = load i32, ptr %Curr, align 8

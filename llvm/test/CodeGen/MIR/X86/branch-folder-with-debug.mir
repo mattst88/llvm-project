@@ -50,7 +50,8 @@
 
 --- |
 
-  define dso_local void @l() {
+  ; optsize keeps the self-loop bb.2 eligible for tail merging.
+  define dso_local void @l() optsize {
     ret void
   }
 
