@@ -57,6 +57,11 @@ static cl::opt<bool>
                            cl::init(false),
                            cl::desc("Fill PA-RISC delay slots with nops"));
 
+static cl::opt<bool> BranchInSlot(
+    "parisc-branch-in-slot", cl::Hidden, cl::init(true),
+    cl::desc("Move a conditional branch that a forward conditional branch "
+             "falls through to into its nullified delay slot"));
+
 namespace {
 class PARISCDelaySlotFiller : public MachineFunctionPass {
 public:
@@ -93,6 +98,7 @@ private:
     DenseMap<const MachineBasicBlock *, unsigned> Pos;
     DenseMap<MachineBasicBlock *, MachineBasicBlock *> Split;
   };
+  bool tryBranchInSlotFill(MachineBasicBlock &MBB, SlotState &State) const;
   MachineBasicBlock *splitAfter(MachineBasicBlock *Target, MachineInstr &A,
                                 SlotState &State) const;
   bool isSpeculable(const MachineInstr &A, const MachineBasicBlock &FT) const;
@@ -158,6 +164,39 @@ static unsigned nullifiedComb(unsigned Opc) {
     return PARISC::CMPB_D_UGT_N;
   default:
     return 0;
+  }
+}
+
+// A conditional branch one word long (its size counts its slot as well): comb,
+// cmpb, cmpib, addib, nullified or not.
+static bool isOneWordCondBranch(unsigned Opc) {
+  if (nullifiedComb(Opc) || PARISC::isCompareImmBranch(Opc) ||
+      PARISC::isAddImmBranch(Opc))
+    return true;
+  switch (Opc) {
+  case PARISC::COMB_N_EQ:
+  case PARISC::COMB_N_NE:
+  case PARISC::COMB_N_LT:
+  case PARISC::COMB_N_LE:
+  case PARISC::COMB_N_ULT:
+  case PARISC::COMB_N_ULE:
+  case PARISC::COMB_N_GE:
+  case PARISC::COMB_N_GT:
+  case PARISC::COMB_N_UGE:
+  case PARISC::COMB_N_UGT:
+  case PARISC::CMPB_D_EQ_N:
+  case PARISC::CMPB_D_NE_N:
+  case PARISC::CMPB_D_LT_N:
+  case PARISC::CMPB_D_LE_N:
+  case PARISC::CMPB_D_ULT_N:
+  case PARISC::CMPB_D_ULE_N:
+  case PARISC::CMPB_D_GE_N:
+  case PARISC::CMPB_D_GT_N:
+  case PARISC::CMPB_D_UGE_N:
+  case PARISC::CMPB_D_UGT_N:
+    return true;
+  default:
+    return false;
   }
 }
 
@@ -601,6 +640,124 @@ bool PARISCDelaySlotFiller::tryBranchNullifyFill(
   return true;
 }
 
+// A forward conditional branch whose slot is still empty, falling through into
+// a block that is only a conditional branch (with its slot, and perhaps a b
+// after it) entered from nowhere else: move that block into the slot and
+// nullify the first branch, as in
+//   cmpb,= a,b,L1 ; nop ; cmpb,<> c,d,L2 ; slot
+// becoming
+//   cmpb,=,n a,b,L1 ; cmpb,<> c,d,L2 ; slot
+// Not taken, the second branch runs where it did, a cycle earlier; taken, it
+// is nullified.  On a PA-8900 that saves half a cycle when the first branch
+// falls through and costs a quarter when it is taken (calib/hw/ldst g26), and
+// one word either way.  The block goes, and the branch's own successors become
+// this block's.  Nothing grows, so no branch goes out of range.
+bool PARISCDelaySlotFiller::tryBranchInSlotFill(MachineBasicBlock &MBB,
+                                                SlotState &State) const {
+  if (MBB.empty())
+    return false;
+  MachineBasicBlock::instr_iterator MI = std::prev(MBB.instr_end());
+  if (MI->isBundled() || !needsDelaySlot(*MI))
+    return false;
+  unsigned NOpc = nullifiedComb(MI->getOpcode());
+  bool NullifyOperand = PARISC::isCompareImmBranch(MI->getOpcode()) ||
+                        PARISC::isAddImmBranch(MI->getOpcode());
+  if (!NOpc && !NullifyOperand)
+    return false;
+  MachineBasicBlock *FT = MBB.getFallThrough();
+  MachineBasicBlock *Target = MI->getOperand(2).getMBB();
+  if (!FT || FT == Target || FT->pred_size() != 1 || FT->isEHPad() ||
+      FT->hasAddressTaken() || FT->isInlineAsmBrIndirectTarget())
+    return false;
+  auto PMBB = State.Pos.find(&MBB), PT = State.Pos.find(Target);
+  if (PMBB == State.Pos.end() || PT == State.Pos.end() ||
+      PT->second <= PMBB->second)
+    return false;
+  // Taken more than two times in three, the quarter cycle lost outweighs the
+  // half saved.
+  auto TSucc = find(MBB.successors(), Target);
+  if (TSucc == MBB.succ_end())
+    return false;
+  BranchProbability P = MBB.getSuccProbability(TSucc);
+  if (P > BranchProbability(2, 3))
+    return false;
+
+  // FT: debug instructions, then the conditional branch with whatever fills
+  // its slot, then nothing but terminators.
+  MachineBasicBlock::instr_iterator I = FT->instr_begin();
+  while (I != FT->instr_end() && I->isDebugInstr())
+    ++I;
+  if (I == FT->instr_end())
+    return false;
+  MachineBasicBlock::instr_iterator Inner = I->isBundle() ? std::next(I) : I;
+  if (Inner == FT->instr_end() || !isOneWordCondBranch(Inner->getOpcode()) ||
+      Inner->getPreInstrSymbol() || Inner->getPostInstrSymbol())
+    return false;
+  for (MachineInstr &R : make_range(I, FT->instr_end()))
+    if (!R.isTerminator() && !R.isInsideBundle() && !R.isBundle())
+      return false;
+
+  // Take the branch's group out of its bundle, if it has one.
+  SmallVector<MachineInstr *, 3> Group;
+  if (I->isBundle()) {
+    MachineInstr *Header = &*I;
+    for (MachineBasicBlock::instr_iterator J = std::next(I);
+         J != FT->instr_end() && J->isInsideBundle(); ++J)
+      Group.push_back(&*J);
+    for (MachineInstr *G : Group)
+      G->unbundleFromPred();
+    Header->eraseFromParent();
+  } else {
+    Group.push_back(&*Inner);
+  }
+  MachineFunction &MF = *MBB.getParent();
+  // An empty slot of the inner branch gets its nop now, inside the bundle.
+  if (Group.size() == 1) {
+    MachineInstr *Nop =
+        BuildMI(MF, Inner->getDebugLoc(), TII->get(PARISC::NOP));
+    FT->insertAfter(Inner, Nop);
+    Group.push_back(Nop);
+  }
+  // DBG_VALUEs at FT's entry have nowhere to go: before the branch they would
+  // also cover the taken path.
+  while (FT->instr_begin() != Group.front()->getIterator() &&
+         FT->instr_begin()->isDebugInstr())
+    FT->instr_begin()->eraseFromParent();
+
+  if (NOpc)
+    MI->setDesc(TII->get(NOpc));
+  else
+    MI->getOperand(3).setImm(1);
+  MBB.splice(MBB.instr_end(), FT, FT->instr_begin(), FT->instr_end());
+  finalizeBundle(MBB, MI, std::next(Group.back()->getIterator()));
+
+  // FT's successors are MBB's now, in FT's share of MBB's probability.
+  auto FSucc = find(MBB.successors(), FT);
+  bool Probs =
+      MBB.hasSuccessorProbabilities() && FT->hasSuccessorProbabilities();
+  BranchProbability PF =
+      Probs ? MBB.getSuccProbability(FSucc) : BranchProbability::getUnknown();
+  MBB.removeSuccessor(FSucc);
+  for (auto S = FT->succ_begin(); S != FT->succ_end(); ++S) {
+    BranchProbability Q =
+        Probs ? FT->getSuccProbability(S) : BranchProbability::getUnknown();
+    auto Old = find(MBB.successors(), *S);
+    if (Old == MBB.succ_end()) {
+      if (Probs)
+        MBB.addSuccessor(*S, PF * Q);
+      else
+        MBB.addSuccessorWithoutProb(*S);
+    } else if (Probs) {
+      MBB.setSuccProbability(Old, MBB.getSuccProbability(Old) + PF * Q);
+    }
+  }
+  while (!FT->succ_empty())
+    FT->removeSuccessor(FT->succ_begin());
+  State.Pos.erase(FT);
+  FT->eraseFromParent();
+  return true;
+}
+
 // Split Target after its first instruction A, if it has not been, and return
 // the block holding the rest, for a branch to go past A.
 MachineBasicBlock *
@@ -898,6 +1055,18 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
         ++FilledSlots;
         Changed = true;
       }
+    // Last block first, so a chain of tests folds into one bundle: each block
+    // taken is the one after the block being looked at.
+    if (BranchInSlot) {
+      SmallVector<MachineBasicBlock *, 32> Blocks;
+      for (MachineBasicBlock &MBB : MF)
+        Blocks.push_back(&MBB);
+      for (MachineBasicBlock *MBB : reverse(Blocks))
+        if (tryBranchInSlotFill(*MBB, State)) {
+          ++FilledSlots;
+          Changed = true;
+        }
+    }
   }
 
   // DwarfDebug reads the slot of a call that says it has one from the bundle,

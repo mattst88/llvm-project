@@ -51,10 +51,11 @@ other:
 }
 
 ; And a load stays out of a slot that runs both ways: %p may be null there.
+; The fall-through's branch takes the slot instead, nullified.
 define i32 @noload(i32 %a, i32 %b, ptr %p) {
 ; CHECK-LABEL: noload:
-; CHECK:         {{comb|cmpb}},= %r26, %r25,
-; CHECK-NEXT:    nop
+; CHECK:         {{comb|cmpb}},=,n %r26, %r25,
+; CHECK-NEXT:    cmpib,<>,n 7, %r26,
 entry:
   %x = icmp eq i32 %a, %b
   br i1 %x, label %t, label %next, !prof !0
