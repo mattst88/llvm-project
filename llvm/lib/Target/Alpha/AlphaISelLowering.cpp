@@ -645,6 +645,9 @@ static SDValue combineSDivRounding(SDNode *N, SelectionDAG &DAG) {
 // address: add X first, (add (add (gprel sym), X), C), so C goes into the
 // displacement.  The generic reassociation does this only when the inner add
 // has no other use, and in AES each table's base is indexed sixteen times.
+// Only a C that fits a displacement is worth it: the generic combine puts any
+// other back into the inner add when that add already exists, and the two
+// would undo each other forever.
 static SDValue combineGPRelOffset(SDNode *N, SelectionDAG &DAG) {
   SDValue Lo = N->getOperand(0);
   auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
@@ -652,8 +655,10 @@ static SDValue combineGPRelOffset(SDNode *N, SelectionDAG &DAG) {
     for (unsigned I = 0; I != 2; ++I) {
       SDValue Inner = N->getOperand(I), X = N->getOperand(1 - I);
       if (Inner.getOpcode() != ISD::ADD ||
-          Inner.getOperand(0).getOpcode() != AlphaISD::GPREL_LO ||
-          !isa<ConstantSDNode>(Inner.getOperand(1)))
+          Inner.getOperand(0).getOpcode() != AlphaISD::GPREL_LO)
+        continue;
+      auto *IC = dyn_cast<ConstantSDNode>(Inner.getOperand(1));
+      if (!IC || !isInt<16>(IC->getSExtValue()))
         continue;
       if (!all_of(N->users(), [N](SDNode *U) {
             auto *M = dyn_cast<MemSDNode>(U);
