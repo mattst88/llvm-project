@@ -24,6 +24,7 @@ add_llvm_target(AlphaCodeGen
   AlphaAlignLocalArrays.cpp
   AlphaAsmPrinter.cpp
   AlphaDeferMathErrno.cpp
+  AlphaMergeSinCos.cpp
   AlphaExpandAtomicPseudo.cpp
   AlphaFrameLowering.cpp
   AlphaHoistPHIUses.cpp

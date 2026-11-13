@@ -123,6 +123,10 @@ static cl::opt<bool> EnableDeferMathErrno(
     "alpha-enable-defer-math-errno", cl::Hidden, cl::init(true),
     cl::desc("Set errno for the sqrt calls of a loop after the loop"));
 
+static cl::opt<bool> EnableMergeSinCos(
+    "alpha-enable-merge-sincos", cl::Hidden, cl::init(true),
+    cl::desc("Make one sincos call of a sin and a cos that may set errno"));
+
 static cl::opt<bool> EnableLoadReuse(
     "alpha-enable-load-reuse", cl::Hidden, cl::init(true),
     cl::desc("Reuse a load from the previous iteration of a loop"));
@@ -189,6 +193,9 @@ void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
       [](FunctionPassManager &FPM, OptimizationLevel Level) {
         FPM.addPass(AlphaAlignLocalArraysPass());
         FPM.addPass(AlphaWidenIndicesPass());
+        if (EnableMergeSinCos &&
+            (Level == OptimizationLevel::O2 || Level == OptimizationLevel::O3))
+          FPM.addPass(AlphaMergeSinCosPass());
         if (EnableDeferMathErrno && (Level == OptimizationLevel::O2 ||
                                      Level == OptimizationLevel::O3)) {
           // LICM takes the loads that the calls kept in the loop.
