@@ -13,6 +13,7 @@
 #include "GISel/AlphaInlineAsmLowering.h"
 #include "GISel/AlphaLegalizerInfo.h"
 #include "GISel/AlphaRegisterBankInfo.h"
+#include "llvm/CodeGen/MachineScheduler.h"
 
 #define DEBUG_TYPE "alpha-subtarget"
 
@@ -67,4 +68,29 @@ const LegalizerInfo *AlphaSubtarget::getLegalizerInfo() const {
 
 const RegisterBankInfo *AlphaSubtarget::getRegBankInfo() const {
   return RegBankInfo.get();
+}
+
+// The out-of-order cores' models have an 80-entry window, so the generic
+// scheduler schedules bottom-up only and mostly for register pressure: it
+// takes latency to be hidden by the window.  In a loop whose body is one block
+// that leaves independent chains, such as salsa20's quarter-rounds, one after
+// the other, and the register allocator's reuse of the few registers they need
+// then serialises them; the issue queue holds only 20 integer instructions,
+// too few to find the parallelism again.  Scheduling such a loop from both
+// ends interleaves the chains: salsa20 ran 26% faster and sha 7% faster on an
+// ES47.  Unrolling by a count that does not divide the trip count leaves the
+// loop in two blocks, the second holding the last copy; flops' polynomial
+// loops are like that, and scheduled from both ends flops-5, flops-6 and
+// flops-8 ran 15-16% faster on an ES47.  Elsewhere bidirectional scheduling
+// raised pressure enough to spill (bzip2's decompression ran 7% slower), so it
+// is kept to loops of one or two blocks.
+void AlphaSubtarget::overrideSchedPolicy(MachineSchedPolicy &Policy,
+                                         const SchedRegion &Region) const {
+  if (!getSchedModel().isOutOfOrder())
+    return;
+  const MachineBasicBlock *MBB = Region.RegionBegin->getParent();
+  if (any_of(MBB->successors(), [MBB](const MachineBasicBlock *Succ) {
+        return Succ == MBB || Succ->isSuccessor(MBB);
+      }))
+    Policy.OnlyBottomUp = false;
 }

@@ -81,6 +81,9 @@ public:
   // left free.
   bool enableMachineScheduler() const override { return true; }
 
+  void overrideSchedPolicy(MachineSchedPolicy &Policy,
+                           const SchedRegion &Region) const override;
+
   // Let the schedulers and the DAG combiner ask alias analysis whether two
   // memory operations may overlap, so that a load need not wait for every
   // earlier store.
