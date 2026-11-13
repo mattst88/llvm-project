@@ -1048,8 +1048,8 @@ def LDQl : MFormD<0x29, (outs GPRC:$Ra), (ins literal_sym:$disp),
                   "ldq $Ra, $disp($$29)\t\t!literal", []> {
   let Rb = 29;
 }
-def : Pat<(AlphaLiteral tglobaladdr:$sym), (LDQl tglobaladdr:$sym)>;
-def : Pat<(AlphaLiteral texternalsym:$sym), (LDQl texternalsym:$sym)>;
+// AlphaDAGToDAGISel::Select selects AlphaLiteral, to give the load a memory
+// operand.
 
 // GP-relative high/low address parts.  The relocation suffix distinguishes the
 // two; the same symbol operand feeds both.

@@ -128,9 +128,33 @@ public:
 
 char AlphaDAGToDAGISelLegacy::ID = 0;
 
+// Mark a load of a GOT entry or of a constant-pool entry as what it is, a load
+// of memory nothing writes.  Without a memory operand MachineLICM takes it for
+// a load of unknown memory, and leaves it in any loop with a store.
+static void setInvariantLoad(SelectionDAG &DAG, MachineSDNode *Load,
+                             MachinePointerInfo PtrInfo) {
+  MachineFunction &MF = DAG.getMachineFunction();
+  DAG.setNodeMemRefs(
+      Load, {MF.getMachineMemOperand(PtrInfo,
+                                     MachineMemOperand::MOLoad |
+                                         MachineMemOperand::MOInvariant |
+                                         MachineMemOperand::MODereferenceable,
+                                     LLT::scalar(64), Align(8))});
+}
+
 void AlphaDAGToDAGISel::Select(SDNode *Node) {
   if (Node->isMachineOpcode()) {
     Node->setNodeId(-1);
+    return;
+  }
+
+  // A load of a symbol's address from its GOT entry.
+  if (Node->getOpcode() == AlphaISD::LITERAL) {
+    MachineSDNode *Load = CurDAG->getMachineNode(Alpha::LDQl, SDLoc(Node),
+                                                 MVT::i64, Node->getOperand(0));
+    setInvariantLoad(*CurDAG, Load,
+                     MachinePointerInfo::getGOT(CurDAG->getMachineFunction()));
+    ReplaceNode(Node, Load);
     return;
   }
 
@@ -286,8 +310,11 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
       SDNode *High =
           CurDAG->getMachineNode(Alpha::LDAHg, DL, MVT::i64, CPI, GP);
       // ldq with a !gprellow displacement folds the low part into the load.
-      SDNode *Load = CurDAG->getMachineNode(Alpha::LDQg, DL, MVT::i64, CPI,
-                                            SDValue(High, 0));
+      MachineSDNode *Load = CurDAG->getMachineNode(Alpha::LDQg, DL, MVT::i64,
+                                                   CPI, SDValue(High, 0));
+      setInvariantLoad(
+          *CurDAG, Load,
+          MachinePointerInfo::getConstantPool(CurDAG->getMachineFunction()));
       ReplaceNode(Node, Load);
       return;
     }
