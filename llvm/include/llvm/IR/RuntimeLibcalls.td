@@ -2312,6 +2312,7 @@ def isAlpha : RuntimeLibcallAvailability<(all_of IsAlpha)>;
 def AlphaSystemLibrary
     : SystemRuntimeLibrary<isAlpha,
       (add DefaultRuntimeLibcallImpls, Int128RTLibcalls,
+           LibmHasSinCosF32, LibmHasSinCosF64,
            DefaultStackProtector, DefaultSafeStackGlobals)>;
 
 //===----------------------------------------------------------------------===//
