@@ -6879,6 +6879,43 @@ SDValue TargetLowering::BuildSDIV(SDNode *N, SelectionDAG &DAG,
     ShiftMask = ShiftMasks[0];
   }
 
+  // When the type is promoted to one at least twice as wide, the wide
+  // multiply holds the product of the numerator and the magic value plus or
+  // minus 2^EltBits, whose high half is the high half of the product plus or
+  // minus the numerator.  Fold the add or subtract into the multiply and the
+  // shifts that follow into one.  (A legal type's multiply of sign-extended
+  // halves extends the numerator for free, and the wider magic value would
+  // not be sign-extended.)
+  if (!HasMULHS && !HasSMUL_LOHI && MulVT != EVT() && !isTypeLegal(VT) &&
+      !VT.isVector() && isa<ConstantSDNode>(N1) && !isNullConstant(Factor) &&
+      cast<ConstantSDNode>(ShiftMask)->isAllOnes()) {
+    unsigned MulBits = MulVT.getSizeInBits();
+    APInt Magic = cast<ConstantSDNode>(MagicFactor)
+                      ->getAPIntValue()
+                      .trunc(EltBits)
+                      .sext(MulBits);
+    APInt Adjust = APInt::getOneBitSet(MulBits, EltBits);
+    if (cast<ConstantSDNode>(Factor)->isOne())
+      Magic += Adjust;
+    else
+      Magic -= Adjust;
+    SDValue X = DAG.getNode(ISD::SIGN_EXTEND, dl, MulVT, N0);
+    SDValue P =
+        DAG.getNode(ISD::MUL, dl, MulVT, X, DAG.getConstant(Magic, dl, MulVT));
+    Created.push_back(P.getNode());
+    SDValue Q = DAG.getNode(
+        ISD::SRA, dl, MulVT, P,
+        DAG.getShiftAmountConstant(
+            EltBits + cast<ConstantSDNode>(Shift)->getZExtValue(), MulVT, dl));
+    Created.push_back(Q.getNode());
+    SDValue T = DAG.getNode(ISD::SRL, dl, MulVT, P,
+                            DAG.getShiftAmountConstant(MulBits - 1, MulVT, dl));
+    Created.push_back(T.getNode());
+    Q = DAG.getNode(ISD::ADD, dl, MulVT, Q, T);
+    Created.push_back(Q.getNode());
+    return DAG.getNode(ISD::TRUNCATE, dl, VT, Q);
+  }
+
   // Multiply the numerator (operand 0) by the magic value.
   auto GetMULHS = [&](SDValue X, SDValue Y) {
     if (HasMULHS)
