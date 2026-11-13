@@ -30,12 +30,21 @@ define float @pairf(float %x) {
   ret float %r
 }
 
-; A store that may be to errno, between them, keeps both calls: the second
-; would set errno again after it.
+; A store that may be to errno, between them, keeps the second call, but only
+; where it may set errno, for a NaN: an infinity's EDOM is stored again after
+; the store.
 ; CHECK-LABEL: @errno_store(
-; CHECK:         call double @sin(
-; CHECK:         store i32 0
-; CHECK:         call double @cos(
+; CHECK:         call void @sincos(double %x, ptr %sin.slot, ptr %cos.slot)
+; CHECK-NEXT:    %s = load double, ptr %sin.slot
+; CHECK-NEXT:    %c = load double, ptr %cos.slot
+; CHECK-NEXT:    store i32 0
+; CHECK-NEXT:    [[NAN:%.*]] = fcmp uno double %c, %c
+; CHECK-NEXT:    br i1 [[NAN]], label %errno.set, label %errno.done, !prof [[UNLIKELY:![0-9]+]]
+; CHECK:       errno.set:
+; CHECK-NEXT:    call double @cos(double %x)
+; CHECK-NEXT:    br label %errno.done
+; CHECK:       errno.done:
+; CHECK-NEXT:    %r = fadd double %s, %c
 define double @errno_store(double %x, ptr %errno) {
   %s = call double @sin(double %x)
   store i32 0, ptr %errno
@@ -44,11 +53,13 @@ define double @errno_store(double %x, ptr %errno) {
   ret double %r
 }
 
-; So does a call.
+; So does a call, which may read errno or write it.
 ; CHECK-LABEL: @other_call(
-; CHECK:         call double @sin(
+; CHECK:         call void @sincos(double %x,
 ; CHECK:         call void @g()
-; CHECK:         call double @cos(
+; CHECK-NEXT:    fcmp uno double %c, %c
+; CHECK:       errno.set:
+; CHECK-NEXT:    call double @cos(double %x)
 define double @other_call(double %x) {
   %s = call double @sin(double %x)
   call void @g()
@@ -64,6 +75,7 @@ define double @other_call(double %x) {
 ; CHECK:         call double @sqrt(double %y)
 ; CHECK:         call double @sin(double %y)
 ; CHECK-NOT:     call double @cos(double %x)
+; CHECK-NOT:     errno.set
 ; CHECK:         ret double
 define double @edom_between(double %x, double %y) {
   %s = call double @sin(double %x)
@@ -76,17 +88,98 @@ define double @edom_between(double %x, double %y) {
   ret double %r
 }
 
-; An exp may set errno to ERANGE, which the cos after it would overwrite.
+; An exp may set errno to ERANGE, which the cos after it would overwrite with
+; EDOM, for an infinity.
 ; CHECK-LABEL: @erange_between(
-; CHECK:         call double @sin(double %x)
+; CHECK:         call void @sincos(double %x,
 ; CHECK:         call double @exp(double %y)
-; CHECK:         call double @cos(double %x)
+; CHECK-NEXT:    fcmp uno double %c, %c
+; CHECK:       errno.set:
+; CHECK-NEXT:    call double @cos(double %x)
 define double @erange_between(double %x, double %y) {
   %s = call double @sin(double %x)
   %e = call double @exp(double %y)
   %c = call double @cos(double %x)
   %r1 = fadd double %s, %c
   %r = fadd double %r1, %e
+  ret double %r
+}
+
+; A second call with the arguments of an earlier one is its value.
+; CHECK-LABEL: @reuse(
+; CHECK:         %e = call double @exp(double %x)
+; CHECK-NEXT:    %p = call double @pow(double %x, double %y)
+; CHECK-NEXT:    %s = call double @sin(double %y)
+; CHECK-NEXT:    %r1 = fadd double %e, %e
+; CHECK-NEXT:    %r2 = fadd double %p, %s
+; CHECK-NEXT:    %r3 = fadd double %r1, %r2
+; CHECK-NEXT:    %r4 = fadd double %r3, %s
+; CHECK-NEXT:    ret double %r4
+define double @reuse(double %x, double %y) {
+  %e = call double @exp(double %x)
+  %e2 = call double @exp(double %x)
+  %p = call double @pow(double %x, double %y)
+  %s = call double @sin(double %y)
+  %s2 = call double @sin(double %y)
+  %r1 = fadd double %e, %e2
+  %r2 = fadd double %p, %s
+  %r3 = fadd double %r1, %r2
+  %r4 = fadd double %r3, %s2
+  ret double %r4
+}
+
+; A sin between two exps may set errno to EDOM, which the second exp would
+; overwrite with ERANGE for an overflow or an underflow: it stays where its
+; result is an infinity, a zero, a subnormal or a NaN.
+; CHECK-LABEL: @reuse_erange(
+; CHECK:         %e = call double @exp(double %x)
+; CHECK-NEXT:    %s = call double @sin(double %y)
+; CHECK-NEXT:    [[A:%.*]] = call double @llvm.fabs.f64(double %e)
+; CHECK-NEXT:    [[TINY:%.*]] = fcmp ult double [[A]], f0x0010000000000000
+; CHECK-NEXT:    [[INF:%.*]] = fcmp oeq double [[A]], +inf
+; CHECK-NEXT:    [[ABN:%.*]] = or i1 [[TINY]], [[INF]]
+; CHECK-NEXT:    br i1 [[ABN]], label %errno.set, label %errno.done, !prof [[UNLIKELY]]
+; CHECK:       errno.set:
+; CHECK-NEXT:    call double @exp(double %x)
+; CHECK:       errno.done:
+; CHECK-NEXT:    %r1 = fadd double %e, %s
+; CHECK-NEXT:    %r = fadd double %r1, %e
+define double @reuse_erange(double %x, double %y) {
+  %e = call double @exp(double %x)
+  %s = call double @sin(double %y)
+  %e2 = call double @exp(double %x)
+  %r1 = fadd double %e, %s
+  %r = fadd double %r1, %e2
+  ret double %r
+}
+
+; A float's smallest normal is float's.
+; CHECK-LABEL: @reuse_float(
+; CHECK:         fcmp ult float {{%.*}}, f0x00800000
+; CHECK:       errno.set:
+; CHECK-NEXT:    call float @powf(float %x, float %y)
+define float @reuse_float(float %x, float %y, ptr %errno) {
+  %p = call float @powf(float %x, float %y)
+  store i32 0, ptr %errno
+  %p2 = call float @powf(float %x, float %y)
+  %r = fadd float %p, %p2
+  ret float %r
+}
+
+; Calls of other arguments stay.
+; CHECK-LABEL: @no_reuse(
+; CHECK:         call double @pow(double %x, double %y)
+; CHECK-NEXT:    call double @pow(double %y, double %x)
+; CHECK-NEXT:    call double @exp(double %x)
+; CHECK-NEXT:    call double @exp2(double %x)
+define double @no_reuse(double %x, double %y) {
+  %p = call double @pow(double %x, double %y)
+  %p2 = call double @pow(double %y, double %x)
+  %e = call double @exp(double %x)
+  %e2 = call double @exp2(double %x)
+  %r1 = fadd double %p, %p2
+  %r2 = fadd double %e, %e2
+  %r = fadd double %r1, %r2
   ret double %r
 }
 
@@ -121,16 +214,14 @@ next:
   ret double %r
 }
 
-; Two sins and two coss pair up in order, and share one pair of result slots:
-; each call's results are loaded right after it.
-; CHECK-LABEL: @two_pairs(
-; CHECK:         %sin.slot = alloca double
-; CHECK-NEXT:    %cos.slot = alloca double
-; CHECK-NOT:     alloca
+; A sin and a cos, and another sin and cos, of one value are one sincos call.
+; CHECK-LABEL: @pair_twice(
 ; CHECK:         call void @sincos(double %x, ptr %sin.slot, ptr %cos.slot)
-; CHECK:         call void @sincos(double %x, ptr %sin.slot, ptr %cos.slot)
-; CHECK-NOT:     call double @
-define double @two_pairs(double %x) {
+; CHECK-NEXT:    %s = load double, ptr %sin.slot
+; CHECK-NEXT:    %c = load double, ptr %cos.slot
+; CHECK-NEXT:    %r = fadd double %s, %c
+; CHECK-NEXT:    %r2 = fadd double %s, %c
+define double @pair_twice(double %x) {
   %s = call double @sin(double %x)
   %s2 = call double @sin(double %x)
   %c = call double @cos(double %x)
@@ -141,10 +232,76 @@ define double @two_pairs(double %x) {
   ret double %r3
 }
 
+; A sin reused across a call, then merged with a cos: the guard tests the
+; merged sin.
+; CHECK-LABEL: @reuse_then_pair(
+; CHECK:         call void @sincos(double %x, ptr %sin.slot, ptr %cos.slot)
+; CHECK-NEXT:    %s = load double, ptr %sin.slot
+; CHECK-NEXT:    %c = load double, ptr %cos.slot
+; CHECK-NEXT:    call void @g()
+; CHECK-NEXT:    fcmp uno double %s, %s
+; CHECK:         call double @sin(double %x)
+; CHECK:         fcmp uno double %c, %c
+; CHECK:         call double @cos(double %x)
+define double @reuse_then_pair(double %x) {
+  %s = call double @sin(double %x)
+  call void @g()
+  %s2 = call double @sin(double %x)
+  %c = call double @cos(double %x)
+  %r = fadd double %s, %s2
+  %r2 = fadd double %r, %c
+  ret double %r2
+}
+
+; A call between a merged pair whose argument was the erased first call of the
+; pair is still the same call as one of its result.
+; CHECK-LABEL: @reuse_arg_of_pair(
+; CHECK:         call void @sincos(double %x, ptr %sin.slot, ptr %cos.slot)
+; CHECK-NEXT:    %s = load double, ptr %sin.slot
+; CHECK-NEXT:    %c = load double, ptr %cos.slot
+; CHECK-NEXT:    %e = call double @exp(double %s)
+; CHECK:       errno.set{{.*}}:
+; CHECK-NEXT:    call double @cos(double %x)
+; CHECK:       errno.set{{.*}}:
+; CHECK-NEXT:    call double @exp(double %s)
+; CHECK:         %r = fadd double %e, %e
+define double @reuse_arg_of_pair(double %x) {
+  %s = call double @sin(double %x)
+  %e = call double @exp(double %s)
+  %c = call double @cos(double %x)
+  %e2 = call double @exp(double %s)
+  %r = fadd double %e, %e2
+  %r2 = fadd double %r, %c
+  ret double %r2
+}
+
+; Two pairs share one pair of result slots: each call's results are loaded
+; right after it.
+; CHECK-LABEL: @two_pairs(
+; CHECK:         %sin.slot = alloca double
+; CHECK-NEXT:    %cos.slot = alloca double
+; CHECK-NOT:     alloca
+; CHECK:         call void @sincos(double %x, ptr %sin.slot, ptr %cos.slot)
+; CHECK:         call void @sincos(double %y, ptr %sin.slot, ptr %cos.slot)
+; CHECK-NOT:     call double @
+define double @two_pairs(double %x, double %y) {
+  %s = call double @sin(double %x)
+  %s2 = call double @sin(double %y)
+  %c = call double @cos(double %x)
+  %c2 = call double @cos(double %y)
+  %r = fadd double %s, %c
+  %r2 = fadd double %s2, %c2
+  %r3 = fadd double %r, %r2
+  ret double %r3
+}
+
 declare double @sin(double)
 declare double @cos(double)
 declare double @sqrt(double)
 declare double @exp(double)
+declare double @exp2(double)
+declare double @pow(double, double)
+declare float @powf(float, float)
 declare float @sinf(float)
 declare float @cosf(float)
 declare void @g()
@@ -155,3 +312,5 @@ declare void @g()
 ; CHECK: attributes #[[SC]] = {{{.*}}memory(argmem: write, errnomem: write){{.*}}}
 
 attributes #0 = { nounwind memory(none) }
+
+; CHECK: [[UNLIKELY]] = !{!"branch_weights", i32 1, i32 {{[0-9]+}}}

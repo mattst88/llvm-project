@@ -15,6 +15,16 @@
 // have set errno to the value it already had. A sqrt between them, or a sin or
 // cos of another value, sets errno to nothing else.
 //
+// For the same reason a second call of a math function with the arguments of
+// an earlier one in its block, with nothing between them that may write errno
+// to another value, is the first one's value. When something between them may,
+// the second call is still the first one's value, and stays, for errno, only
+// where it may set errno: glibc sets errno only for a result that is not a
+// finite normal number, an infinity for an overflow or a pole, a zero or a
+// subnormal for an underflow, a NaN for a domain error, and sin, cos and sqrt
+// only for a NaN. The same rarely taken call keeps errno right when a sin and
+// a cos are merged across such a write.
+//
 //===----------------------------------------------------------------------===//
 
 #include "Alpha.h"
@@ -24,7 +34,10 @@
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Module.h"
+#include "llvm/IR/ValueHandle.h"
+#include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/BuildLibCalls.h"
 
 using namespace llvm;
@@ -32,6 +45,8 @@ using namespace llvm;
 #define DEBUG_TYPE "alpha-merge-sincos"
 
 STATISTIC(NumMerged, "Number of sin and cos pairs made one sincos call");
+STATISTIC(NumReused, "Number of math calls replaced by an earlier one");
+STATISTIC(NumGuarded, "Number of math calls kept only for errno");
 
 /// Whether \p I is a call of sin, cos, sincos or sqrt, of any argument. glibc's
 /// sets errno only to EDOM, as the sin or cos being merged does, and reads
@@ -57,14 +72,73 @@ static bool setsErrnoOnlyToEDOM(const Instruction &I,
   }
 }
 
+/// Whether a call of \p LF writes nothing but errno, and that only for a
+/// result that is not a finite normal number; and in \p OnlyEDOM, whether
+/// only to EDOM, for a NaN.
+static bool setsErrnoOnlyForAbnormalResult(LibFunc LF, bool &OnlyEDOM) {
+  switch (LF) {
+  case LibFunc_sin:
+  case LibFunc_sinf:
+  case LibFunc_cos:
+  case LibFunc_cosf:
+  case LibFunc_sqrt:
+  case LibFunc_sqrtf:
+    OnlyEDOM = true;
+    return true;
+  case LibFunc_tan:
+  case LibFunc_tanf:
+  case LibFunc_asin:
+  case LibFunc_asinf:
+  case LibFunc_acos:
+  case LibFunc_acosf:
+  case LibFunc_atan2:
+  case LibFunc_atan2f:
+  case LibFunc_sinh:
+  case LibFunc_sinhf:
+  case LibFunc_cosh:
+  case LibFunc_coshf:
+  case LibFunc_acosh:
+  case LibFunc_acoshf:
+  case LibFunc_atanh:
+  case LibFunc_atanhf:
+  case LibFunc_exp:
+  case LibFunc_expf:
+  case LibFunc_exp2:
+  case LibFunc_exp2f:
+  case LibFunc_exp10:
+  case LibFunc_exp10f:
+  case LibFunc_expm1:
+  case LibFunc_expm1f:
+  case LibFunc_log:
+  case LibFunc_logf:
+  case LibFunc_log2:
+  case LibFunc_log2f:
+  case LibFunc_log10:
+  case LibFunc_log10f:
+  case LibFunc_log1p:
+  case LibFunc_log1pf:
+  case LibFunc_pow:
+  case LibFunc_powf:
+  case LibFunc_fmod:
+  case LibFunc_fmodf:
+  case LibFunc_hypot:
+  case LibFunc_hypotf:
+    OnlyEDOM = false;
+    return true;
+  default:
+    return false;
+  }
+}
+
 /// Whether nothing strictly between \p First and \p Second, in one block, may
-/// write errno, which \p First may write, other than to the EDOM that \p Second
-/// may write to it.
+/// write errno, which \p First may write, other than, when \p AllowEDOM, to
+/// the EDOM that \p Second may write to it.
 static bool noErrnoWriteBetween(CallInst *First, CallInst *Second,
-                                AAResults &AA, const TargetLibraryInfo &TLI) {
+                                AAResults &AA, const TargetLibraryInfo &TLI,
+                                bool AllowEDOM = true) {
   for (Instruction *I = First->getNextNode(); I != Second;
        I = I->getNextNode()) {
-    if (!I->mayWriteToMemory() || setsErrnoOnlyToEDOM(*I, TLI))
+    if (!I->mayWriteToMemory() || (AllowEDOM && setsErrnoOnlyToEDOM(*I, TLI)))
       continue;
     auto *Store = dyn_cast<StoreInst>(I);
     if (!Store || !Store->isSimple())
@@ -81,8 +155,10 @@ using SlotMap = SmallDenseMap<Type *, std::pair<AllocaInst *, AllocaInst *>, 2>;
 
 /// Replaces \p Sin and \p Cos, of one argument and in one block, with a call
 /// of \p SinCos at the first of them.
-static void merge(CallInst *Sin, CallInst *Cos, LibFunc SinCos,
-                  const TargetLibraryInfo &TLI, SlotMap &Slots) {
+/// The second of them stays, for errno, when \p KeepSecond.
+static CallInst *merge(CallInst *Sin, CallInst *Cos, LibFunc SinCos,
+                       const TargetLibraryInfo &TLI, SlotMap &Slots,
+                       bool KeepSecond, Value *&S, Value *&C) {
   CallInst *First = Sin->comesBefore(Cos) ? Sin : Cos;
   Function &F = *First->getFunction();
   Module &M = *F.getParent();
@@ -109,15 +185,17 @@ static void merge(CallInst *Sin, CallInst *Cos, LibFunc SinCos,
   Call->setDebugLoc(First->getDebugLoc());
   if (Sin->doesNotThrow() && Cos->doesNotThrow())
     Call->setDoesNotThrow();
-  Value *S = B.CreateLoad(Ty, SinSlot);
-  Value *C = B.CreateLoad(Ty, CosSlot);
+  S = B.CreateLoad(Ty, SinSlot);
+  C = B.CreateLoad(Ty, CosSlot);
   S->takeName(Sin);
   C->takeName(Cos);
   Sin->replaceAllUsesWith(S);
   Cos->replaceAllUsesWith(C);
-  Sin->eraseFromParent();
-  Cos->eraseFromParent();
+  First->eraseFromParent();
+  if (!KeepSecond)
+    (First == Sin ? Cos : Sin)->eraseFromParent();
   ++NumMerged;
+  return Call;
 }
 
 PreservedAnalyses AlphaMergeSinCosPass::run(Function &F,
@@ -132,45 +210,117 @@ PreservedAnalyses AlphaMergeSinCosPass::run(Function &F,
 
   bool Changed = false;
   SlotMap Slots;
+  // The calls kept only for errno, the value each would have returned, which
+  // a later merge may replace, and whether it sets errno only to EDOM.
+  SmallVector<std::tuple<CallInst *, WeakTrackingVH, bool>> Guards;
   for (BasicBlock &BB : F) {
-    // The unpaired sin and cos calls of the block that may set errno, in
-    // order, and whether each is a sin.
-    SmallVector<std::pair<CallInst *, bool>> Calls;
+    // The values of the block's math calls that may set errno, in order:
+    // the call that set errno for each, the function and arguments of the
+    // call it replaced, whether a sin or cos of it has been paired, and the
+    // value.
+    struct Entry {
+      CallInst *Origin;
+      LibFunc LF;
+      SmallVector<Value *, 2> Args;
+      bool Paired;
+      Value *Result;
+    };
+    SmallVector<Entry> Calls;
     for (Instruction &I : make_early_inc_range(BB)) {
       auto *CI = dyn_cast<CallInst>(&I);
-      // A call that does not set errno is code generation's to merge.
+      // A call that does not set errno is for others to reuse and merge.
       if (!CI || CI->doesNotAccessMemory())
         continue;
       LibFunc LF = TLI.getLibFunc(*CI);
-      if (LF == NotLibFunc || !TLI.has(LF))
+      bool OnlyEDOM;
+      if (LF == NotLibFunc || !TLI.has(LF) ||
+          !setsErrnoOnlyForAbnormalResult(LF, OnlyEDOM))
         continue;
+      SmallVector<Value *, 2> Args(CI->args());
+      Type *Ty = CI->getType();
+      auto Same = find_if(reverse(Calls), [&](const Entry &E) {
+        return E.LF == LF && E.Args == Args && E.Result->getType() == Ty;
+      });
+      if (Same != Calls.rend()) {
+        CI->replaceAllUsesWith(Same->Result);
+        if (noErrnoWriteBetween(Same->Origin, CI, AA, TLI, OnlyEDOM))
+          CI->eraseFromParent();
+        else
+          Guards.push_back({CI, Same->Result, OnlyEDOM});
+        ++NumReused;
+        Changed = true;
+        continue;
+      }
       bool IsSin = LF == LibFunc_sin || LF == LibFunc_sinf;
-      LibFunc SinCos;
+      LibFunc SinCos = NotLibFunc;
       if (LF == LibFunc_sin || LF == LibFunc_cos)
         SinCos = LibFunc_sincos;
       else if (LF == LibFunc_sinf || LF == LibFunc_cosf)
         SinCos = LibFunc_sincosf;
-      else
-        continue;
-      if (!TLI.has(SinCos))
-        continue;
-      // Pair it with the nearest earlier unpaired call of the other kind.
-      Value *X = CI->getArgOperand(0);
-      auto Prev = find_if(reverse(Calls), [&](const auto &P) {
-        return P.second != IsSin && P.first->getArgOperand(0) == X &&
-               P.first->getType() == CI->getType();
-      });
-      if (Prev == Calls.rend() ||
-          !noErrnoWriteBetween(Prev->first, CI, AA, TLI)) {
-        Calls.push_back({CI, IsSin});
+      if (SinCos == NotLibFunc || !TLI.has(SinCos)) {
+        Calls.push_back({CI, LF, Args, false, CI});
         continue;
       }
-      CallInst *Other = Prev->first;
-      Calls.erase(std::next(Prev).base());
-      merge(IsSin ? CI : Other, IsSin ? Other : CI, SinCos, TLI, Slots);
+      // Pair it with the nearest earlier unpaired call of the other kind.
+      LibFunc OtherLF =
+          IsSin ? (SinCos == LibFunc_sincos ? LibFunc_cos : LibFunc_cosf)
+                : (SinCos == LibFunc_sincos ? LibFunc_sin : LibFunc_sinf);
+      auto Prev = find_if(reverse(Calls), [&](const Entry &E) {
+        return !E.Paired && E.LF == OtherLF && E.Args == Args &&
+               E.Result->getType() == Ty;
+      });
+      if (Prev == Calls.rend()) {
+        Calls.push_back({CI, LF, Args, false, CI});
+        continue;
+      }
+      bool Keep = !noErrnoWriteBetween(Prev->Origin, CI, AA, TLI);
+      CallInst *Sin = IsSin ? CI : Prev->Origin;
+      CallInst *Cos = IsSin ? Prev->Origin : CI;
+      Value *S, *C;
+      CallInst *Call = merge(Sin, Cos, SinCos, TLI, Slots, Keep, S, C);
+      // The calls between them may have taken the erased one as an argument.
+      for (Entry &E : Calls)
+        for (Value *&A : E.Args)
+          A = A == Sin ? S : A == Cos ? C : A;
+      Value *Mine = IsSin ? S : C;
+      if (Keep)
+        Guards.push_back({CI, Mine, /*OnlyEDOM=*/true});
+      Prev->Origin = Call;
+      Prev->Paired = true;
+      Prev->Result = IsSin ? C : S;
+      Calls.push_back({Call, LF, Args, true, Mine});
       Changed = true;
     }
   }
+
+  // Each call kept for errno runs only when it may set errno, which glibc
+  // does only for a result that is not a finite normal number.
+  for (auto &[CI, VH, OnlyEDOM] : Guards) {
+    Value *R = VH;
+    IRBuilder<> B(CI);
+    Value *Abnormal;
+    if (OnlyEDOM) {
+      Abnormal = B.CreateFCmpUNO(R, R);
+    } else {
+      Type *Ty = R->getType();
+      Value *A = B.CreateUnaryIntrinsic(Intrinsic::fabs, R);
+      Value *Tiny =
+          B.CreateFCmpULT(A, ConstantFP::get(Ty, APFloat::getSmallestNormalized(
+                                                     Ty->getFltSemantics())));
+      Value *Inf = B.CreateFCmpOEQ(A, ConstantFP::getInfinity(Ty));
+      Abnormal = B.CreateOr(Tiny, Inf);
+    }
+    Instruction *Then = SplitBlockAndInsertIfThen(
+        Abnormal, CI->getIterator(), /*Unreachable=*/false,
+        MDBuilder(F.getContext()).createUnlikelyBranchWeights());
+    Then->getParent()->setName("errno.set");
+    CI->getParent()->setName("errno.done");
+    CI->moveBefore(Then->getIterator());
+    ++NumGuarded;
+  }
+  if (!Guards.empty())
+    return PreservedAnalyses::none();
+
   if (!Changed)
     return PreservedAnalyses::all();
   PreservedAnalyses PA;
