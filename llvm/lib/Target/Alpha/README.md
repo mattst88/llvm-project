@@ -401,6 +401,21 @@ fsel:                        # a < b ? x : y
 	fcmovne $f1, $f18, $f0
 ```
 
+**Selects into branches** (f0d1cd590da0). A select on a floating-point
+compare with integer operands still goes through `ftoit`: `cmptlt`, `ftoit`,
+`srl`, `cmovne`. In heapsort's sift-down the selected value is the index of
+the next load, so that chain sits on the loop-carried path. The backend runs
+SelectOptimize, which TargetPassConfig leaves to targets, and it turns the
+select into a branch that the predictor takes off the path:
+
+```asm
+	cmptlt $f1, $f0, $f10        # left child < right child?
+	fbne $f10, .LBB0_4
+```
+
+heapsort: 812.5M → 601M cycles in the model (gcc 565M). On the ES47, −18% at
+both the best and the median. linpack −2.2% and coremark −0.9% in the model.
+
 ## Division
 
 Alpha has no integer divide instruction. A division calls a millicode routine
@@ -481,6 +496,36 @@ and ORed into the flag:
 tramp3d: −4.2% cycles in the model. On the ES47 over 8 rounds, −2.8% at the
 median and −6.4% at the best.
 
+## sin and cos
+
+The DAG makes one `sincos` call of a `sin` and a `cos` of the same value only
+if the calls do not access memory, which with the default `-fmath-errno` they
+do. glibc's `sincos` sets `errno` exactly when `sin` or `cos` would, so an IR
+pass (c27306cb23a8) replaces such a pair in one block with a `sincos` call at
+the first of them, provided nothing between them may write `errno`. gcc does
+the same. `RuntimeLibcalls.td` also says that libm has `sincos` and `sincosf`
+(046ac2a101fd), which the DAG's own merge needs.
+
+almabench: 200.3M → 153.7M cycles in the model (gcc 144M), with 33 pairs
+merged. On the ES47, −23% at the best.
+
+**Result slots** (e7fc2b19edf6). `sincos` returns its results through two
+stack slots, whose addresses are an `lda` from `$sp`. That `lda` was not
+rematerializable, so in a loop of calls the addresses were formed before the
+loop and held in callee-saved registers, which then had to be saved. They
+are now recomputed at each call.
+
+**Calls of libm are calls** (a4bb93a79de9). The generic `isLoweredToCall`
+takes `sin`, `cos`, `pow`, `floor` and the like to be instructions. On Alpha
+all of libm but `sqrt` (with FIX), `fabs` and `copysign` is a call, and with
+the generic answer the unroller neither saw a loop of them as a loop with a
+call nor costed them as calls. almabench's planetpv, an 8-iteration loop of
+two `sincos` calls, was unrolled in full, and each copy's loads and products
+stayed live across the next copy's calls: 54 more spills. With the Alpha
+override and the linker relaxation below, almabench on the ES47: 196.9M →
+180.5M cycles (gcc 162M). The rest of the gap is time charged to `__sincos`
+itself.
+
 ## The global pointer
 
 Alpha code addresses its data through `$29`, the global pointer. Each
@@ -510,6 +555,13 @@ object was folded into the GP-relative relocation, so each offset got its own
 `ldah`/`lda` pair. AES's four 1 KB tables are one array; gcc forms its
 address once and puts 1024, 2048 and 3072 in the load displacements. The
 backend now does the same. The AES decryption loop: −1.2% instructions.
+
+**Linker relaxation** (3beeb1dff296). gcc passes `-O3` to ld when compiling
+with any `-O`, and `-O1` otherwise. GNU ld then relaxes a call through the
+GOT, `ldq $27` + `jsr` + `ldgp`, to a `bsr` when caller and callee share a
+gp, and a GOT load of an address to the address itself. clang passed
+nothing, so no call was relaxed; it now passes what gcc does. almabench:
+−0.7% on the ES47.
 
 ## Prefetch
 
