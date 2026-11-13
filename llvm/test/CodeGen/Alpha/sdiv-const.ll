@@ -8,7 +8,9 @@
 ; CHECK-LABEL: sdiv10:
 ; CHECK-NOT:  __divq
 ; CHECK:      umulh
-; CHECK:      ret
+; CHECK:      sra $1, 2, $1
+; CHECK-NEXT: subq $1, $0, $0
+; CHECK-NEXT: ret
 define i64 @sdiv10(i64 %x) {
   %r = sdiv i64 %x, 10
   ret i64 %r
@@ -36,10 +38,10 @@ define i64 @sdivvar(i64 %x, i64 %y) {
 ; longword and a 32-bit value cannot overflow a quadword.
 ; CHECK-LABEL: sdiv255_32:
 ; CHECK:         zapnot $1, 15, $1
-; CHECK-NEXT:    mulq $0, $1, $0
-; CHECK-DAG:     srl $0, 63, $1
-; CHECK-DAG:     sra $0, 39, $0
-; CHECK-NEXT:    addq $0, $1, $0
+; CHECK-NEXT:    mulq $0, $1, $1
+; CHECK-NEXT:    sra $0, 63, $0
+; CHECK-NEXT:    sra $1, 39, $1
+; CHECK-NEXT:    subq $1, $0, $0
 ; CHECK-NEXT:    ret
 define signext i32 @sdiv255_32(i32 %x) {
   %r = sdiv i32 %x, 255
@@ -48,13 +50,91 @@ define signext i32 @sdiv255_32(i32 %x) {
 
 ; And subtracted, for a negative divisor.
 ; CHECK-LABEL: sdivm7_32:
-; CHECK:         mulq
-; CHECK-DAG:     srl $0, 63, $1
-; CHECK-DAG:     sra $0, 34, $0
+; CHECK:         mulq $0, $1, $0
+; CHECK-NEXT:    srl $0, 63, $1
+; CHECK-NEXT:    sra $0, 34, $0
 ; CHECK-NEXT:    addq $0, $1, $0
-; CHECK-NOT:     sub
-; CHECK:         ret
+; CHECK-NEXT:    ret
 define signext i32 @sdivm7_32(i32 %x) {
   %r = sdiv i32 %x, -7
   ret i32 %r
+}
+
+; The rounding towards zero adds 1 to a negative quotient. For a positive
+; divisor the quotient has the numerator's sign, and the sra of the numerator
+; that the MULHS expansion makes is subtracted instead: the rounding no longer
+; waits for the product.
+; CHECK-LABEL: sdiv3:
+; CHECK:         sra $16, 63, $0
+; CHECK:         and $0, $1, $2
+; CHECK-NEXT:    umulh $16, $1, $1
+; CHECK-NEXT:    subq $1, $2, $1
+; CHECK-NEXT:    subq $1, $0, $0
+; CHECK-NEXT:    ret
+define i64 @sdiv3(i64 %x) {
+  %r = sdiv i64 %x, 3
+  ret i64 %r
+}
+
+; CHECK-LABEL: sdiv7:
+; CHECK:         sra $16, 63, $0
+; CHECK:         and $0, $1, $2
+; CHECK-NEXT:    umulh $16, $1, $1
+; CHECK-NEXT:    subq $1, $2, $1
+; CHECK-NEXT:    sra $1, 1, $1
+; CHECK-NEXT:    subq $1, $0, $0
+; CHECK-NEXT:    ret
+define i64 @sdiv7(i64 %x) {
+  %r = sdiv i64 %x, 7
+  ret i64 %r
+}
+
+; For a negative divisor the quotient's sign is the other one: unchanged.
+; CHECK-LABEL: sdivm7:
+; CHECK:         subq $0, $16, $0
+; CHECK-NEXT:    srl $0, 63, $1
+; CHECK-NEXT:    sra $0, 1, $0
+; CHECK-NEXT:    addq $0, $1, $0
+; CHECK-NEXT:    ret
+define i64 @sdivm7(i64 %x) {
+  %r = sdiv i64 %x, -7
+  ret i64 %r
+}
+
+; CHECK-LABEL: sdiv10_16:
+; CHECK:         sra $16, 63, $1
+; CHECK-NEXT:    mulq $16, $0, $0
+; CHECK-NEXT:    sra $0, 18, $0
+; CHECK-NEXT:    subq $0, $1, $0
+; CHECK-NEXT:    ret
+define signext i16 @sdiv10_16(i16 signext %x) {
+  %r = sdiv i16 %x, 10
+  ret i16 %r
+}
+
+; A product that may overflow need not have the sign of its factor.
+; CHECK-LABEL: mul_may_overflow:
+; CHECK:         s4subq $16, $16, $0
+; CHECK-NEXT:    srl $0, 63, $0
+; CHECK-NEXT:    addq $17, $0, $0
+; CHECK-NEXT:    ret
+define i64 @mul_may_overflow(i64 %x, i64 %y) {
+  %p = mul i64 %x, 3
+  %t = lshr i64 %p, 63
+  %r = add i64 %y, %t
+  ret i64 %r
+}
+
+; One whose factor fits in 32 bits, times a 32-bit constant, cannot.
+; CHECK-LABEL: mul_no_overflow:
+; CHECK:         sll $16, 32, $0
+; CHECK-NEXT:    sra $0, 63, $0
+; CHECK-NEXT:    subq $17, $0, $0
+; CHECK-NEXT:    ret
+define i64 @mul_no_overflow(i32 %x, i64 %y) {
+  %e = sext i32 %x to i64
+  %p = mul i64 %e, 4294967295
+  %t = lshr i64 %p, 63
+  %r = add i64 %y, %t
+  ret i64 %r
 }
