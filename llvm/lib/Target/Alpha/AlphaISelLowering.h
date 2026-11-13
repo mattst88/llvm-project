@@ -334,6 +334,14 @@ public:
                              unsigned AS,
                              Instruction *I = nullptr) const override;
 
+  // An lda adds a signed 16-bit displacement in one instruction (addq and subq
+  // take an 8-bit literal, which is within it).  The generic hook calls every
+  // value legal, and ConstantHoisting then rebuilt a constant from another one
+  // by adding a 64-bit difference, which needed a constant of its own.
+  bool isLegalAddImmediate(int64_t Imm) const override {
+    return isInt<16>(Imm);
+  }
+
   // Truncating an integer to a narrower one keeps the low bits already in the
   // register, so it costs nothing.
   bool isTruncateFree(Type *Ty1, Type *Ty2) const override {

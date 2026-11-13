@@ -48,3 +48,28 @@ z:
   %q = add i64 %p, 4822678189205111
   ret i64 %q
 }
+
+; Two wide constants are each materialized once.  Neither is rebuilt from the
+; other by adding their difference: an add takes a 16-bit immediate, and this
+; difference would itself be a wide constant.  bigfib divided by 1000000000 and
+; multiplied by it again in a loop, and the multiplier was loaded from the
+; constant pool as 0xf00000003b9aca01 and added to 0x0fffffffffffffff.
+; CHECK-LABEL: @far_apart(
+; CHECK-DAG:     %[[BIG:.*]] = bitcast i64 1152921504606846975 to i64
+; CHECK-DAG:     %[[BILLION:.*]] = bitcast i64 1000000000 to i64
+; CHECK-NOT:     %const_mat
+; CHECK:         mul i64 %x, %[[BILLION]]
+; CHECK:         mul i64 %y, %[[BILLION]]
+; CHECK:         mul i64 %n, %[[BIG]]
+; CHECK:         mul i64 %x, %[[BIG]]
+define void @far_apart(i64 %n, i64 %x, i64 %y, ptr %p) {
+  %m = mul i64 %x, 1000000000
+  store volatile i64 %m, ptr %p
+  %m1 = mul i64 %y, 1000000000
+  store volatile i64 %m1, ptr %p
+  %m2 = mul i64 %n, 1152921504606846975
+  store volatile i64 %m2, ptr %p
+  %m3 = mul i64 %x, 1152921504606846975
+  store volatile i64 %m3, ptr %p
+  ret void
+}
