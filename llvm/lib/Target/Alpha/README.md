@@ -535,6 +535,14 @@ override and the linker relaxation below, almabench on the ES47: 196.9M →
 180.5M cycles (gcc 162M). The rest of the gap is time charged to `__sincos`
 itself.
 
+**Calls in between that set only EDOM.** The pass kept a pair apart if
+anything between them could write `errno`, and planetpv's `sin(di / 2.0)` and
+`cos(di / 2.0)` have a `sqrt` call between them. glibc's `sqrt`, `sin`, `cos`
+and `sincos` set `errno` only to EDOM, the value the second call of the pair
+would set it to, so such calls no longer keep a pair apart. gcc merged this
+pair already. almabench on the ES47: 179.1M → 175.7M cycles at the best
+(median 182.0M → 176.6M; gcc 160.6M).
+
 ## The global pointer
 
 Alpha code addresses its data through `$29`, the global pointer. Each

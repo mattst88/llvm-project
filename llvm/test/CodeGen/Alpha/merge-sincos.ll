@@ -57,6 +57,39 @@ define double @other_call(double %x) {
   ret double %r
 }
 
+; A sqrt, or a sin or cos of another value, sets errno only to the EDOM that
+; the cos would set it to, so the cos may move above it.
+; CHECK-LABEL: @edom_between(
+; CHECK:         call void @sincos(double %x,
+; CHECK:         call double @sqrt(double %y)
+; CHECK:         call double @sin(double %y)
+; CHECK-NOT:     call double @cos(double %x)
+; CHECK:         ret double
+define double @edom_between(double %x, double %y) {
+  %s = call double @sin(double %x)
+  %q = call double @sqrt(double %y)
+  %t = call double @sin(double %y)
+  %c = call double @cos(double %x)
+  %r1 = fadd double %s, %c
+  %r2 = fadd double %q, %t
+  %r = fadd double %r1, %r2
+  ret double %r
+}
+
+; An exp may set errno to ERANGE, which the cos after it would overwrite.
+; CHECK-LABEL: @erange_between(
+; CHECK:         call double @sin(double %x)
+; CHECK:         call double @exp(double %y)
+; CHECK:         call double @cos(double %x)
+define double @erange_between(double %x, double %y) {
+  %s = call double @sin(double %x)
+  %e = call double @exp(double %y)
+  %c = call double @cos(double %x)
+  %r1 = fadd double %s, %c
+  %r = fadd double %r1, %e
+  ret double %r
+}
+
 ; Different arguments, and calls that do not set errno, which code generation
 ; merges itself, stay.
 ; CHECK-LABEL: @no_pair(
@@ -110,6 +143,8 @@ define double @two_pairs(double %x) {
 
 declare double @sin(double)
 declare double @cos(double)
+declare double @sqrt(double)
+declare double @exp(double)
 declare float @sinf(float)
 declare float @cosf(float)
 declare void @g()

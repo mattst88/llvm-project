@@ -11,8 +11,9 @@
 // -fmath-errno each stays a call of its own. glibc's sincos sets errno exactly
 // when sin or cos of its argument would, to EDOM for an infinity, so the two
 // calls may become one sincos call at the first of them, provided nothing
-// between them may write errno: the second call would only have set errno to
-// the value it already had.
+// between them may write errno other than to EDOM: the second call would only
+// have set errno to the value it already had. A sqrt between them, or a sin or
+// cos of another value, sets errno to nothing else.
 //
 //===----------------------------------------------------------------------===//
 
@@ -32,20 +33,24 @@ using namespace llvm;
 
 STATISTIC(NumMerged, "Number of sin and cos pairs made one sincos call");
 
-/// Whether \p I is a call of sin, cos or sincos of \p X, which sets errno as
-/// any other of them does.
-static bool isSinCosOf(const Instruction &I, const Value *X,
-                       const TargetLibraryInfo &TLI) {
+/// Whether \p I is a call of sin, cos, sincos or sqrt, of any argument. glibc's
+/// sets errno only to EDOM, as the sin or cos being merged does, and reads
+/// neither errno nor anything else the merged call writes, so moving the
+/// second call of a pair from after it to before it leaves errno as it was.
+static bool setsErrnoOnlyToEDOM(const Instruction &I,
+                                const TargetLibraryInfo &TLI) {
   auto *CI = dyn_cast<CallInst>(&I);
-  if (!CI || CI->arg_size() == 0 || CI->getArgOperand(0) != X)
+  if (!CI)
     return false;
   switch (TLI.getLibFunc(*CI)) {
   case LibFunc_sin:
   case LibFunc_cos:
   case LibFunc_sincos:
+  case LibFunc_sqrt:
   case LibFunc_sinf:
   case LibFunc_cosf:
   case LibFunc_sincosf:
+  case LibFunc_sqrtf:
     return true;
   default:
     return false;
@@ -53,12 +58,13 @@ static bool isSinCosOf(const Instruction &I, const Value *X,
 }
 
 /// Whether nothing strictly between \p First and \p Second, in one block, may
-/// write errno, which \p First may write.
+/// write errno, which \p First may write, other than to the EDOM that \p Second
+/// may write to it.
 static bool noErrnoWriteBetween(CallInst *First, CallInst *Second,
                                 AAResults &AA, const TargetLibraryInfo &TLI) {
   for (Instruction *I = First->getNextNode(); I != Second;
        I = I->getNextNode()) {
-    if (!I->mayWriteToMemory() || isSinCosOf(*I, First->getArgOperand(0), TLI))
+    if (!I->mayWriteToMemory() || setsErrnoOnlyToEDOM(*I, TLI))
       continue;
     auto *Store = dyn_cast<StoreInst>(I);
     if (!Store || !Store->isSimple())
