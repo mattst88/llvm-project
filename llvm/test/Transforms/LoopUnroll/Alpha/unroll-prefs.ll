@@ -113,3 +113,141 @@ for.body:
 exit:
   ret void
 }
+
+; A loop of calls of libm is not unrolled in full: sin and cos are calls here,
+; not instructions, and cost what calls cost.  This is almabench's planetpv.
+; CHECK-LABEL: @libm(
+; CHECK:       loop:
+; CHECK:       call double @cos(
+; CHECK:       call double @sin(
+; CHECK-NOT:   call double @
+; CHECK:       ret double
+define double @libm(ptr %kq, ptr %cl, ptr %sl, double %t, double %dmu) {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %acc = phi double [ 0.0, %entry ], [ %acc1, %loop ]
+  %pk = getelementptr double, ptr %kq, i64 %i
+  %pc = getelementptr double, ptr %cl, i64 %i
+  %ps = getelementptr double, ptr %sl, i64 %i
+  %k = load double, ptr %pk
+  %c = load double, ptr %pc
+  %s = load double, ptr %ps
+  %arg = fmul double %k, %dmu
+  %cos = call double @cos(double %arg)
+  %sin = call double @sin(double %arg)
+  %cc = fmul double %c, %cos
+  %ss = fmul double %s, %sin
+  %sum = fadd double %cc, %ss
+  %ts = fmul double %t, %sum
+  %scaled = fmul double %ts, 1.0e-7
+  %acc0 = fadd double %acc, %scaled
+  %sq = fmul double %scaled, %scaled
+  %cs = fmul double %cos, %sin
+  %ct = fmul double %cs, %t
+  %sq1 = fadd double %sq, %ct
+  %acc1 = fadd double %acc0, %sq1
+  %i1 = add i64 %i, 1
+  %done = icmp eq i64 %i1, 8
+  br i1 %done, label %exit, label %loop
+
+exit:
+  ret double %acc1
+}
+
+; Nor is a loop of the intrinsic, which is lowered to the same call.
+; CHECK-LABEL: @intrinsics(
+; CHECK:       call double @llvm.sin.f64(
+; CHECK-NOT:   call double @
+; CHECK:       ret double
+define double @intrinsics(ptr %kq, ptr %cl, double %t, double %dmu) {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %acc = phi double [ 0.0, %entry ], [ %acc1, %loop ]
+  %pk = getelementptr double, ptr %kq, i64 %i
+  %pc = getelementptr double, ptr %cl, i64 %i
+  %k = load double, ptr %pk
+  %c = load double, ptr %pc
+  %arg = fmul double %k, %dmu
+  %sin = call double @llvm.sin.f64(double %arg)
+  %a1 = fmul double %c, %sin
+  %a2 = fmul double %t, %a1
+  %a3 = fmul double %a2, 1.0e-7
+  %a4 = fmul double %a3, %a3
+  %a5 = fadd double %a3, %a4
+  %a6 = fmul double %a5, %t
+  %a7 = fadd double %a6, %a2
+  %a8 = fmul double %a7, %dmu
+  %a9 = fadd double %a8, %a1
+  %a10 = fmul double %a9, %sin
+  %a11 = fadd double %a10, %c
+  %a12 = fmul double %a11, %k
+  %acc1 = fadd double %acc, %a12
+  %i1 = add i64 %i, 1
+  %done = icmp eq i64 %i1, 8
+  br i1 %done, label %exit, label %loop
+
+exit:
+  ret double %acc1
+}
+
+; A short loop around a call is still unrolled in full, which lets the array of
+; results live in registers.  This is health's get_results.
+; CHECK-LABEL: @short_call(
+; CHECK-COUNT-4: call double @get(
+; CHECK-NOT:   call double @get(
+; CHECK:       ret double
+define double @short_call(ptr %v) {
+entry:
+  %r = alloca [4 x double]
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %pv = getelementptr ptr, ptr %v, i64 %i
+  %x = load ptr, ptr %pv
+  %y = call double @get(ptr %x)
+  %pr = getelementptr double, ptr %r, i64 %i
+  store double %y, ptr %pr
+  %i1 = add i64 %i, 1
+  %done = icmp eq i64 %i1, 4
+  br i1 %done, label %exit, label %loop
+
+exit:
+  %r0 = load double, ptr %r
+  ret double %r0
+}
+
+; fabs and, with FIX, sqrt are instructions, so their loop is unrolled in full.
+; CHECK-LABEL: @insns(
+; CHECK-COUNT-8: call double @sqrt(
+; CHECK-NOT:   call double @sqrt(
+; CHECK:       ret double
+define double @insns(ptr %p) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %acc = phi double [ 0.0, %entry ], [ %acc1, %loop ]
+  %a = getelementptr double, ptr %p, i64 %i
+  %x = load double, ptr %a
+  %f = call double @fabs(double %x)
+  %q = call double @sqrt(double %f)
+  %acc1 = fadd double %acc, %q
+  %i1 = add i64 %i, 1
+  %done = icmp eq i64 %i1, 8
+  br i1 %done, label %exit, label %loop
+exit:
+  ret double %acc1
+}
+
+declare double @sin(double)
+declare double @cos(double)
+declare double @fabs(double)
+declare double @sqrt(double)
+declare double @get(ptr)

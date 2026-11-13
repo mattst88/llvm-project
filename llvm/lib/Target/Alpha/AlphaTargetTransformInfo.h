@@ -54,6 +54,60 @@ public:
     return TTI::PSK_Software;
   }
 
+  // The generic hook takes sin, cos, pow, floor and the like to be single
+  // instructions.  Alpha has none of them: each is a call of libm, and only
+  // sqrt (with FIX), fabs and copysign are instructions.  Taken for
+  // instructions, the calls cost almost nothing to the unroller, which unrolled
+  // the 8-iteration loop of sin and cos calls in almabench's planetpv in full;
+  // the copies' loads and products were then kept live across the next copy's
+  // calls, 54 more spills, and it ran 8% slower on an ES47.
+  bool isLoweredToCall(const Function *F) const override {
+    switch (F->getIntrinsicID()) {
+    case Intrinsic::sin:
+    case Intrinsic::cos:
+    case Intrinsic::sincos:
+    case Intrinsic::tan:
+    case Intrinsic::asin:
+    case Intrinsic::acos:
+    case Intrinsic::atan:
+    case Intrinsic::atan2:
+    case Intrinsic::sinh:
+    case Intrinsic::cosh:
+    case Intrinsic::tanh:
+    case Intrinsic::pow:
+    case Intrinsic::powi:
+    case Intrinsic::exp:
+    case Intrinsic::exp2:
+    case Intrinsic::exp10:
+    case Intrinsic::log:
+    case Intrinsic::log2:
+    case Intrinsic::log10:
+    case Intrinsic::floor:
+    case Intrinsic::ceil:
+    case Intrinsic::trunc:
+    case Intrinsic::rint:
+    case Intrinsic::nearbyint:
+    case Intrinsic::round:
+    case Intrinsic::roundeven:
+    case Intrinsic::fma:
+      return true;
+    case Intrinsic::sqrt:
+      return !ST->hasFIX();
+    default:
+      break;
+    }
+    if (F->isIntrinsic())
+      return false;
+    if (BaseT::isLoweredToCall(F))
+      return true;
+    StringRef Name = F->getName();
+    if (Name == "sqrt" || Name == "sqrtf")
+      return !ST->hasFIX();
+    return !(Name == "fabs" || Name == "fabsf" || Name == "copysign" ||
+             Name == "copysignf" || Name == "abs" || Name == "labs" ||
+             Name == "llabs" || Name == "ffs" || Name == "ffsl");
+  }
+
   // CoroSplit asks before it marks a symmetric transfer musttail, which is a
   // guarantee selection has to be able to keep: an indirect callee runs on an
   // unknown global pointer, so a tail jump to it is refused there and the
