@@ -29,6 +29,7 @@
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils.h"
 #include "llvm/Transforms/Utils/ScalarEvolutionExpander.h"
+#include <numeric>
 
 #define DEBUG_TYPE "loop-data-prefetch"
 
@@ -75,6 +76,10 @@ private:
   /// \p L is entered.
   bool walksSameSmallRange(const Loop *L, const SCEVAddRecExpr *AR,
                            unsigned TripCount);
+
+  /// Whether a line prefetched \p ItersAhead iterations ahead of \p AR
+  /// leaves the L1 cache before the access reaches it.
+  bool evictedBeforeUse(const SCEVAddRecExpr *AR, unsigned ItersAhead);
 
   /// Check if the stride of the accesses is large enough to
   /// warrant a prefetch.
@@ -169,6 +174,29 @@ bool LoopDataPrefetch::walksSameSmallRange(const Loop *L,
     return false;
   const Loop *Parent = L->getParentLoop();
   return !Parent || SE->isLoopInvariant(AR->getStart(), Parent);
+}
+
+bool LoopDataPrefetch::evictedBeforeUse(const SCEVAddRecExpr *AR,
+                                        unsigned ItersAhead) {
+  std::optional<unsigned> Size =
+      TTI->getCacheSize(TargetTransformInfo::CacheLevel::L1D);
+  std::optional<unsigned> Ways =
+      TTI->getCacheAssociativity(TargetTransformInfo::CacheLevel::L1D);
+  unsigned Line = TTI->getCacheLineSize();
+  const auto *Step = dyn_cast<SCEVConstant>(AR->getStepRecurrence(*SE));
+  if (!Size || !Ways || !*Ways || !Line || !Step ||
+      Step->getAPInt().getSignificantBits() > 32)
+    return false;
+  uint64_t Stride = Step->getAPInt().abs().getZExtValue();
+  if (Stride < Line)
+    return false;
+  // Lines a stride apart fall in WaySize / gcd(Stride, WaySize) sets of a
+  // set-associative cache, which hold Ways lines each.  When more prefetched
+  // lines are in flight than that, each evicts an earlier one before its
+  // load comes.
+  uint64_t WaySize = *Size / *Ways;
+  uint64_t Sets = std::min(WaySize / std::gcd(Stride, WaySize), WaySize / Line);
+  return ItersAhead > Sets * *Ways;
 }
 
 bool LoopDataPrefetch::isStrideLargeEnough(const SCEVAddRecExpr *AR,
@@ -410,6 +438,8 @@ bool LoopDataPrefetch::runOnLoop(Loop *L) {
     // A loop that walks the same few lines every time it runs finds them in
     // the cache after the first time, so prefetching them is wasted.
     if (walksSameSmallRange(L, P.LSCEVAddRec, ConstantMaxTripCount))
+      continue;
+    if (evictedBeforeUse(P.LSCEVAddRec, ItersAhead))
       continue;
 
     BasicBlock *BB = P.InsertPt->getParent();

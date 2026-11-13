@@ -231,6 +231,14 @@ public:
       return 2;
     return BaseT::getCacheAssociativity(Level);
   }
+  // With the size, LoopDataPrefetch also knows which strides keep a line it
+  // prefetched in the cache until the load arrives.
+  std::optional<unsigned>
+  getCacheSize(TargetTransformInfo::CacheLevel Level) const override {
+    if (Level == TargetTransformInfo::CacheLevel::L1D && ST->hasPrefetch())
+      return 64 * 1024;
+    return BaseT::getCacheSize(Level);
+  }
   bool enableStoreStreamDistribution() const override {
     return ST->hasPrefetch();
   }

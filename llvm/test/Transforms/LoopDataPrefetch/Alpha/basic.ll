@@ -187,3 +187,51 @@ loop:
 exit:
   ret double %s8
 }
+
+; A column of a 1024-float matrix: lines 4 KB apart fall in 8 of the 512
+; sets, which hold 16 of them, fewer than the prefetches in flight.  Each
+; would evict an earlier one before its load came, as in VersaBench's bmm.
+define void @column(ptr %a, i64 %n) {
+; CHECK-LABEL: define void @column(
+; CHECK-NOT:     call void @llvm.prefetch
+; CHECK:         ret void
+entry:
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %s = phi float [ 0.0, %entry ], [ %s.next, %loop ]
+  %p = getelementptr inbounds [1024 x float], ptr %a, i64 %i
+  %v = load float, ptr %p, align 4
+  %s.next = fadd float %s, %v
+  %i.next = add nuw nsw i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  store float %s.next, ptr %a, align 4
+  ret void
+}
+
+; Padding a row by two floats spreads the column over every set.
+define void @padded_column(ptr %a, i64 %n) {
+; CHECK-LABEL: define void @padded_column(
+; CHECK:         call void @llvm.prefetch.p0(ptr {{.*}}, i32 0, i32 3, i32 1)
+; CHECK:         ret void
+entry:
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %s = phi float [ 0.0, %entry ], [ %s.next, %loop ]
+  %p = getelementptr inbounds [1026 x float], ptr %a, i64 %i
+  %v = load float, ptr %p, align 4
+  %s.next = fadd float %s, %v
+  %i.next = add nuw nsw i64 %i, 1
+  %done = icmp eq i64 %i.next, %n
+  br i1 %done, label %exit, label %loop
+
+exit:
+  store float %s.next, ptr %a, align 4
+  ret void
+}
