@@ -164,6 +164,10 @@ AlphaTargetMachine::getTargetTransformInfo(const Function &F) const {
   return TargetTransformInfo(std::make_unique<AlphaTTIImpl>(this, F));
 }
 
+static cl::opt<bool> EnableSelectOpt(
+    "alpha-enable-select-opt", cl::Hidden, cl::init(true),
+    cl::desc("Turn selects on a loop's critical path into branches"));
+
 void AlphaTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
 #define GET_PASS_REGISTRY "AlphaPassRegistry.def"
 #include "llvm/Passes/TargetPassRegistry.inc"
@@ -208,6 +212,12 @@ void AlphaPassConfig::addIRPasses() {
   // Expand atomic operations (inserting the memory barriers this target uses).
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
+  // A select whose condition is a floating-point compare reaches the integer
+  // side through ftoit, and one that picks the next address of a loop puts
+  // the compare's whole latency on the loop-carried path.  A predicted branch
+  // takes it off.
+  if (getOptLevel() != CodeGenOptLevel::None && EnableSelectOpt)
+    addPass(createSelectOptimizePass());
   // Put a divide that SimplifyCFG speculated into a select back behind its
   // guard, where a zero divisor cannot trap.
   if (getOptLevel() != CodeGenOptLevel::None)
