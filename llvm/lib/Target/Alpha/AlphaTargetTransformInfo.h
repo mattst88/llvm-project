@@ -52,6 +52,12 @@ public:
   // with it: these tables are indexed one element at a time.)
   bool shouldBuildLookupTables() const override { return false; }
 
+  // sqrtt traps on a negative argument unless it asks for software
+  // completion, which it does only under -mieee.  The library call that sets
+  // errno for such an argument must then be chosen before sqrtt runs, not
+  // after, as gcc does.
+  bool canSpeculateFastSqrt(Type *Ty) const override { return ST->hasIEEE(); }
+
   // The cost of materializing an integer constant: a signed 16-bit value is one
   // lda, a 32-bit value is an ldah/lda pair, and anything wider is built from
   // shifts and several ldah/lda (or loaded from the constant pool).
