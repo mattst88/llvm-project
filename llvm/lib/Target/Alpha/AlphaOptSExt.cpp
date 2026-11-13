@@ -225,6 +225,16 @@ bool AlphaOptSExt::isSignExtended(
       if (Push(MI->getOperand(1)) && Push(MI->getOperand(2)))
         continue;
       return false;
+    // The literal, zero-extended from 8 bits, is sign-extended too, and so is
+    // its complement.
+    case Alpha::BISi:
+    case Alpha::XORi:
+    case Alpha::BICi:
+    case Alpha::ORNOTi:
+    case Alpha::EQVi:
+      if (Push(MI->getOperand(1)))
+        continue;
+      return false;
     case Alpha::CMOVNE:
     case Alpha::CMOVEQ:
     case Alpha::CMOVLT:
