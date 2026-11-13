@@ -934,8 +934,11 @@ def LDAH : MFormD<0x09, (outs GPRC:$Ra), (ins s16imm:$disp, GPRC:$Rb),
 }
 
 // lda/ldah with a base+displacement memory operand.  LEA also materializes a
-// frame index (rewritten by eliminateFrameIndex).
+// frame index (rewritten by eliminateFrameIndex).  An address of a stack
+// object, such as a result slot of a call in a loop, is recomputed at its use
+// rather than kept in a callee-saved register across the loop.
 let hasSideEffects = 0 in {
+let isReMaterializable = 1, isAsCheapAsAMove = 1 in
 def LEA : MForm<0x08, (outs GPRC:$Ra), (ins memri:$addr), "lda $Ra, $addr", []>;
 def LDAHm : MForm<0x09, (outs GPRC:$Ra), (ins memri:$addr), "ldah $Ra, $addr",
                   []>;
