@@ -27,6 +27,7 @@
 #include "llvm/ADT/EquivalenceClasses.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
@@ -49,6 +50,7 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/PassManager.h"
@@ -444,6 +446,38 @@ public:
       P.populateUsedSet();
   }
 
+  /// Returns whether more than one partition computes a division, a
+  /// remainder, a square root or a library call: each partition would
+  /// repeat it.
+  bool duplicatesCostlyInstruction() const {
+    SmallPtrSet<Instruction *, 16> Seen;
+    for (const InstPartition &P : PartitionContainer)
+      for (Instruction *I : P) {
+        bool Costly;
+        switch (I->getOpcode()) {
+        case Instruction::FDiv:
+        case Instruction::FRem:
+        case Instruction::SDiv:
+        case Instruction::UDiv:
+        case Instruction::SRem:
+        case Instruction::URem:
+          Costly = true;
+          break;
+        case Instruction::Call:
+          if (auto *II = dyn_cast<IntrinsicInst>(I))
+            Costly = II->getIntrinsicID() == Intrinsic::sqrt;
+          else
+            Costly = true;
+          break;
+        default:
+          Costly = false;
+        }
+        if (Costly && !Seen.insert(I).second)
+          return true;
+      }
+    return false;
+  }
+
   /// This performs the main chunk of the work of cloning the loops for
   /// the partitions.
   void cloneLoops() {
@@ -836,6 +870,11 @@ public:
 
     Partitions.populateUsedSet();
     LLVM_DEBUG(dbgs() << "LDist: Store-stream partitions:\n" << Partitions);
+    // The streams save a few cache misses per line; repeating a division in
+    // every partition costs more than that.
+    if (Partitions.duplicatesCostlyInstruction())
+      return fail("StoreStreamsDupCost",
+                  "partitions would repeat a costly computation");
     return finishDistribution(Partitions, DefsUsedOutside);
   }
 
