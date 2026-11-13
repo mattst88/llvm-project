@@ -501,7 +501,7 @@ class ALU_ri_nopat<bits<6> opc, bits<7> func, string mnem>
 
 def ADDQi : ALU_ri<0x10, 0x20, "addq", add>;
 def MULQi : ALU_ri<0x13, 0x20, "mulq", mul>;
-def ADDLi : ALU_riL<0x10, 0x00, "addl", add>;
+def ADDLi : ALU_riL<0x10, 0x00, "addl", add_like>;
 // The subtract-a-constant forms carry no pattern: DAGCombine canonicalizes
 // `sub x, C' to `add x, -C' before instruction selection, so one would never
 // be matched.  They exist for hand-written assembly.
@@ -549,10 +549,12 @@ def CTTZ : OForm<0x1c, 0x33, (outs GPRC:$Rc), (ins GPRC:$Rb), "cttz $Rb, $Rc",
 
 // Longword add/subtract/multiply: the 32-bit result is sign-extended to 64
 // bits, which is exactly an i32 operation, so they fold the sextl the quadword
-// forms would otherwise need.  addl with $Rb = $31 also sign-extends $Ra.
+// forms would otherwise need.  addl with $Rb = $31 also sign-extends $Ra.  An
+// or of operands with no set bit in common is an add, and folds the same way:
+// heapsort's j|1, for an even j, is otherwise a bis and a sextl.
 def ADDL : OForm<0x10, 0x00, (outs GPRC:$Rc), (ins GPRC:$Ra, GPRC:$Rb),
                  "addl $Ra, $Rb, $Rc",
-                 [(set i64:$Rc, (sext_inreg (add i64:$Ra, i64:$Rb), i32))]>;
+                 [(set i64:$Rc, (sext_inreg (add_like i64:$Ra, i64:$Rb), i32))]>;
 def SUBL : OForm<0x10, 0x09, (outs GPRC:$Rc), (ins GPRC:$Ra, GPRC:$Rb),
                  "subl $Ra, $Rb, $Rc",
                  [(set i64:$Rc, (sext_inreg (sub i64:$Ra, i64:$Rb), i32))]>;
@@ -2842,6 +2844,12 @@ def : Pat<(sext_inreg (or (shl i64:$Ra, (i64 2)), immUExt2:$lit), i32),
           (S4ADDLi GPRC:$Ra, immUExt2:$lit)>;
 def : Pat<(sext_inreg (or (shl i64:$Ra, (i64 3)), immUExt3:$lit), i32),
           (S8ADDLi GPRC:$Ra, immUExt3:$lit)>;
+// A longword shifted left by 1, 2 or 3 and sign-extended, with no addend: x+x,
+// or the scaled add of $31.  Otherwise it is an sll and a sextl, as for
+// heapsort's child index 2*i.
+def : Pat<(sext_inreg (shl i64:$Ra, (i64 1)), i32), (ADDL GPRC:$Ra, GPRC:$Ra)>;
+def : Pat<(sext_inreg (shl i64:$Ra, (i64 2)), i32), (S4ADDL GPRC:$Ra, R31)>;
+def : Pat<(sext_inreg (shl i64:$Ra, (i64 3)), i32), (S8ADDL GPRC:$Ra, R31)>;
 
 // A longword subtract by a small constant.  The quadword case needs no pattern:
 // `x - C' is an `lda' with a negative displacement, which is already one
