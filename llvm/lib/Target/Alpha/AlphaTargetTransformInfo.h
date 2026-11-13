@@ -431,6 +431,25 @@ public:
                                     CostKind);
   }
 
+  // fcmov runs as two operations on the 21264 and adds about four cycles to
+  // the value moved, against one for an integer cmov.  Priced as one,
+  // SelectOptimize keeps a rarely taken "if (x == y) sum += c" that
+  // SimplifyCFG made a select, and every iteration of the loop waits on the
+  // fadd and the fcmov in turn.
+  InstructionCost getCmpSelInstrCost(
+      unsigned Opcode, Type *ValTy, Type *CondTy, CmpInst::Predicate VecPred,
+      TTI::TargetCostKind CostKind,
+      TTI::OperandValueInfo Op1Info = {TTI::OK_AnyValue, TTI::OP_None},
+      TTI::OperandValueInfo Op2Info = {TTI::OK_AnyValue, TTI::OP_None},
+      const Instruction *I = nullptr) const override {
+    InstructionCost Cost = BaseT::getCmpSelInstrCost(
+        Opcode, ValTy, CondTy, VecPred, CostKind, Op1Info, Op2Info, I);
+    if (Opcode == Instruction::Select && CostKind == TTI::TCK_Latency &&
+        ValTy->isFloatingPointTy() && ST->hasPrefetch())
+      return std::max(Cost, InstructionCost(4));
+    return Cost;
+  }
+
   InstructionCost getCastInstrCost(unsigned Opcode, Type *Dst, Type *Src,
                                    TTI::CastContextHint CCH,
                                    TTI::TargetCostKind CostKind,

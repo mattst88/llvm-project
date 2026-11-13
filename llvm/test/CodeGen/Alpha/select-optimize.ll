@@ -49,3 +49,39 @@ latch:
 exit:
   ret void
 }
+
+; Ptrdist's ks sums the cost of the nets that join two modules by walking
+; a list: "if (node->module == m) gain += cost".  SimplifyCFG makes the
+; fadd a select, and as an fcmov the select and the fadd are both on the
+; loop-carried path, about eight cycles an iteration for a test that is
+; rarely true.  SelectOptimize makes it a branch again.
+
+; CHECK-LABEL: sum_matching:
+; CHECK-NOT:     fcmov
+; CHECK:         cmpeq
+; CHECK-NEXT:    beq
+; CHECK-NOT:     fcmov
+; CHECK:         .end sum_matching
+
+; SEL-LABEL: sum_matching:
+; SEL:         fcmovne
+
+define float @sum_matching(ptr %head, i64 %m, float %c) {
+entry:
+  br label %loop
+
+loop:
+  %node = phi ptr [ %head, %entry ], [ %next, %loop ]
+  %gain = phi float [ 0.0, %entry ], [ %gain.next, %loop ]
+  %pmod = getelementptr inbounds nuw i8, ptr %node, i64 8
+  %mod = load i64, ptr %pmod, align 8
+  %eq = icmp eq i64 %mod, %m
+  %add = fadd float %c, %gain
+  %gain.next = select i1 %eq, float %add, float %gain
+  %next = load ptr, ptr %node, align 8
+  %done = icmp eq ptr %next, null
+  br i1 %done, label %exit, label %loop
+
+exit:
+  ret float %gain.next
+}
