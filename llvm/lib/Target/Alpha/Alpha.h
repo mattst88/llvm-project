@@ -64,6 +64,11 @@ class AlphaAlignLocalArraysPass
 public:
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
+class AlphaMergeSinCosPass
+    : public OptionalPassInfoMixin<AlphaMergeSinCosPass> {
+public:
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+};
 void initializeAlphaLowerSWARPass(PassRegistry &);
 FunctionPass *createAlphaGuardFPTraps();
 void initializeAlphaGuardFPTrapsPass(PassRegistry &);

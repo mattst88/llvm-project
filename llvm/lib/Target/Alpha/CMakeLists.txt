@@ -24,6 +24,7 @@ add_public_tablegen_target(AlphaCommonTableGen)
 add_llvm_target(AlphaCodeGen
   AlphaAlignLocalArrays.cpp
   AlphaAsmPrinter.cpp
+  AlphaMergeSinCos.cpp
   AlphaExpandAtomicPseudo.cpp
   AlphaFrameLowering.cpp
   AlphaGuardFPTraps.cpp

@@ -164,6 +164,10 @@ AlphaTargetMachine::getTargetTransformInfo(const Function &F) const {
   return TargetTransformInfo(std::make_unique<AlphaTTIImpl>(this, F));
 }
 
+static cl::opt<bool> EnableMergeSinCos(
+    "alpha-enable-merge-sincos", cl::Hidden, cl::init(true),
+    cl::desc("Make one sincos call of a sin and a cos that may set errno"));
+
 static cl::opt<bool> EnableSelectOpt(
     "alpha-enable-select-opt", cl::Hidden, cl::init(true),
     cl::desc("Turn selects on a loop's critical path into branches"));

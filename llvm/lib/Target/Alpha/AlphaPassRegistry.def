@@ -17,4 +17,5 @@
 #define FUNCTION_PASS(NAME, CREATE_PASS)
 #endif
 FUNCTION_PASS("alpha-align-local-arrays", AlphaAlignLocalArraysPass())
+FUNCTION_PASS("alpha-merge-sincos", AlphaMergeSinCosPass())
 #undef FUNCTION_PASS
