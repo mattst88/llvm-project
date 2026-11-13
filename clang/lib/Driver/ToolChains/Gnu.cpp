@@ -338,6 +338,12 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     return;
   }
 
+  // As gcc does, ask the Alpha linker to optimize, which relaxes a call
+  // through the GOT, `ldq $27' + `jsr' + `ldgp', to a `bsr' when caller and
+  // callee share a gp, and a load of an address from the GOT to the address.
+  if (Arch == llvm::Triple::alpha)
+    CmdArgs.push_back(Args.hasArg(options::OPT_O_Group) ? "-O3" : "-O1");
+
   if (Triple.isLoongArch() || Triple.isRISCV()) {
     CmdArgs.push_back("-X");
     if (Args.hasArg(options::OPT_mno_relax))

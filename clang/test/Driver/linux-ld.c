@@ -1031,8 +1031,16 @@
 // RUN:     --target=alpha-unknown-linux-gnu \
 // RUN:   | FileCheck --check-prefix=CHECK-ALPHA %s
 // CHECK-ALPHA: "{{.*}}ld{{(.exe)?}}"
-// CHECK-ALPHA: "-m" "elf64alpha"
+// CHECK-ALPHA: "-m" "elf64alpha" "-O1"
 // CHECK-ALPHA: "-dynamic-linker" "{{(/usr/alpha-unknown-linux-gnu)?}}/lib/ld-linux.so.2"
+
+// As gcc does, an optimized Alpha link asks the linker for -O3, which relaxes
+// calls through the GOT to bsr.
+// RUN: %clang -### %s -no-pie -O2 2>&1 \
+// RUN:     --target=alpha-unknown-linux-gnu \
+// RUN:   | FileCheck --check-prefix=CHECK-ALPHA-O %s
+// CHECK-ALPHA-O: "{{.*}}ld{{(.exe)?}}"
+// CHECK-ALPHA-O: "-m" "elf64alpha" "-O3"
 
 // Test linker invocation on Android.
 // RUN: %clang -### %s -no-pie 2>&1 \
