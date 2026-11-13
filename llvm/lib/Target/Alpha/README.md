@@ -695,6 +695,17 @@ information fails the build instead of defaulting to a one-cycle latency
 with no functional unit. Without this, a `mull` chain (23, 12 or 7 cycles
 depending on the CPU) would be scheduled as if it were a chain of `addq`.
 
+**Single-block loops are scheduled from both ends** (4711f94b29bd). With
+an 80-entry window in the 21264 model, the generic machine scheduler goes
+bottom-up only and mostly minimises register pressure. salsa20's four
+independent quarter-rounds came out one after another, each routed through
+the same two temporaries. After register allocation they were serial, and
+the 20-entry integer issue queue could not overlap them. In loops whose body
+is a single block, the scheduler now runs bidirectionally. On the ES47,
+salsa20 ran 26% faster (matching gcc) and sha 6.8% faster. Scheduling every
+region bidirectionally caused spills in `BZ2_decompress` (bzip2 decompression
++7.4%), so the change is limited to those loops.
+
 **Unrolling** (e45213d3995c). The models leave `LoopMicroOpBufferSize`
 unset, so the generic hooks enabled neither partial nor run-time unrolling.
 Alpha now enables both: partial unrolling for loops without calls, and
