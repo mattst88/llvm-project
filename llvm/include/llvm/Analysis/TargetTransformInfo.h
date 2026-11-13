@@ -1228,6 +1228,12 @@ public:
   /// generally as cheap as checking for ordered/unordered.
   LLVM_ABI bool isFCmpOrdCheaperThanFCmpZero(Type *Ty) const;
 
+  /// Return true if the square root instruction that haveFastSqrt reports may
+  /// run on an argument for which the library function is called instead,
+  /// such as a negative one, without trapping. If it may not, the argument is
+  /// tested before the instruction runs.
+  LLVM_ABI bool canSpeculateFastSqrt(Type *Ty) const;
+
   /// Return the expected cost of supporting the floating point operation
   /// of the specified type.
   LLVM_ABI InstructionCost getFPOpCost(Type *Ty) const;

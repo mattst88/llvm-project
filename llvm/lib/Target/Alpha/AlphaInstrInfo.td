@@ -757,8 +757,11 @@ def CVTLQ : FP_r<0x17, 0x010, "cvtlq", []>;
 let TrapClass = 6 in
 def CVTQL : FP_r<0x17, 0x030, "cvtql", []>;
 
-// Square root, from the FIX extension (ev6).
-let Predicates = [HasFIX], hasSideEffects = 0, TrapClass = 1 in {
+// Square root, from the FIX extension (ev6).  It traps on a negative argument
+// unless it is completed in software, so outside -mieee the post-isel hook
+// keeps machine passes from executing it where the program does not.
+let Predicates = [HasFIX], hasSideEffects = 0, TrapClass = 1,
+    mayRaiseFPException = 1, hasPostISelHook = 1 in {
 def SQRTS : FP_r<0x14, 0x08b, "sqrts", [(set f32:$Rc, (fsqrt f32:$Rb))]>;
 def SQRTT : FP_r<0x14, 0x0ab, "sqrtt", [(set f64:$Rc, (fsqrt f64:$Rb))]>;
 }

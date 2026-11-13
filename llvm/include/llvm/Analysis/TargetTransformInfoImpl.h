@@ -589,6 +589,8 @@ public:
 
   virtual bool isFCmpOrdCheaperThanFCmpZero(Type *Ty) const { return true; }
 
+  virtual bool canSpeculateFastSqrt(Type *Ty) const { return true; }
+
   virtual InstructionCost getFPOpCost(Type *Ty) const {
     return TargetTransformInfo::TCC_Basic;
   }

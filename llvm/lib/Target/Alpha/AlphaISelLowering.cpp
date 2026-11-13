@@ -3865,6 +3865,20 @@ static MachineBasicBlock *emitFCmpRes(MachineInstr &MI, MachineBasicBlock *BB,
   return SinkBB;
 }
 
+// Instruction selection marks an instruction that may raise an FP exception
+// with NoFPExcept when the operation it selects is not a constrained one, so
+// that machine passes may speculate it.  sqrtt traps on a negative argument
+// unless it is completed in software, as it is under -mieee, and sqrt's
+// expansion tests the argument so that it runs only when it is not negative;
+// hoisting it past that test would make sqrt(-1) a SIGFPE.
+void AlphaTargetLowering::AdjustInstrPostInstrSelection(MachineInstr &MI,
+                                                        SDNode *Node) const {
+  assert((MI.getOpcode() == Alpha::SQRTT || MI.getOpcode() == Alpha::SQRTS) &&
+         "unexpected post-isel hook");
+  if (!Subtarget.hasIEEE())
+    MI.clearFlag(MachineInstr::MIFlag::NoFPExcept);
+}
+
 MachineBasicBlock *
 AlphaTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                  MachineBasicBlock *MBB) const {

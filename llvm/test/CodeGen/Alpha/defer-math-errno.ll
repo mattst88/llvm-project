@@ -1,5 +1,7 @@
 ; RUN: opt < %s -S -mtriple=alpha-unknown-linux-gnu -mattr=+fix \
 ; RUN:   -passes=alpha-defer-math-errno | FileCheck %s
+; RUN: opt < %s -S -mtriple=alpha-unknown-linux-gnu -mattr=+fix,+ieee \
+; RUN:   -passes=alpha-defer-math-errno | FileCheck %s --check-prefix=IEEE
 ; RUN: opt < %s -S -mtriple=alpha-unknown-linux-gnu -mattr=-fix \
 ; RUN:   -passes=alpha-defer-math-errno | FileCheck %s --check-prefix=NOFIX
 ; RUN: opt -mtriple=alpha-unknown-linux-gnu -passes='default<O2>' \
@@ -23,6 +25,9 @@
 ; The floats are of the size of errno, but their type tells them apart from it.
 ; Nothing else in the loop can be errno, so the calls become the
 ; intrinsic, and a call after the loop sets errno if any argument was negative.
+; sqrtt traps on a negative argument, so the intrinsic is given zero for one
+; and its result replaced by the NaN sqrt returns; the fence keeps InstCombine
+; from undoing that.  Under -mieee sqrtt is completed in software instead.
 define void @sqrts(ptr %d, ptr %s, ptr %f, i64 %n) {
 ; CHECK-LABEL: @sqrts(
 ; CHECK:       loop:
@@ -30,13 +35,26 @@ define void @sqrts(ptr %d, ptr %s, ptr %f, i64 %n) {
 ; CHECK:         [[X:%.*]] = load double
 ; CHECK-NEXT:    [[XNEG:%.*]] = fcmp olt double [[X]], 0.000000e+00
 ; CHECK-NEXT:    [[OR:%.*]] = or i1 [[FAILED]], [[XNEG]]
-; CHECK-NEXT:    %r = call double @llvm.sqrt.f64(double [[X]])
+; CHECK-NEXT:    [[XSAFE:%.*]] = select i1 [[XNEG]], double 0.000000e+00, double [[X]]
+; CHECK-NEXT:    [[XF:%.*]] = call double @llvm.arithmetic.fence.f64(double [[XSAFE]])
+; CHECK-NEXT:    [[XR:%.*]] = call double @llvm.sqrt.f64(double [[XF]])
+; CHECK-NEXT:    %r = select i1 [[XNEG]], double -qnan, double [[XR]]
 ; CHECK:         [[Y:%.*]] = load float
 ; CHECK-NEXT:    [[YNEG:%.*]] = fcmp olt float [[Y]], 0.000000e+00
 ; CHECK-NEXT:    [[NEXT]] = or i1 [[OR]], [[YNEG]]
-; CHECK-NEXT:    %ry = call float @llvm.sqrt.f32(float [[Y]])
+; CHECK-NEXT:    [[YSAFE:%.*]] = select i1 [[YNEG]], float 0.000000e+00, float [[Y]]
+; CHECK-NEXT:    [[YF:%.*]] = call float @llvm.arithmetic.fence.f32(float [[YSAFE]])
+; CHECK-NEXT:    [[YR:%.*]] = call float @llvm.sqrt.f32(float [[YF]])
+; CHECK-NEXT:    %ry = select i1 [[YNEG]], float -qnan, float [[YR]]
 ; CHECK-NOT:     call {{.*}} @sqrt
 ; CHECK:       exit:
+; IEEE-LABEL:  @sqrts(
+; IEEE:          [[X:%.*]] = load double
+; IEEE:          %r = call double @llvm.sqrt.f64(double [[X]])
+; IEEE:          [[Y:%.*]] = load float
+; IEEE:          %ry = call float @llvm.sqrt.f32(float [[Y]])
+; IEEE-NOT:      select
+; IEEE:        exit:
 ; CHECK-NEXT:    [[LCSSA:%.*]] = phi i1 [ [[NEXT]], %loop ]
 ; CHECK-NEXT:    br i1 [[LCSSA]], label %[[SET:.*]], label %[[DONE:.*]], !prof [[UNLIKELY:![0-9]+]]
 ; CHECK:       [[SET]]:

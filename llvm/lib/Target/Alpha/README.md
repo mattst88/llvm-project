@@ -496,6 +496,15 @@ and ORed into the flag:
 tramp3d: −4.2% cycles in the model. On the ES47 over 8 rounds, −2.8% at the
 median and −6.4% at the best.
 
+Without software completion `sqrtt` traps on a negative argument: `sqrt(-1.0)`
+compiled this way died with SIGFPE on the ES47, where gcc's returns a NaN and
+sets `errno`. The expansion tested `sqrtt`'s result for a NaN, so it had already
+run `sqrtt` on the argument. Outside `-mieee` it now tests the argument and runs
+`sqrtt` only when the argument is not negative, as gcc does. The loop pass gives
+`sqrtt` zero for a negative argument and selects the NaN in its place. Outside
+`-mieee`, `sqrtt` is also marked as able to raise an exception, so MachineLICM
+and MachineCSE do not hoist it past the test.
+
 ## sin and cos
 
 The DAG makes one `sincos` call of a `sin` and a `cos` of the same value only

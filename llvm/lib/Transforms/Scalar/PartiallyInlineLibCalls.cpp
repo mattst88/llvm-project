@@ -56,8 +56,47 @@ static bool optimizeSQRT(CallInst *Call, Function *CalledFunc,
   //   v1 = sqrt(src)         # library call.
   // dst = phi(v0, v1)
   //
+  // If the native instruction may trap on an argument the library call
+  // handles, test the argument first and run the instruction only for one it
+  // handles:
+  //
+  // if (src >= 0)
+  //   v0 = sqrt_noreadmem(src)
+  // else
+  //   v1 = sqrt(src)
+  // dst = phi(v0, v1)
 
   Type *Ty = Call->getType();
+  if (!TTI->canSpeculateFastSqrt(Ty)) {
+    IRBuilder<> Builder(Call);
+    Value *FCmp =
+        Builder.CreateFCmpOGE(Call->getArgOperand(0), ConstantFP::get(Ty, 0.0));
+    MDNode *Weights = nullptr;
+    if (CurrBB.getParent()->getEntryCount())
+      Weights = MDBuilder(Call->getContext()).createLikelyBranchWeights();
+    Instruction *FastTerm, *LibCallTerm;
+    SplitBlockAndInsertIfThenElse(FCmp, Call->getIterator(), &FastTerm,
+                                  &LibCallTerm, Weights, DTU);
+    BasicBlock *JoinBB = Call->getParent();
+    JoinBB->setName(CurrBB.getName() + ".split");
+    FastTerm->getParent()->setName("sqrt.fast");
+    LibCallTerm->getParent()->setName("call.sqrt");
+
+    Instruction *LibCall = Call->clone();
+    LibCall->insertBefore(LibCallTerm->getIterator());
+    Call->moveBefore(FastTerm->getIterator());
+    Call->setDoesNotAccessMemory();
+
+    PHINode *Phi = PHINode::Create(Ty, 2);
+    Phi->insertBefore(JoinBB->begin());
+    Call->replaceAllUsesWith(Phi);
+    Phi->addIncoming(Call, Call->getParent());
+    Phi->addIncoming(LibCall, LibCall->getParent());
+
+    BB = JoinBB->getIterator();
+    return true;
+  }
+
   IRBuilder<> Builder(Call->getNextNode());
 
   // Split CurrBB right after the call, create a 'then' block (that branches

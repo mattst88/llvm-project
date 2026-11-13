@@ -125,6 +125,12 @@ public:
   // with it: these tables are indexed one element at a time.)
   bool shouldBuildLookupTables() const override { return false; }
 
+  // sqrtt traps on a negative argument unless it asks for software
+  // completion, which it does only under -mieee.  The library call that sets
+  // errno for such an argument must then be chosen before sqrtt runs, not
+  // after, as gcc does.
+  bool canSpeculateFastSqrt(Type *Ty) const override { return ST->hasIEEE(); }
+
   // A local function's only call is inlined almost whatever its size, which
   // put bzip2's mainQSort3 inside mainSort's frequency-counting loop; greedy
   // then spilled and reloaded the loop's pointers and masks every iteration.

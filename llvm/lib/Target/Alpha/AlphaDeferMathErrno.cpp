@@ -16,7 +16,9 @@
 // need not set errno until it exits. This pass replaces each sqrt in such a
 // loop with the intrinsic, notes whether any argument was negative, and after
 // the loop calls sqrt with a negative argument if one was, which sets errno
-// as the last failing call in the loop would have.
+// as the last failing call in the loop would have. sqrtt traps on a negative
+// argument, so the intrinsic is given zero for one, and the NaN that sqrt
+// returns for it is selected in its place.
 //
 // An access of the size of an integer may be to errno itself. When those
 // accesses are at addresses that do not change in the loop, the loop is
@@ -176,7 +178,7 @@ static void versionLoop(Loop &L, ArrayRef<ErrnoCheck> Checks,
 /// Replaces the sqrt calls of \p L with the intrinsic, and sets errno after
 /// the loop if any of their arguments was negative.
 static void deferErrno(Loop &L, ArrayRef<CallInst *> Calls, LoopInfo &LI,
-                       DominatorTree &DT) {
+                       DominatorTree &DT, const TargetTransformInfo &TTI) {
   BasicBlock *Header = L.getHeader();
   BasicBlock *Exit = L.getExitBlock();
   LLVMContext &Ctx = Header->getContext();
@@ -190,9 +192,21 @@ static void deferErrno(Loop &L, ArrayRef<CallInst *> Calls, LoopInfo &LI,
     Value *X = CI->getArgOperand(0);
     Value *Neg = B.CreateFCmpOLT(X, ConstantFP::getZero(X->getType()));
     Next = B.CreateOr(Next, Neg);
-    Value *Sqrt = B.CreateUnaryIntrinsic(Intrinsic::sqrt, X, CI);
-    Sqrt->takeName(CI);
-    CI->replaceAllUsesWith(Sqrt);
+    // Unless sqrtt is completed in software, it traps on a negative argument,
+    // so give it zero instead, and give the call's users the NaN that sqrt
+    // returns for one.  The fence keeps InstCombine from moving the select
+    // past the sqrt, where it would be folded away.
+    Type *Ty = X->getType();
+    if (!TTI.canSpeculateFastSqrt(Ty))
+      X = B.CreateArithmeticFence(
+          B.CreateSelect(Neg, ConstantFP::getZero(Ty), X), Ty);
+    Value *Res = B.CreateUnaryIntrinsic(Intrinsic::sqrt, X, CI);
+    if (!TTI.canSpeculateFastSqrt(Ty))
+      Res =
+          B.CreateSelect(Neg, ConstantFP::getQNaN(Ty, /*Negative=*/true), Res);
+    if (!isa<Constant>(Res))
+      Res->takeName(CI);
+    CI->replaceAllUsesWith(Res);
   }
   Failed->addIncoming(ConstantInt::getFalse(Ctx), L.getLoopPreheader());
   Failed->addIncoming(Next, Header);
@@ -253,7 +267,7 @@ PreservedAnalyses AlphaDeferMathErrnoPass::run(Function &F,
       versionLoop(*L, Checks, TLI, LI, DT);
       ++NumVersioned;
     }
-    deferErrno(*L, Calls, LI, DT);
+    deferErrno(*L, Calls, LI, DT, TTI);
     ++NumDeferred;
     Changed = true;
   }

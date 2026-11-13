@@ -771,6 +771,10 @@ bool TargetTransformInfo::isFCmpOrdCheaperThanFCmpZero(Type *Ty) const {
   return TTIImpl->isFCmpOrdCheaperThanFCmpZero(Ty);
 }
 
+bool TargetTransformInfo::canSpeculateFastSqrt(Type *Ty) const {
+  return TTIImpl->canSpeculateFastSqrt(Ty);
+}
+
 InstructionCost TargetTransformInfo::getFPOpCost(Type *Ty) const {
   InstructionCost Cost = TTIImpl->getFPOpCost(Ty);
   assert(Cost >= 0 && "TTI should not produce negative costs!");
