@@ -837,7 +837,27 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
     return SDValue();
   // The odd part: the trailing power of two is a free shift the combiner
   // already forms.
-  uint64_t Odd = V >> llvm::countr_zero(V);
+  unsigned Tz = llvm::countr_zero(V);
+  uint64_t Odd = V >> Tz;
+  SDLoc DL(N);
+  SelectionDAG &DAG = DCI.DAG;
+  SDValue X = N->getOperand(0);
+  // 3, 5, 7 or 9 times a power of two: the scaled add, then the shift.  The
+  // generic decomposition would shift twice and add, (x << 5) + (x << 4) for
+  // 48, three instructions to these two; and a trailing shift by 2 or 3 folds
+  // into a following add, so b + i * 24 is an s4subq and an s8addq.
+  if (Tz && (Odd == 3 || Odd == 5 || Odd == 7 || Odd == 9)) {
+    SDValue Shl = DAG.getNode(ISD::SHL, DL, MVT::i64, X,
+                              DAG.getConstant(Odd <= 5 ? 2 : 3, DL, MVT::i64));
+    SDValue Scaled = DAG.getNode(Odd == 3 || Odd == 7 ? ISD::SUB : ISD::ADD, DL,
+                                 MVT::i64, Shl, X);
+    SDValue R = DAG.getNode(ISD::SHL, DL, MVT::i64, Scaled,
+                            DAG.getConstant(Tz, DL, MVT::i64));
+    if (!Negate)
+      return R;
+    return DAG.getNode(ISD::SUB, DL, MVT::i64, DAG.getConstant(0, DL, MVT::i64),
+                       R);
+  }
   // Already a single shift-and-add (2^k +/- 1), or a plain power of two.
   if (Odd == 1 || isPowerOf2_64(Odd - 1) || isPowerOf2_64(Odd + 1))
     return SDValue();
@@ -866,9 +886,6 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
   // be reassociated back into the original constant and re-enter this combine;
   // the shift/add form breaks that cycle and selects to s4subq/s4addq/s8addq.
   // The remaining multiply by V / Factor is decomposed (or factored) in turn.
-  SDLoc DL(N);
-  SelectionDAG &DAG = DCI.DAG;
-  SDValue X = N->getOperand(0);
   SDValue Shl = DAG.getNode(ISD::SHL, DL, MVT::i64, X,
                             DAG.getConstant(Factor == 9 ? 3 : 2, DL, MVT::i64));
   SDValue Scaled =
@@ -899,7 +916,12 @@ bool AlphaTargetLowering::decomposeMulByConstant(LLVMContext &Context, EVT VT,
   // power of two: the DAGCombiner then emits (shl x, N) +/- x, which folds into
   // an s4addq/s8addq/s8subq when N is 2 or 3.
   APInt MulC = Imm.abs();
-  MulC.lshrInPlace(MulC.countr_zero());
+  unsigned Tz = MulC.countr_zero();
+  MulC.lshrInPlace(Tz);
+  // 3, 5, 7 or 9 times a power of two is left to PerformDAGCombine, which
+  // shifts after the scaled add instead of before it.
+  if (Tz && (MulC == 3 || MulC == 5 || MulC == 7 || MulC == 9))
+    return false;
   return (MulC - 1).isPowerOf2() || (MulC + 1).isPowerOf2();
 }
 

@@ -110,6 +110,51 @@ define i64 @mul100(i64 %a) {
   ret i64 %r
 }
 
+; 3, 5, 7 or 9 times a power of two is the scaled add and then the shift, not
+; two shifts and an add.
+; CHECK-LABEL: mul48:
+; CHECK:      s4subq $16, $16, $0
+; CHECK-NEXT: sll $0, 4, $0
+; CHECK-NEXT: ret
+define i64 @mul48(i64 %a) {
+  %r = mul i64 %a, 48
+  ret i64 %r
+}
+
+; CHECK-LABEL: mul112:
+; CHECK:      s8subq $16, $16, $0
+; CHECK-NEXT: sll $0, 4, $0
+; CHECK-NEXT: ret
+define i64 @mul112(i64 %a) {
+  %r = mul i64 %a, 112
+  ret i64 %r
+}
+
+; A trailing shift by 2 or 3 then folds into the add that uses it.
+; CHECK-LABEL: index24:
+; CHECK:      s4subq $17, $17, $0
+; CHECK-NEXT: s8addq $0, $16, $0
+; CHECK-NEXT: ldq $0, 0($0)
+; CHECK-NEXT: ret
+define i64 @index24(ptr %b, i64 %i) {
+  %o = mul i64 %i, 24
+  %p = getelementptr i8, ptr %b, i64 %o
+  %v = load i64, ptr %p
+  ret i64 %v
+}
+
+; CHECK-LABEL: index36:
+; CHECK:      s8addq $17, $17, $0
+; CHECK-NEXT: s4addq $0, $16, $0
+; CHECK-NEXT: ldq $0, 0($0)
+; CHECK-NEXT: ret
+define i64 @index36(ptr %b, i64 %i) {
+  %o = mul i64 %i, 36
+  %p = getelementptr i8, ptr %b, i64 %o
+  %v = load i64, ptr %p
+  ret i64 %v
+}
+
 ; A constant whose shift/add chain would be longer than the multiplier keeps
 ; the multiply (10000 = 2^4 * 5^4).
 ; CHECK-LABEL: mul10000:
@@ -214,5 +259,15 @@ define i64 @muln25(i64 %a) {
 ; CHECK-NEXT: ret
 define i64 @muln100(i64 %a) {
   %r = mul i64 %a, -100
+  ret i64 %r
+}
+
+; CHECK-LABEL: muln48:
+; CHECK:      s4subq $16, $16, $0
+; CHECK-NEXT: sll $0, 4, $0
+; CHECK-NEXT: subq $31, $0, $0
+; CHECK-NEXT: ret
+define i64 @muln48(i64 %a) {
+  %r = mul i64 %a, -48
   ret i64 %r
 }
