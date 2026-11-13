@@ -119,6 +119,53 @@ define i64 @mul10000(i64 %a) {
   ret i64 %r
 }
 
+; Unless the multiply is on a loop's recurrence, whose latency the chain of
+; five or six shortens and whose extra instructions issue alongside it.
+; CHECK-LABEL: rec10000:
+; CHECK:       .LBB{{[0-9_]+}}:
+; CHECK-NOT:   mulq
+; CHECK:       s4addq $0, $0, $0
+; CHECK:       s4addq $0, $0, $0
+; CHECK:       s4addq $0, $0, $0
+; CHECK-NOT:   mulq
+; CHECK:       bne
+define i64 @rec10000(i64 %x, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %v = phi i64 [ %x, %entry ], [ %v.next, %loop ]
+  %i = phi i64 [ %n, %entry ], [ %i.next, %loop ]
+  %m = mul i64 %v, 10000
+  %v.next = add i64 %m, 1
+  %i.next = add i64 %i, -1
+  %c = icmp ne i64 %i.next, 0
+  br i1 %c, label %loop, label %exit
+exit:
+  ret i64 %v.next
+}
+
+; A multiply in a loop that does not feed the next iteration stays.
+; CHECK-LABEL: norec10000:
+; CHECK:       mulq
+; CHECK-NOT:   s4addq
+; CHECK:       ret
+define void @norec10000(i64 %n, ptr %p) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ %n, %entry ], [ %i.next, %loop ]
+  %q = phi ptr [ %p, %entry ], [ %q.next, %loop ]
+  %v = load i64, ptr %q
+  %m = mul i64 %v, 10000
+  store i64 %m, ptr %q
+  %q.next = getelementptr i64, ptr %q, i64 1
+  %i.next = add i64 %i, -1
+  %c = icmp ne i64 %i.next, 0
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+
 ; The longword forms fold the sign-extension: i32 x * 3 = s4subl.
 ; CHECK-LABEL: mul3_32:
 ; CHECK:      s4subl $16, $16, $0

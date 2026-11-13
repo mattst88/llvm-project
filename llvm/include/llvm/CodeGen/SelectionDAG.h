@@ -499,6 +499,10 @@ public:
     FLI = FuncInfo;
   }
 
+  /// The function lowering state of the block being selected, or null when
+  /// this DAG is not part of instruction selection.
+  FunctionLoweringInfo *getFunctionLoweringInfo() const { return FLI; }
+
   /// Clear state and free memory necessary to make this
   /// SelectionDAG ready to process a new block.
   LLVM_ABI void clear();

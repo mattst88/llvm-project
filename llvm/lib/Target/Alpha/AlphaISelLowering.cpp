@@ -15,6 +15,7 @@
 #include "MCTargetDesc/AlphaFixupKinds.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/CallingConvLower.h"
+#include "llvm/CodeGen/FunctionLoweringInfo.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -355,6 +356,40 @@ static unsigned mulSeqCost(uint64_t V) {
     if (Odd % F == 0)
       return 1 + mulSeqCost(V / F); // one scaled add, then the cofactor
   return 100;
+}
+
+// Whether N's value reaches the value a phi of the block being selected takes
+// from that same block: whether N is on the recurrence of a loop that is a
+// single block.  The phis' incoming registers from this block are recorded in
+// PHINodesToUpdate before the DAG is combined.
+static bool feedsSelfLoopPhi(SDNode *N, SelectionDAG &DAG) {
+  FunctionLoweringInfo *FLI = DAG.getFunctionLoweringInfo();
+  if (!FLI || !FLI->MBB)
+    return false;
+  SmallVector<Register, 4> BackedgeRegs;
+  for (const auto &[PHI, Reg] : FLI->PHINodesToUpdate)
+    if (PHI->getParent() == FLI->MBB)
+      BackedgeRegs.push_back(Reg);
+  if (BackedgeRegs.empty())
+    return false;
+  SmallVector<SDNode *, 16> Work{N};
+  SmallPtrSet<SDNode *, 32> Seen;
+  while (!Work.empty()) {
+    SDNode *U = Work.pop_back_val();
+    if (!Seen.insert(U).second)
+      continue;
+    if (Seen.size() > 64)
+      return false;
+    if (U->getOpcode() == ISD::CopyToReg) {
+      if (is_contained(BackedgeRegs,
+                       cast<RegisterSDNode>(U->getOperand(1))->getReg()))
+        return true;
+      continue;
+    }
+    for (SDNode *User : U->users())
+      Work.push_back(User);
+  }
+  return false;
 }
 
 // A zero-extending longword load is ldl and a zapnot of the low four bytes.
@@ -802,8 +837,14 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
   if (Odd == 1 || isPowerOf2_64(Odd - 1) || isPowerOf2_64(Odd + 1))
     return SDValue();
   // Only worth it when the shift/add chain is clearly shorter than the
-  // multiplier's latency; otherwise leave the multiply in place.
-  if (mulSeqCost(V) > 4)
+  // multiplier's latency; otherwise leave the multiply in place.  A chain of
+  // five or six is still shorter than mulq's seven cycles, but it issues four
+  // or five more instructions, which only pays when the multiply is on a
+  // loop's recurrence: in Olden bisort's random-number loop, the two multiplies
+  // by 10000 that gcc also expands; in linpack's matgen, whose multiplies by
+  // 3125 only feed stores, the extra instructions cost 1%.
+  unsigned Cost = mulSeqCost(V);
+  if (Cost > 6 || (Cost > 4 && !feedsSelfLoopPhi(N, DCI.DAG)))
     return SDValue();
   // Peel off the largest single-instruction scaled factor.
   uint64_t Factor = 0;
