@@ -759,6 +759,15 @@ multiplies by the magic value plus 2^32 and shifts once, as gcc does. The
 product of a longword and a value below 2^32 cannot overflow. ReedSolomon's
 encoder computes `% 255` in its inner loop: ES47 −8.3%, now 3% ahead of gcc.
 
+**Rounding a signed quotient** (d038b3fd5201). Rounding a quotient toward
+zero adds the sign bit of the shifted product (`srl 63` then `addq`). That
+puts two more instructions on the critical path, and in a loop such as an
+LCG (`seed = (seed * IA + IC) % IM`) those two serialize every iteration.
+When the divisor is positive and the product cannot overflow, the
+product's sign is the numerator's. In that case the combine subtracts
+`sra X, 63`, which runs in parallel with the multiply, and saves an
+instruction. Shootout-C++ random: ES47 −3.4%, now 1% ahead of gcc.
+
 **Widening 32-bit indices** (53fa35d9a456, 4356276aeda1). An unsigned
 32-bit index such as `i*N+j` has to be zero-extended at every access (a
 `zapnot` before each `s8addq`), because nothing proves the sum does not
