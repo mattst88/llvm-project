@@ -201,9 +201,12 @@ define double @no_pair(double %x, double %y) {
   ret double %r3
 }
 
-; Calls in different blocks stay.
+; A sin and a cos in different blocks of one loop depth stay apart: the
+; second may run less often than the first.
 ; CHECK-LABEL: @two_blocks(
+; CHECK-NOT:     sincos
 ; CHECK:         call double @sin(
+; CHECK-NOT:     sincos
 ; CHECK:         call double @cos(
 define double @two_blocks(double %x) {
   %s = call double @sin(double %x)
@@ -273,6 +276,57 @@ define double @reuse_arg_of_pair(double %x) {
   %r = fadd double %e, %e2
   %r2 = fadd double %r, %c
   ret double %r2
+}
+
+; A call in a dominated block is the dominating call's value, and stays
+; only for errno.
+; CHECK-LABEL: @reuse_dominated(
+; CHECK:         %c = call double @cos(double %x)
+; CHECK:       next:
+; CHECK-NEXT:    [[NAN:%.*]] = fcmp uno double %c, %c
+; CHECK-NEXT:    br i1 [[NAN]], label %errno.set, label %errno.done
+; CHECK:       errno.set:
+; CHECK-NEXT:    call double @cos(double %x)
+; CHECK:       errno.done:
+; CHECK-NEXT:    %r = fadd double %c, %c
+define double @reuse_dominated(double %x, i1 %b) {
+  %c = call double @cos(double %x)
+  br i1 %b, label %next, label %out
+next:
+  %c2 = call double @cos(double %x)
+  %r = fadd double %c, %c2
+  ret double %r
+out:
+  ret double %c
+}
+
+; A cos outside a loop and a sin of the same value in it make one sincos
+; call before the loop; the sin stays in the loop only for errno.
+; CHECK-LABEL: @pair_into_loop(
+; CHECK:         call void @sincos(double %x, ptr %sin.slot, ptr %cos.slot)
+; CHECK-NEXT:    %s = load double, ptr %sin.slot
+; CHECK-NEXT:    %c = load double, ptr %cos.slot
+; CHECK:       loop:
+; CHECK:         fcmp uno double %s, %s
+; CHECK:       errno.set:
+; CHECK-NEXT:    call double @sin(double %x)
+; CHECK:       errno.done:
+; CHECK-NEXT:    %a2 = fadd double %a, %s
+define double @pair_into_loop(double %x, i32 %n) {
+entry:
+  %c = call double @cos(double %x)
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i2, %loop ]
+  %a = phi double [ %c, %entry ], [ %a2, %loop ]
+  call void @g()
+  %s = call double @sin(double %x)
+  %a2 = fadd double %a, %s
+  %i2 = add i32 %i, 1
+  %done = icmp eq i32 %i2, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  ret double %a2
 }
 
 ; Two pairs share one pair of result slots: each call's results are loaded

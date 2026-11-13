@@ -18,20 +18,24 @@
 // For the same reason a second call of a math function with the arguments of
 // an earlier one in its block, with nothing between them that may write errno
 // to another value, is the first one's value. When something between them may,
-// the second call is still the first one's value, and stays, for errno, only
-// where it may set errno: glibc sets errno only for a result that is not a
-// finite normal number, an infinity for an overflow or a pole, a zero or a
-// subnormal for an underflow, a NaN for a domain error, and sin, cos and sqrt
-// only for a NaN. The same rarely taken call keeps errno right when a sin and
-// a cos are merged across such a write.
+// or the first call is in a block that dominates the second's, the second call
+// is still the first one's value, and stays, for errno, only where it may set
+// errno: glibc sets errno only for a result that is not a finite normal
+// number, an infinity for an overflow or a pole, a zero or a subnormal for an
+// underflow, a NaN for a domain error, and sin, cos and sqrt only for a NaN.
+// The same rarely taken call keeps errno right when a sin and a cos are merged
+// across such a write, or when a cos outside a loop is merged with a sin of
+// the same value inside it.
 //
 //===----------------------------------------------------------------------===//
 
 #include "Alpha.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
+#include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/MemoryLocation.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/MDBuilder.h"
@@ -153,13 +157,12 @@ static bool noErrnoWriteBetween(CallInst *First, CallInst *Second,
 /// type: each call's results are loaded right after it.
 using SlotMap = SmallDenseMap<Type *, std::pair<AllocaInst *, AllocaInst *>, 2>;
 
-/// Replaces \p Sin and \p Cos, of one argument and in one block, with a call
-/// of \p SinCos at the first of them.
-/// The second of them stays, for errno, when \p KeepSecond.
-static CallInst *merge(CallInst *Sin, CallInst *Cos, LibFunc SinCos,
-                       const TargetLibraryInfo &TLI, SlotMap &Slots,
-                       bool KeepSecond, Value *&S, Value *&C) {
-  CallInst *First = Sin->comesBefore(Cos) ? Sin : Cos;
+/// Replaces \p Sin and \p Cos, of one argument, with a call of \p SinCos at
+/// \p First, the one of them that dominates the other.
+/// The other stays, for errno, when \p KeepSecond.
+static CallInst *merge(CallInst *Sin, CallInst *Cos, CallInst *First,
+                       LibFunc SinCos, const TargetLibraryInfo &TLI,
+                       SlotMap &Slots, bool KeepSecond, Value *&S, Value *&C) {
   Function &F = *First->getFunction();
   Module &M = *F.getParent();
   LLVMContext &Ctx = M.getContext();
@@ -208,24 +211,27 @@ PreservedAnalyses AlphaMergeSinCosPass::run(Function &F,
     return PreservedAnalyses::all();
   auto &AA = AM.getResult<AAManager>(F);
 
+  auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
+  auto &LI = AM.getResult<LoopAnalysis>(F);
+
   bool Changed = false;
   SlotMap Slots;
   // The calls kept only for errno, the value each would have returned, which
   // a later merge may replace, and whether it sets errno only to EDOM.
   SmallVector<std::tuple<CallInst *, WeakTrackingVH, bool>> Guards;
-  for (BasicBlock &BB : F) {
-    // The values of the block's math calls that may set errno, in order:
-    // the call that set errno for each, the function and arguments of the
-    // call it replaced, whether a sin or cos of it has been paired, and the
-    // value.
-    struct Entry {
-      CallInst *Origin;
-      LibFunc LF;
-      SmallVector<Value *, 2> Args;
-      bool Paired;
-      Value *Result;
-    };
-    SmallVector<Entry> Calls;
+  // The values of the math calls that may set errno in the blocks that
+  // dominate the one being scanned, in order: the call that set errno for
+  // each, the function and arguments of the call it replaced, whether a sin
+  // or cos of it has been paired, and the value.
+  struct Entry {
+    CallInst *Origin;
+    LibFunc LF;
+    SmallVector<Value *, 2> Args;
+    bool Paired;
+    Value *Result;
+  };
+  SmallVector<Entry> Calls;
+  auto Scan = [&](BasicBlock &BB) {
     for (Instruction &I : make_early_inc_range(BB)) {
       auto *CI = dyn_cast<CallInst>(&I);
       // A call that does not set errno is for others to reuse and merge.
@@ -243,7 +249,10 @@ PreservedAnalyses AlphaMergeSinCosPass::run(Function &F,
       });
       if (Same != Calls.rend()) {
         CI->replaceAllUsesWith(Same->Result);
-        if (noErrnoWriteBetween(Same->Origin, CI, AA, TLI, OnlyEDOM))
+        // From another block, the call stays for errno: what runs between
+        // them is not looked at.
+        if (Same->Origin->getParent() == &BB &&
+            noErrnoWriteBetween(Same->Origin, CI, AA, TLI, OnlyEDOM))
           CI->eraseFromParent();
         else
           Guards.push_back({CI, Same->Result, OnlyEDOM});
@@ -269,15 +278,27 @@ PreservedAnalyses AlphaMergeSinCosPass::run(Function &F,
         return !E.Paired && E.LF == OtherLF && E.Args == Args &&
                E.Result->getType() == Ty;
       });
-      if (Prev == Calls.rend()) {
+      // A call in another block may not run whenever the earlier one does,
+      // and sincos costs more than either: pair them only when it is in a
+      // loop that the earlier one is outside of, where it runs more often.
+      BasicBlock *PrevBB =
+          Prev == Calls.rend() ? nullptr : Prev->Origin->getParent();
+      if (PrevBB && PrevBB != &BB) {
+        Loop *PrevL = LI.getLoopFor(PrevBB), *L = LI.getLoopFor(&BB);
+        if (!L || L == PrevL || (PrevL && !PrevL->contains(L)))
+          PrevBB = nullptr;
+      }
+      if (!PrevBB) {
         Calls.push_back({CI, LF, Args, false, CI});
         continue;
       }
-      bool Keep = !noErrnoWriteBetween(Prev->Origin, CI, AA, TLI);
+      bool Keep =
+          PrevBB != &BB || !noErrnoWriteBetween(Prev->Origin, CI, AA, TLI);
       CallInst *Sin = IsSin ? CI : Prev->Origin;
       CallInst *Cos = IsSin ? Prev->Origin : CI;
       Value *S, *C;
-      CallInst *Call = merge(Sin, Cos, SinCos, TLI, Slots, Keep, S, C);
+      CallInst *Call =
+          merge(Sin, Cos, Prev->Origin, SinCos, TLI, Slots, Keep, S, C);
       // The calls between them may have taken the erased one as an argument.
       for (Entry &E : Calls)
         for (Value *&A : E.Args)
@@ -291,6 +312,21 @@ PreservedAnalyses AlphaMergeSinCosPass::run(Function &F,
       Calls.push_back({Call, LF, Args, true, Mine});
       Changed = true;
     }
+  };
+  // Scan the blocks in a depth-first walk of the dominator tree, each with
+  // the calls of the blocks that dominate it.
+  SmallVector<std::pair<DomTreeNode *, size_t>> Stack;
+  Stack.push_back({DT.getRootNode(), 0});
+  while (!Stack.empty()) {
+    auto [N, Size] = Stack.pop_back_val();
+    if (!N) {
+      Calls.truncate(Size);
+      continue;
+    }
+    Stack.push_back({nullptr, Calls.size()});
+    Scan(*N->getBlock());
+    for (DomTreeNode *Child : *N)
+      Stack.push_back({Child, 0});
   }
 
   // Each call kept for errno runs only when it may set errno, which glibc
