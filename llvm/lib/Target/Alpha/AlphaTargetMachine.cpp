@@ -141,6 +141,10 @@ static cl::opt<unsigned>
     LVLICMChecks("alpha-lvlicm-checks", cl::Hidden, cl::init(2),
                  cl::desc("Most alias checks a version for LICM may make"));
 
+static cl::opt<bool> EnableSelectOpt(
+    "alpha-enable-select-opt", cl::Hidden, cl::init(true),
+    cl::desc("Turn selects on a loop's critical path into branches"));
+
 namespace llvm {
 cl::opt<unsigned> AlphaLinkOnceInlineBonus(
     "alpha-linkonce-inline-bonus", cl::Hidden, cl::init(113),
@@ -262,6 +266,12 @@ void AlphaPassConfig::addIRPasses() {
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createLoopDataPrefetchPass());
   TargetPassConfig::addIRPasses();
+  // A select whose condition is a floating-point compare reaches the integer
+  // side through ftoit, and one that picks the next address of a loop puts
+  // the compare's whole latency on the loop-carried path.  A predicted branch
+  // takes it off.
+  if (getOptLevel() != CodeGenOptLevel::None && EnableSelectOpt)
+    addPass(createSelectOptimizePass());
   // Turn the vectors the SLP vectorizer was offered back into longwords.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createAlphaLowerSWAR());
