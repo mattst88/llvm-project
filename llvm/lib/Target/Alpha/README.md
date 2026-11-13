@@ -706,6 +706,12 @@ salsa20 ran 26% faster (matching gcc) and sha 6.8% faster. Scheduling every
 region bidirectionally caused spills in `BZ2_decompress` (bzip2 decompression
 +7.4%), so the change is limited to those loops.
 
+Loops of two blocks get the same treatment. Unrolling by a count that does
+not divide the trip count leaves the last copy in a second block, as in the
+flops polynomial loops. Bottom-up, the scheduler ran each copy's two
+polynomials one after the other. Bidirectionally, flops-5 ran 16% faster on
+the ES47 and flops-6 and flops-8 15% faster, all now 6-11% ahead of gcc.
+
 **Unrolling** (e45213d3995c). The models leave `LoopMicroOpBufferSize`
 unset, so the generic hooks enabled neither partial nor run-time unrolling.
 Alpha now enables both: partial unrolling for loops without calls, and

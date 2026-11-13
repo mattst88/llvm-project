@@ -78,13 +78,19 @@ const RegisterBankInfo *AlphaSubtarget::getRegBankInfo() const {
 // then serialises them; the issue queue holds only 20 integer instructions,
 // too few to find the parallelism again.  Scheduling such a loop from both
 // ends interleaves the chains: salsa20 ran 26% faster and sha 7% faster on an
-// ES47.  Elsewhere bidirectional scheduling raised pressure enough to spill
-// (bzip2's decompression ran 7% slower), so it is kept to these loops.
+// ES47.  Unrolling by a count that does not divide the trip count leaves the
+// loop in two blocks, the second holding the last copy; flops' polynomial
+// loops are like that, and scheduled from both ends flops-5, flops-6 and
+// flops-8 ran 15-16% faster on an ES47.  Elsewhere bidirectional scheduling
+// raised pressure enough to spill (bzip2's decompression ran 7% slower), so it
+// is kept to loops of one or two blocks.
 void AlphaSubtarget::overrideSchedPolicy(MachineSchedPolicy &Policy,
                                          const SchedRegion &Region) const {
   if (!getSchedModel().isOutOfOrder())
     return;
   const MachineBasicBlock *MBB = Region.RegionBegin->getParent();
-  if (MBB->isSuccessor(MBB))
+  if (any_of(MBB->successors(), [MBB](const MachineBasicBlock *Succ) {
+        return Succ == MBB || Succ->isSuccessor(MBB);
+      }))
     Policy.OnlyBottomUp = false;
 }
