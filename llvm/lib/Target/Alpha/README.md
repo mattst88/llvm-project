@@ -751,6 +751,14 @@ distance in bytes and cost zstd decompression 2% in the model.
 stepanov_vector takes 11% less user time on the ES47. That figure comes from
 perf user-mode samples; whole-run cycles there swing ±5M with kernel noise.
 
+**Signed 32-bit division by a constant** (be118e370505). A magic value that
+needs the numerator added to the high half of the product, such as the one
+for 255, cost four extra instructions: `srl 32`, `addl`, and a `zapnot`/`srl`
+pair to extract the sign. Since i32 is promoted to i64, `BuildSDIV` now
+multiplies by the magic value plus 2^32 and shifts once, as gcc does. The
+product of a longword and a value below 2^32 cannot overflow. ReedSolomon's
+encoder computes `% 255` in its inner loop: ES47 −8.3%, now 3% ahead of gcc.
+
 **Widening 32-bit indices** (53fa35d9a456, 4356276aeda1). An unsigned
 32-bit index such as `i*N+j` has to be zero-extended at every access (a
 `zapnot` before each `s8addq`), because nothing proves the sum does not
