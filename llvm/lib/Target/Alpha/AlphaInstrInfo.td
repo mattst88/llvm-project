@@ -1522,6 +1522,17 @@ def : Pat<(i64 (fp_to_sint f64:$x)), (MOVf2i (CVTTQ f64:$x))>;
 // one that faults on an infinity or a NaN).
 def : Pat<(i64 (fp_to_sint f32:$x)), (MOVf2i (CVTTQ f32:$x))>;
 
+// Truncating a value to an integer and converting it back, as (double)(long)x
+// does, needs no integer register: cvttq leaves the quadword in a floating
+// register, where cvtqt and cvtqs read it.  The moves there and back would put
+// an ftoit and an itoft, each several cycles, on the path between the two.
+foreach Src = [f32, f64] in {
+  def : Pat<(f64 (sint_to_fp (i64 (fp_to_sint Src:$x)))),
+            (CVTQT (CVTTQ Src:$x))>;
+  def : Pat<(f32 (sint_to_fp (i64 (fp_to_sint Src:$x)))),
+            (CVTQS (CVTTQ Src:$x))>;
+}
+
 // An AND whose mask keeps or clears whole bytes (each byte is 0x00 or 0xFF) is a
 // single zapnot, so it needs no materialized constant.  This covers zero-
 // extension of the low two or four bytes (masks 0xffff and 0xffffffff) and any
