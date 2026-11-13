@@ -251,3 +251,56 @@ declare double @cos(double)
 declare double @fabs(double)
 declare double @sqrt(double)
 declare double @get(ptr)
+
+; A loop walking a pointer an element at a time, like std::accumulate over a
+; vector, is unrolled at run time.
+; CHECK-LABEL: @accumulate(
+; CHECK:       loop:
+; CHECK:       %v = load double
+; CHECK:       %v.7 = load double
+; CHECK:       ret double
+define double @accumulate(ptr %b, ptr %e) {
+entry:
+  %empty = icmp eq ptr %b, %e
+  br i1 %empty, label %exit, label %loop
+
+loop:
+  %p = phi ptr [ %b, %entry ], [ %p.next, %loop ]
+  %s = phi double [ 0.0, %entry ], [ %s.next, %loop ]
+  %v = load double, ptr %p
+  %s.next = fadd double %s, %v
+  %p.next = getelementptr inbounds i8, ptr %p, i64 8
+  %done = icmp eq ptr %p.next, %e
+  br i1 %done, label %exit, label %loop
+
+exit:
+  %r = phi double [ 0.0, %entry ], [ %s.next, %loop ]
+  ret double %r
+}
+
+; One stepping 32 bytes, unrolled by hand like XXH64's stripes, is not.
+; CHECK-LABEL: @stripes(
+; CHECK:       loop:
+; CHECK:       load i64
+; CHECK:       load i64
+; CHECK-NOT:   load i64
+; CHECK:       ret i64
+define i64 @stripes(ptr %b, ptr %e, i64 %s0) {
+entry:
+  br label %loop
+
+loop:
+  %p = phi ptr [ %b, %entry ], [ %p.next, %loop ]
+  %s = phi i64 [ %s0, %entry ], [ %s.next, %loop ]
+  %v0 = load i64, ptr %p
+  %q = getelementptr inbounds i8, ptr %p, i64 16
+  %v1 = load i64, ptr %q
+  %m = mul i64 %v0, %v1
+  %s.next = add i64 %s, %m
+  %p.next = getelementptr inbounds i8, ptr %p, i64 32
+  %done = icmp uge ptr %p.next, %e
+  br i1 %done, label %exit, label %loop
+
+exit:
+  ret i64 %s.next
+}

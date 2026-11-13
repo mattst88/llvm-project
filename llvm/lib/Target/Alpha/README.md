@@ -739,6 +739,18 @@ remainder loop made `BZ2_decompress` execute 39% more instructions. On the
 ES47 over 22 workloads, geomean −9.7%: linpack −35%, jacobi-2d −40%,
 cholesky −34%, sha −29%, gemm −17%.
 
+**Unrolling pointer loops.** C++ iterator loops such as `std::accumulate`
+over a vector advance a pointer from `begin` to `end`, so no phi starts at a
+constant and they were never unrolled at run time. LoopDataPrefetch then put
+one prefetch per 8-byte element. They are now unrolled when the pointer steps
+8 bytes or fewer. Their trip count `((end - begin - 8) /u 8)` exceeds the
+default SCEV expansion budget, which is raised to 8. Pointers that step
+further, such as XXH64's 32-byte stripes, are left alone: those loops are
+already unrolled by hand, and unrolling them again halved the prefetch
+distance in bytes and cost zstd decompression 2% in the model.
+stepanov_vector takes 11% less user time on the ES47. That figure comes from
+perf user-mode samples; whole-run cycles there swing ±5M with kernel noise.
+
 **Widening 32-bit indices** (53fa35d9a456, 4356276aeda1). An unsigned
 32-bit index such as `i*N+j` has to be zero-extended at every access (a
 `zapnot` before each `s8addq`), because nothing proves the sum does not

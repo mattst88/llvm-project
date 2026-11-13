@@ -19,6 +19,7 @@
 
 #include "AlphaSubtarget.h"
 #include "AlphaTargetMachine.h"
+#include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/CodeGen/BasicTTIImpl.h"
 #include "llvm/CodeGen/TargetLowering.h"
@@ -162,11 +163,19 @@ public:
   // issue ahead of its stores and its compare and branch are paid once per
   // several iterations: sha's message schedule, linpack's daxpy and the
   // polybench stencils all get faster.  Runtime unrolling is kept to
-  // innermost loops that leave only at the latch and count from a constant,
-  // the `for (i = 0; i < n; i++)' loops that run long enough to repay the
-  // remainder.  A loop handed its start, like bzip2's move-to-front shifts
-  // `while (nn > 3)', usually runs a few times, and the remainder put in
-  // front of it made BZ2_decompress run 39% more instructions.
+  // innermost loops that leave only at the latch and either count from a
+  // constant, the `for (i = 0; i < n; i++)' loops that run long enough to
+  // repay the remainder, or walk a pointer an element of up to 8 bytes at a
+  // time, the iterator loops of C++ (std::accumulate over a vector), whose
+  // trip count ((end - begin - 8) /u 8) needs a larger expansion budget than
+  // the default.  Unrolled, such a loop also prefetches once a line instead of
+  // once an element: stepanov_vector takes 11% less user time on an EV7.  A
+  // pointer that steps further belongs to a loop unrolled by hand, like
+  // XXH64's 32-byte stripes, where unrolling again halved how far ahead it
+  // prefetched and zstd decompression ran 2% more cycles.  A loop handed its
+  // start, like bzip2's move-to-front shifts `while (nn > 3)', usually runs a
+  // few times, and the remainder put in front of it made BZ2_decompress run
+  // 39% more instructions.
   void getUnrollingPreferences(Loop *L, ScalarEvolution &SE,
                                TTI::UnrollingPreferences &UP,
                                OptimizationRemarkEmitter *ORE) const override {
@@ -181,11 +190,21 @@ public:
             return;
     UP.Partial = true;
     BasicBlock *Preheader = L->getLoopPreheader();
-    UP.Runtime = L->isInnermost() && Preheader && L->getExitingBlock() &&
-                 any_of(L->getHeader()->phis(), [&](const PHINode &PN) {
-                   return isa<ConstantInt>(
-                       PN.getIncomingValueForBlock(Preheader));
-                 });
+    UP.Runtime =
+        L->isInnermost() && Preheader && L->getExitingBlock() &&
+        any_of(L->getHeader()->phis(), [&](const PHINode &PN) {
+          if (isa<ConstantInt>(PN.getIncomingValueForBlock(Preheader)))
+            return true;
+          if (!PN.getType()->isPointerTy() || !SE.isSCEVable(PN.getType()))
+            return false;
+          auto *AR =
+              dyn_cast<SCEVAddRecExpr>(SE.getSCEV(const_cast<PHINode *>(&PN)));
+          if (!AR || AR->getLoop() != L)
+            return false;
+          auto *Step = dyn_cast<SCEVConstant>(AR->getStepRecurrence(SE));
+          return Step && Step->getAPInt().abs().ule(8);
+        });
+    UP.SCEVExpansionBudget = 8;
   }
 
   // Software prefetch: a load to R31 or F31 brings a 64-byte line in.  The
