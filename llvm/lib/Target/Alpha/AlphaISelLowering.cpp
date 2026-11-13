@@ -538,6 +538,69 @@ static SDValue combineUStorePair(SDNode *N, SelectionDAG &DAG) {
   return SDValue();
 }
 
+/// The value whose sign \p P is known to have, or an empty value: the
+/// numerator of a high multiply by a positive magic value, as BuildSDIV makes
+/// for a positive divisor, or of a multiply by a positive constant too small
+/// to overflow.
+static SDValue getSignSource(SDValue P, SelectionDAG &DAG) {
+  while (P.getOpcode() == ISD::SRA)
+    P = P.getOperand(0);
+  // floor(x * m / 2^64) for m > 0, and that plus x for m < 0, which is
+  // floor(x * (m + 2^64) / 2^64): both are negative exactly when x is.
+  if (P.getOpcode() == ISD::ADD) {
+    for (unsigned I = 0; I != 2; ++I) {
+      SDValue H = P.getOperand(I), X = P.getOperand(1 - I);
+      auto *C = H.getOpcode() == ISD::MULHS
+                    ? dyn_cast<ConstantSDNode>(H.getOperand(1))
+                    : nullptr;
+      if (C && C->getAPIntValue().isNegative() && H.getOperand(0) == X)
+        return X;
+    }
+    return SDValue();
+  }
+  if (P.getOpcode() != ISD::MULHS && P.getOpcode() != ISD::MUL)
+    return SDValue();
+  auto *C = dyn_cast<ConstantSDNode>(P.getOperand(1));
+  if (!C || !C->getAPIntValue().isStrictlyPositive())
+    return SDValue();
+  if (P.getOpcode() == ISD::MULHS)
+    return P.getOperand(0);
+  // |x| < 2^(64 - SignBits) and c < 2^ActiveBits: the product cannot
+  // overflow, as the sign-extended i32 numerator of a promoted division by a
+  // magic value under 2^32 cannot.
+  SDValue X = P.getOperand(0);
+  if (64 - DAG.ComputeNumSignBits(X) + C->getAPIntValue().getActiveBits() > 63)
+    return SDValue();
+  return X;
+}
+
+/// (add Q, (srl P, 63)), where P has the sign of some x: (sub Q, (sra x, 63)).
+/// This is the rounding of a quotient towards zero that BuildSDIV makes for a
+/// positive divisor, P being the quotient before the rounding, or the
+/// product it is shifted out of.  The sign of the numerator is known long
+/// before the product, so the rounding no longer waits for it; and for an i64
+/// numerator the sra is the one that the expansion of MULHS already computes.
+/// gcc rounds this way.
+static SDValue combineSDivRounding(SDNode *N, SelectionDAG &DAG) {
+  if (N->getValueType(0) != MVT::i64)
+    return SDValue();
+  for (unsigned I = 0; I != 2; ++I) {
+    SDValue T = N->getOperand(I);
+    if (T.getOpcode() != ISD::SRL || !T.hasOneUse() ||
+        !isConstOrConstSplat(T.getOperand(1)) ||
+        T.getConstantOperandVal(1) != 63)
+      continue;
+    SDValue X = getSignSource(T.getOperand(0), DAG);
+    if (!X)
+      continue;
+    SDLoc DL(N);
+    SDValue Sign = DAG.getNode(ISD::SRA, DL, MVT::i64, X,
+                               DAG.getShiftAmountConstant(63, MVT::i64, DL));
+    return DAG.getNode(ISD::SUB, DL, MVT::i64, N->getOperand(1 - I), Sign);
+  }
+  return SDValue();
+}
+
 // (add (gprel sym), C) where nothing else wants sym's address: put the offset
 // back into the relocation, (gprel sym+C), which a load or store then folds
 // whole into its !gprellow displacement.  LowerGlobalAddress split it out so
@@ -704,6 +767,8 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
   case ISD::AND:
     return combineAndOfZExtLoad(N, DCI);
   case ISD::ADD:
+    if (SDValue V = combineSDivRounding(N, DCI.DAG))
+      return V;
     return combineGPRelOffset(N, DCI.DAG);
   case ISD::INTRINSIC_WO_CHAIN:
     return combineByteOpAddress(N, DCI);
