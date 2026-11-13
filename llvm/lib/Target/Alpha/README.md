@@ -768,6 +768,14 @@ product's sign is the numerator's. In that case the combine subtracts
 `sra X, 63`, which runs in parallel with the multiply, and saves an
 instruction. Shootout-C++ random: ES47 −3.4%, now 1% ahead of gcc.
 
+**Longer multiply chains on a recurrence** (7507d21bee06). A constant
+multiply is expanded into shifts and scaled adds only when the sequence
+costs at most four instructions; otherwise `mulq`'s 7 cycles of latency is
+cheaper in issue slots. When the product feeds a phi of its own loop
+(`v = v * 10000 + 1`), latency is the whole cost, so the limit rises to
+six. Raising it everywhere cost linpack 1.1%: matgen's loop is bound by
+stores, not by the multiply. Olden bisort: ES47 −1.5%.
+
 **Widening 32-bit indices** (53fa35d9a456, 4356276aeda1). An unsigned
 32-bit index such as `i*N+j` has to be zero-extended at every access (a
 `zapnot` before each `s8addq`), because nothing proves the sum does not
