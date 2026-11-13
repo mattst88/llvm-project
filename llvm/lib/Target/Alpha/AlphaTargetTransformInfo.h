@@ -431,6 +431,16 @@ public:
         BaseT::getCastInstrCost(Opcode, Dst, Src, CCH, CostKind, I);
     if (Opcode == Instruction::BitCast)
       return Cost;
+    // A conversion between an integer and a float crosses the register
+    // files: itoft and a cvt, or a cvt and ftoit, each four cycles.  Priced
+    // as one instruction, SimplifyCFG folds a rarely taken
+    // "i += (int)(x * f)" into a select, and the whole round trip lands on
+    // the loop-carried path of every iteration.
+    if (!Src->isVectorTy() &&
+        (Opcode == Instruction::SIToFP || Opcode == Instruction::UIToFP ||
+         Opcode == Instruction::FPToSI || Opcode == Instruction::FPToUI))
+      return std::max(Cost,
+                      InstructionCost(CostKind == TTI::TCK_Latency ? 8 : 2));
     if (isSWARType(Src))
       Cost += swarOverhead(Src, CostKind);
     if (isSWARType(Dst))
