@@ -20652,8 +20652,8 @@ SDValue DAGCombiner::visitUINT_TO_FP(SDNode *N) {
     EVT SrcVT = Src.getValueType();
     if (TLI.isTypeDesirableForOp(ISD::UINT_TO_FP, SrcVT)) {
       // The truncate drops only zero bits, so the sign bit of x is zero: use
-      // sint_to_fp if that is the only conversion the target has.
-      if (!hasOperation(ISD::UINT_TO_FP, SrcVT) &&
+      // sint_to_fp unless the target converts unsigned values natively.
+      if (!TLI.isOperationLegal(ISD::UINT_TO_FP, SrcVT) &&
           hasOperation(ISD::SINT_TO_FP, SrcVT))
         return DAG.getNode(ISD::SINT_TO_FP, DL, VT, Src);
       return DAG.getNode(ISD::UINT_TO_FP, DL, VT, Src);
