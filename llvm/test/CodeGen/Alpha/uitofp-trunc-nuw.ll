@@ -47,3 +47,25 @@ define double @wide(i64 %x) {
   %r = uitofp i64 %x to double
   ret double %r
 }
+
+; InstCombine turns the sitofp of a value it knows is nonnegative, such as a
+; loop counter, into uitofp nneg; that is the signed conversion alone.
+define double @nneg_i64(i64 %x) {
+; CHECK-LABEL: nneg_i64:
+; CHECK-NOT:     blt
+; CHECK:         itoft $16, $f0
+; CHECK-NEXT:    cvtqt $f0, $f0
+; CHECK-NEXT:    ret
+  %r = uitofp nneg i64 %x to double
+  ret double %r
+}
+
+define float @nneg_i64_float(i64 %x) {
+; CHECK-LABEL: nneg_i64_float:
+; CHECK-NOT:     blt
+; CHECK:         itoft $16, $f0
+; CHECK-NEXT:    cvtqs $f0, $f0
+; CHECK-NEXT:    ret
+  %r = uitofp nneg i64 %x to float
+  ret float %r
+}

@@ -802,14 +802,20 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
     if (SDValue V = LowerF128Convert(N, DCI))
       return V;
     // A legal unsigned conversion is a branch around two paths; one whose
-    // source is known to be nonnegative is the signed one alone.  The generic
-    // combine does this only for a target without an unsigned conversion.
+    // source is known to be nonnegative (from the nneg flag, which
+    // InstCombine puts on a sitofp it turns into uitofp, or from known bits)
+    // is the signed one alone.  The generic combine does this only for a
+    // target without an unsigned conversion.
     if (N->getOpcode() == ISD::UINT_TO_FP &&
         N->getOperand(0).getValueType() == MVT::i64 &&
         N->getValueType(0) != MVT::f128 &&
-        DCI.DAG.SignBitIsZero(N->getOperand(0)))
+        (N->getFlags().hasNonNeg() ||
+         DCI.DAG.SignBitIsZero(N->getOperand(0)))) {
+      SDNodeFlags Flags = N->getFlags();
+      Flags.setNonNeg(false);
       return DCI.DAG.getNode(ISD::SINT_TO_FP, SDLoc(N), N->getValueType(0),
-                             N->getOperand(0), N->getFlags());
+                             N->getOperand(0), Flags);
+    }
     break;
   case ISD::FP_TO_SINT_SAT:
   case ISD::FP_TO_UINT_SAT:
