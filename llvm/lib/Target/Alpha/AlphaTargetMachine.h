@@ -37,6 +37,9 @@ public:
 
   TargetPassConfig *createPassConfig(PassManagerBase &PM) override;
 
+  ScheduleDAGInstrs *
+  createMachineScheduler(MachineSchedContext *C) const override;
+
   void registerPassBuilderCallbacks(PassBuilder &PB) override;
 
   TargetLoweringObjectFile *getObjFileLowering() const override {
