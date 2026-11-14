@@ -182,6 +182,11 @@ public:
   bool decomposeMulByConstant(LLVMContext &Context, EVT VT,
                               SDValue C) const override;
 
+  // Leave (x + c) + y to combineSharedOffset when x + c has other uses or y + x
+  // exists.
+  bool isReassocProfitable(SelectionDAG &DAG, SDValue N0,
+                           SDValue N1) const override;
+
   // A memory address is a register plus a signed 16-bit displacement.
   bool isLegalAddressingMode(const DataLayout &DL, const AddrMode &AM, Type *Ty,
                              unsigned AS,

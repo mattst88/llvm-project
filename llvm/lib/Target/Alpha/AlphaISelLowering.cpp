@@ -712,6 +712,58 @@ static SDValue combineGPRelOffset(SDNode *N, SelectionDAG &DAG) {
   return DAG.getNode(AlphaISD::GPREL_LO, DL, MVT::i64, TGA, NewHi);
 }
 
+// (add (add x, c), y) -> (add (add x, y), c), when (add x, c) has no other use
+// and (add y, x) exists, or when all its uses are parts of load and store
+// addresses, which can take c as the displacement.
+//
+// DES's eight S-box tables are one array, indexed as &SP[k][idx]: with each
+// &SP[k] its own register, the loop kept eight table bases live, spilled
+// callee-saved registers for them and rematerialized them in the loop.  gcc
+// keeps the array's address and puts 512*k in the load displacement.
+//
+// The generic combine could do this if isReassocProfitable allowed it, but it
+// builds (add x, y) even when (add y, x) exists.  Merging the two revisits
+// every user of the shared node, once for each access.
+static SDValue combineSharedOffset(SDNode *N, SelectionDAG &DAG) {
+  if (N->getValueType(0) != MVT::i64)
+    return SDValue();
+  for (unsigned I : {0, 1}) {
+    SDValue N0 = N->getOperand(I), N1 = N->getOperand(1 - I);
+    if (N0.getOpcode() != ISD::ADD || isa<ConstantSDNode>(N1))
+      continue;
+    auto *C = dyn_cast<ConstantSDNode>(N0.getOperand(1));
+    if (!C)
+      continue;
+    SDValue X = N0.getOperand(0);
+    bool Commuted =
+        DAG.doesNodeExist(ISD::ADD, DAG.getVTList(MVT::i64), {N1, X});
+    // The generic combine does the rest of the single uses.
+    if (N0.hasOneUse() && !Commuted)
+      continue;
+    if (!N0.hasOneUse() && !isInt<16>(C->getSExtValue()))
+      continue;
+    if (!N0.hasOneUse() && !all_of(N0->users(), [](SDNode *Add) {
+          return Add->getOpcode() == ISD::ADD &&
+                 all_of(Add->users(), [Add](SDNode *Mem) {
+                   auto *LS = dyn_cast<LSBaseSDNode>(Mem);
+                   if (!LS || !LS->isUnindexed() ||
+                       LS->getBasePtr() != SDValue(Add, 0))
+                     return false;
+                   auto *ST = dyn_cast<StoreSDNode>(LS);
+                   return !ST || ST->getValue() != SDValue(Add, 0);
+                 });
+        }))
+      continue;
+    SDLoc DL(N);
+    if (Commuted)
+      std::swap(X, N1);
+    return DAG.getNode(ISD::ADD, DL, MVT::i64,
+                       DAG.getNode(ISD::ADD, DL, MVT::i64, X, N1),
+                       N0.getOperand(1));
+  }
+  return SDValue();
+}
+
 SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
                                                DAGCombinerInfo &DCI) const {
   // Intercept f128 ops before type legalization (SoftenFloat cannot handle the
@@ -834,6 +886,8 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
   case ISD::AND:
     return combineAndOfZExtLoad(N, DCI);
   case ISD::ADD:
+    if (SDValue V = combineSharedOffset(N, DCI.DAG))
+      return V;
     if (SDValue V = combineSDivRounding(N, DCI.DAG))
       return V;
     return combineGPRelOffset(N, DCI.DAG);
@@ -3123,6 +3177,17 @@ SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   // SETCC would be folded straight back into BR_CC and lowered again forever.
   SDValue Cond = DAG.getSetCC(DL, MVT::i64, LHS, RHS, CC);
   return DAG.getNode(AlphaISD::BR_NE, DL, MVT::Other, Chain, Cond, Dest);
+}
+
+bool AlphaTargetLowering::isReassocProfitable(SelectionDAG &DAG, SDValue N0,
+                                              SDValue N1) const {
+  // combineSharedOffset handles an offset with several uses, and a sum that
+  // exists with its operands the other way around.
+  return N0.hasOneUse() &&
+         !(N0.getOpcode() == ISD::ADD && N0.getValueType() == MVT::i64 &&
+           isa<ConstantSDNode>(N0.getOperand(1)) &&
+           DAG.doesNodeExist(ISD::ADD, DAG.getVTList(MVT::i64),
+                             {N1, N0.getOperand(0)}));
 }
 
 bool AlphaTargetLowering::isLegalAddressingMode(const DataLayout &,
