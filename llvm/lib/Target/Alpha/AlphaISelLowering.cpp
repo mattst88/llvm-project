@@ -36,6 +36,10 @@ using namespace llvm;
 #define GET_CALLING_CONV_IMPL
 #include "AlphaGenCallingConv.inc"
 
+static cl::opt<unsigned> AlphaMinimumJumpTableEntries(
+    "alpha-min-jump-table-entries", cl::init(10), cl::Hidden,
+    cl::desc("Minimum number of entries to use a jump table on Alpha"));
+
 AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
                                          const AlphaSubtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI) {
@@ -251,6 +255,15 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   setMinFunctionAlignment(Align(4));
   setPrefFunctionAlignment(Align(16));
   setPrefLoopAlignment(Align(16));
+
+  // A jump table's jmp waits on the load of its entry, so a mispredicted
+  // target costs more than a mispredicted conditional branch, and the 21264
+  // predicts a jmp only from its last target: a switch whose case repeats in a
+  // pattern mispredicts nearly every time through a table but is learnt by
+  // the branch history of a compare tree.  On an EV7 a tree is faster up to
+  // about ten cases with the cases taken at random, and at least to 24 with
+  // them taken in turn.
+  setMinimumJumpTableEntries(AlphaMinimumJumpTableEntries);
 
   // f128 (X_floating) operations are intercepted before type legalization and
   // replaced with calls to the Alpha OTS runtime (_OtsAddX, _OtsCvtXQ, ...).

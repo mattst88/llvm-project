@@ -1,14 +1,14 @@
-; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-min-jump-table-entries=4 < %s | FileCheck %s
 ; The table is gp-relative either way, so position-independent code needs no
 ; second form of it -- which is worth stating, since nothing exercised -fPIC
 ; here and a target that did need one would have shipped without noticing.
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -relocation-model=pic < %s \
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-min-jump-table-entries=4 -relocation-model=pic < %s \
 ; RUN:   | FileCheck %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -filetype=obj < %s \
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-min-jump-table-entries=4 -filetype=obj < %s \
 ; RUN:   | llvm-readelf -r - | FileCheck %s --check-prefix=RELOC
 ; Assembling the printed output has to reach the same relocation, which is what
 ; -S, -save-temps and -fno-integrated-as all depend on.
-; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s \
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-min-jump-table-entries=4 < %s \
 ; RUN:   | llvm-mc -triple=alpha-unknown-linux-gnu -filetype=obj - \
 ; RUN:   | llvm-readelf -r - | FileCheck %s --check-prefix=RELOC
 
