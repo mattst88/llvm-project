@@ -3054,6 +3054,32 @@ SDValue AlphaTargetLowering::LowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
   return DAG.getNode(AlphaISD::BR_NE, DL, MVT::Other, Chain, Cond, Dest);
 }
 
+bool AlphaTargetLowering::isReassocProfitable(SelectionDAG &DAG, SDValue N0,
+                                              SDValue N1) const {
+  if (N0.hasOneUse())
+    return true;
+  // DES's eight S-box tables are one array, indexed as &SP[k][idx]: with each
+  // &SP[k] its own register, the loop kept eight table bases live, spilled
+  // callee-saved registers for them and rematerialized them in the loop.  gcc
+  // keeps the array's address and puts 512*k in the load displacement.
+  auto *C = dyn_cast<ConstantSDNode>(N0.getOperand(1));
+  if (N0.getOpcode() != ISD::ADD || N0.getValueType() != MVT::i64 || !C ||
+      !isInt<16>(C->getSExtValue()))
+    return false;
+  for (SDNode *Add : N0->users()) {
+    if (Add->getOpcode() != ISD::ADD)
+      return false;
+    for (SDNode *Mem : Add->users()) {
+      auto *LS = dyn_cast<LSBaseSDNode>(Mem);
+      if (!LS || !LS->isUnindexed() || LS->getBasePtr() != SDValue(Add, 0) ||
+          (isa<StoreSDNode>(LS) &&
+           cast<StoreSDNode>(LS)->getValue() == SDValue(Add, 0)))
+        return false;
+    }
+  }
+  return true;
+}
+
 bool AlphaTargetLowering::isLegalAddressingMode(const DataLayout &,
                                                 const AddrMode &AM, Type *,
                                                 unsigned, Instruction *) const {

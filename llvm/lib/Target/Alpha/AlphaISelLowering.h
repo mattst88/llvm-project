@@ -329,6 +329,13 @@ public:
   bool decomposeMulByConstant(LLVMContext &Context, EVT VT,
                               SDValue C) const override;
 
+  // Rewrite (x + c) + y as (x + y) + c even when x + c has other uses, if each
+  // of them is an address add like this one: c then goes into each memory
+  // access's displacement, and only x stays live, instead of a register for
+  // every x + c.
+  bool isReassocProfitable(SelectionDAG &DAG, SDValue N0,
+                           SDValue N1) const override;
+
   // A memory address is a register plus a signed 16-bit displacement.
   bool isLegalAddressingMode(const DataLayout &DL, const AddrMode &AM, Type *Ty,
                              unsigned AS,
