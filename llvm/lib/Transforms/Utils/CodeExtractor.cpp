@@ -868,6 +868,19 @@ void CodeExtractor::splitReturnBlocks() {
     }
 }
 
+/// If \p V is an argument of the function being extracted from, return the
+/// extension attribute (signext, zeroext or noext) it carries there.
+static Attribute::AttrKind getExtAttrOfInput(const Value *V) {
+  const auto *A = dyn_cast<Argument>(V);
+  if (!A)
+    return Attribute::None;
+  for (Attribute::AttrKind K :
+       {Attribute::SExt, Attribute::ZExt, Attribute::NoExt})
+    if (A->hasAttribute(K))
+      return K;
+  return Attribute::None;
+}
+
 Function *CodeExtractor::constructFunctionDeclaration(
     const ValueSet &inputs, const ValueSet &outputs, BlockFrequency EntryFreq,
     const Twine &Name, ValueSet &StructValues, StructType *&StructTy) {
@@ -1084,9 +1097,15 @@ Function *CodeExtractor::constructFunctionDeclaration(
       continue;
 
     ScalarAI->setName(input->getName());
+    unsigned ArgNo = ScalarAI - newFunction->arg_begin();
     if (input->isSwiftError())
-      newFunction->addParamAttr(ScalarAI - newFunction->arg_begin(),
-                                Attribute::SwiftError);
+      newFunction->addParamAttr(ArgNo, Attribute::SwiftError);
+    // An argument of the old function arrives extended as its attribute says,
+    // and the call passes it on unchanged, so it reaches the new function
+    // extended the same way.  Without the attribute, a target whose ABI
+    // extends i32 arguments extends this one again in the new function.
+    if (Attribute::AttrKind Ext = getExtAttrOfInput(input))
+      newFunction->addParamAttr(ArgNo, Ext);
     ++ScalarAI;
   }
   for (Value *output : outputs) {
@@ -1953,6 +1972,8 @@ CallInst *CodeExtractor::emitReplacerCall(
     } else {
       if (input->isSwiftError())
         call->addParamAttr(ParamIdx, Attribute::SwiftError);
+      if (Attribute::AttrKind Ext = getExtAttrOfInput(input))
+        call->addParamAttr(ParamIdx, Ext);
       ++ParamIdx;
     }
   }
