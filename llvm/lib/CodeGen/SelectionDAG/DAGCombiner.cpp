@@ -10317,6 +10317,18 @@ SDValue DAGCombiner::MatchLoadCombine(SDNode *N) {
       !TLI.isOperationLegal(ISD::BSWAP, VT))
     return SDValue();
 
+  // Nor where the wide load is misaligned and the type it is legalized to has
+  // no byte swap: a target that allows such a load builds the value from
+  // smaller loads, shifts and ors itself, and the expanded byte swap then costs
+  // as much again as the byte loads did.
+  if (NeedsBswap && FirstLoad->getAlign() < MemVT.getStoreSize()) {
+    EVT SwapVT = VT;
+    while (!TLI.isTypeLegal(SwapVT))
+      SwapVT = TLI.getTypeToTransformTo(*DAG.getContext(), SwapVT);
+    if (!TLI.isOperationLegalOrCustomOrPromote(ISD::BSWAP, SwapVT))
+      return SDValue();
+  }
+
   // If we need to bswap and zero extend, we have to insert a shift. Check that
   // it is legal.
   if (NeedsBswap && NeedsZext && LegalOperations &&
