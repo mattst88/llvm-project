@@ -1,6 +1,6 @@
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel -global-isel-abort=1 \
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-min-jump-table-entries=4 -global-isel -global-isel-abort=1 \
 ; RUN:   < %s | FileCheck %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -O0 -global-isel \
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-min-jump-table-entries=4 -O0 -global-isel \
 ; RUN:   -global-isel-abort=1 < %s | FileCheck %s --check-prefix=O0
 
 ; A switch dense enough to become a jump table.  Until this landed, G_BRJT and
