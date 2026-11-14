@@ -181,6 +181,19 @@ static cl::opt<bool> EnableMergeSinCos(
     "alpha-enable-merge-sincos", cl::Hidden, cl::init(true),
     cl::desc("Make one sincos call of a sin and a cos that may set errno"));
 
+static cl::opt<bool> AlphaAlwaysReduceLatency(
+    "alpha-sched-always-reduce-latency", cl::Hidden, cl::init(true),
+    cl::desc("Weigh latency in every pre-RA scheduling decision"));
+
+static cl::opt<unsigned> AlphaReduceLatencyMinLatency(
+    "alpha-sched-reduce-latency-min", cl::Hidden, cl::init(4),
+    cl::desc("Weigh latency throughout only in a region with an instruction "
+             "of at least this latency"));
+static cl::opt<unsigned> AlphaReduceLatencyHeadroom(
+    "alpha-sched-reduce-latency-headroom", cl::Hidden, cl::init(4),
+    cl::desc("Weigh latency throughout only while every register pressure set "
+             "has this many registers free"));
+
 static cl::opt<bool> EnableLoadReuse(
     "alpha-enable-load-reuse", cl::Hidden, cl::init(true),
     cl::desc("Reuse a load from the previous iteration of a loop"));
@@ -469,7 +482,60 @@ public:
   void registerRoots() override {
     GenericScheduler::registerRoots();
     Rem.IsAcyclicLatencyLimited = false;
+    ForceLatency = AlphaAlwaysReduceLatency &&
+                   !DAG->MF.getFunction().hasMinSize() && hasLongLatency();
   }
+
+  /// The generic strategy weighs latency only once the zone's remaining
+  /// latency outruns the region's critical path.  A loop body of independent
+  /// chains that feed one reduction, such as flops' polynomials, never does,
+  /// so it keeps each chain's long-latency head (itoft and cvtqt) beside the
+  /// rest of the chain, in source order.  The out-of-order core cannot look far
+  /// enough ahead to start the next chain early, so weigh latency throughout.
+  bool tryCandidate(SchedCandidate &Cand, SchedCandidate &TryCand,
+                    SchedBoundary *Zone) const override {
+    if (ForceLatency && hasHeadroom(Zone))
+      TryCand.Policy.ReduceLatency = true;
+    return GenericScheduler::tryCandidate(Cand, TryCand, Zone);
+  }
+
+private:
+  /// Hoisting for latency lengthens live ranges, and the pressure heuristics
+  /// act only once a set is over its limit, which is too late: interleaved,
+  /// cft1st's butterfly hoisted both iterations' loads and spilled 37 values.
+  /// Weigh latency only while every pressure set at the zone's boundary has
+  /// headroom below its limit.  Choosing between the zones' candidates (no
+  /// Zone), require it at both boundaries.
+  bool hasHeadroom(const SchedBoundary *Zone) const {
+    if (!DAG->isTrackingPressure())
+      return true;
+    if (!Zone)
+      return hasHeadroom(DAG->getTopRPTracker()) &&
+             hasHeadroom(DAG->getBotRPTracker());
+    return hasHeadroom(Zone->isTop() ? DAG->getTopRPTracker()
+                                     : DAG->getBotRPTracker());
+  }
+
+  bool hasHeadroom(const RegPressureTracker &RPT) const {
+    const std::vector<unsigned> &P = RPT.getRegSetPressureAtPos();
+    for (unsigned I = 0, E = P.size(); I != E; ++I)
+      if (P[I] + AlphaReduceLatencyHeadroom >
+          Context->RegClassInfo->getRegPressureSetLimit(I))
+        return false;
+    return true;
+  }
+
+  /// Hoisting a def lengthens its live range, and a block of short-latency
+  /// loads and ALU operations gains little from it: in BZ2_decompress's state
+  /// machine it only added spills.  Force latency only where there is a long
+  /// latency (floating point, a conversion or a multiply) to hide.
+  bool hasLongLatency() const {
+    return any_of(DAG->SUnits, [](const SUnit &SU) {
+      return SU.Latency >= AlphaReduceLatencyMinLatency;
+    });
+  }
+
+  bool ForceLatency = false;
 };
 } // end anonymous namespace
 

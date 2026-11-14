@@ -8,8 +8,8 @@
 ; CHECK-LABEL: sdiv10:
 ; CHECK-NOT:  __divq
 ; CHECK:      umulh
-; CHECK:      sra $1, 2, $1
-; CHECK-NEXT: subq $1, $0, $0
+; CHECK:      sra [[Q:\$[0-9]+]], 2, [[Q]]
+; CHECK-NEXT: subq [[Q]], {{\$[0-9]+}}, $0
 ; CHECK-NEXT: ret
 define i64 @sdiv10(i64 %x) {
   %r = sdiv i64 %x, 10
@@ -37,11 +37,11 @@ define i64 @sdivvar(i64 %x, i64 %y) {
 ; multiply by the magic value plus 2^32 and one shift: the product of a
 ; longword and a 32-bit value cannot overflow a quadword.
 ; CHECK-LABEL: sdiv255_32:
-; CHECK:         zapnot $1, 15, $1
-; CHECK-NEXT:    mulq $0, $1, $1
-; CHECK-NEXT:    sra $0, 63, $0
-; CHECK-NEXT:    sra $1, 39, $1
-; CHECK-NEXT:    subq $1, $0, $0
+; CHECK:         zapnot [[M:\$[0-9]+]], 15, [[M]]
+; CHECK-NEXT:    mulq [[X:\$[0-9]+]], [[M]], [[P:\$[0-9]+]]
+; CHECK-NEXT:    sra [[X]], 63, [[S:\$[0-9]+]]
+; CHECK-NEXT:    sra [[P]], 39, [[P]]
+; CHECK-NEXT:    subq [[P]], [[S]], $0
 ; CHECK-NEXT:    ret
 define signext i32 @sdiv255_32(i32 %x) {
   %r = sdiv i32 %x, 255
@@ -50,7 +50,7 @@ define signext i32 @sdiv255_32(i32 %x) {
 
 ; And subtracted, for a negative divisor.
 ; CHECK-LABEL: sdivm7_32:
-; CHECK:         mulq $0, $1, $0
+; CHECK:         mulq {{\$[0-9]+}}, {{\$[0-9]+}}, $0
 ; CHECK-NEXT:    srl $0, 63, $1
 ; CHECK-NEXT:    sra $0, 34, $0
 ; CHECK-NEXT:    addq $0, $1, $0
@@ -65,11 +65,11 @@ define signext i32 @sdivm7_32(i32 %x) {
 ; that the MULHS expansion makes is subtracted instead: the rounding no longer
 ; waits for the product.
 ; CHECK-LABEL: sdiv3:
-; CHECK:         sra $16, 63, $0
-; CHECK:         and $0, $1, $2
-; CHECK-NEXT:    umulh $16, $1, $1
-; CHECK-NEXT:    subq $1, $2, $1
-; CHECK-NEXT:    subq $1, $0, $0
+; CHECK:         sra $16, 63, [[S:\$[0-9]+]]
+; CHECK:         umulh $16, [[M:\$[0-9]+]], [[H:\$[0-9]+]]
+; CHECK-NEXT:    and [[S]], [[M]], [[C:\$[0-9]+]]
+; CHECK-NEXT:    subq [[H]], [[C]], [[Q:\$[0-9]+]]
+; CHECK-NEXT:    subq [[Q]], [[S]], $0
 ; CHECK-NEXT:    ret
 define i64 @sdiv3(i64 %x) {
   %r = sdiv i64 %x, 3
@@ -77,12 +77,12 @@ define i64 @sdiv3(i64 %x) {
 }
 
 ; CHECK-LABEL: sdiv7:
-; CHECK:         sra $16, 63, $0
-; CHECK:         and $0, $1, $2
-; CHECK-NEXT:    umulh $16, $1, $1
-; CHECK-NEXT:    subq $1, $2, $1
-; CHECK-NEXT:    sra $1, 1, $1
-; CHECK-NEXT:    subq $1, $0, $0
+; CHECK:         sra $16, 63, [[S:\$[0-9]+]]
+; CHECK:         umulh $16, [[M:\$[0-9]+]], [[H:\$[0-9]+]]
+; CHECK-NEXT:    and [[S]], [[M]], [[C:\$[0-9]+]]
+; CHECK-NEXT:    subq [[H]], [[C]], [[Q:\$[0-9]+]]
+; CHECK-NEXT:    sra [[Q]], 1, [[Q]]
+; CHECK-NEXT:    subq [[Q]], [[S]], $0
 ; CHECK-NEXT:    ret
 define i64 @sdiv7(i64 %x) {
   %r = sdiv i64 %x, 7

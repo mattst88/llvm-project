@@ -25,9 +25,9 @@
 
 ; EV6-LABEL: sched:
 ; EV6:       ldq $0, 0($16)
-; EV6-NEXT:  ldq $2, 16($16)
+; EV6-NEXT:  ldq {{\$[0-9]+}}, 16($16)
 ; EV6-NEXT:  mulq $0, $17, $0
-; EV6-NEXT:  ldq $3, 24($16)
+; EV6-NEXT:  ldq {{\$[0-9]+}}, 24($16)
 define i64 @sched(ptr %a, i64 %k) {
   %a1p = getelementptr i64, ptr %a, i64 1
   %a2p = getelementptr i64, ptr %a, i64 2
