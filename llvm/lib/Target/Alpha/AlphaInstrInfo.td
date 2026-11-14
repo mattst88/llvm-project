@@ -1527,6 +1527,25 @@ def : Pat<(i64 (fp_to_sint f64:$x)), (MOVf2i (CVTTQ f64:$x))>;
 // one that faults on an infinity or a NaN).
 def : Pat<(i64 (fp_to_sint f32:$x)), (MOVf2i (CVTTQ f32:$x))>;
 
+// cvttq/c writes the low 64 bits of the integer it truncates to, whether or not
+// that fits in a signed quadword, so a value from 2^63 up to 2^64 converts to
+// the unsigned quadword it names.  Anything larger is out of range for the
+// unsigned conversion too.  gcc emits the same single instruction.
+def : Pat<(i64 (fp_to_uint f64:$x)), (MOVf2i (CVTTQ f64:$x))>;
+def : Pat<(i64 (fp_to_uint f32:$x)), (MOVf2i (CVTTQ f32:$x))>;
+
+// An unsigned quadword converts with the signed cvtq[st] when its top bit is
+// clear, which it almost always is.  UITOFP_[TS] test the bit and convert the
+// rare large value out of line: halved with its low bit kept, so that it still
+// rounds correctly, converted and doubled.  gcc does the same; the generic
+// expansion runs a dozen instructions and a constant load on every value.
+let usesCustomInserter = 1, mayRaiseFPException = 1, Predicates = [HasFIX] in {
+def UITOFP_T : AlphaPseudo<(outs FPRC:$dst), (ins GPRC:$src), "# UITOFP_T",
+                           [(set f64:$dst, (uint_to_fp i64:$src))]>;
+def UITOFP_S : AlphaPseudo<(outs FPRC:$dst), (ins GPRC:$src), "# UITOFP_S",
+                           [(set f32:$dst, (uint_to_fp i64:$src))]>;
+}
+
 // Truncating a value to an integer and converting it back, as (double)(long)x
 // does, needs no integer register: cvttq leaves the quadword in a floating
 // register, where cvtqt and cvtqs read it.  The moves there and back would put

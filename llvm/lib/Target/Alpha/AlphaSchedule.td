@@ -145,6 +145,9 @@ multiclass AlphaInstRW {
   // to 1/0; without the FIX extension it is a branch instead, and either way it
   // is gone before a scheduler sees it.
   def : InstRW<[Wr_FtoI, Wr_IShift, Rd_FStData], (instrs FCMPRES)>;
+  // The unsigned-quadword conversion pseudos become a branch and an
+  // itoft/cvtq[st] pair in a custom inserter, before any scheduler runs.
+  def : InstRW<[Wr_ItoF, Wr_FAdd], (instrs UITOFP_T, UITOFP_S)>;
   def : InstRW<[Wr_Br], (instrs BR)>;
   // A conditional branch tests its first source, which can be forwarded early.
   def : InstRW<[Wr_Br, Rd_ITest],

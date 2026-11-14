@@ -29,6 +29,7 @@
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
+#include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
@@ -133,9 +134,16 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   // asking for it here would be overwritten there.
   setLoadExtAction(ISD::SEXTLOAD, MVT::i64, MVT::i32, Custom);
 
-  // Unsigned integer/floating conversions expand through the signed ones.
-  setOperationAction(ISD::UINT_TO_FP, MVT::i64, Expand);
-  setOperationAction(ISD::FP_TO_UINT, MVT::i64, Expand);
+  // cvttq truncates to the low 64 bits of the integer, which is the unsigned
+  // result as well as the signed one.  An unsigned quadword converts with the
+  // signed instruction behind a test of its top bit; that needs the FIX moves,
+  // and without them the conversion expands through the signed one.  The
+  // constrained forms keep the generic expansions: cvttq signals an invalid
+  // operation for a value from 2^63 up.
+  setOperationAction(ISD::UINT_TO_FP, MVT::i64, STI.hasFIX() ? Custom : Expand);
+  setOperationAction(ISD::FP_TO_UINT, MVT::i64, Legal);
+  setOperationAction(ISD::STRICT_UINT_TO_FP, MVT::i64, Expand);
+  setOperationAction(ISD::STRICT_FP_TO_UINT, MVT::i64, Expand);
 
   // There is no integer division instruction; call the division millicode.
   for (auto Op : {ISD::SDIV, ISD::UDIV, ISD::SREM, ISD::UREM})
@@ -793,6 +801,15 @@ SDValue AlphaTargetLowering::PerformDAGCombine(SDNode *N,
   case ISD::STRICT_FP_TO_UINT:
     if (SDValue V = LowerF128Convert(N, DCI))
       return V;
+    // A legal unsigned conversion is a branch around two paths; one whose
+    // source is known to be nonnegative is the signed one alone.  The generic
+    // combine does this only for a target without an unsigned conversion.
+    if (N->getOpcode() == ISD::UINT_TO_FP &&
+        N->getOperand(0).getValueType() == MVT::i64 &&
+        N->getValueType(0) != MVT::f128 &&
+        DCI.DAG.SignBitIsZero(N->getOperand(0)))
+      return DCI.DAG.getNode(ISD::SINT_TO_FP, SDLoc(N), N->getValueType(0),
+                             N->getOperand(0), N->getFlags());
     break;
   case ISD::FP_TO_SINT_SAT:
   case ISD::FP_TO_UINT_SAT:
@@ -1619,6 +1636,11 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
         SyncScope::SingleThread)
       return DAG.getNode(ISD::MEMBARRIER, SDLoc(Op), MVT::Other,
                          Op.getOperand(0));
+    return Op;
+  case ISD::UINT_TO_FP:
+    // Selected as the UITOFP pseudos.  The action is Custom rather than Legal
+    // so that the combiner still prefers the signed conversion where it can
+    // see that the value is nonnegative.
     return Op;
   case ISD::FMINIMUM:
   case ISD::FMAXIMUM: {
@@ -4063,6 +4085,74 @@ static MachineBasicBlock *emitFCmpRes(MachineInstr &MI, MachineBasicBlock *BB,
   return SinkBB;
 }
 
+// An unsigned quadword converts to floating point with the signed cvtqt or
+// cvtqs when its top bit is clear.  When it is set, the value is halved with
+// its low bit or-ed back in, so that the halved value rounds to the half of
+// the correctly rounded result, then converted and doubled.
+static MachineBasicBlock *emitUIToFP(MachineInstr &MI, MachineBasicBlock *BB) {
+  MachineFunction &MF = *BB->getParent();
+  const TargetInstrInfo &TII = *MF.getSubtarget().getInstrInfo();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  const DebugLoc &DL = MI.getDebugLoc();
+  bool IsT = MI.getOpcode() == Alpha::UITOFP_T;
+  unsigned Cvt = IsT ? Alpha::CVTQT : Alpha::CVTQS;
+  unsigned Add = IsT ? Alpha::ADDT : Alpha::ADDS;
+  uint32_t Flags = MI.getFlags();
+  Register Dst = MI.getOperand(0).getReg();
+  Register Src = MI.getOperand(1).getReg();
+
+  const BasicBlock *LLVMBB = BB->getBasicBlock();
+  MachineFunction::iterator It = ++BB->getIterator();
+  MachineBasicBlock *FastBB = MF.CreateMachineBasicBlock(LLVMBB);
+  MachineBasicBlock *SlowBB = MF.CreateMachineBasicBlock(LLVMBB);
+  MachineBasicBlock *SinkBB = MF.CreateMachineBasicBlock(LLVMBB);
+  MF.insert(It, FastBB);
+  MF.insert(It, SlowBB);
+  MF.insert(It, SinkBB);
+
+  SinkBB->splice(SinkBB->begin(), BB, std::next(MI.getIterator()), BB->end());
+  SinkBB->transferSuccessorsAndUpdatePHIs(BB);
+
+  BuildMI(BB, DL, TII.get(Alpha::BLT)).addReg(Src).addMBB(SlowBB);
+  BB->addSuccessor(FastBB, BranchProbability(63, 64));
+  BB->addSuccessor(SlowBB, BranchProbability(1, 64));
+
+  Register FastBits = MRI.createVirtualRegister(&Alpha::FPRCRegClass);
+  Register FastRes = MRI.createVirtualRegister(&Alpha::FPRCRegClass);
+  BuildMI(FastBB, DL, TII.get(Alpha::ITOFT), FastBits).addReg(Src);
+  BuildMI(FastBB, DL, TII.get(Cvt), FastRes).addReg(FastBits).setMIFlags(Flags);
+  BuildMI(FastBB, DL, TII.get(Alpha::BR)).addMBB(SinkBB);
+  FastBB->addSuccessor(SinkBB);
+
+  Register Half = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  Register Low = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  Register Sticky = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  Register SlowBits = MRI.createVirtualRegister(&Alpha::FPRCRegClass);
+  Register SlowHalf = MRI.createVirtualRegister(&Alpha::FPRCRegClass);
+  Register SlowRes = MRI.createVirtualRegister(&Alpha::FPRCRegClass);
+  BuildMI(SlowBB, DL, TII.get(Alpha::SRLi), Half).addReg(Src).addImm(1);
+  BuildMI(SlowBB, DL, TII.get(Alpha::ANDi), Low).addReg(Src).addImm(1);
+  BuildMI(SlowBB, DL, TII.get(Alpha::BIS), Sticky).addReg(Half).addReg(Low);
+  BuildMI(SlowBB, DL, TII.get(Alpha::ITOFT), SlowBits).addReg(Sticky);
+  BuildMI(SlowBB, DL, TII.get(Cvt), SlowHalf)
+      .addReg(SlowBits)
+      .setMIFlags(Flags);
+  BuildMI(SlowBB, DL, TII.get(Add), SlowRes)
+      .addReg(SlowHalf)
+      .addReg(SlowHalf)
+      .setMIFlags(Flags);
+  SlowBB->addSuccessor(SinkBB);
+
+  BuildMI(*SinkBB, SinkBB->begin(), DL, TII.get(Alpha::PHI), Dst)
+      .addReg(FastRes)
+      .addMBB(FastBB)
+      .addReg(SlowRes)
+      .addMBB(SlowBB);
+
+  MI.eraseFromParent();
+  return SinkBB;
+}
+
 // Instruction selection marks an instruction that may raise an FP exception
 // with NoFPExcept when the operation it selects is not a constrained one, so
 // that machine passes may speculate it.  sqrtt traps on a negative argument
@@ -4152,6 +4242,9 @@ AlphaTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
 
   if (MI.getOpcode() == Alpha::FCMPRES)
     return emitFCmpRes(MI, MBB, Subtarget.hasFIX());
+
+  if (MI.getOpcode() == Alpha::UITOFP_T || MI.getOpcode() == Alpha::UITOFP_S)
+    return emitUIToFP(MI, MBB);
 
   // MOVi2f/MOVf2i reinterpret the 64 bits of a value.  The FIX extension moves
   // them directly with itoft/ftoit; otherwise they bounce through an 8-byte

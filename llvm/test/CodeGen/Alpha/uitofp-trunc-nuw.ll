@@ -2,7 +2,7 @@
 
 ; Alpha converts only signed quadwords.  A uitofp of a value truncated with
 ; nuw has zero high bits, so the wide source converts with a plain CVTQT
-; instead of the expansion of a 64-bit uitofp.
+; instead of the top-bit test of a 64-bit uitofp.
 
 define double @trunc_nuw(i64 %x) {
 ; CHECK-LABEL: trunc_nuw:
@@ -38,11 +38,11 @@ define double @trunc(i64 %x) {
   ret double %r
 }
 
-; A full 64-bit uitofp still needs the expansion.
+; A full 64-bit uitofp still tests the top bit.
 define double @wide(i64 %x) {
 ; CHECK-LABEL: wide:
-; CHECK:         srl $16, 32,
-; CHECK:         subt
+; CHECK:         blt $16,
+; CHECK:         srl $16, 1,
 ; CHECK:         addt
   %r = uitofp i64 %x to double
   ret double %r
