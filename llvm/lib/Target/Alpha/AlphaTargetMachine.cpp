@@ -17,6 +17,7 @@
 #include "llvm/CodeGen/GlobalISel/Legalizer.h"
 #include "llvm/CodeGen/GlobalISel/Localizer.h"
 #include "llvm/CodeGen/GlobalISel/RegBankSelect.h"
+#include "llvm/CodeGen/MachineScheduler.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
@@ -390,6 +391,31 @@ bool AlphaPassConfig::addRegBankSelect() {
 bool AlphaPassConfig::addGlobalInstructionSelect() {
   addPass(new InstructionSelectLegacy(getOptLevel()));
   return false;
+}
+
+namespace {
+/// The generic strategy, less its acyclic-latency-limited mode.
+///
+/// GenericScheduler marks a loop body whose acyclic critical path outruns the
+/// reorder buffer, and then weighs latency only for the first instruction of
+/// each cycle, filling the rest of the cycle in source order.  On a loop body
+/// whose cyclic path is nearly as long as its acyclic one, such as a DES
+/// round, that leaves the long load-and-xor chains wherever the source put
+/// them, and the out-of-order core cannot reach far enough ahead to recover.
+class AlphaPreRASchedStrategy : public GenericScheduler {
+public:
+  AlphaPreRASchedStrategy(const MachineSchedContext *C) : GenericScheduler(C) {}
+
+  void registerRoots() override {
+    GenericScheduler::registerRoots();
+    Rem.IsAcyclicLatencyLimited = false;
+  }
+};
+} // end anonymous namespace
+
+ScheduleDAGInstrs *
+AlphaTargetMachine::createMachineScheduler(MachineSchedContext *C) const {
+  return createSchedLive<AlphaPreRASchedStrategy>(C);
 }
 
 TargetPassConfig *AlphaTargetMachine::createPassConfig(PassManagerBase &PM) {
