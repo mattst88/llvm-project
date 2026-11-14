@@ -81,13 +81,11 @@ entry:
 
 fill:
   %k = phi i64 [ %k.next, %fill ], [ 0, %entry ]
-  %k32 = trunc nuw i64 %k to i32
-  %kf = uitofp i32 %k32 to double
+  %kf = uitofp i64 %k to double
   %pq = getelementptr [640 x i8], ptr %q, i64 %k
   store double %kf, ptr %pq, align 8
   %k2 = mul i64 2, %k
-  %k2.32 = trunc nuw i64 %k2 to i32
-  %k2f = uitofp i32 %k2.32 to double
+  %k2f = uitofp i64 %k2 to double
   %pr = getelementptr [640 x i8], ptr %r, i64 %k
   store double %k2f, ptr %pr, align 8
   %k.next = add i64 %k, 1
