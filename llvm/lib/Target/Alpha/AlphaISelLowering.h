@@ -211,6 +211,17 @@ public:
                                           unsigned Uid,
                                           MCContext &Ctx) const override;
 
+  // A longword or quadword load aligned to less than half its size is allowed,
+  // and fast: it lowers to two ldq_u, an extract from each and an or, where
+  // assembling the value from byte loads takes a load, a shift and an or per
+  // byte -- so DES's c2l of four bytes into a longword becomes one load.  At
+  // half its size or more it is two aligned loads, which are cheaper still.
+  // Stores are not: a misaligned store reads, merges and writes back the two
+  // quadwords it straddles.
+  bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AddrSpace, Align A,
+                                      MachineMemOperand::Flags Flags,
+                                      unsigned *Fast) const override;
+
   // The type an inline memcpy/memmove expansion uses, on the SelectionDAG
   // path, when the alignment does not allow a quadword.
   EVT getOptimalMemOpType(LLVMContext &Context, const MemOp &Op,

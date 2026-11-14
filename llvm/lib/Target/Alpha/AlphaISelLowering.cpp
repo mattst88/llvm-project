@@ -3097,6 +3097,32 @@ bool AlphaTargetLowering::isLegalAddressingMode(const DataLayout &,
   }
 }
 
+bool AlphaTargetLowering::allowsMisalignedMemoryAccesses(
+    EVT VT, unsigned, Align A, MachineMemOperand::Flags Flags,
+    unsigned *Fast) const {
+  // A word is no cheaper as ldq_u and extracts than as two ldbu, a shift and
+  // an or -- but without BWX each of those bytes is an ldq_u and an extbl.  A
+  // caller asking about an access that is not yet a load or a store passes
+  // neither flag, and may make it a store.
+  if (!(Flags & MachineMemOperand::MOLoad) ||
+      (Flags & (MachineMemOperand::MOStore | MachineMemOperand::MOVolatile)) ||
+      !VT.isScalarInteger() ||
+      (VT != MVT::i32 && VT != MVT::i64 &&
+       (VT != MVT::i16 || Subtarget.hasBWX())))
+    return false;
+  // Aligned to half its size, the value is two aligned loads, a shift and an
+  // or, which beats the extracts and the mask a misaligned ldq_u pair needs:
+  // store merging would otherwise turn a 4-aligned struct copy's ldl/stl
+  // pairs into ldq_u, extql, extqh, and, or and stq.  Not so for halves below
+  // a longword without BWX, which are themselves ldq_u and an extract.
+  if (A.value() * 2 >= VT.getStoreSize() &&
+      (Subtarget.hasBWX() || A.value() >= 4))
+    return false;
+  if (Fast)
+    *Fast = 1;
+  return true;
+}
+
 EVT AlphaTargetLowering::getOptimalMemOpType(LLVMContext &, const MemOp &Op,
                                              const AttributeList &) const {
   // The generic choice is the widest type both alignments allow, and with
