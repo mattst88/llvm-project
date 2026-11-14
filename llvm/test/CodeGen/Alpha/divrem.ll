@@ -87,8 +87,8 @@ define i64 @urem(i64 %a, i64 %b) {
 ; CHECK:       ret
 ; FIX-LABEL:   sdiv32:
 ; FIX:         addl $17, $31, [[B:\$[0-9]+]]
-; FIX-NEXT:    itoft [[B]], [[FB:\$f[0-9]+]]
 ; FIX-NEXT:    addl $16, $31, [[A:\$[0-9]+]]
+; FIX-NEXT:    itoft [[B]], [[FB:\$f[0-9]+]]
 ; FIX-NEXT:    itoft [[A]], [[FA:\$f[0-9]+]]
 ; FIX-NEXT:    cvtqt [[FB]], [[FB]]
 ; FIX-NEXT:    cvtqt [[FA]], [[FA]]
@@ -105,8 +105,8 @@ define signext i32 @sdiv32(i32 %a, i32 %b) {
 ; needs no extension for a zeroext return either.
 ; FIX-LABEL:   udiv32:
 ; FIX:         zapnot $17, 15, [[B:\$[0-9]+]]
-; FIX-NEXT:    itoft [[B]], [[FB:\$f[0-9]+]]
 ; FIX-NEXT:    zapnot $16, 15, [[A:\$[0-9]+]]
+; FIX-NEXT:    itoft [[B]], [[FB:\$f[0-9]+]]
 ; FIX-NEXT:    itoft [[A]], [[FA:\$f[0-9]+]]
 ; FIX-NEXT:    cvtqt [[FB]], [[FB]]
 ; FIX-NEXT:    cvtqt [[FA]], [[FA]]

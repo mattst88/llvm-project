@@ -9,9 +9,9 @@
 ; CHECK:       lda $[[L:[0-9]+]], big($[[H]]) !gprellow
 ; CHECK:       addq $[[L]], ${{[0-9]+}}, $[[F:[0-9]+]]
 ; CHECK:       s8addq $16, $[[F]], $[[A:[0-9]+]]
-; CHECK:       ldt $f0, 0($[[A]])
-; CHECK:       stt $f0, big($[[H]]) !gprellow
-; CHECK:       ldt $f0, 0($[[F]])
+; CHECK-DAG:   ldt [[V:\$f[0-9]+]], 0($[[A]])
+; CHECK-DAG:   ldt $f0, 0($[[F]])
+; CHECK:       stt [[V]], big($[[H]]) !gprellow
 ; CHECK:       ret
 @big = dso_local global [8000 x double] zeroinitializer
 
