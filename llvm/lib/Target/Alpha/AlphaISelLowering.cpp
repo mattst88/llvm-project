@@ -3883,7 +3883,7 @@ SDValue AlphaTargetLowering::LowerVACOPY(SDValue Op, SelectionDAG &DAG) const {
       DAG.getLoad(MVT::i64, DL, Chain, SrcPtr, MachinePointerInfo(SrcSV));
   Chain = Base.getValue(1);
   SDValue SrcOff = DAG.getMemBasePlusOffset(SrcPtr, TypeSize::getFixed(8), DL);
-  SDValue Off = DAG.getExtLoad(ISD::ZEXTLOAD, DL, MVT::i64, Chain, SrcOff,
+  SDValue Off = DAG.getExtLoad(ISD::EXTLOAD, DL, MVT::i64, Chain, SrcOff,
                                MachinePointerInfo(SrcSV, 8), MVT::i32);
   Chain = Off.getValue(1);
 
