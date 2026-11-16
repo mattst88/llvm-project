@@ -1555,6 +1555,26 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
     return true;
   }
 
+  // The imported patterns mark what they build NoFPExcept.  A divide or a
+  // square root traps on the operands the program tests for unless it is
+  // completed in software, so outside -mieee it must not say it cannot raise
+  // an exception, or machine passes will speculate it past that test; this is
+  // what AdjustInstrPostInstrSelection does for SelectionDAG.
+  if ((I.getOpcode() == TargetOpcode::G_FDIV ||
+       I.getOpcode() == TargetOpcode::G_FSQRT) &&
+      !I.getMF()->getSubtarget<AlphaSubtarget>().hasIEEE()) {
+    MachineBasicBlock &MBB = *I.getParent();
+    MachineInstr *Prev = I.getPrevNode();
+    MachineBasicBlock::iterator End = std::next(I.getIterator());
+    if (!selectImpl(I, *CoverageInfo))
+      return false;
+    for (MachineInstr &Built :
+         make_range(Prev ? std::next(Prev->getIterator()) : MBB.begin(), End))
+      if (Built.getDesc().mayRaiseFPException())
+        Built.clearFlag(MachineInstr::MIFlag::NoFPExcept);
+    return true;
+  }
+
   if (selectImpl(I, *CoverageInfo))
     return true;
 

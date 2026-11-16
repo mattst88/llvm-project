@@ -700,8 +700,13 @@ def SUBS : FP_rr<0x081, "subs", f32, fsub>;
 def SUBT : FP_rr<0x0a1, "subt", f64, fsub>;
 def MULS : FP_rr<0x082, "muls", f32, fmul>;
 def MULT : FP_rr<0x0a2, "mult", f64, fmul>;
+// A divide traps on a zero divisor, and on 0/0, unless it is completed in
+// software; outside -mieee the post-isel hook keeps machine passes from
+// executing it where the program does not, as it does for the square roots.
+let mayRaiseFPException = 1, hasPostISelHook = 1 in {
 def DIVS : FP_rr<0x083, "divs", f32, fdiv>;
 def DIVT : FP_rr<0x0a3, "divt", f64, fdiv>;
+}
 
 // Floating-point comparisons write 2.0 (true) or 0.0 (false) into an FP
 // register.  They operate on the T_floating register format, which both f32 and

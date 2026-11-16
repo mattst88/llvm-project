@@ -4178,10 +4178,12 @@ static MachineBasicBlock *emitUIToFP(MachineInstr &MI, MachineBasicBlock *BB) {
 // that machine passes may speculate it.  sqrtt traps on a negative argument
 // unless it is completed in software, as it is under -mieee, and sqrt's
 // expansion tests the argument so that it runs only when it is not negative;
-// hoisting it past that test would make sqrt(-1) a SIGFPE.
+// hoisting it past that test would make sqrt(-1) a SIGFPE.  A divide traps the
+// same way on a zero divisor that the program tests for.
 void AlphaTargetLowering::AdjustInstrPostInstrSelection(MachineInstr &MI,
                                                         SDNode *Node) const {
-  assert((MI.getOpcode() == Alpha::SQRTT || MI.getOpcode() == Alpha::SQRTS) &&
+  assert((MI.getOpcode() == Alpha::SQRTT || MI.getOpcode() == Alpha::SQRTS ||
+          MI.getOpcode() == Alpha::DIVT || MI.getOpcode() == Alpha::DIVS) &&
          "unexpected post-isel hook");
   if (!Subtarget.hasIEEE())
     MI.clearFlag(MachineInstr::MIFlag::NoFPExcept);
