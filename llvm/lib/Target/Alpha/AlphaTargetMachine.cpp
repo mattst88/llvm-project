@@ -45,6 +45,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaMergeJumpTablesPass(PR);
   initializeAlphaRedundantSpillStorePass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
+  initializeAlphaZeroUndefFPPass(PR);
   initializeAlphaTrapBarriersPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
   initializeAlphaVerifyInvariantsPass(PR);
@@ -324,6 +325,9 @@ void AlphaPassConfig::addPreRegAlloc() {
   // Keep the destination of each instruction the OS may complete in software
   // off its inputs.  This is a correctness constraint, so it runs at -O0 too.
   addPass(createAlphaSoftwareCompletion());
+  // Keep an arithmetic instruction speculated onto an undefined register
+  // from trapping on the denormal it may hold.  Also correctness.
+  addPass(createAlphaZeroUndefFP());
 }
 
 void AlphaPassConfig::addPreEmitPass() {

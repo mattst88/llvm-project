@@ -95,6 +95,8 @@ FunctionPass *createAlphaReplicateDispatch();
 void initializeAlphaReplicateDispatchPass(PassRegistry &);
 FunctionPass *createAlphaSoftwareCompletion();
 void initializeAlphaSoftwareCompletionPass(PassRegistry &);
+FunctionPass *createAlphaZeroUndefFP();
+void initializeAlphaZeroUndefFPPass(PassRegistry &);
 FunctionPass *createAlphaTrapBarriers();
 void initializeAlphaTrapBarriersPass(PassRegistry &);
 FunctionPass *createAlphaExpandAtomicPseudo();
