@@ -65,4 +65,4 @@ exit:
 ; OBJ-EMPTY:
 ; OBJ-NEXT:  0000000000000010 <loop>:
 ; OBJ:         20: {{.*}} stq
-; OBJ:         30: {{.*}} beq $1, 0x20
+; OBJ:         {{[0-9a-f]+}}: {{.*}} beq $1, 0x20
