@@ -12,6 +12,7 @@
 
 #include "llvm/Analysis/InlineCost.h"
 #include "AnalysisOptions.h"
+#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -19,6 +20,7 @@
 #include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
+#include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/CodeMetrics.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/DomConditionCache.h"
@@ -54,6 +56,41 @@ using namespace llvm;
 #define DEBUG_TYPE "inline-cost"
 
 STATISTIC(NumCallsAnalyzed, "Number of call sites analyzed");
+
+/// Whether \p F has a loop with no call to \p F in it, such as quicksort's
+/// partition loops. Such loops do the work, so a copy of \p F inlined into
+/// itself saves only a call per many trips around them, and it raises the
+/// register pressure of each copy of the loop.
+static bool hasLoopWithoutSelfCall(const Function &F) {
+  SmallVector<std::pair<const BasicBlock *, const BasicBlock *>, 8> Backedges;
+  FindFunctionBackedges(F, Backedges);
+  // The loop of each header: the header and every block that reaches one of
+  // its latches without passing through it.
+  MapVector<const BasicBlock *, SmallVector<const BasicBlock *, 2>> Latches;
+  for (auto [Latch, Header] : Backedges)
+    Latches[Header].push_back(Latch);
+  for (const auto &[Header, HeaderLatches] : Latches) {
+    SmallPtrSet<const BasicBlock *, 16> Body;
+    SmallVector<const BasicBlock *, 16> Work;
+    Body.insert(Header);
+    for (const BasicBlock *Latch : HeaderLatches)
+      if (Body.insert(Latch).second)
+        Work.push_back(Latch);
+    while (!Work.empty())
+      for (const BasicBlock *Pred : predecessors(Work.pop_back_val()))
+        if (Body.insert(Pred).second)
+          Work.push_back(Pred);
+    bool HasSelfCall = any_of(Body, [&](const BasicBlock *BB) {
+      return any_of(*BB, [&](const Instruction &I) {
+        auto *CB = dyn_cast<CallBase>(&I);
+        return CB && CB->getCalledFunction() == &F;
+      });
+    });
+    if (!HasSelfCall)
+      return true;
+  }
+  return false;
+}
 
 namespace llvm {
 std::optional<int> getStringFnAttrAsInt(const Attribute &Attr) {
@@ -1093,7 +1130,10 @@ public:
         PrintInstructionComments(Opts.print_instruction_comments ||
                                  PrintInstructionComments),
         Writer(this) {
-    AllowRecursiveCall = *Params.AllowRecursiveCall;
+    // Only a function inlining itself may see its own recursive calls; other
+    // callers would gain a copy of the recursion they cannot simplify.
+    AllowRecursiveCall = *Params.AllowRecursiveCall ||
+                         (Opts.inline_self_recursion && Call.getCaller() == &Callee);
   }
 
   /// Annotation Writer for instruction details
@@ -3093,6 +3133,53 @@ std::optional<InlineCostFeatures> llvm::getInliningCostFeatures(
   return CFA.features();
 }
 
+// A self call whose result, if any, is returned unchanged, possibly after a
+// branch to a shared return block.
+static bool isPlainTailCall(const CallBase &CB) {
+  const Instruction *Next = CB.getNextNode();
+  if (auto *Br = dyn_cast_if_present<UncondBrInst>(Next))
+    Next = &*Br->getSuccessor(0)->getFirstNonPHIIt();
+  auto *Ret = dyn_cast_if_present<ReturnInst>(Next);
+  if (!Ret)
+    return false;
+  const Value *RV = Ret->getReturnValue();
+  if (!RV)
+    return true;
+  if (RV == &CB)
+    return true;
+  auto *Phi = dyn_cast<PHINode>(RV);
+  return Phi && CB.hasOneUse() && *CB.user_begin() == Phi;
+}
+
+// Whether tail-call elimination can turn this self call into a loop: its
+// result is returned directly, or after one accumulating operation, perhaps
+// through a phi in the return block.
+static bool isTailRecursionCandidate(const CallBase &CB) {
+  auto ReachesReturn = [](const Value *V) {
+    for (unsigned Depth = 0; Depth < 2; ++Depth) {
+      if (!V->hasOneUse())
+        return false;
+      const User *U = *V->user_begin();
+      if (isa<ReturnInst>(U))
+        return true;
+      if (!isa<PHINode>(U))
+        return false;
+      V = U;
+    }
+    return false;
+  };
+  if (CB.getType()->isVoidTy() || CB.use_empty()) {
+    const Instruction *Next = CB.getNextNode();
+    return Next && isa<ReturnInst, UnreachableInst>(Next);
+  }
+  if (ReachesReturn(&CB))
+    return true;
+  if (!CB.hasOneUse())
+    return false;
+  auto *BO = dyn_cast<BinaryOperator>(*CB.user_begin());
+  return BO && BO->isAssociative() && BO->isCommutative() && ReachesReturn(BO);
+}
+
 std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
     CallBase &Call, Function *Callee, TargetTransformInfo &CallerTTI,
     function_ref<const TargetLibraryInfo &(Function &)> GetTLI) {
@@ -3170,6 +3257,38 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
   // Don't inline functions that are loader replaceable.
   if (Callee->hasFnAttribute("loader-replaceable"))
     return InlineResult::failure("loader replaceable function attribute");
+
+  // A function inlining itself only pays off for tree recursion: linear
+  // recursion is tail-call elimination's job, and a self call inside a cycle
+  // copies the whole cycle.
+  if (Opts.inline_self_recursion && Callee == Call.getCaller()) {
+    unsigned SelfCalls = 0;
+    const CallBase *OnlySelfCall = nullptr;
+    bool AllTail = true;
+    for (User *U : Callee->users()) {
+      auto *CB = dyn_cast<CallBase>(U);
+      if (!CB || CB->getCaller() != Callee || CB->getCalledFunction() != Callee)
+        continue;
+      ++SelfCalls;
+      bool InCycle;
+      if (Instruction *Next = CB->getNextNode())
+        InCycle = isPotentiallyReachable(Next, CB);
+      else
+        InCycle = any_of(successors(CB->getParent()), [&](BasicBlock *Succ) {
+          return isPotentiallyReachable(&Succ->front(), CB);
+        });
+      if (InCycle)
+        return InlineResult::failure("self call in a cycle");
+      OnlySelfCall = CB;
+      AllTail &= isPlainTailCall(*CB);
+    }
+    // When every self call is a tail call, each invocation makes at most one
+    // of them, and tail-call elimination turns the whole recursion into a loop.
+    if (AllTail || (SelfCalls == 1 && isTailRecursionCandidate(*OnlySelfCall)))
+      return InlineResult::failure("tail self recursion");
+    if (hasLoopWithoutSelfCall(*Callee))
+      return InlineResult::failure("self recursion around a loop");
+  }
 
   return std::nullopt;
 }
