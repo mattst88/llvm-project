@@ -53,6 +53,8 @@ bool isAlphaIncomingArgAreaWritable(const Function &F);
 MachineMemOperand *getAlphaPrefetchMemOperand(MachineFunction &MF,
                                               MachineMemOperand *MMO);
 
+FunctionPass *createAlphaGuardFPTraps();
+void initializeAlphaGuardFPTrapsPass(PassRegistry &);
 FunctionPass *createAlphaSoftwareCompletion();
 void initializeAlphaSoftwareCompletionPass(PassRegistry &);
 FunctionPass *createAlphaZeroUndefFP();

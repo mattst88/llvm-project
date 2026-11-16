@@ -35,6 +35,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaDAGToDAGISelLegacyPass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaZeroUndefFPPass(PR);
+  initializeAlphaGuardFPTrapsPass(PR);
   initializeAlphaTrapBarriersPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
   initializeAlphaVerifyInvariantsPass(PR);
@@ -190,6 +191,10 @@ void AlphaPassConfig::addIRPasses() {
   // Expand atomic operations (inserting the memory barriers this target uses).
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
+  // Put a divide that SimplifyCFG speculated into a select back behind its
+  // guard, where a zero divisor cannot trap.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAlphaGuardFPTraps());
 }
 
 bool AlphaPassConfig::addILPOpts() {
