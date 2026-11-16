@@ -1,4 +1,6 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -O2 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -O2 -global-isel \
+; RUN:   -global-isel-abort=2 < %s | FileCheck %s --check-prefix=GISEL
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev67 -mattr=+ieee -O2 < %s \
 ; RUN:   | FileCheck %s --check-prefix=IEEE
 
@@ -32,6 +34,11 @@ define double @errno_sqrt(double %x) {
 ; CHECK-NEXT:    fbeq [[C]],
 ; CHECK-NOT:     {{^\.LBB}}
 ; CHECK:         sqrtt $f16,
+; GISEL-LABEL: guarded_invariant:
+; GISEL-NOT:     sqrtt
+; GISEL:         Inner Loop Header
+; GISEL:         sqrtt $f16,
+; GISEL:         .end guarded_invariant
 ; IEEE-LABEL:  guarded_invariant:
 ; IEEE:          sqrtt/su $f16,
 ; IEEE:          Inner Loop Header
