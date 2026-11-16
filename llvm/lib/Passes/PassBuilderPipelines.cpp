@@ -1064,6 +1064,14 @@ ModulePassManager PassBuilder::buildModuleSimplificationPipeline(
     EarlyFPM.addPass(EarlyCSEPass());
     if (Level == OptimizationLevel::O3)
       EarlyFPM.addPass(CallSiteSplittingPass());
+    // In nested recursion such as ackermann's ack(m - 1, ack(m, n - 1)), the
+    // outer call is a tail call. Turn it into a loop before the inliner runs,
+    // so the inliner can unroll the inner call into nested loops, instead of
+    // copying the recursive form, whose copies tail-call elimination can only
+    // partly undo.
+    if (Opts.early_nested_tre)
+      EarlyFPM.addPass(TailCallElimPass(/*UpdateFunctionEntryCount=*/false,
+                                        /*OnlyNestedRecursion=*/true));
     MPM.addPass(createModuleToFunctionPassAdaptor(
         std::move(EarlyFPM), *PTO.EagerlyInvalidateAnalyses));
   }

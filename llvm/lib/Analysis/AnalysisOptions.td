@@ -263,8 +263,12 @@ defm : ValueField<"inline-instr-cost", "int", "5",
   "Cost of a single instruction when inlining">;
 defm : OptionalValueField<"inline-max-stacksize", "size_t",
   "Do not inline functions with a stack size that exceeds the specified limit">;
+defm : ValueField<"inline-nested-recursion-depth", "unsigned", "4",
+  "Levels of nested self recursion, turned into loops by tail-call elimination, to inline into itself">;
 defm : OptionalBoolField<"inline-self-recursion",
   "Allow inlining functions that call themselves (default: the target's choice)">;
+defm : ValueField<"inline-self-recursion-depth", "unsigned", "2",
+  "Levels of a self-recursive function to inline into itself (experimental)">;
 defm : ValueField<"inline-self-recursion-loop-threshold", "int", "450",
   "Percentage scale applied to the threshold for nested self recursion that tail-call elimination turned into a loop">;
 defm : ValueField<"inline-memaccess-cost", "int", "0",

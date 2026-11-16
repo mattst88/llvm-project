@@ -33,6 +33,8 @@ defm : BoolField<"eagerly-invalidate-analyses", "true",
 // profile loading.
 defm : BoolField<"enable-chr", "true",
   "Enable control height reduction optimization (CHR)">;
+defm : BoolField<"early-nested-tre", "true",
+  "Eliminate tail recursion before inlining in functions with nested recursion">;
 defm : BoolField<"enable-constraint-elimination", "true",
   "Enable pass to eliminate conditions based on linear constraints">;
 // TODO: There is a similar flag in WPD pass, we should consolidate them by

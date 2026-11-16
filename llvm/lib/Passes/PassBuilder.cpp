@@ -1025,6 +1025,11 @@ Expected<bool> parseDropUnnecessaryAssumesPassOptions(StringRef Params) {
                                             "DropUnnecessaryAssumes");
 }
 
+Expected<bool> parseTailCallElimPassOptions(StringRef Params) {
+  return PassBuilder::parseSinglePassOption(Params, "nested-only",
+                                            "TailCallElim");
+}
+
 Expected<bool> parseFixIrreduciblePassOptions(StringRef Params) {
   return PassBuilder::parseSinglePassOption(Params, "switch-guards",
                                             "FixIrreducible");
