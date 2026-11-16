@@ -115,14 +115,39 @@ static bool feedsPhiOf(const CallBase &CB, const BasicBlock &Header) {
   return false;
 }
 
+static cl::opt<unsigned> InlineSelfRecursionDepth(
+    "inline-self-recursion-depth", cl::Hidden, cl::init(2),
+    cl::desc("Levels of a self-recursive function to inline into itself "
+             "(experimental)"));
+
+static cl::opt<unsigned> InlineNestedRecursionDepth(
+    "inline-nested-recursion-depth", cl::Hidden, cl::init(4),
+    cl::desc("Levels of nested self recursion, turned into loops by tail-call "
+             "elimination, to inline into itself"));
+
+/// Whether self call \p CB came from inlining its own function.
+static bool isInlinedSelfCall(const CallBase &CB) {
+  MDNode *History = CB.getMetadata(LLVMContext::MD_inline_history);
+  if (!History)
+    return false;
+  const Function *F = CB.getFunction();
+  return any_of(History->operands(), [&](const MDOperand &Op) {
+    auto *MD = dyn_cast_or_null<ValueAsMetadata>(Op.get());
+    return MD && MD->getValue() == F;
+  });
+}
+
 /// Whether \p CB is nested recursion that tail-call elimination has turned
 /// into a loop, as in ackermann's ack(m - 1, ack(m, n - 1)): the call sits in
 /// a loop entered with nothing but the function's arguments, and its result
 /// is an argument of the next trip around, i.e. of the outer tail call.
 /// Inlining it unrolls the recursion. A self call in a loop that the source
-/// wrote does not feed the loop's arguments this way.
+/// wrote does not feed the loop's arguments this way. Each inlined copy of the
+/// function brings its own copy of the loop, and of the nested call in it.
 static bool isNestedTailRecursion(const CallBase &CB) {
-  const BasicBlock &Entry = CB.getFunction()->getEntryBlock();
+  const Function *F = CB.getFunction();
+  const BasicBlock &Entry = F->getEntryBlock();
+  const BasicBlock *ArgLoop = nullptr;
   for (const BasicBlock *Header : successors(&Entry)) {
     if (Header->phis().empty())
       continue;
@@ -130,11 +155,29 @@ static bool isNestedTailRecursion(const CallBase &CB) {
       int I = P.getBasicBlockIndex(&Entry);
       return I >= 0 && isa<Argument>(P.getIncomingValue(I));
     });
-    if (ArgsOnly && feedsPhiOf(CB, *Header) &&
-        isPotentiallyReachable(&Header->front(), &CB))
+    if (!ArgsOnly || !isPotentiallyReachable(&Header->front(), &CB))
+      continue;
+    if (feedsPhiOf(CB, *Header))
       return true;
+    ArgLoop = Header;
   }
-  return false;
+  // Once inlined, the call's copy of that loop sits inside the outer one, with
+  // its own header, which dominates the call. Its result feeds that header the
+  // same way. A merge after the call, say of a speculatively devirtualized
+  // call with the indirect one, may lead back to it around a loop the source
+  // wrote, but does not dominate it.
+  if (!ArgLoop || !isInlinedSelfCall(CB))
+    return false;
+  DominatorTree DT(const_cast<Function &>(*F));
+  return any_of(*F, [&](const BasicBlock &BB) {
+    return &BB != ArgLoop && !BB.phis().empty() &&
+           DT.dominates(&BB, CB.getParent()) && feedsPhiOf(CB, BB);
+  });
+}
+
+unsigned llvm::getSelfRecursionInlineDepth(const CallBase &CB) {
+  return isNestedTailRecursion(CB) ? InlineNestedRecursionDepth
+                                   : InlineSelfRecursionDepth;
 }
 
 static cl::opt<int> InlineThreshold(

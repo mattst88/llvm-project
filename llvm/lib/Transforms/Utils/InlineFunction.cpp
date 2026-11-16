@@ -25,6 +25,7 @@
 #include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/Analysis/CtxProfAnalysis.h"
 #include "llvm/Analysis/IndirectCallVisitor.h"
+#include "llvm/Analysis/InlineCost.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/MemoryProfileInfo.h"
 #include "llvm/Analysis/ObjCARCAnalysisUtils.h"
@@ -86,11 +87,6 @@
 
 using namespace llvm;
 using namespace llvm::memprof;
-
-static cl::opt<unsigned> InlineSelfRecursionDepth(
-    "inline-self-recursion-depth", cl::Hidden, cl::init(2),
-    cl::desc("Levels of a self-recursive function to inline into itself "
-             "(experimental)"));
 
 static cl::opt<bool>
 EnableNoAliasConversion("enable-noalias-to-md-conversion", cl::init(true),
@@ -2615,7 +2611,7 @@ llvm::InlineResult llvm::CanInlineCallSite(const CallBase &CB,
   if (MDNode *InlineHistory = CB.getMetadata(LLVMContext::MD_inline_history)) {
     unsigned Seen = 0;
     unsigned Allowed =
-        CalledFunc == CB.getCaller() ? (unsigned)InlineSelfRecursionDepth : 0;
+        CalledFunc == CB.getCaller() ? getSelfRecursionInlineDepth(CB) : 0;
     for (const auto &Op : InlineHistory->operands()) {
       if (auto *MD = dyn_cast_or_null<ValueAsMetadata>(Op)) {
         if (MD->getValue() == CalledFunc && ++Seen >= Allowed) {

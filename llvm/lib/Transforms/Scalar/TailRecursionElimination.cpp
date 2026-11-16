@@ -1179,8 +1179,49 @@ FunctionPass *llvm::createTailCallEliminationPass() {
   return new TailCallElim();
 }
 
+/// Whether \p V is \p F's own result: a self call or a phi or select of
+/// one.
+static bool isSelfCallResult(const Value *V, const Function &F) {
+  if (auto *CB = dyn_cast<CallBase>(V))
+    return CB->getCalledFunction() == &F;
+  if (auto *P = dyn_cast<PHINode>(V))
+    return any_of(P->incoming_values(), [&](const Value *In) {
+      auto *CB = dyn_cast<CallBase>(In);
+      return CB && CB->getCalledFunction() == &F;
+    });
+  if (auto *S = dyn_cast<SelectInst>(V))
+    return isSelfCallResult(S->getTrueValue(), F) ||
+           isSelfCallResult(S->getFalseValue(), F);
+  return false;
+}
+
+/// Whether \p F recurses in a nested way, as ackermann's
+/// ack(m - 1, ack(m, n - 1)) does: a self call returned as the function's
+/// result has an argument computed by another self call.
+static bool hasNestedRecursion(const Function &F) {
+  for (const Instruction &I : instructions(F)) {
+    auto *CB = dyn_cast<CallBase>(&I);
+    if (!CB || CB->getCalledFunction() != &F)
+      continue;
+    bool Returned = all_of(CB->users(), [](const User *U) {
+      if (isa<ReturnInst>(U))
+        return true;
+      auto *P = dyn_cast<PHINode>(U);
+      return P && all_of(P->users(), IsaPred<ReturnInst>);
+    });
+    if (!Returned || CB->use_empty())
+      continue;
+    for (const Use &Arg : CB->args())
+      if (isSelfCallResult(Arg.get(), F))
+        return true;
+  }
+  return false;
+}
+
 PreservedAnalyses TailCallElimPass::run(Function &F,
                                         FunctionAnalysisManager &AM) {
+  if (OnlyNestedRecursion && !hasNestedRecursion(F))
+    return PreservedAnalyses::all();
 
   TargetTransformInfo &TTI = AM.getResult<TargetIRAnalysis>(F);
   AliasAnalysis &AA = AM.getResult<AAManager>(F);
@@ -1208,4 +1249,12 @@ PreservedAnalyses TailCallElimPass::run(Function &F,
   PA.preserve<DominatorTreeAnalysis>();
   PA.preserve<PostDominatorTreeAnalysis>();
   return PA;
+}
+
+void TailCallElimPass::printPipeline(
+    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
+  static_cast<OptionalPassInfoMixin<TailCallElimPass> *>(this)->printPipeline(
+      OS, MapClassName2PassName);
+  if (OnlyNestedRecursion)
+    OS << "<nested-only>";
 }

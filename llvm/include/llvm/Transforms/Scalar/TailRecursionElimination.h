@@ -60,11 +60,17 @@ class Function;
 
 class TailCallElimPass : public OptionalPassInfoMixin<TailCallElimPass> {
   const bool UpdateFunctionEntryCount;
+  const bool OnlyNestedRecursion;
 
 public:
-  TailCallElimPass(bool UpdateFunctionEntryCount = true)
-      : UpdateFunctionEntryCount(UpdateFunctionEntryCount) {}
+  TailCallElimPass(bool UpdateFunctionEntryCount = true,
+                   bool OnlyNestedRecursion = false)
+      : UpdateFunctionEntryCount(UpdateFunctionEntryCount),
+        OnlyNestedRecursion(OnlyNestedRecursion) {}
   LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
+  LLVM_ABI void
+  printPipeline(raw_ostream &OS,
+                function_ref<StringRef(StringRef)> MapClassName2PassName);
 };
 }
 

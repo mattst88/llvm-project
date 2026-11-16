@@ -347,6 +347,10 @@ LLVM_ABI std::optional<InlineCostFeatures> getInliningCostFeatures(
 /// perform a valid inline in a particular use context.
 LLVM_ABI InlineResult isInlineViable(Function &Callee);
 
+/// How many times self call \p CB may have its own function in its inline
+/// history and still be inlined.
+LLVM_ABI unsigned getSelfRecursionInlineDepth(const CallBase &CB);
+
 // This pass is used to annotate instructions during the inline process for
 // debugging and analysis. The main purpose of the pass is to see and test
 // inliner's decisions when creating new optimizations to InlineCost.

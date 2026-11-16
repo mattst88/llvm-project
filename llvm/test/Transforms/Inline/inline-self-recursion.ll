@@ -1,4 +1,7 @@
-; RUN: opt -passes=inline -inline-self-recursion -inline-self-recursion-depth=1 -S < %s | FileCheck %s
+; RUN: opt -passes=inline -inline-self-recursion -inline-self-recursion-depth=1 \
+; RUN:   -inline-nested-recursion-depth=1 -S < %s | FileCheck %s
+; RUN: opt -passes=inline -inline-self-recursion -inline-self-recursion-depth=1 \
+; RUN:   -inline-nested-recursion-depth=2 -S < %s | FileCheck %s --check-prefix=NESTED
 
 %node = type { i32, ptr, ptr }
 
@@ -138,7 +141,17 @@ done:
 ; Ackermann after tail-call elimination: the inner self call sits in the loop
 ; that the outer tail calls became, which carries only the arguments. It is
 ; inlined.
+; Each inlined copy brings its own copy of the loop and the nested call in it,
+; which -inline-nested-recursion-depth counts separately from other self
+; recursion: here three loops deep.
 define i32 @ack(i32 %m, i32 %n) {
+; NESTED-LABEL: define i32 @ack(
+; NESTED: tailrecurse.i:
+; NESTED: tailrecurse.i1:
+; NESTED: tailrecurse.i.i:
+; NESTED: call i32 @ack(i32 %m.tr.i.i, i32 %n1.i.i), !inline_history
+; NESTED-NOT: call i32 @ack(
+; NESTED: ret i32
 ; CHECK-LABEL: define i32 @ack(
 ; CHECK-NOT: call i32 @ack(i32 %m.tr, i32 %n1)
 ; CHECK: call i32 @ack(i32 %m.tr.i, i32 %n1.i), !inline_history
@@ -212,3 +225,50 @@ loop:
 exit:
   ret void
 }
+
+; An inlined self call in a loop the source wrote, inside the loop that
+; tail-call elimination made. Its result reaches a merge after it, say of a
+; speculatively devirtualized call with the indirect one, which the source
+; loop leads back to the call from, but which does not dominate it, so this is
+; not a copy of nested recursion: not inlined.
+define i32 @merge_in_loop(i32 %m, ptr %fp, ptr %out) {
+; NESTED-LABEL: define i32 @merge_in_loop(
+; NESTED: call i32 @merge_in_loop(i32 %i, ptr %fp, ptr %out), !inline_history
+; NESTED-NOT: call i32 @merge_in_loop(
+entry:
+  br label %tailrecurse
+
+tailrecurse:
+  %m.tr = phi i32 [ %m, %entry ], [ %m1, %latch ]
+  %mz = icmp eq i32 %m.tr, 0
+  br i1 %mz, label %base, label %loop
+
+loop:
+  %i = phi i32 [ 0, %tailrecurse ], [ %i1, %merge ]
+  %direct = icmp eq ptr %fp, @merge_in_loop
+  br i1 %direct, label %self, label %indirect
+
+self:
+  %r = call i32 @merge_in_loop(i32 %i, ptr %fp, ptr %out), !inline_history !0
+  br label %merge
+
+indirect:
+  %ri = call i32 %fp(i32 %i, ptr %fp, ptr %out)
+  br label %merge
+
+merge:
+  %v = phi i32 [ %r, %self ], [ %ri, %indirect ]
+  store i32 %v, ptr %out
+  %i1 = add i32 %i, 1
+  %more = icmp slt i32 %i1, %m.tr
+  br i1 %more, label %loop, label %latch
+
+latch:
+  %m1 = sub i32 %m.tr, 1
+  br label %tailrecurse
+
+base:
+  ret i32 0
+}
+
+!0 = !{ptr @merge_in_loop}
