@@ -265,6 +265,8 @@ defm : OptionalValueField<"inline-max-stacksize", "size_t",
   "Do not inline functions with a stack size that exceeds the specified limit">;
 defm : OptionalBoolField<"inline-self-recursion",
   "Allow inlining functions that call themselves (default: the target's choice)">;
+defm : ValueField<"inline-self-recursion-loop-threshold", "int", "450",
+  "Percentage scale applied to the threshold for nested self recursion that tail-call elimination turned into a loop">;
 defm : ValueField<"inline-memaccess-cost", "int", "0",
   "Cost of load/store instruction when inlining">;
 // -inline-savings-multiplier overrides per TTI multipliers iff it is specified

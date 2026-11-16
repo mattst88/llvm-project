@@ -63,6 +63,52 @@ static bool allowSelfRecursion(const AnalysisOptions &Opts,
     return Opts.inline_self_recursion == BoolOrDefault::True;
   return TTI.enableSelfRecursiveInlining();
 }
+
+/// Whether the result of self call \p CB reaches a phi of \p Header through
+/// phis and as an argument of other self calls, whose results go on in turn.
+static bool feedsPhiOf(const CallBase &CB, const BasicBlock &Header) {
+  const Function *F = CB.getFunction();
+  SmallPtrSet<const Instruction *, 8> Visited;
+  SmallVector<const Instruction *, 8> Worklist = {&CB};
+  while (!Worklist.empty()) {
+    for (const User *U : Worklist.pop_back_val()->users()) {
+      auto *I = dyn_cast<Instruction>(U);
+      if (!I || !Visited.insert(I).second)
+        continue;
+      if (auto *P = dyn_cast<PHINode>(I)) {
+        if (P->getParent() == &Header)
+          return true;
+        Worklist.push_back(P);
+      } else if (auto *Call = dyn_cast<CallBase>(I);
+                 Call && Call->getCalledFunction() == F) {
+        Worklist.push_back(Call);
+      }
+    }
+  }
+  return false;
+}
+/// Whether \p CB is nested recursion that tail-call elimination has turned
+/// into a loop, as in ackermann's ack(m - 1, ack(m, n - 1)): the call sits in
+/// a loop entered with nothing but the function's arguments, and its result
+/// is an argument of the next trip around, i.e. of the outer tail call.
+/// Inlining it unrolls the recursion. A self call in a loop that the source
+/// wrote does not feed the loop's arguments this way.
+static bool isNestedTailRecursion(const CallBase &CB) {
+  const BasicBlock &Entry = CB.getFunction()->getEntryBlock();
+  for (const BasicBlock *Header : successors(&Entry)) {
+    if (Header->phis().empty())
+      continue;
+    bool ArgsOnly = all_of(Header->phis(), [&](const PHINode &P) {
+      int I = P.getBasicBlockIndex(&Entry);
+      return I >= 0 && isa<Argument>(P.getIncomingValue(I));
+    });
+    if (ArgsOnly && feedsPhiOf(CB, *Header) &&
+        isPotentiallyReachable(&Header->front(), &CB))
+      return true;
+  }
+  return false;
+}
+
 /// Whether \p F has a loop with no call to \p F in it, such as quicksort's
 /// partition loops. Such loops do the work, so a copy of \p F inlined into
 /// itself saves only a call per many trips around them, and it raises the
@@ -2121,6 +2167,11 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
   // Finally, take the target-specific inlining threshold multiplier into
   // account.
   Threshold *= TTI.getInliningThresholdMultiplier();
+  // Each copy of nested recursion inlined into its tail-recursion loop saves a
+  // call per trip around that loop, so give it room to unroll a few levels.
+  if (Call.getCaller() == &Callee && allowSelfRecursion(Opts, TTI) &&
+      isNestedTailRecursion(Call))
+    Threshold = Threshold * Opts.inline_self_recursion_loop_threshold / 100;
 
   SingleBBBonus = Threshold * SingleBBBonusPercent / 100;
   VectorBonus = Threshold * VectorBonusPercent / 100;
@@ -3267,7 +3318,8 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
 
   // A function inlining itself only pays off for tree recursion: linear
   // recursion is tail-call elimination's job, and a self call inside a cycle
-  // copies the whole cycle.
+  // copies the whole cycle, unless that cycle is the recursion itself, turned
+  // into a loop by tail-call elimination.
   if (Callee == Call.getCaller() && allowSelfRecursion(Opts, CallerTTI)) {
     unsigned SelfCalls = 0;
     const CallBase *OnlySelfCall = nullptr;
@@ -3284,7 +3336,7 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
         InCycle = any_of(successors(CB->getParent()), [&](BasicBlock *Succ) {
           return isPotentiallyReachable(&Succ->front(), CB);
         });
-      if (InCycle)
+      if (InCycle && !isNestedTailRecursion(*CB))
         return InlineResult::failure("self call in a cycle");
       OnlySelfCall = CB;
       AllTail &= isPlainTailCall(*CB);

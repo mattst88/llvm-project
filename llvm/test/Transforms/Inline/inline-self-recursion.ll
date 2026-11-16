@@ -135,6 +135,63 @@ done:
   ret ptr %res
 }
 
+; Ackermann after tail-call elimination: the inner self call sits in the loop
+; that the outer tail calls became, which carries only the arguments. It is
+; inlined.
+define i32 @ack(i32 %m, i32 %n) {
+; CHECK-LABEL: define i32 @ack(
+; CHECK-NOT: call i32 @ack(i32 %m.tr, i32 %n1)
+; CHECK: call i32 @ack(i32 %m.tr.i, i32 %n1.i), !inline_history
+; CHECK-NOT: call i32 @ack(
+; CHECK: ret i32
+entry:
+  br label %tailrecurse
+
+tailrecurse:
+  %m.tr = phi i32 [ %m, %entry ], [ %m1, %notbase ], [ %m1, %rec ]
+  %n.tr = phi i32 [ %n, %entry ], [ 1, %notbase ], [ %r, %rec ]
+  %mz = icmp eq i32 %m.tr, 0
+  br i1 %mz, label %base, label %notbase
+
+notbase:
+  %m1 = sub i32 %m.tr, 1
+  %nz = icmp eq i32 %n.tr, 0
+  br i1 %nz, label %tailrecurse, label %rec
+
+rec:
+  %n1 = sub i32 %n.tr, 1
+  %r = call i32 @ack(i32 %m.tr, i32 %n1)
+  br label %tailrecurse
+
+base:
+  %res = add i32 %n.tr, 1
+  ret i32 %res
+}
+
+; A loop entered with only the arguments, but the self call's result does not
+; feed it: a loop the source wrote, not inlined.
+define void @arg_loop(ptr %t, i32 %n) {
+; CHECK-LABEL: define void @arg_loop(
+; CHECK-COUNT-1: call void @arg_loop(
+; CHECK-NOT: call void @arg_loop(
+entry:
+  br label %loop
+
+loop:
+  %p = phi ptr [ %t, %entry ], [ %next, %loop ]
+  %k = phi i32 [ %n, %entry ], [ %k1, %loop ]
+  %lp = getelementptr inbounds ptr, ptr %p, i32 1
+  %l = load ptr, ptr %lp
+  call void @arg_loop(ptr %l, i32 %k)
+  %next = load ptr, ptr %p
+  %k1 = add i32 %k, -1
+  %c = icmp eq ptr %next, null
+  br i1 %c, label %exit, label %loop
+
+exit:
+  ret void
+}
+
 ; A self call inside a loop would copy the loop: not inlined.
 define void @in_loop(ptr %t, i32 %n) {
 ; CHECK-LABEL: define void @in_loop(
