@@ -213,6 +213,8 @@ multiclass AlphaInstRW {
   def : InstRW<[Wr_Misc], (instrs WRUNIQ)>;
   def : InstRW<[Wr_JSR], (instrs OTS_CALL)>;
   def : InstRW<[Wr_IALU, Wr_IALU], (instrs LDGPself)>;
+  // A global's address: the ldah and the lda that reads it.
+  def : InstRW<[WriteSequence<[Wr_IALU, Wr_IALU]>], (instrs LDAgp)>;
   def : InstRW<[Wr_FAdd], (instrs CVTQT_D, CVTST_S, CVTTQ_SVID)>;
   // The VAX formats run on the same adder, multiplier and divider as the IEEE
   // ones -- there is no separate VAX unit -- so they cost what their IEEE
