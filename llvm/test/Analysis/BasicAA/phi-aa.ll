@@ -285,10 +285,10 @@ outer:                                            ; preds = %loopexit, %entry
   ret void
 }
 
-; %ptr.outer has an argument and a non-recursive LCSSA phi as incoming values,
-; so BasicAA gives up.
+; %ptr.outer has an argument and a non-recursive LCSSA phi as incoming values.
+; Neither can be based on %buf, which is never captured.
 ; CHECK-LABEL: nested_loop_arg
-; CHECK: MayAlias: i8* %buf, i8* %ptr.inner
+; CHECK: NoAlias: i8* %buf, i8* %ptr.inner
 define void @nested_loop_arg(ptr %start, i1 %c) {
 entry:
   %buf = alloca [16 x i8]

@@ -38,6 +38,8 @@ defm : BoolField<"verify-assumption-cache", "false",
 
 // BasicAliasAnalysis.cpp
 // Enable analysis of recursive PHI nodes.
+defm : BoolField<"basic-aa-phi-web-local", "true",
+  "Prove a phi web of pointers does not alias an uncaptured local">;
 defm : BoolField<"basic-aa-recphi", "true", "">;
 defm : BoolField<"basic-aa-separate-storage", "true", "">;
 
