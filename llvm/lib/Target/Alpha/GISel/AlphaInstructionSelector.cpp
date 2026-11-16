@@ -1027,11 +1027,18 @@ bool AlphaInstructionSelector::selectFConstant(MachineInstr &I,
   // Three values need no pool at all: $f31 reads as +0.0, its negation gives
   // -0.0, and an equal compare of it with itself gives exactly +2.0.  The bits
   // are the same for S_floating and T_floating, so the width does not matter.
+  // A copy of $f31 lets the coalescer read it in place, as SelectionDAG does.
   const APFloat &V = CFP->getValueAPF();
+  if (V.isExactlyValue(+0.0)) {
+    Register Dst = I.getOperand(0).getReg();
+    BuildMI(*I.getParent(), I, I.getDebugLoc(), TII.get(TargetOpcode::COPY),
+            Dst)
+        .addUse(Alpha::F31);
+    I.eraseFromParent();
+    return RBI.constrainGenericRegister(Dst, Alpha::FPRCRegClass, MRI);
+  }
   unsigned CheapOpc = 0;
-  if (V.isExactlyValue(+0.0))
-    CheapOpc = Alpha::CPYS;
-  else if (V.isExactlyValue(-0.0))
+  if (V.isExactlyValue(-0.0))
     CheapOpc = Alpha::CPYSN;
   else if (V.isExactlyValue(+2.0))
     CheapOpc = Alpha::CMPTEQ;
