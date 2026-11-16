@@ -332,6 +332,11 @@ class IRTranslatorImpl {
   /// \pre \p U is a call instruction.
   bool translateCall(const User &U, MachineIRBuilder &MIRBuilder);
 
+  /// Translate a call to a library function the target lowers inline, as
+  /// SelectionDAGBuilder does.
+  bool translateKnownLibCall(const CallInst &CI, const Function &F,
+                             MachineIRBuilder &MIRBuilder);
+
   bool translateIntrinsic(
       const CallBase &CB, Intrinsic::ID ID, MachineIRBuilder &MIRBuilder,
       ArrayRef<TargetLowering::IntrinsicInfo> TgtMemIntrinsicInfos = {});
@@ -3620,6 +3625,30 @@ bool IRTranslatorImpl::translateCallBase(const CallBase &CB,
   return Success;
 }
 
+bool IRTranslatorImpl::translateKnownLibCall(const CallInst &CI,
+                                             const Function &F,
+                                             MachineIRBuilder &MIRBuilder) {
+  // A call that cannot set errno, such as the one PartiallyInlineLibCalls
+  // leaves on the path it has checked, is the operation itself.
+  if (CI.isNoBuiltin() || F.hasLocalLinkage() || !F.hasName() ||
+      !CI.onlyReadsMemory() || CI.isStrictFP())
+    return false;
+  LibFunc Func = LibInfo->getLibFunc(F);
+  if (!LibInfo->hasOptimizedCodeGen(Func))
+    return false;
+  switch (Func) {
+  case LibFunc_sqrt:
+  case LibFunc_sqrtf:
+  case LibFunc_sqrtl:
+    MIRBuilder.buildInstr(TargetOpcode::G_FSQRT, {getOrCreateVReg(CI)},
+                          {getOrCreateVReg(*CI.getArgOperand(0))},
+                          MachineInstr::copyFlagsFromInstruction(CI));
+    return true;
+  default:
+    return false;
+  }
+}
+
 bool IRTranslatorImpl::translateCall(const User &U,
                                      MachineIRBuilder &MIRBuilder) {
   if (!mayTranslateUserTypes(U))
@@ -3647,6 +3676,9 @@ bool IRTranslatorImpl::translateCall(const User &U,
     return translateInlineAsm(CI, MIRBuilder);
 
   Intrinsic::ID ID = F ? F->getIntrinsicID() : Intrinsic::not_intrinsic;
+  if (F && ID == Intrinsic::not_intrinsic &&
+      translateKnownLibCall(CI, *F, MIRBuilder))
+    return true;
   if (!F || ID == Intrinsic::not_intrinsic) {
     if (translateCallBase(CI, MIRBuilder)) {
       diagnoseDontCall(CI);
