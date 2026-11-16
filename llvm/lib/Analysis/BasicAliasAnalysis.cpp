@@ -1528,6 +1528,44 @@ static bool isArgumentOrArgumentLike(const Value *V) {
 
 /// Provides a bunch of ad-hoc rules to disambiguate in common cases, such as
 /// array references.
+/// Return true if \p Local is a function-local object that is never captured
+/// and \p Web, a phi or select, cannot be based on it: every root of the web
+/// is an identified object or escape source other than \p Local.
+static cl::opt<bool> EnablePhiWebLocal(
+    "basic-aa-phi-web-local", cl::Hidden, cl::init(true),
+    cl::desc("Prove a phi web of pointers does not alias an uncaptured local"));
+
+static bool isNotBasedOnUncapturedLocal(const Value *Web, const Value *Local,
+                                        AAQueryInfo &AAQI) {
+  if (!EnablePhiWebLocal)
+    return false;
+  const unsigned MaxVisited = 64;
+  SmallPtrSet<const Value *, 16> Visited;
+  SmallVector<const Value *, 16> Worklist;
+  Worklist.push_back(Web);
+  while (!Worklist.empty()) {
+    const Value *P = getUnderlyingObject(Worklist.pop_back_val());
+    if (!Visited.insert(P).second)
+      continue;
+    if (Visited.size() > MaxVisited || P == Local)
+      return false;
+    if (const auto *PN = dyn_cast<PHINode>(P)) {
+      append_range(Worklist, PN->incoming_values());
+      continue;
+    }
+    if (const auto *SI = dyn_cast<SelectInst>(P)) {
+      Worklist.push_back(SI->getTrueValue());
+      Worklist.push_back(SI->getFalseValue());
+      continue;
+    }
+    if (!isIdentifiedObject(P) && !isEscapeSource(P) && !isa<Argument>(P) &&
+        !isa<ConstantPointerNull, UndefValue>(P))
+      return false;
+  }
+  return capturesNothing(AAQI.CA->getCapturesBefore(
+      Local, /*I=*/nullptr, /*OrAt=*/true, /*ReturnCaptures=*/false));
+}
+
 AliasResult BasicAAResult::aliasCheck(const Value *V1, LocationSize V1Size,
                                       const Value *V2, LocationSize V2Size,
                                       AAQueryInfo &AAQI,
@@ -1595,6 +1633,16 @@ AliasResult BasicAAResult::aliasCheck(const Value *V1, LocationSize V1Size,
     if (isEscapeSource(O2) && capturesNothing(AAQI.CA->getCapturesBefore(
                                   O1, dyn_cast<Instruction>(O2), /*OrAt=*/true,
                                   /*ReturnCaptures=*/false)))
+      return AliasResult::NoAlias;
+
+    // A pointer selected through a web of phis and selects cannot point into
+    // a local object that is never captured unless one of the web's roots is
+    // that object.
+    if (isa<PHINode, SelectInst>(O2) && isIdentifiedFunctionLocal(O1) &&
+        isNotBasedOnUncapturedLocal(O2, O1, AAQI))
+      return AliasResult::NoAlias;
+    if (isa<PHINode, SelectInst>(O1) && isIdentifiedFunctionLocal(O2) &&
+        isNotBasedOnUncapturedLocal(O1, O2, AAQI))
       return AliasResult::NoAlias;
   }
 
