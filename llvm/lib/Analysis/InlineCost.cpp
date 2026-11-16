@@ -3215,6 +3215,24 @@ std::optional<InlineCostFeatures> llvm::getInliningCostFeatures(
   return CFA.features();
 }
 
+// A self call whose result, if any, is returned unchanged, possibly after a
+// branch to a shared return block.
+static bool isPlainTailCall(const CallBase &CB) {
+  const Instruction *Next = CB.getNextNode();
+  if (auto *Br = dyn_cast_or_null<UncondBrInst>(Next))
+    Next = &*Br->getSuccessor(0)->getFirstNonPHIIt();
+  auto *Ret = dyn_cast_or_null<ReturnInst>(Next);
+  if (!Ret)
+    return false;
+  const Value *RV = Ret->getReturnValue();
+  if (!RV)
+    return true;
+  if (RV == &CB)
+    return true;
+  auto *Phi = dyn_cast<PHINode>(RV);
+  return Phi && CB.hasOneUse() && *CB.user_begin() == Phi;
+}
+
 // Whether tail-call elimination can turn this self call into a loop: its
 // result is returned directly, or after one accumulating operation, perhaps
 // through a phi in the return block.
@@ -3321,6 +3339,7 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
   if (Callee == Call.getCaller() && allowSelfRecursion(CalleeTTI)) {
     unsigned SelfCalls = 0;
     const CallBase *OnlySelfCall = nullptr;
+    bool AllTail = true;
     for (User *U : Callee->users()) {
       auto *CB = dyn_cast<CallBase>(U);
       if (!CB || CB->getCaller() != Callee || CB->getCalledFunction() != Callee)
@@ -3336,8 +3355,11 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
       if (InCycle)
         return InlineResult::failure("self call in a cycle");
       OnlySelfCall = CB;
+      AllTail &= isPlainTailCall(*CB);
     }
-    if (SelfCalls == 1 && isTailRecursionCandidate(*OnlySelfCall))
+    // When every self call is a tail call, each invocation makes at most one
+    // of them, and tail-call elimination turns the whole recursion into a loop.
+    if (AllTail || (SelfCalls == 1 && isTailRecursionCandidate(*OnlySelfCall)))
       return InlineResult::failure("tail self recursion");
   }
 

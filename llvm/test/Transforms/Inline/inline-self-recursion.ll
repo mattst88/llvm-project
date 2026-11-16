@@ -43,7 +43,7 @@ define i32 @tree_caller(ptr %t) {
 ; Accumulator recursion is left for tail-call elimination.
 define i32 @acc(i32 %x) {
 ; CHECK-LABEL: define i32 @acc(
-; CHECK-COUNT-1: call i32 @acc(
+; CHECK: call i32 @acc(i32 %sh)
 ; CHECK-NOT: call i32 @acc(
 entry:
   %z = icmp eq i32 %x, 0
@@ -58,6 +58,57 @@ rec:
 
 done:
   %res = phi i32 [ 0, %entry ], [ %s, %rec ]
+  ret i32 %res
+}
+
+; Binary-search-tree insertion: two self calls, but both are tail calls, so each
+; invocation makes at most one and tail-call elimination makes it a loop.
+define void @bst_insert(i32 %n, ptr %t) {
+; CHECK-LABEL: define void @bst_insert(
+; CHECK: call void @bst_insert(i32 %n, ptr %l)
+; CHECK: call void @bst_insert(i32 %n, ptr %r)
+; CHECK-NOT: call void @bst_insert(
+entry:
+  %v = load i32, ptr %t
+  %gt = icmp sgt i32 %n, %v
+  br i1 %gt, label %left, label %right
+
+left:
+  %lp = getelementptr inbounds %node, ptr %t, i32 0, i32 1
+  %l = load ptr, ptr %lp
+  call void @bst_insert(i32 %n, ptr %l)
+  br label %done
+
+right:
+  %rp = getelementptr inbounds %node, ptr %t, i32 0, i32 2
+  %r = load ptr, ptr %rp
+  call void @bst_insert(i32 %n, ptr %r)
+  br label %done
+
+done:
+  ret void
+}
+
+; Two self calls combined by an add are tree recursion, not tail calls.
+define i32 @fib(i32 %n) {
+; CHECK-LABEL: define i32 @fib(
+; CHECK-NOT: call i32 @fib(i32 %n1)
+; CHECK-NOT: call i32 @fib(i32 %n2)
+; CHECK: ret i32
+entry:
+  %small = icmp slt i32 %n, 2
+  br i1 %small, label %done, label %rec
+
+rec:
+  %n1 = sub i32 %n, 1
+  %a = call i32 @fib(i32 %n1)
+  %n2 = sub i32 %n, 2
+  %b = call i32 @fib(i32 %n2)
+  %s = add i32 %a, %b
+  br label %done
+
+done:
+  %res = phi i32 [ %n, %entry ], [ %s, %rec ]
   ret i32 %res
 }
 
