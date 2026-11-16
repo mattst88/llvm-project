@@ -46,6 +46,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaRedundantSpillStorePass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaZeroUndefFPPass(PR);
+  initializeAlphaGuardFPTrapsPass(PR);
   initializeAlphaTrapBarriersPass(PR);
   initializeAlphaExpandAtomicPseudoPass(PR);
   initializeAlphaVerifyInvariantsPass(PR);
@@ -294,6 +295,10 @@ void AlphaPassConfig::addIRPasses() {
   // takes it off.
   if (getOptLevel() != CodeGenOptLevel::None && EnableSelectOpt)
     addPass(createSelectOptimizePass());
+  // Put a divide that SimplifyCFG speculated into a select back behind its
+  // guard, where a zero divisor cannot trap.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAlphaGuardFPTraps());
   // Turn the vectors the SLP vectorizer was offered back into longwords.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createAlphaLowerSWAR());

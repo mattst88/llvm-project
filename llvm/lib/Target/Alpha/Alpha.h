@@ -89,6 +89,8 @@ public:
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
 void initializeAlphaLowerSWARPass(PassRegistry &);
+FunctionPass *createAlphaGuardFPTraps();
+void initializeAlphaGuardFPTrapsPass(PassRegistry &);
 FunctionPass *createAlphaSplitEarlyReturn();
 void initializeAlphaSplitEarlyReturnPass(PassRegistry &);
 FunctionPass *createAlphaReplicateDispatch();

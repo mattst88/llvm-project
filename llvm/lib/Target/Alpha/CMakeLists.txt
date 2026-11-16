@@ -27,6 +27,7 @@ add_llvm_target(AlphaCodeGen
   AlphaMergeSinCos.cpp
   AlphaExpandAtomicPseudo.cpp
   AlphaFrameLowering.cpp
+  AlphaGuardFPTraps.cpp
   AlphaHoistPHIUses.cpp
   AlphaInstrInfo.cpp
   AlphaISelDAGToDAG.cpp
