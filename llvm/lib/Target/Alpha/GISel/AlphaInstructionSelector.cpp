@@ -1650,8 +1650,9 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
     const GlobalValue *GV = I.getOperand(1).getGlobal();
     const auto &STI = I.getMF()->getSubtarget<AlphaSubtarget>();
     if (isAlphaGprelAddressable(*GV)) {
-      emitGprelPair(I, Alpha::LDAg, I.getOperand(0).getReg(), I.getOperand(1),
-                    MRI);
+      // As one instruction, expanded after register allocation, so that the
+      // address can be rematerialized rather than spilled.
+      emit(I, Alpha::LDAgp, I.getOperand(0).getReg()).add(I.getOperand(1));
     } else if (isAlphaGOTPooled(*GV, STI)) {
       // Loaded from this module's own pointer; see isAlphaGOTPooled.
       int64_t Offset = I.getOperand(1).getOffset();

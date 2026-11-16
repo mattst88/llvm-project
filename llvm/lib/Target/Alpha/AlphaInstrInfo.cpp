@@ -390,9 +390,29 @@ static bool isGpRelHighOfConstant(const MachineInstr &MI) {
 // lda that cannot be rematerialized once the ldah's result is dead, and
 // hoisted out of a loop under pressure the address is spilled and reloaded.
 bool AlphaInstrInfo::isReMaterializableImpl(const MachineInstr &MI) const {
-  if (isGpRelHighOfConstant(MI))
+  if (isGpRelHighOfConstant(MI) || MI.getOpcode() == Alpha::LDAgp)
     return true;
+  if (MI.getOpcode() == Alpha::LDQl)
+    return MI.isDereferenceableInvariantLoad();
   return TargetInstrInfo::isReMaterializableImpl(MI);
+}
+
+// The implicit $29 of a GOT load or of a whole GP-relative address: as for the
+// constant-pool ldah above, $29 holds the same value at every point of the
+// body, so the allocator may recompute either at a use rather than keep it in
+// a callee-saved register or spill it.
+bool AlphaInstrInfo::isIgnorableUse(const MachineInstr &MI,
+                                    unsigned OpIdx) const {
+  if (MI.getOperand(OpIdx).getReg() != Alpha::R29)
+    return false;
+  switch (MI.getOpcode()) {
+  case Alpha::LDAgp:
+    return true;
+  case Alpha::LDQl:
+    return MI.isDereferenceableInvariantLoad();
+  default:
+    return false;
+  }
 }
 
 static cl::opt<bool> TailMergeComputedGoto(
@@ -468,6 +488,19 @@ static bool bundleExpansion(MachineBasicBlock &MBB, MachineInstr &MI,
 
 bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   unsigned Opc = MI.getOpcode();
+
+  if (Opc == Alpha::LDAgp) {
+    MachineBasicBlock &MBB = *MI.getParent();
+    DebugLoc DL = MI.getDebugLoc();
+    Register Dst = MI.getOperand(0).getReg();
+    const MachineOperand &Sym = MI.getOperand(1);
+    BuildMI(MBB, MI, DL, get(Alpha::LDAHg), Dst).add(Sym).addReg(Alpha::R29);
+    BuildMI(MBB, MI, DL, get(Alpha::LDAg), Dst)
+        .add(Sym)
+        .addReg(Dst, RegState::Kill);
+    MI.eraseFromParent();
+    return true;
+  }
 
   if (Opc == Alpha::RMW_USTORE) {
     // A misaligned store: read the one or two quadwords the field falls in,

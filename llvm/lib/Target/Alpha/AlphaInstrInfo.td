@@ -1052,7 +1052,7 @@ def LDGPself : AlphaInst<(outs), (ins), "br $$29, 1f\n1:\tldgp $$29, 0($$29)",
                          []>;
 
 // Load a global's address from its GOT slot via an R_ALPHA_LITERAL relocation.
-let mayLoad = 1, hasSideEffects = 0, Uses = [R29] in
+let mayLoad = 1, hasSideEffects = 0, Uses = [R29], isReMaterializable = 1 in
 let isCodeGenOnly = 1 in
 def LDQl : MFormD<0x29, (outs GPRC:$Ra), (ins literal_sym:$disp),
                   "ldq $Ra, $disp($$29)\t\t!literal", []> {
@@ -1078,6 +1078,23 @@ def : Pat<(AlphaGprelHi tjumptable:$sym, GPRC:$base),
           (LDAHg tjumptable:$sym, GPRC:$base)>;
 def : Pat<(AlphaGprelLo tjumptable:$sym, GPRC:$base),
           (LDAg tjumptable:$sym, GPRC:$base)>;
+// A global's whole GP-relative address, expanded into the ldah/lda pair after
+// register allocation.  As one instruction it can be rematerialized: the lda
+// alone cannot, once the ldah's result is gone, so the allocator kept such an
+// address in a callee-saved register or spilled it across a call, even when
+// MachineLICM had hoisted it out of a cold block such as an assertion's.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0, mayLoad = 0,
+    mayStore = 0, Uses = [R29], isReMaterializable = 1, Size = 8 in
+def LDAgp : AlphaInst<(outs GPRC:$Ra), (ins gprellow_sym:$sym),
+                      "# LDAgp $Ra, $sym", []>;
+// Only an ldah no load or store shares: one that does is kept as it is.
+def AlphaGprelHiOneUse : PatFrag<(ops node:$sym, node:$base),
+                                 (AlphaGprelHi node:$sym, node:$base), [{
+  return N->hasOneUse();
+}]>;
+def : Pat<(AlphaGprelLo tglobaladdr:$sym,
+                        (AlphaGprelHiOneUse tglobaladdr:$sym, (i64 R29))),
+          (LDAgp tglobaladdr:$sym)>;
 def : Pat<(AlphaGprelHi tglobaladdr:$sym, GPRC:$base),
           (LDAHg tglobaladdr:$sym, GPRC:$base)>;
 def : Pat<(AlphaGprelLo tglobaladdr:$sym, GPRC:$base),

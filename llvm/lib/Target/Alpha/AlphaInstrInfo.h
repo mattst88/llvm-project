@@ -100,6 +100,7 @@ public:
   // constant register, but holds this function's global pointer wherever the
   // body reads it.
   bool isReMaterializableImpl(const MachineInstr &MI) const override;
+  bool isIgnorableUse(const MachineInstr &MI, unsigned OpIdx) const override;
 
   // The size in bytes of an instruction; inline assembly needs its length
   // estimated so branch relaxation sees large asm blocks.
