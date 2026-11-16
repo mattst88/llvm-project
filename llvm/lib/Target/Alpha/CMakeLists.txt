@@ -30,6 +30,7 @@ add_llvm_target(AlphaCodeGen
   AlphaTargetObjectFile.cpp
   AlphaTrapBarriers.cpp
   AlphaVerifyInvariants.cpp
+  AlphaZeroUndefFP.cpp
 
   LINK_COMPONENTS
   AlphaDesc

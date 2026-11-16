@@ -46,6 +46,8 @@ MachineMemOperand *getAlphaPrefetchMemOperand(MachineFunction &MF,
 
 FunctionPass *createAlphaSoftwareCompletion();
 void initializeAlphaSoftwareCompletionPass(PassRegistry &);
+FunctionPass *createAlphaZeroUndefFP();
+void initializeAlphaZeroUndefFPPass(PassRegistry &);
 FunctionPass *createAlphaTrapBarriers();
 void initializeAlphaTrapBarriersPass(PassRegistry &);
 void initializeAlphaAsmPrinterPass(PassRegistry &);
