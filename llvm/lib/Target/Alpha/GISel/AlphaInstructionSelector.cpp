@@ -1850,7 +1850,9 @@ bool AlphaInstructionSelector::selectInstr(MachineInstr &I) const {
         }
       }
     }
-    emit(I, Opc).addUse(AddrReg).addImm(Disp).setMemRefs(I.memoperands());
+    MachineInstrBuilder MIB = emit(I, Opc).addUse(AddrReg).addImm(Disp);
+    for (MachineMemOperand *MMO : I.memoperands())
+      MIB.addMemOperand(getAlphaPrefetchMemOperand(*I.getMF(), MMO));
     I.eraseFromParent();
     return true;
   }

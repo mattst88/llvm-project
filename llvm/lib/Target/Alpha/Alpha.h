@@ -29,6 +29,8 @@ class Function;
 class GlobalValue;
 class GlobalVariable;
 class InstructionSelector;
+class MachineFunction;
+class MachineMemOperand;
 class PassRegistry;
 
 /// Whether a global's address can be computed from the global pointer instead
@@ -44,6 +46,13 @@ const GlobalVariable *getAlphaGOTPoolEntry(const GlobalValue &GV);
 /// Whether F writes over its own incoming stack arguments, which it does to
 /// pass stack arguments to a musttail callee.
 bool isAlphaIncomingArgAreaWritable(const Function &F);
+
+/// The memory operand a prefetch is selected with: MMO, made a load if it was
+/// a store.  A prefetch with modify intent writes nothing, but the IR gives it
+/// a store operand, and a store whose address alias analysis cannot follow is
+/// ordered against every load around it.
+MachineMemOperand *getAlphaPrefetchMemOperand(MachineFunction &MF,
+                                              MachineMemOperand *MMO);
 
 FunctionPass *createAlphaOptSExt();
 void initializeAlphaOptSExtPass(PassRegistry &);

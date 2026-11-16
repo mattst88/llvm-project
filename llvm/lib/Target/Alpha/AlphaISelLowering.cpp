@@ -1390,8 +1390,22 @@ static bool isPrefetchBaseAligned(SDValue Base, SelectionDAG &DAG) {
   return false;
 }
 
+MachineMemOperand *llvm::getAlphaPrefetchMemOperand(MachineFunction &MF,
+                                                    MachineMemOperand *MMO) {
+  if (!MMO->isStore())
+    return MMO;
+  return MF.getMachineMemOperand(
+      MMO->getPointerInfo(),
+      (MMO->getFlags() & ~MachineMemOperand::MOStore) |
+          MachineMemOperand::MOLoad,
+      MMO->getMemoryType(), MMO->getBaseAlign(), MMO->getAAInfo());
+}
+
 SDValue AlphaTargetLowering::LowerPREFETCH(SDValue Op,
                                            SelectionDAG &DAG) const {
+  auto *N = cast<MemIntrinsicSDNode>(Op);
+  MachineMemOperand *MMO =
+      getAlphaPrefetchMemOperand(DAG.getMachineFunction(), N->getMemOperand());
   SDValue Ptr = Op.getOperand(1);
   SDValue Base = Ptr;
   int64_t Offset = 0;
@@ -1399,16 +1413,16 @@ SDValue AlphaTargetLowering::LowerPREFETCH(SDValue Op,
     Base = Ptr.getOperand(0);
     Offset = Ptr.getConstantOperandVal(1);
   }
-  if (Offset % 8 == 0 && isPrefetchBaseAligned(Base, DAG))
-    return Op;
   SDLoc DL(Op);
-  SDValue Aligned = DAG.getNode(ISD::AND, DL, Ptr.getValueType(), Ptr,
-                                DAG.getSignedConstant(-64, DL, MVT::i64));
-  auto *N = cast<MemIntrinsicSDNode>(Op);
-  SDValue Ops[] = {Op.getOperand(0), Aligned, Op.getOperand(2),
-                   Op.getOperand(3), Op.getOperand(4)};
+  if (Offset % 8 != 0 || !isPrefetchBaseAligned(Base, DAG))
+    Ptr = DAG.getNode(ISD::AND, DL, Ptr.getValueType(), Ptr,
+                      DAG.getSignedConstant(-64, DL, MVT::i64));
+  else if (MMO == N->getMemOperand())
+    return Op;
+  SDValue Ops[] = {Op.getOperand(0), Ptr, Op.getOperand(2), Op.getOperand(3),
+                   Op.getOperand(4)};
   return DAG.getMemIntrinsicNode(ISD::PREFETCH, DL, N->getVTList(), Ops,
-                                 N->getMemoryVT(), N->getMemOperand());
+                                 N->getMemoryVT(), MMO);
 }
 
 // The address of the quadword after a misaligned quadword at Ptr, where a load
