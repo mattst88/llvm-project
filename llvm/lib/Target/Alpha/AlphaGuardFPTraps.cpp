@@ -20,15 +20,23 @@
 // "rel_change ? e_dot_e / x_dot_x < eps : 1" divided 0 by 0.  Either is long
 // enough that the branch costs little more than the fcmov would have waited.
 //
+// A math function that Alpha has no instruction for is a library call, and
+// speculating it runs the call on both paths: SimpleMOC's transport sweep
+// called ceilf for tracks going up as well as down, 2.3 times as often as
+// gcc's code, which kept the branch.  Such a call goes back behind the
+// branch too.
+//
 //===----------------------------------------------------------------------===//
 
 #include "Alpha.h"
 #include "llvm/Analysis/SimplifyQuery.h"
+#include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PatternMatch.h"
+#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/KnownFPClass.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -46,13 +54,19 @@ public:
 
   bool runOnFunction(Function &F) override;
   StringRef getPassName() const override { return ALPHA_GUARD_FP_TRAPS_NAME; }
+  void getAnalysisUsage(AnalysisUsage &AU) const override {
+    AU.addRequired<TargetTransformInfoWrapperPass>();
+  }
 };
 } // end anonymous namespace
 
 char AlphaGuardFPTraps::ID = 0;
 
-INITIALIZE_PASS(AlphaGuardFPTraps, DEBUG_TYPE, ALPHA_GUARD_FP_TRAPS_NAME, false,
-                false)
+INITIALIZE_PASS_BEGIN(AlphaGuardFPTraps, DEBUG_TYPE, ALPHA_GUARD_FP_TRAPS_NAME,
+                      false, false)
+INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
+INITIALIZE_PASS_END(AlphaGuardFPTraps, DEBUG_TYPE, ALPHA_GUARD_FP_TRAPS_NAME,
+                    false, false)
 
 FunctionPass *llvm::createAlphaGuardFPTraps() {
   return new AlphaGuardFPTraps();
@@ -75,10 +89,16 @@ static bool isClampedToZero(Value *V) {
   return false;
 }
 
-// Whether \p I may trap on an operand the program could be testing for: a
-// divide by a divisor that may be zero, or a square root of an operand that
-// may be negative.
-static bool isTrapping(const Instruction *I, const SimplifyQuery &SQ) {
+// Whether \p I must not run on the path its select throws away: a divide by a
+// divisor that may be zero or a square root of an operand that may be
+// negative, which may trap on an operand the program could be testing for, or
+// a call to a library routine.
+static bool needsGuard(const Instruction *I, const SimplifyQuery &SQ,
+                       const TargetTransformInfo &TTI) {
+  if (auto *CI = dyn_cast<CallInst>(I))
+    if (const Function *Callee = CI->getCalledFunction())
+      if (TTI.isLoweredToCall(Callee))
+        return true;
   if (I->getOpcode() == Instruction::FDiv)
     return !computeKnownFPClass(I->getOperand(1), fcZero, SQ)
                 .isKnownNeverZero();
@@ -90,12 +110,13 @@ static bool isTrapping(const Instruction *I, const SimplifyQuery &SQ) {
 }
 
 // The instructions that compute \p V for \p SI alone, in their order in its
-// block, when one of them traps on an operand a guard is likely to rule out;
-// they can then all move to the side of \p SI that picks \p V.
+// block, when one of them must not run on the other path; they can then all
+// move to the side of \p SI that picks \p V.
 static SmallVector<Instruction *, 4>
-getGuardable(Value *V, const SelectInst *SI, const SimplifyQuery &SQ) {
+getGuardable(Value *V, const SelectInst *SI, const SimplifyQuery &SQ,
+             const TargetTransformInfo &TTI) {
   SmallVector<Instruction *, 4> Tree, Work;
-  bool Traps = false;
+  bool Guard = false;
   auto Visit = [&](Value *Op) {
     auto *I = dyn_cast<Instruction>(Op);
     if (!I || I->getParent() != SI->getParent() || !I->hasOneUse() ||
@@ -108,11 +129,11 @@ getGuardable(Value *V, const SelectInst *SI, const SimplifyQuery &SQ) {
   Visit(V);
   while (!Work.empty() && Tree.size() <= 16) {
     Instruction *I = Work.pop_back_val();
-    Traps |= isTrapping(I, SQ);
+    Guard |= needsGuard(I, SQ, TTI);
     for (Value *Op : I->operands())
       Visit(Op);
   }
-  if (!Traps || Tree.size() > 16)
+  if (!Guard || Tree.size() > 16)
     return {};
   sort(Tree, [](Instruction *A, Instruction *B) { return A->comesBefore(B); });
   return Tree;
@@ -128,18 +149,22 @@ bool AlphaGuardFPTraps::runOnFunction(Function &F) {
     return false;
 
   SimplifyQuery SQ(F.getDataLayout());
+  const TargetTransformInfo &TTI =
+      getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
   SmallVector<SelectInst *, 8> Selects;
   for (BasicBlock &BB : F)
     for (Instruction &I : BB)
       if (auto *SI = dyn_cast<SelectInst>(&I))
         if (!SI->getCondition()->getType()->isVectorTy() &&
-            (!getGuardable(SI->getTrueValue(), SI, SQ).empty() ||
-             !getGuardable(SI->getFalseValue(), SI, SQ).empty()))
+            (!getGuardable(SI->getTrueValue(), SI, SQ, TTI).empty() ||
+             !getGuardable(SI->getFalseValue(), SI, SQ, TTI).empty()))
           Selects.push_back(SI);
 
   for (SelectInst *SI : Selects) {
-    SmallVector<Instruction *, 4> T = getGuardable(SI->getTrueValue(), SI, SQ);
-    SmallVector<Instruction *, 4> E = getGuardable(SI->getFalseValue(), SI, SQ);
+    SmallVector<Instruction *, 4> T =
+        getGuardable(SI->getTrueValue(), SI, SQ, TTI);
+    SmallVector<Instruction *, 4> E =
+        getGuardable(SI->getFalseValue(), SI, SQ, TTI);
     Value *Cond = SI->getCondition();
     MDNode *Weights = SI->getMetadata(LLVMContext::MD_prof);
     BasicBlock *Head = SI->getParent();

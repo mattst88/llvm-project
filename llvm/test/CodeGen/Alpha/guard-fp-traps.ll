@@ -99,3 +99,44 @@ define double @nonzero_divisor(i1 %c, double %a) {
 }
 
 declare double @llvm.arithmetic.fence.f64(double)
+
+; Alpha has no instruction for ceil, so speculating it runs a library call on
+; both paths: SimpleMOC's transport sweep called ceilf for every track, not
+; just the ones going down.  The call goes back behind the branch.  fabs is an
+; instruction and stays speculated.
+; CHECK-LABEL: interval:
+; CHECK:         divs
+; CHECK:         {{bne|beq|blbs|blbc}} $
+; CHECK:         jsr $26, ($27), ceilf
+; CHECK:         .end interval
+define i32 @interval(float %z, float %dz, i1 %up) {
+entry:
+  %div = fdiv float %z, %dz
+  br i1 %up, label %j, label %down
+down:
+  %c = call float @llvm.ceil.f32(float %div)
+  br label %j
+j:
+  %v = phi float [ %div, %entry ], [ %c, %down ]
+  %i = fptosi float %v to i32
+  ret i32 %i
+}
+
+; CHECK-LABEL: magnitude:
+; CHECK-NOT:     ceilf
+; CHECK:         cpys $f31,
+; CHECK:         fcmov
+; CHECK:         .end magnitude
+define float @magnitude(float %x, i1 %neg) {
+entry:
+  br i1 %neg, label %a, label %j
+a:
+  %f = call float @llvm.fabs.f32(float %x)
+  br label %j
+j:
+  %v = phi float [ %f, %a ], [ %x, %entry ]
+  ret float %v
+}
+
+declare float @llvm.ceil.f32(float)
+declare float @llvm.fabs.f32(float)
