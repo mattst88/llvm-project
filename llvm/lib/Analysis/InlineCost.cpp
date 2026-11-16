@@ -18,6 +18,7 @@
 #include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
+#include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/CodeMetrics.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/DomConditionCache.h"
@@ -73,6 +74,10 @@ static cl::opt<bool> IgnoreTTIInlineCompatible(
 static cl::opt<bool> PrintInstructionComments(
     "print-instruction-comments", cl::Hidden, cl::init(false),
     cl::desc("Prints comments for instruction based on inline cost analysis"));
+
+static cl::opt<bool> InlineSelfRecursion(
+    "inline-self-recursion", cl::Hidden, cl::init(false),
+    cl::desc("Allow inlining functions that call themselves (experimental)"));
 
 static cl::opt<int> InlineThreshold(
     "inline-threshold", cl::Hidden, cl::init(225),
@@ -1219,7 +1224,10 @@ public:
         BoostIndirectCalls(BoostIndirect), IgnoreThreshold(IgnoreThreshold),
         CostBenefitAnalysisEnabled(isCostBenefitAnalysisEnabled()),
         Writer(this) {
-    AllowRecursiveCall = *Params.AllowRecursiveCall;
+    // Only a function inlining itself may see its own recursive calls; other
+    // callers would gain a copy of the recursion they cannot simplify.
+    AllowRecursiveCall = *Params.AllowRecursiveCall ||
+                         (InlineSelfRecursion && Call.getCaller() == &Callee);
   }
 
   /// Annotation Writer for instruction details
@@ -3199,6 +3207,35 @@ std::optional<InlineCostFeatures> llvm::getInliningCostFeatures(
   return CFA.features();
 }
 
+// Whether tail-call elimination can turn this self call into a loop: its
+// result is returned directly, or after one accumulating operation, perhaps
+// through a phi in the return block.
+static bool isTailRecursionCandidate(const CallBase &CB) {
+  auto ReachesReturn = [](const Value *V) {
+    for (unsigned Depth = 0; Depth < 2; ++Depth) {
+      if (!V->hasOneUse())
+        return false;
+      const User *U = *V->user_begin();
+      if (isa<ReturnInst>(U))
+        return true;
+      if (!isa<PHINode>(U))
+        return false;
+      V = U;
+    }
+    return false;
+  };
+  if (CB.getType()->isVoidTy() || CB.use_empty()) {
+    const Instruction *Next = CB.getNextNode();
+    return Next && isa<ReturnInst, UnreachableInst>(Next);
+  }
+  if (ReachesReturn(&CB))
+    return true;
+  if (!CB.hasOneUse())
+    return false;
+  auto *BO = dyn_cast<BinaryOperator>(*CB.user_begin());
+  return BO && BO->isAssociative() && BO->isCommutative() && ReachesReturn(BO);
+}
+
 std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
     CallBase &Call, Function *Callee, TargetTransformInfo &CalleeTTI,
     function_ref<const TargetLibraryInfo &(Function &)> GetTLI) {
@@ -3269,6 +3306,32 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
   // Don't inline functions that are loader replaceable.
   if (Callee->hasFnAttribute("loader-replaceable"))
     return InlineResult::failure("loader replaceable function attribute");
+
+  // A function inlining itself only pays off for tree recursion: linear
+  // recursion is tail-call elimination's job, and a self call inside a cycle
+  // copies the whole cycle.
+  if (InlineSelfRecursion && Callee == Call.getCaller()) {
+    unsigned SelfCalls = 0;
+    const CallBase *OnlySelfCall = nullptr;
+    for (User *U : Callee->users()) {
+      auto *CB = dyn_cast<CallBase>(U);
+      if (!CB || CB->getCaller() != Callee || CB->getCalledFunction() != Callee)
+        continue;
+      ++SelfCalls;
+      bool InCycle;
+      if (Instruction *Next = CB->getNextNode())
+        InCycle = isPotentiallyReachable(Next, CB);
+      else
+        InCycle = any_of(successors(CB->getParent()), [&](BasicBlock *Succ) {
+          return isPotentiallyReachable(&Succ->front(), CB);
+        });
+      if (InCycle)
+        return InlineResult::failure("self call in a cycle");
+      OnlySelfCall = CB;
+    }
+    if (SelfCalls == 1 && isTailRecursionCandidate(*OnlySelfCall))
+      return InlineResult::failure("tail self recursion");
+  }
 
   return std::nullopt;
 }

@@ -87,6 +87,11 @@
 using namespace llvm;
 using namespace llvm::memprof;
 
+static cl::opt<unsigned> InlineSelfRecursionDepth(
+    "inline-self-recursion-depth", cl::Hidden, cl::init(1),
+    cl::desc("Levels of a self-recursive function to inline into itself "
+             "(experimental)"));
+
 static cl::opt<bool>
 EnableNoAliasConversion("enable-noalias-to-md-conversion", cl::init(true),
   cl::Hidden,
@@ -2608,9 +2613,12 @@ llvm::InlineResult llvm::CanInlineCallSite(const CallBase &CB,
   // Don't inline if we've already inlined this callee through this call site
   // before to prevent infinite inlining through mutually recursive functions.
   if (MDNode *InlineHistory = CB.getMetadata(LLVMContext::MD_inline_history)) {
+    unsigned Seen = 0;
+    unsigned Allowed =
+        CalledFunc == CB.getCaller() ? (unsigned)InlineSelfRecursionDepth : 0;
     for (const auto &Op : InlineHistory->operands()) {
       if (auto *MD = dyn_cast_or_null<ValueAsMetadata>(Op)) {
-        if (MD->getValue() == CalledFunc) {
+        if (MD->getValue() == CalledFunc && ++Seen >= Allowed) {
           return InlineResult::failure("inline history");
         }
       }

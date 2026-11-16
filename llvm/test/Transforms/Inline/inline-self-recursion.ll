@@ -1,0 +1,106 @@
+; RUN: opt -passes=inline -inline-self-recursion -inline-self-recursion-depth=1 -S < %s | FileCheck %s
+
+%node = type { i32, ptr, ptr }
+
+; Tree recursion: two self calls, neither in a cycle. Both are inlined; the
+; second copies the first's inlined body too.
+define i32 @tree_sum(ptr %t) {
+; CHECK-LABEL: define i32 @tree_sum(
+; CHECK-NOT: call i32 @tree_sum(ptr %l)
+; CHECK-NOT: call i32 @tree_sum(ptr %r)
+; CHECK: call i32 @tree_sum(ptr %l.i), !inline_history
+; CHECK: call i32 @tree_sum(ptr %r.i), !inline_history
+; CHECK: ret i32
+entry:
+  %isnull = icmp eq ptr %t, null
+  br i1 %isnull, label %done, label %rec
+
+rec:
+  %lp = getelementptr inbounds %node, ptr %t, i32 0, i32 1
+  %l = load ptr, ptr %lp
+  %lv = call i32 @tree_sum(ptr %l)
+  %rp = getelementptr inbounds %node, ptr %t, i32 0, i32 2
+  %r = load ptr, ptr %rp
+  %rv = call i32 @tree_sum(ptr %r)
+  %v = load i32, ptr %t
+  %s1 = add i32 %lv, %rv
+  %s2 = add i32 %s1, %v
+  br label %done
+
+done:
+  %res = phi i32 [ 0, %entry ], [ %s2, %rec ]
+  ret i32 %res
+}
+
+; Other callers do not get a copy of the recursion.
+define i32 @tree_caller(ptr %t) {
+; CHECK-LABEL: define i32 @tree_caller(
+; CHECK: call i32 @tree_sum(ptr %t)
+  %v = call i32 @tree_sum(ptr %t)
+  ret i32 %v
+}
+
+; Accumulator recursion is left for tail-call elimination.
+define i32 @acc(i32 %x) {
+; CHECK-LABEL: define i32 @acc(
+; CHECK-COUNT-1: call i32 @acc(
+; CHECK-NOT: call i32 @acc(
+entry:
+  %z = icmp eq i32 %x, 0
+  br i1 %z, label %done, label %rec
+
+rec:
+  %lo = and i32 %x, 15
+  %sh = lshr i32 %x, 4
+  %c = call i32 @acc(i32 %sh)
+  %s = add i32 %c, %lo
+  br label %done
+
+done:
+  %res = phi i32 [ 0, %entry ], [ %s, %rec ]
+  ret i32 %res
+}
+
+; Linear recursion whose result is used afterwards is inlined.
+define ptr @walk(ptr %t) {
+; CHECK-LABEL: define ptr @walk(
+; CHECK-COUNT-1: call ptr @walk(
+; CHECK-NOT: call ptr @walk(
+; CHECK: ret ptr
+entry:
+  %pp = getelementptr inbounds %node, ptr %t, i32 0, i32 1
+  %p = load ptr, ptr %pp
+  %isnull = icmp eq ptr %p, null
+  br i1 %isnull, label %done, label %rec
+
+rec:
+  %q = call ptr @walk(ptr %p)
+  %qp = getelementptr inbounds %node, ptr %q, i32 0, i32 2
+  %qc = load ptr, ptr %qp
+  br label %done
+
+done:
+  %res = phi ptr [ null, %entry ], [ %qc, %rec ]
+  ret ptr %res
+}
+
+; A self call inside a loop would copy the loop: not inlined.
+define void @in_loop(ptr %t, i32 %n) {
+; CHECK-LABEL: define void @in_loop(
+; CHECK-COUNT-1: call void @in_loop(
+; CHECK-NOT: call void @in_loop(
+entry:
+  br label %loop
+
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i.next, %loop ]
+  %pp = getelementptr inbounds ptr, ptr %t, i32 %i
+  %p = load ptr, ptr %pp
+  call void @in_loop(ptr %p, i32 %n)
+  %i.next = add i32 %i, 1
+  %c = icmp slt i32 %i.next, %n
+  br i1 %c, label %loop, label %exit
+
+exit:
+  ret void
+}
