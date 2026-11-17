@@ -160,6 +160,10 @@ static cl::opt<unsigned>
 static cl::opt<unsigned>
     LVLICMChecks("alpha-lvlicm-checks", cl::Hidden, cl::init(2),
                  cl::desc("Most alias checks a version for LICM may make"));
+static cl::opt<unsigned> LVLICMOuterChecks(
+    "alpha-lvlicm-outer-checks", cl::Hidden, cl::init(8),
+    cl::desc("Most alias checks a version for LICM of an outermost loop may "
+             "make"));
 
 static cl::opt<bool> EnableSelectOpt(
     "alpha-enable-select-opt", cl::Hidden, cl::init(true),
@@ -171,15 +175,28 @@ cl::opt<unsigned> AlphaLinkOnceInlineBonus(
     cl::desc("Inlining threshold bonus for a linkonce_odr callee"));
 } // namespace llvm
 
+namespace {
+// An inner loop's checks run each time its parent goes round, in front of
+// what may be a short trip; an outermost loop's run once per call.  bigfib's
+// add-with-carry loop needs five, for a carry kept in memory.
+struct AlphaLoopVersioningLICMPass
+    : OptionalPassInfoMixin<AlphaLoopVersioningLICMPass> {
+  PreservedAnalyses run(Loop &L, LoopAnalysisManager &AM,
+                        LoopStandardAnalysisResults &AR, LPMUpdater &U) {
+    unsigned Checks = L.isOutermost() ? LVLICMOuterChecks : LVLICMChecks;
+    return LoopVersioningLICMPass(LVLICMDepth, Checks).run(L, AM, AR, U);
+  }
+};
+} // namespace
+
 // Version loops for LICM, then run LICM again only where that versioned a
 // loop: elsewhere the extra run, and the analyses the versioning left behind,
 // changed what the pipeline did to loops it did not touch, and cost coremark's
 // matrix kernels 2% on an ES47.
 PreservedAnalyses
 AlphaVersionLoopsForLICMPass::run(Function &F, FunctionAnalysisManager &AM) {
-  PreservedAnalyses PA = createFunctionToLoopPassAdaptor(
-                             LoopVersioningLICMPass(LVLICMDepth, LVLICMChecks))
-                             .run(F, AM);
+  PreservedAnalyses PA =
+      createFunctionToLoopPassAdaptor(AlphaLoopVersioningLICMPass()).run(F, AM);
   // The adaptor puts every loop in simplified form, so PA says little; a
   // versioned loop is one the pass marked as done.
   AM.invalidate(F, PA);
