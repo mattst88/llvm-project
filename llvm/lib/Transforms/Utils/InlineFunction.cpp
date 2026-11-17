@@ -88,7 +88,7 @@ using namespace llvm;
 using namespace llvm::memprof;
 
 static cl::opt<unsigned> InlineSelfRecursionDepth(
-    "inline-self-recursion-depth", cl::Hidden, cl::init(1),
+    "inline-self-recursion-depth", cl::Hidden, cl::init(2),
     cl::desc("Levels of a self-recursive function to inline into itself "
              "(experimental)"));
 

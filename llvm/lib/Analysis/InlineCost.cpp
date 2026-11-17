@@ -77,7 +77,14 @@ static cl::opt<bool> PrintInstructionComments(
 
 static cl::opt<bool> InlineSelfRecursion(
     "inline-self-recursion", cl::Hidden, cl::init(false),
-    cl::desc("Allow inlining functions that call themselves (experimental)"));
+    cl::desc("Allow inlining functions that call themselves (default: the "
+             "target's choice)"));
+
+static bool allowSelfRecursion(const TargetTransformInfo &TTI) {
+  if (InlineSelfRecursion.getNumOccurrences())
+    return InlineSelfRecursion;
+  return TTI.enableSelfRecursiveInlining();
+}
 
 static cl::opt<int> InlineThreshold(
     "inline-threshold", cl::Hidden, cl::init(225),
@@ -1226,8 +1233,9 @@ public:
         Writer(this) {
     // Only a function inlining itself may see its own recursive calls; other
     // callers would gain a copy of the recursion they cannot simplify.
-    AllowRecursiveCall = *Params.AllowRecursiveCall ||
-                         (InlineSelfRecursion && Call.getCaller() == &Callee);
+    AllowRecursiveCall =
+        *Params.AllowRecursiveCall ||
+        (Call.getCaller() == &Callee && allowSelfRecursion(TTI));
   }
 
   /// Annotation Writer for instruction details
@@ -3310,7 +3318,7 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
   // A function inlining itself only pays off for tree recursion: linear
   // recursion is tail-call elimination's job, and a self call inside a cycle
   // copies the whole cycle.
-  if (InlineSelfRecursion && Callee == Call.getCaller()) {
+  if (Callee == Call.getCaller() && allowSelfRecursion(CalleeTTI)) {
     unsigned SelfCalls = 0;
     const CallBase *OnlySelfCall = nullptr;
     for (User *U : Callee->users()) {

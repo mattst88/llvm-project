@@ -457,6 +457,10 @@ public:
   /// \returns A value to be added to the inlining threshold.
   LLVM_ABI unsigned adjustInliningThreshold(const CallBase *CB) const;
 
+  /// \returns True if a function that recurses more than once (tree
+  /// recursion) may be inlined into itself.
+  LLVM_ABI bool enableSelfRecursiveInlining() const;
+
   /// \returns The cost of having an Alloca in the caller if not inlined, to be
   /// added to the threshold
   LLVM_ABI unsigned getCallerAllocaCost(const CallBase *CB,

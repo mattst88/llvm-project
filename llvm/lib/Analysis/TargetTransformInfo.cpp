@@ -241,6 +241,10 @@ TargetTransformInfo::adjustInliningThreshold(const CallBase *CB) const {
   return TTIImpl->adjustInliningThreshold(CB);
 }
 
+bool TargetTransformInfo::enableSelfRecursiveInlining() const {
+  return TTIImpl->enableSelfRecursiveInlining();
+}
+
 unsigned TargetTransformInfo::getCallerAllocaCost(const CallBase *CB,
                                                   const AllocaInst *AI) const {
   return TTIImpl->getCallerAllocaCost(CB, AI);
