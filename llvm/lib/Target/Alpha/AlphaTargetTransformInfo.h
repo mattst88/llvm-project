@@ -158,6 +158,13 @@ public:
     return AlphaLinkOnceInlineBonus;
   }
 
+  // Inline tree recursion into itself, two levels deep. A call and return
+  // costs the 21264 a stack frame, the return-address push, and the callee's
+  // saves and restores; leaves and small subtrees are most of the calls. On
+  // megalith (EV7) it took 74% off ackermann, 84% off fib, 32% off
+  // BenchmarkGame/recursive and 9% off McCat/testtrie.
+  bool enableSelfRecursiveInlining() const override { return true; }
+
   // The scheduling models leave LoopMicroOpBufferSize unset, so the generic
   // hook unrolls nothing partially or at run time.  Unrolled, a loop's loads
   // issue ahead of its stores and its compare and branch are paid once per
