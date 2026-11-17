@@ -57,6 +57,12 @@ using namespace llvm;
 
 STATISTIC(NumCallsAnalyzed, "Number of call sites analyzed");
 
+static bool allowSelfRecursion(const AnalysisOptions &Opts,
+                               const TargetTransformInfo &TTI) {
+  if (Opts.inline_self_recursion != BoolOrDefault::Default)
+    return Opts.inline_self_recursion == BoolOrDefault::True;
+  return TTI.enableSelfRecursiveInlining();
+}
 /// Whether \p F has a loop with no call to \p F in it, such as quicksort's
 /// partition loops. Such loops do the work, so a copy of \p F inlined into
 /// itself saves only a call per many trips around them, and it raises the
@@ -1132,8 +1138,9 @@ public:
         Writer(this) {
     // Only a function inlining itself may see its own recursive calls; other
     // callers would gain a copy of the recursion they cannot simplify.
-    AllowRecursiveCall = *Params.AllowRecursiveCall ||
-                         (Opts.inline_self_recursion && Call.getCaller() == &Callee);
+    AllowRecursiveCall =
+        *Params.AllowRecursiveCall ||
+        (Call.getCaller() == &Callee && allowSelfRecursion(Opts, TTI));
   }
 
   /// Annotation Writer for instruction details
@@ -3261,7 +3268,7 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
   // A function inlining itself only pays off for tree recursion: linear
   // recursion is tail-call elimination's job, and a self call inside a cycle
   // copies the whole cycle.
-  if (Opts.inline_self_recursion && Callee == Call.getCaller()) {
+  if (Callee == Call.getCaller() && allowSelfRecursion(Opts, CallerTTI)) {
     unsigned SelfCalls = 0;
     const CallBase *OnlySelfCall = nullptr;
     bool AllTail = true;

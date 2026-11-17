@@ -263,8 +263,8 @@ defm : ValueField<"inline-instr-cost", "int", "5",
   "Cost of a single instruction when inlining">;
 defm : OptionalValueField<"inline-max-stacksize", "size_t",
   "Do not inline functions with a stack size that exceeds the specified limit">;
-defm : BoolField<"inline-self-recursion", "false",
-  "Allow inlining functions that call themselves (experimental)">;
+defm : OptionalBoolField<"inline-self-recursion",
+  "Allow inlining functions that call themselves (default: the target's choice)">;
 defm : ValueField<"inline-memaccess-cost", "int", "0",
   "Cost of load/store instruction when inlining">;
 // -inline-savings-multiplier overrides per TTI multipliers iff it is specified
