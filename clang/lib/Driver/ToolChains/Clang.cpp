@@ -8721,9 +8721,16 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   addOpenMPHostOffloadingArgs(C, JA, Args, CmdArgs);
 
+  // On Alpha, devirtualize C++ virtual calls speculatively: a compare of the
+  // loaded function pointer against the likely target guards a direct call
+  // that can be inlined, which costs less than the jsr it replaces. Leave it
+  // off at -O0, where no pass removes the type tests it makes clang emit.
+  const Arg *OptArg = Args.getLastArg(options::OPT_O_Group);
+  bool Optimizing = OptArg && !OptArg->getOption().matches(options::OPT_O0);
   if (Args.hasFlag(options::OPT_fdevirtualize_speculatively,
                    options::OPT_fno_devirtualize_speculatively,
-                   /*Default value*/ false))
+                   Triple.getArch() == llvm::Triple::alpha && Optimizing &&
+                       types::isCXX(Input.getType())))
     CmdArgs.push_back("-fdevirtualize-speculatively");
 
   bool VirtualFunctionElimination =
