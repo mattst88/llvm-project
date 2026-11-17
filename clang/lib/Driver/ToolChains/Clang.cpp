@@ -6266,8 +6266,16 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                      options::OPT_fno_strict_return);
   Args.addOptInFlag(CmdArgs, options::OPT_fallow_editor_placeholders,
                     options::OPT_fno_allow_editor_placeholders);
-  Args.addOptInFlag(CmdArgs, options::OPT_fstrict_vtable_pointers,
-                    options::OPT_fno_strict_vtable_pointers);
+  // On Alpha, let the optimizer assume an object's vtable pointer stays put
+  // in C++: once the dynamic type is known, say from the new that made the
+  // object, a virtual call in a loop becomes a direct one that can be
+  // inlined, where otherwise each opaque call in between forces a reload of
+  // the vtable pointer and a jsr through it.
+  if (Args.hasFlag(options::OPT_fstrict_vtable_pointers,
+                   options::OPT_fno_strict_vtable_pointers,
+                   Triple.getArch() == llvm::Triple::alpha &&
+                       types::isCXX(Input.getType())))
+    CmdArgs.push_back("-fstrict-vtable-pointers");
   Args.addOptInFlag(CmdArgs, options::OPT_fforce_emit_vtables,
                     options::OPT_fno_force_emit_vtables);
   Args.addOptOutFlag(CmdArgs, options::OPT_foptimize_sibling_calls,
