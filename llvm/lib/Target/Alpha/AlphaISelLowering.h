@@ -392,6 +392,13 @@ public:
 
   ISD::NodeType getPreferredExtendForValue(const Instruction *I) const override;
 
+  // An i32 constant feeding a phi is materialized sign-extended, as every i32
+  // value in a register is kept: lda builds -31 in one instruction, where its
+  // zero extension takes a zapnot more.
+  bool signExtendConstant(const ConstantInt *CI) const override {
+    return CI->getType()->isIntegerTy(32);
+  }
+
   SDValue LowerFormalArguments(SDValue Chain, CallingConv::ID CallConv,
                                bool IsVarArg,
                                const SmallVectorImpl<ISD::InputArg> &Ins,
