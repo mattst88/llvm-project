@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/InlineCost.h"
+#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -173,6 +174,41 @@ static bool isNestedTailRecursion(const CallBase &CB) {
     return &BB != ArgLoop && !BB.phis().empty() &&
            DT.dominates(&BB, CB.getParent()) && feedsPhiOf(CB, BB);
   });
+}
+
+/// Whether \p F has a loop with no call to \p F in it, such as quicksort's
+/// partition loops. Such loops do the work, so a copy of \p F inlined into
+/// itself saves only a call per many trips around them, and it raises the
+/// register pressure of each copy of the loop.
+static bool hasLoopWithoutSelfCall(const Function &F) {
+  SmallVector<std::pair<const BasicBlock *, const BasicBlock *>, 8> Backedges;
+  FindFunctionBackedges(F, Backedges);
+  // The loop of each header: the header and every block that reaches one of
+  // its latches without passing through it.
+  MapVector<const BasicBlock *, SmallVector<const BasicBlock *, 2>> Latches;
+  for (auto [Latch, Header] : Backedges)
+    Latches[Header].push_back(Latch);
+  for (const auto &[Header, HeaderLatches] : Latches) {
+    SmallPtrSet<const BasicBlock *, 16> Body;
+    SmallVector<const BasicBlock *, 16> Work;
+    Body.insert(Header);
+    for (const BasicBlock *Latch : HeaderLatches)
+      if (Body.insert(Latch).second)
+        Work.push_back(Latch);
+    while (!Work.empty())
+      for (const BasicBlock *Pred : predecessors(Work.pop_back_val()))
+        if (Body.insert(Pred).second)
+          Work.push_back(Pred);
+    bool HasSelfCall = any_of(Body, [&](const BasicBlock *BB) {
+      return any_of(*BB, [&](const Instruction &I) {
+        auto *CB = dyn_cast<CallBase>(&I);
+        return CB && CB->getCalledFunction() == &F;
+      });
+    });
+    if (!HasSelfCall)
+      return true;
+  }
+  return false;
 }
 
 unsigned llvm::getSelfRecursionInlineDepth(const CallBase &CB) {
@@ -3461,6 +3497,8 @@ std::optional<InlineResult> llvm::getAttributeBasedInliningDecision(
     // of them, and tail-call elimination turns the whole recursion into a loop.
     if (AllTail || (SelfCalls == 1 && isTailRecursionCandidate(*OnlySelfCall)))
       return InlineResult::failure("tail self recursion");
+    if (hasLoopWithoutSelfCall(*Callee))
+      return InlineResult::failure("self recursion around a loop");
   }
 
   return std::nullopt;

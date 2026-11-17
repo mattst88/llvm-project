@@ -272,3 +272,34 @@ base:
 }
 
 !0 = !{ptr @merge_in_loop}
+
+; Quicksort: two self calls, neither in a cycle, but the partition loop does
+; the work and has no self call in it. Neither call is inlined.
+define void @qsort_loop(ptr %a, i64 %n, ptr %less) {
+; CHECK-LABEL: define void @qsort_loop(
+; CHECK: call void @qsort_loop(ptr %a, i64 %i)
+; CHECK: call void @qsort_loop(ptr %hi, i64 %rest)
+; CHECK-NOT: !inline_history
+; CHECK: ret void
+entry:
+  %small = icmp slt i64 %n, 2
+  br i1 %small, label %done, label %part
+
+part:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %part ]
+  %p = getelementptr double, ptr %a, i64 %i
+  %x = load double, ptr %p
+  %lt = call i1 %less(double %x, double 0.0)
+  %i.next = add i64 %i, 1
+  br i1 %lt, label %part, label %rec
+
+rec:
+  call void @qsort_loop(ptr %a, i64 %i)
+  %hi = getelementptr double, ptr %a, i64 %i.next
+  %rest = sub i64 %n, %i.next
+  call void @qsort_loop(ptr %hi, i64 %rest)
+  br label %done
+
+done:
+  ret void
+}
