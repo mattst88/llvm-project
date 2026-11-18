@@ -1,15 +1,33 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -O2 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -O2 -disable-early-taildup < %s \
+; RUN:   | FileCheck %s --check-prefix=LATE
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -O2 -disable-early-taildup \
+; RUN:   -alpha-tail-merge-computed-goto < %s | FileCheck %s --check-prefix=MERGE
 
 ; A computed-goto interpreter keeps its tails unmerged.  Tail duplication gives
 ; each handler its own copy of the dispatch, an indirect jump the EV6/EV7
 ; predicts by its address; merging the identical tails back together leaves a
 ; few shared jumps that mispredict whenever their handlers' successors differ.
 ; Reduced from CPython's _PyEval_EvalFrameDefault.
+;
+; The dispatch is copied into every handler before register allocation; the
+; copies made after it, which LATE checks, leave out some, and only those are
+; identical enough for tail merging to fold.
 
 ; CHECK-LABEL: interp:
-; CHECK-COUNT-12: jmp $31, ($0), 0
+; CHECK-COUNT-17: jmp $31, (${{[0-9]+}}), 0
+; CHECK-NOT:   jmp
 ; CHECK-LABEL: .Lfunc_end0:
 
+; LATE-LABEL: interp:
+; LATE-COUNT-12: jmp $31, ($0), 0
+; LATE-NOT:   jmp
+; LATE-LABEL: .Lfunc_end0:
+
+; MERGE-LABEL: interp:
+; MERGE-COUNT-4: jmp $31, ($0), 0
+; MERGE-NOT:   jmp
+; MERGE-LABEL: .Lfunc_end0:
 
 @targets = constant [17 x ptr] [ptr blockaddress(@interp, %h_TO_BOOL), ptr blockaddress(@interp, %h_UNARY_NOT), ptr blockaddress(@interp, %h_WITH_EXCEPT_START), ptr blockaddress(@interp, %h_STORE_DEREF), ptr blockaddress(@interp, %h_STORE_FAST), ptr blockaddress(@interp, %h_STORE_FAST_LOAD_FAST), ptr blockaddress(@interp, %h_STORE_FAST_STORE_FAST), ptr blockaddress(@interp, %h_STORE_GLOBAL), ptr blockaddress(@interp, %h_SWAP), ptr blockaddress(@interp, %h_YIELD_VALUE), ptr blockaddress(@interp, %h_BINARY_OP_EXTEND), ptr blockaddress(@interp, %h_TO_BOOL_ALWAYS_TRUE), ptr blockaddress(@interp, %h_TO_BOOL_BOOL), ptr blockaddress(@interp, %h_TO_BOOL_INT), ptr blockaddress(@interp, %h_TO_BOOL_LIST), ptr blockaddress(@interp, %h_TO_BOOL_NONE), ptr blockaddress(@interp, %h_TO_BOOL_STR)]
 

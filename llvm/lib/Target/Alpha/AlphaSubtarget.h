@@ -81,6 +81,13 @@ public:
   // left free.
   bool enableMachineScheduler() const override { return true; }
 
+  // An interpreter's dispatch, the computed goto at the end of each handler,
+  // is copied into every handler after register allocation anyway.  Copied
+  // before it, each copy's live ranges are the handler's own: the operand it
+  // decodes for the next handler is a short value there rather than a PHI
+  // live through all of them.
+  bool enableEarlyTailDupComputedGoto() const override { return true; }
+
   void overrideSchedPolicy(MachineSchedPolicy &Policy,
                            const SchedRegion &Region) const override;
 
