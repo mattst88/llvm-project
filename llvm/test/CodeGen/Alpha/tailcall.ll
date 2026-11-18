@@ -6,6 +6,11 @@
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 -global-isel \
 ; RUN:   -global-isel-abort=1 -filetype=obj < %s \
 ; RUN:   | llvm-readobj -r - | FileCheck --check-prefix=RELOC %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 \
+; RUN:   -alpha-foreign-gp-sibcalls=0 < %s | FileCheck --check-prefix=OFF %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 -global-isel \
+; RUN:   -global-isel-abort=1 -alpha-foreign-gp-sibcalls=0 < %s \
+; RUN:   | FileCheck --check-prefix=OFF %s
 
 ; A direct tail call carries the same relocations a direct call does, so the
 ; linker can relax the GOT load and the jump into a single br: a lituse_jsr
@@ -39,26 +44,101 @@ define i64 @tail_direct(i64 %x) {
   ret i64 %r
 }
 
-; An indirect callee's gp is unknowable, so the call stays a call: on return
-; from a foreign gp our caller would find its own $29 gone, and the linker may
-; already have deleted the reload that would have fixed it.
+; An indirect callee's gp is unknowable: on return from a foreign gp our caller
+; would find its own $29 gone, if the linker had deleted the reload that would
+; have fixed it.  So the function says it returns on a foreign gp, with
+; .prologue 2, and the linker keeps every caller's reload.  The jump then
+; saves the frame and the return, which is what makes an allocator wrapper
+; that calls through its hook cheap.  Without -alpha-foreign-gp-sibcalls the
+; call stays a call.
 ; CHECK-LABEL: tail_indirect:
-; CHECK-NOT:  jmp $31, ($27)
-; CHECK:      jsr $26, ($27)
-; CHECK:      ret
+; CHECK:      .prologue 2
+; CHECK-NOT:  stq $26
+; CHECK:      jmp $31, ($27), 0
+; CHECK-NOT:  ret
+; OFF-LABEL:  tail_indirect:
+; OFF:        .prologue 1
+; OFF:        jsr $26, ($27)
+; OFF:        ret
 define i64 @tail_indirect(ptr %fp, i64 %x) {
   %r = tail call i64 %fp(i64 %x)
   ret i64 %r
 }
 
-; A callee that is only declared here is defined in some other translation
-; unit, which the linker may put in a gp region of its own.  Not a tail call.
-; CHECK-LABEL: tail_external:
-; CHECK-NOT:  jmp $31, ($27)
-; CHECK:      ldq $27, external_callee($29){{.*}}!literal![[M:[0-9]+]]
-; CHECK:      jsr $26, ($27){{[[:space:]]+}}!lituse_jsr![[M]]
-; CHECK-NEXT: ldgp $29, 0($26)
+; A return that merges values is duplicated into the calling block before
+; selection.  The function has to be marked the same whichever form a caller
+; elsewhere in the module saw it in, so the merging form counts too.
+; CHECK-LABEL: tail_indirect_merged:
+; CHECK:      .prologue 2
+; CHECK:      jmp $31, ($27), 0
+define i64 @tail_indirect_merged(ptr %fp, i64 %x, i1 %c) {
+entry:
+  br i1 %c, label %call, label %done
+call:
+  %r = tail call i64 %fp(i64 %x)
+  br label %done
+done:
+  %v = phi i64 [ %r, %call ], [ 0, %entry ]
+  ret i64 %v
+}
+
+; The same with the lifetime.end of a local between the merge and the return,
+; which return duplication steps over.  The caller comes first in the module, so
+; its prologue is built before CodeGenPrepare has run on the callee, while its
+; .prologue is printed after.  Both have to see the jump: a .prologue 2 over an
+; adjacent ldgp pair would still look to the linker like the standard gp load.
+; CHECK-LABEL: calls_merged_lifetime:
+; CHECK:      .prologue 2
+; CHECK:      ldah $29, 0($27){{.*}}!gpdisp
+; CHECK-NEXT: unop
+; CHECK:      jmp $31, ($27)
+; CHECK-LABEL: tail_indirect_merged_lifetime:
+; CHECK:      .prologue 2
+; CHECK:      jmp $31, ($27), 0
+define i64 @calls_merged_lifetime(ptr %fp, i64 %x) {
+  %r = tail call i64 @tail_indirect_merged_lifetime(ptr %fp, i64 %x, i1 true)
+  ret i64 %r
+}
+define internal i64 @tail_indirect_merged_lifetime(ptr %fp, i64 %x, i1 %c) noinline {
+entry:
+  %slot = alloca i64
+  call void @llvm.lifetime.start.p0(ptr %slot)
+  store volatile i64 %x, ptr %slot
+  br i1 %c, label %call, label %done
+call:
+  %r = tail call i64 %fp(i64 %x)
+  br label %done
+done:
+  %v = phi i64 [ %r, %call ], [ 0, %entry ]
+  call void @llvm.lifetime.end.p0(ptr %slot)
+  ret i64 %v
+}
+
+; A call whose result is still worked on is not a tail call, and does not mark
+; the function.
+; CHECK-LABEL: tail_indirect_not_last:
+; CHECK-NOT:  .prologue 2
+; CHECK:      jsr $26, ($27)
 ; CHECK:      ret
+define i64 @tail_indirect_not_last(ptr %fp, i64 %x) {
+  %r = tail call i64 %fp(i64 %x)
+  %s = add i64 %r, 1
+  ret i64 %s
+}
+
+; A callee that is only declared here is defined in some other translation
+; unit, which the linker may put in a gp region of its own.  The same: a tail
+; jump from a function that says so.
+; CHECK-LABEL: tail_external:
+; CHECK:      .prologue 2
+; CHECK:      ldq $27, external_callee($29){{.*}}!literal![[M:[0-9]+]]
+; CHECK-NEXT: jmp $31, ($27){{[[:space:]]+}}!lituse_jsr![[M]]
+; CHECK-NOT:  ret
+; OFF-LABEL:  tail_external:
+; OFF:        ldq $27, external_callee($29){{.*}}!literal![[M:[0-9]+]]
+; OFF:        jsr $26, ($27){{[[:space:]]+}}!lituse_jsr![[M]]
+; OFF-NEXT:   ldgp $29, 0($26)
+; OFF:        ret
 declare dso_local i64 @external_callee(i64)
 define i64 @tail_external(i64 %x) {
   %r = tail call i64 @external_callee(i64 %x)
@@ -68,7 +148,9 @@ define i64 @tail_external(i64 %x) {
 ; The libm entry point behind a floating-point intrinsic is the same case, and
 ; the one that mattered: `return cos(x)' is the shape of every thin wrapper in
 ; a C library.  The callee is an ExternalSymbol with no GlobalValue to ask, and
-; at run time it is the shared libm's, with libm's gp.
+; at run time it is the shared libm's, with libm's gp.  An intrinsic is not a
+; call in the IR, so nothing marks the function as returning on a foreign gp,
+; and the call stays a call.
 ; CHECK-LABEL: tail_libcall:
 ; CHECK-NOT:  jmp $31, ($27)
 ; CHECK:      jsr $26, ($27), cos
@@ -80,11 +162,15 @@ define double @tail_libcall(double %x) {
 }
 
 ; A definition that can be interposed is replaced at run time by whichever DSO
-; wins, so it is not ours to assume a gp for either.
+; wins, so it is not ours to assume a gp for either.  The jump keeps the hint
+; the call would have had.
 ; CHECK-LABEL: tail_interposable:
-; CHECK-NOT:  jmp $31, ($27)
-; CHECK:      jsr $26, ($27), interposable
-; CHECK:      ret
+; CHECK:      .prologue 2
+; CHECK:      jmp $31, ($27), interposable
+; CHECK-NOT:  ret
+; OFF-LABEL:  tail_interposable:
+; OFF:        jsr $26, ($27), interposable
+; OFF:        ret
 define i64 @interposable(i64 %x) {
   ret i64 %x
 }

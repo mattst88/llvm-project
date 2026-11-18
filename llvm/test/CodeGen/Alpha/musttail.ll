@@ -3,6 +3,8 @@
 ; RUN:   | FileCheck %s
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -filetype=obj < %s \
 ; RUN:   | llvm-readelf -rs - | FileCheck --check-prefix=OBJ %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-foreign-gp-sibcalls=0 < %s \
+; RUN:   | FileCheck --check-prefix=OFF %s
 ; A caller in this module reaches a function with a bsr under -msmall-text and
 ; keeps no gp reload; under -msmall-data every dso-local callee counts as
 ; sharing our gp.  Either way a function may not return on a foreign gp.
@@ -32,7 +34,8 @@ define i64 @good(i64 %x) {
 
 ; A callee that is indirect, or not known to share our gp, may leave its own gp
 ; in $29 when it returns to our caller.  An ordinary tail call is refused for
-; that, but musttail can still be honoured: the caller has to reload gp after
+; that unless the function advertises it (see tailcall.ll), and musttail can
+; always be honoured the same way: the caller has to reload gp after
 ; calling us, which it does unless the linker relaxes the call on the belief
 ; that we run on its gp.  Two things give that away, and both are withheld:
 ; the st_other marking .prologue 0 and 1 set (.prologue 2 sets none), and the
@@ -64,15 +67,20 @@ define dso_local i64 @via(ptr %fp, i64 %x) {
   ret i64 %r
 }
 
-; An ordinary tail call to it is an ordinary call, which reloads gp.
+; An ordinary tail call to it passes the foreign gp on too, and says so.  With
+; -alpha-foreign-gp-sibcalls=0 it is an ordinary call, which reloads gp.
 ; CHECK-LABEL: sib:
-; CHECK:      .prologue 1
-; CHECK-NEXT: # %bb.0:
-; CHECK-NEXT: ldgp $29, 0($27)
+; CHECK:      .prologue 2
 ; CHECK:      ldq $27, via($29)
-; CHECK-NEXT: jsr $26, ($27) !lituse_jsr
-; CHECK-NEXT: ldgp $29, 0($26)
-; CHECK:      ret
+; CHECK-NEXT: jmp $31, ($27) !lituse_jsr
+; OFF-LABEL:  sib:
+; OFF:        .prologue 1
+; OFF-NEXT:   # %bb.0:
+; OFF-NEXT:   ldgp $29, 0($27)
+; OFF:        ldq $27, via($29)
+; OFF-NEXT:   jsr $26, ($27) !lituse_jsr
+; OFF-NEXT:   ldgp $29, 0($26)
+; OFF:        ret
 define i64 @sib(ptr %fp, i64 %x) {
   %r = tail call i64 @via(ptr %fp, i64 %x)
   ret i64 %r
@@ -85,4 +93,4 @@ define i64 @sib(ptr %fp, i64 %x) {
 ; OBJ-NEXT: R_ALPHA_GPDISP 8
 ; OBJ:      FUNC GLOBAL DEFAULT 2 indirect
 ; OBJ:      FUNC GLOBAL DEFAULT 2 via
-; OBJ-NEXT: FUNC GLOBAL DEFAULT [<other: 0x88>] 2 sib
+; OBJ-NEXT: FUNC GLOBAL DEFAULT 2 sib

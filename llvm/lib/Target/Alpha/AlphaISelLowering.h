@@ -360,7 +360,7 @@ private:
   bool isEligibleForTailCallOptimization(
       CallingConv::ID CallerCC, CallingConv::ID CalleeCC, bool IsVarArg,
       unsigned NumStackBytes, const SmallVectorImpl<ISD::OutputArg> &Outs,
-      SDValue Callee, bool IsMustTail) const;
+      SDValue Callee, bool IsMustTail, const Function &Caller) const;
 
   SDValue LowerGlobalAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const;

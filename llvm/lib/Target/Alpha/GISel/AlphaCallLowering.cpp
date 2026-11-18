@@ -420,13 +420,17 @@ bool AlphaCallLowering::isEligibleForTailCall(MachineFunction &MF,
   // Only a callee known to run on this function's gp: the jump leaves whatever
   // gp the callee loaded in $29, and our caller is entitled to find its own
   // there.  An indirect callee cannot be asked, and neither can a bare symbol,
-  // unless the call is musttail and no caller of ours relies on its gp.
+  // unless the call is musttail and no caller of ours relies on its gp, or
+  // this function already tells its callers not to.
   const auto *TLI = getTLI<AlphaTargetLowering>();
   if (Info.Callee.isGlobal() && TLI->calleeSharesGP(*Info.Callee.getGlobal()) &&
       !TLI->returnsOnForeignGP(Info.Callee.getGlobal()))
     return true;
-  return Info.IsMustTailCall && TLI->mayReturnOnForeignGP() &&
-         (Info.Callee.isGlobal() || Info.Callee.isReg());
+  if (!Info.Callee.isGlobal() && !Info.Callee.isReg())
+    return false;
+  if (Info.IsMustTailCall)
+    return TLI->mayReturnOnForeignGP();
+  return TLI->returnsOnForeignGP(&MF.getFunction());
 }
 
 bool AlphaCallLowering::lowerTailCall(MachineIRBuilder &MIRBuilder,

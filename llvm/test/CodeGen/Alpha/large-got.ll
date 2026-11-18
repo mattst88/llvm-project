@@ -64,6 +64,16 @@ define i64 @g(i64 %x) optnone noinline {
   ret i64 %a
 }
 
+; CHECK-LABEL: t:
+; GOT:        ldq $27, inl($29) !literal
+; GOT:        jmp $31, ($27) !lituse_jsr
+; GPREL:      ldah $27, inl($29) !gprelhigh
+; GPREL-NEXT: lda $27, inl($27) !gprellow
+; GPREL-NEXT: jmp $31, ($27), inl
+define i64 @t(i64 %x) {
+  %a = tail call i64 @inl(i64 %x)
+  ret i64 %a
+}
 
 ; OBJ-LABEL: <f>:
 ; OBJ:      ldah $27, 0($29)
@@ -76,3 +86,9 @@ define i64 @g(i64 %x) optnone noinline {
 ; OBJ-NEXT: R_ALPHA_GPDISP
 ; OBJ:      ldq $27, 0($29)
 ; OBJ-NEXT: R_ALPHA_LITERAL ext
+; OBJ-LABEL: <t>:
+; OBJ:      R_ALPHA_GPRELHIGH inl
+; OBJ-NEXT: lda $27, 0($27)
+; OBJ-NEXT: R_ALPHA_GPRELLOW inl
+; OBJ-NEXT: jmp $31, ($27)
+; OBJ-NEXT: R_ALPHA_HINT inl

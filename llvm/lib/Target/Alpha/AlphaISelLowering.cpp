@@ -25,6 +25,7 @@
 #include "llvm/IR/GlobalIFunc.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsAlpha.h"
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCContext.h"
@@ -42,6 +43,12 @@ static cl::opt<bool> AlphaFrameAddressFromSP(
     cl::desc("Answer llvm.frameaddress(0) with the incoming stack pointer, "
              "reached from whichever register addresses the frame, instead "
              "of keeping a frame pointer for it"));
+
+static cl::opt<bool> AlphaForeignGPSibcalls(
+    "alpha-foreign-gp-sibcalls", cl::init(true), cl::Hidden,
+    cl::desc("Let a call in return position tail-jump to a callee that may "
+             "run on another global pointer, advertising that the caller "
+             "may return on it too"));
 
 static cl::opt<unsigned> AlphaMinimumJumpTableEntries(
     "alpha-min-jump-table-entries", cl::init(10), cl::Hidden,
@@ -3383,7 +3390,7 @@ bool AlphaTargetLowering::isTailCallCompatibleCC(CallingConv::ID CallerCC,
 bool AlphaTargetLowering::isEligibleForTailCallOptimization(
     CallingConv::ID CallerCC, CallingConv::ID CalleeCC, bool IsVarArg,
     unsigned NumStackBytes, const SmallVectorImpl<ISD::OutputArg> &Outs,
-    SDValue Callee, bool IsMustTail) const {
+    SDValue Callee, bool IsMustTail, const Function &Caller) const {
   // The tail-callee returns straight to our caller, so it must return the way
   // this function would have.
   if (!isTailCallCompatibleCC(CallerCC, CalleeCC))
@@ -3417,10 +3424,63 @@ bool AlphaTargetLowering::isEligibleForTailCallOptimization(
   if (G && calleeSharesGP(*G->getGlobal()) &&
       !returnsOnForeignGP(G->getGlobal()))
     return true;
-  // musttail is a guarantee, and a callee on another gp can still be jumped to
-  // as long as no caller of ours counts on finding its gp afterwards; see
-  // returnsOnForeignGP.
-  return IsMustTail && mayReturnOnForeignGP();
+  // A callee on another gp can still be jumped to as long as no caller of ours
+  // counts on finding its gp afterwards; see returnsOnForeignGP.  musttail is
+  // a guarantee, so it is made whenever that is allowed at all; any other call
+  // only where this function already advertises the foreign gp.
+  if (IsMustTail)
+    return mayReturnOnForeignGP();
+  return returnsOnForeignGP(&Caller);
+}
+
+// The call a block hands its result to, or ends with, just before returning:
+// a call before the ret, or before a branch to a block that only merges values
+// and returns, which CodeGenPrepare duplicates the return into.  Whether it
+// becomes a tail jump is decided at selection, but the answer of
+// returnsOnForeignGP must be the same before and after CodeGenPrepare, since
+// callers in this module ask it at any point of code generation: a caller
+// earlier in the module asks before our CodeGenPrepare runs, and our own
+// selection asks after it.  So both walks step over the intrinsics that
+// CodeGenPrepare's return duplication and isInTailCallPosition step over, such
+// as the lifetime.end of a local that the return block of a function with
+// locals almost always starts with.
+static bool isNoOpBeforeReturn(const Instruction &I) {
+  if (isa<PseudoProbeInst>(I))
+    return true;
+  const auto *II = dyn_cast<IntrinsicInst>(&I);
+  if (!II)
+    return false;
+  switch (II->getIntrinsicID()) {
+  case Intrinsic::lifetime_end:
+  case Intrinsic::assume:
+  case Intrinsic::experimental_noalias_scope_decl:
+  case Intrinsic::fake_use:
+    return true;
+  default:
+    return false;
+  }
+}
+
+static const CallInst *getReturningTailCall(const BasicBlock &BB) {
+  const Instruction *Term = BB.getTerminator();
+  if (const auto *Br = dyn_cast_if_present<UncondBrInst>(Term)) {
+    const Instruction *I = &*Br->getSuccessor(0)->getFirstNonPHIIt();
+    while (I && (isNoOpBeforeReturn(*I) || isa<BitCastInst>(I) ||
+                 isa<ExtractValueInst>(I)))
+      I = I->getNextNode();
+    if (!isa_and_present<ReturnInst>(I))
+      return nullptr;
+  } else if (!isa_and_present<ReturnInst>(Term)) {
+    return nullptr;
+  }
+  const Instruction *Prev = Term->getPrevNode();
+  while (Prev && (isNoOpBeforeReturn(*Prev) || isa<BitCastInst>(Prev) ||
+                  isa<ExtractValueInst>(Prev)))
+    Prev = Prev->getPrevNode();
+  const auto *CI = dyn_cast_if_present<CallInst>(Prev);
+  if (!CI || !CI->isTailCall() || CI->isInlineAsm() || isa<IntrinsicInst>(CI))
+    return nullptr;
+  return CI;
 }
 
 bool AlphaTargetLowering::frameAddressFromSP() const {
@@ -3438,11 +3498,14 @@ bool AlphaTargetLowering::mayReturnOnForeignGP() const {
 bool AlphaTargetLowering::returnsOnForeignGP(const GlobalValue *GV) const {
   // A function whose musttail callee may run on a different gp returns to its
   // caller with that gp in $29, and so does one that musttail-calls such a
-  // function.  Nothing else in a body can: only a musttail call is made a tail
-  // jump without first asking this.  A declaration's body is in another
-  // translation unit, but a call to it is never a tail jump unless selection
-  // was allowed to assume it shares our gp, which is refused above whenever
-  // this can happen.
+  // function.  So, with -alpha-foreign-gp-sibcalls, does one with any tail
+  // call in return position to such a callee: such a function is allowed to
+  // make every tail jump it has, which is what lets an allocator wrapper jump
+  // straight through its hook.  Nothing else in a body can return on a
+  // foreign gp: no other call is made a tail jump without first asking this.
+  // A declaration's body is in another translation unit, but a call to it is
+  // never a tail jump unless selection was allowed to assume it shares our gp,
+  // which is refused above whenever this can happen.
   const auto *F = dyn_cast_if_present<Function>(GV);
   if (!F || F->isDeclaration() || !mayReturnOnForeignGP())
     return false;
@@ -3456,6 +3519,8 @@ bool AlphaTargetLowering::returnsOnForeignGP(const GlobalValue *GV) const {
       // A musttail call is always the instruction before the return, or before
       // a bitcast of its result that the return then uses.
       const CallInst *CI = BB.getTerminatingMustTailCall();
+      if (!CI && AlphaForeignGPSibcalls)
+        CI = getReturningTailCall(BB);
       if (!CI)
         continue;
       const Function *Callee = CI->getCalledFunction();
@@ -3630,11 +3695,11 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
   // passes its stack arguments in the caller's incoming area -- and shares the
   // caller's calling convention.
   // A spilled X_floating argument lives in the frame a tail jump tears down.
-  bool IsTailCall =
-      CLI.IsTailCall && !SpilledF128 &&
-      isEligibleForTailCallOptimization(
-          MF.getFunction().getCallingConv(), CLI.CallConv, CLI.IsVarArg,
-          NumBytes, CLI.Outs, CLI.Callee, CLI.CB && CLI.CB->isMustTailCall());
+  bool IsTailCall = CLI.IsTailCall && !SpilledF128 &&
+                    isEligibleForTailCallOptimization(
+                        MF.getFunction().getCallingConv(), CLI.CallConv,
+                        CLI.IsVarArg, NumBytes, CLI.Outs, CLI.Callee,
+                        CLI.CB && CLI.CB->isMustTailCall(), MF.getFunction());
   // musttail is a guarantee, not a hint: the front end has promised the caller
   // that this frame goes away.  Emitting an ordinary call instead would let
   // the stack grow without bound, so say so rather than miscompile silently.
