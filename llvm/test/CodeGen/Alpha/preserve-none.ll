@@ -74,3 +74,15 @@ define void @c_caller(i64 %x) {
   call preserve_nonecc void @clobber(i64 %x)
   ret void
 }
+
+; A preserve_none callee may clobber the C caller's callee-saved registers and
+; returns straight to the C caller's caller, which relies on them, so the call
+; stays a call.
+declare dso_local preserve_nonecc void @pn_local()
+define void @c_tail_to_preserve_none() {
+; CHECK-LABEL: c_tail_to_preserve_none:
+; CHECK: jsr $26, ($27)
+; CHECK: ret
+  tail call preserve_nonecc void @pn_local()
+  ret void
+}

@@ -129,17 +129,27 @@ define void @tail_byval(ptr byval(fp128) align 16 %x) {
   ret void
 }
 
-; The callee returns straight to our caller, so it has to return the way this
-; function would have.  A fastcc caller and a C callee do not agree, and the
-; call stays a call.
-; CHECK-LABEL: caller_cc_mismatch:
-; CHECK: jsr $26, ($27)
-; CHECK: ret
-define fastcc void @caller_cc_mismatch() {
+; fastcc is the C convention on Alpha, so the two can tail-call each other: a
+; C wrapper around a local (hence fastcc) function jumps to it.
+; CHECK-LABEL: fastcc_to_c:
+; CHECK-NOT:  jsr
+; CHECK:      jmp $31, ($27)
+define fastcc void @fastcc_to_c() {
   tail call void @c_callee()
+  ret void
+}
+; CHECK-LABEL: c_to_fastcc:
+; CHECK-NOT:  jsr
+; CHECK:      jmp $31, ($27)
+define void @c_to_fastcc() {
+  tail call fastcc void @fastcc_callee()
   ret void
 }
 
 define dso_local void @c_callee() {
+  ret void
+}
+define internal fastcc void @fastcc_callee() {
+  call void asm sideeffect "", ""()
   ret void
 }

@@ -408,10 +408,9 @@ bool AlphaCallLowering::isEligibleForTailCall(MachineFunction &MF,
                                               const CallLoweringInfo &Info,
                                               unsigned NumStackBytes,
                                               ArrayRef<ArgInfo> OutArgs) const {
-  CallingConv::ID CallerCC = MF.getFunction().getCallingConv();
-  if (CallerCC != Info.CallConv)
-    return false;
-  if (Info.CallConv != CallingConv::C && Info.CallConv != CallingConv::Fast)
+  // preserve_none calls never get here: lowerCall leaves them to SelectionDAG.
+  if (!AlphaTargetLowering::isTailCallCompatibleCC(
+          MF.getFunction().getCallingConv(), Info.CallConv))
     return false;
   if (Info.IsVarArg || (NumStackBytes != 0 && !Info.IsMustTailCall))
     return false;

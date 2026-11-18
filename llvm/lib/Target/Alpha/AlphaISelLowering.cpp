@@ -3366,17 +3366,27 @@ static CCAssignFn *getAlphaCCAssignFn(CallingConv::ID CC, bool IsVarArg) {
   return CC_Alpha;
 }
 
+bool AlphaTargetLowering::isTailCallCompatibleCC(CallingConv::ID CallerCC,
+                                                 CallingConv::ID CalleeCC) {
+  // fastcc is the C convention here: the same CC_Alpha, RetCC_Alpha and
+  // callee-saved registers.  The middle end gives it to every local function
+  // whose address is not taken, so an exported wrapper that calls one is C
+  // calling fastcc.
+  auto IsC = [](CallingConv::ID CC) {
+    return CC == CallingConv::C || CC == CallingConv::Fast;
+  };
+  if (IsC(CallerCC) && IsC(CalleeCC))
+    return true;
+  return CallerCC == CalleeCC && CalleeCC == CallingConv::PreserveNone;
+}
+
 bool AlphaTargetLowering::isEligibleForTailCallOptimization(
     CallingConv::ID CallerCC, CallingConv::ID CalleeCC, bool IsVarArg,
     unsigned NumStackBytes, const SmallVectorImpl<ISD::OutputArg> &Outs,
     SDValue Callee, bool IsMustTail) const {
   // The tail-callee returns straight to our caller, so it must return the way
-  // this function would have: the same convention, and one of the two whose
-  // return lowering this backend implements.
-  if (CallerCC != CalleeCC)
-    return false;
-  if (CalleeCC != CallingConv::C && CalleeCC != CallingConv::Fast &&
-      CalleeCC != CallingConv::PreserveNone)
+  // this function would have.
+  if (!isTailCallCompatibleCC(CallerCC, CalleeCC))
     return false;
   // A variadic callee, or one that needs outgoing stack arguments, would need
   // stack space that overlaps the frame we are tearing down.  A musttail call
@@ -3458,11 +3468,8 @@ bool AlphaTargetLowering::returnsOnForeignGP(const GlobalValue *GV) const {
 }
 
 bool AlphaTargetLowering::supportsTailCallFor(const CallBase *CB) const {
-  if (CB->getFunction()->getCallingConv() != CB->getCallingConv())
-    return false;
-  if (CB->getCallingConv() != CallingConv::C &&
-      CB->getCallingConv() != CallingConv::Fast &&
-      CB->getCallingConv() != CallingConv::PreserveNone)
+  if (!isTailCallCompatibleCC(CB->getFunction()->getCallingConv(),
+                              CB->getCallingConv()))
     return false;
   if (CB->getFunctionType()->isVarArg())
     return false;

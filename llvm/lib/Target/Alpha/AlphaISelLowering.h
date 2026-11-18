@@ -346,6 +346,12 @@ public:
   // would have said yes only costs the tail jump.
   bool supportsTailCallFor(const CallBase *CB) const;
 
+  // Whether a function of convention CallerCC may tail-call one of CalleeCC:
+  // the callee returns straight to our caller, so it must return, and
+  // preserve registers, the way the caller would have.
+  static bool isTailCallCompatibleCC(CallingConv::ID CallerCC,
+                                     CallingConv::ID CalleeCC);
+
 private:
   // A call in tail position can reuse the caller's frame and return slot when
   // it passes nothing on the stack (or is musttail), passes nothing that lives
