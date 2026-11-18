@@ -35,6 +35,7 @@
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 
@@ -115,6 +116,31 @@ static unsigned getLongwordOpcode(unsigned Opc) {
     return Alpha::S8SUBLi;
   default:
     return 0;
+  }
+}
+
+// The number of low bits MI's result can have set, at most 64.
+static unsigned getZExtWidth(const MachineInstr &MI) {
+  switch (MI.getOpcode()) {
+  case Alpha::LDBU:
+  case Alpha::EXTBL:
+  case Alpha::EXTBLi:
+    return 8;
+  case Alpha::LDWU:
+  case Alpha::EXTWL:
+  case Alpha::EXTWLi:
+    return 16;
+  case Alpha::ANDi:
+    return 8;
+  case Alpha::ZAPNOTi: {
+    // The literal is a byte mask: keeping the low N bytes.
+    int64_t M = MI.getOperand(2).getImm();
+    if (isMask_64(M))
+      return 8 * llvm::popcount(static_cast<uint64_t>(M));
+    return 64;
+  }
+  default:
+    return 64;
   }
 }
 
@@ -208,12 +234,22 @@ bool AlphaOptSExt::isSignExtended(
         continue;
       return false;
 
-    // A right shift by at least 33 leaves at most 31 significant bits; an
-    // arithmetic one by at least 32 sign-extends what is left.
-    case Alpha::SRLi:
-      if (MI->getOperand(2).isImm() && MI->getOperand(2).getImm() >= 33)
+    // A right shift by at least 33 leaves at most 31 significant bits, and so
+    // does a shift of a zero-extended narrower value by enough, like the
+    // operand an interpreter takes from the high byte of a 16-bit word.  An
+    // arithmetic shift by at least 32 sign-extends what is left.
+    case Alpha::SRLi: {
+      if (!MI->getOperand(2).isImm())
+        return false;
+      int64_t Shift = MI->getOperand(2).getImm();
+      const MachineOperand &Src = MI->getOperand(1);
+      if (Shift >= 33 ||
+          (Src.isReg() && Src.getReg().isVirtual() &&
+           MRI->getVRegDef(Src.getReg()) &&
+           getZExtWidth(*MRI->getVRegDef(Src.getReg())) <= 31 + Shift))
         continue;
       return false;
+    }
     case Alpha::SRAi:
       if (MI->getOperand(2).isImm() && MI->getOperand(2).getImm() >= 32)
         continue;
@@ -369,8 +405,11 @@ bool AlphaOptSExt::hasAllLow32Users(Register Reg) const {
           continue;
         return false;
 
-      // So does a mask or extraction confined to the low four bytes.
+      // So does a mask or extraction confined to the low four bytes, and a
+      // branch on the low bit.
       case Alpha::ANDi:
+      case Alpha::BLBC:
+      case Alpha::BLBS:
         continue;
       case Alpha::ZAPNOTi:
         if (UseMI.getOperand(2).isImm() &&
@@ -387,12 +426,25 @@ bool AlphaOptSExt::hasAllLow32Users(Register Reg) const {
             UseMI.getOperand(2).getImm() <= 2)
           continue;
         return false;
-      // A left shift by 32 or more discards the upper half.
+      // A left shift by 32 or more discards the upper half; a shorter one
+      // moves only low bits into the low half, so it is enough that its
+      // users read only that.
       case Alpha::SLLi:
-        if (OpNo == 1 && UseMI.getOperand(2).isImm() &&
-            UseMI.getOperand(2).getImm() >= 32)
+        if (OpNo != 1 || !UseMI.getOperand(2).isImm() ||
+            !UseMI.getOperand(0).getReg().isVirtual())
+          return false;
+        if (UseMI.getOperand(2).getImm() >= 32)
           continue;
-        return false;
+        Worklist.push_back(UseMI.getOperand(0).getReg());
+        continue;
+
+      // An address computation adds to its base like ADDQ.
+      case Alpha::LDA:
+      case Alpha::LDAH:
+        if (OpNo != 2 || !UseMI.getOperand(0).getReg().isVirtual())
+          return false;
+        Worklist.push_back(UseMI.getOperand(0).getReg());
+        continue;
 
       // The low 32 bits of the result of these depend only on the low 32
       // bits of their operands, so it is enough that their users read only
