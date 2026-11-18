@@ -71,13 +71,16 @@ define i1 @n4_extrause(i8 %x, i8 %y) {
   ret i1 %r
 }
 
-define i1 @n5_not_negone(i8 %x, i8 %y) {
-; CHECK-LABEL: @n5_not_negone(
-; CHECK-NEXT:    [[T0:%.*]] = udiv i8 -2, [[X:%.*]]
-; CHECK-NEXT:    [[R:%.*]] = icmp ult i8 [[T0]], [[Y:%.*]]
+define i1 @p5_not_negone(i8 %x, i8 %y) {
+; CHECK-LABEL: @p5_not_negone(
+; CHECK-NEXT:    [[MUL:%.*]] = call { i8, i1 } @llvm.umul.with.overflow.i8(i8 [[X:%.*]], i8 [[Y:%.*]])
+; CHECK-NEXT:    [[MUL_OV:%.*]] = extractvalue { i8, i1 } [[MUL]], 1
+; CHECK-NEXT:    [[MUL_VAL:%.*]] = extractvalue { i8, i1 } [[MUL]], 0
+; CHECK-NEXT:    [[MUL_BIG:%.*]] = icmp eq i8 [[MUL_VAL]], -1
+; CHECK-NEXT:    [[R:%.*]] = or i1 [[MUL_OV]], [[MUL_BIG]]
 ; CHECK-NEXT:    ret i1 [[R]]
 ;
-  %t0 = udiv i8 -2, %x ; not -1
+  %t0 = udiv i8 -2, %x ; not -1, but folded the same way
   %r = icmp ult i8 %t0, %y
   ret i1 %r
 }

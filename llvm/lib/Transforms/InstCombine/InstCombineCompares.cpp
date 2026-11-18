@@ -5079,6 +5079,11 @@ foldShiftIntoShiftInAnotherHandOfAndInICmp(ICmpInst &I, const SimplifyQuery SQ,
 ///   ((x * y) ?/ x) != y
 /// to
 ///   @llvm.?mul.with.overflow(x, y) plus extraction of overflow bit
+/// and, for any other constant C,
+///   (C u/ x) u< y
+/// to whether x * y, computed without overflow, is greater than C: the
+/// overflow bit or'ed with (x * y) u> C.  A division is far slower than a
+/// multiplication on every target, and on some it is a library call.
 /// Note that the comparison is commutative, while inverted (u>=, ==) predicate
 /// will mean that we are looking for the opposite answer.
 Value *InstCombinerImpl::foldMultiplicationOverflowCheck(ICmpInst &I) {
@@ -5087,12 +5092,18 @@ Value *InstCombinerImpl::foldMultiplicationOverflowCheck(ICmpInst &I) {
   Instruction *Mul;
   Instruction *Div;
   bool NeedNegation;
-  // Look for: (-1 u/ x) u</u>= y
+  const APInt *C = nullptr;
+  Value *Dividend;
+  // Look for: (C u/ x) u</u>= y, where C is -1 or, if y is not a constant
+  // (which other folds handle better), any constant.
   if (!I.isEquality() &&
       match(&I, m_c_ICmp(Pred,
-                         m_CombineAnd(m_OneUse(m_UDiv(m_AllOnes(), m_Value(X))),
-                                      m_Instruction(Div)),
-                         m_Value(Y)))) {
+                         m_CombineAnd(
+                             m_OneUse(m_UDiv(m_Value(Dividend), m_Value(X))),
+                             m_Instruction(Div)),
+                         m_Value(Y))) &&
+      (match(Dividend, m_AllOnes()) ||
+       (match(Dividend, m_APInt(C)) && !isa<Constant>(Y)))) {
     Mul = nullptr;
 
     // Are we checking that overflow does not happen, or does happen?
@@ -5138,6 +5149,12 @@ Value *InstCombinerImpl::foldMultiplicationOverflowCheck(ICmpInst &I) {
     replaceInstUsesWith(*Mul, Builder.CreateExtractValue(Call, 0, "mul.val"));
 
   Value *Res = Builder.CreateExtractValue(Call, 1, "mul.ov");
+  if (C && !C->isAllOnes()) {
+    Value *Prod = Builder.CreateExtractValue(Call, 0, "mul.val");
+    Value *Big = Builder.CreateICmpUGT(
+        Prod, ConstantInt::get(Prod->getType(), *C), "mul.big");
+    Res = Builder.CreateOr(Res, Big, "mul.gt");
+  }
   if (NeedNegation) // This technically increases instruction count.
     Res = Builder.CreateNot(Res, "mul.not.ov");
 
