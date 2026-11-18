@@ -341,6 +341,11 @@ public:
   /// Enable the use of the early if conversion pass.
   virtual bool enableEarlyIfConversion() const { return false; }
 
+  /// Whether tail duplication before register allocation may copy a computed
+  /// goto into every predecessor however many predecessors and successors it
+  /// has, as it does after register allocation.
+  virtual bool enableEarlyTailDupComputedGoto() const { return false; }
+
   /// Return PBQPConstraint(s) for the target.
   ///
   /// Override to provide custom PBQP constraints.

@@ -644,7 +644,9 @@ bool TailDuplicator::shouldTailDuplicate(bool IsSimple,
   // may cause huge amount of PHI nodes. If we want to remove this limitation,
   // we have to address https://github.com/llvm/llvm-project/issues/78578.
   if (PreRegAlloc && TailBB.pred_size() > Opts->tail_dup_pred_size &&
-      TailBB.succ_size() > Opts->tail_dup_succ_size) {
+      TailBB.succ_size() > Opts->tail_dup_succ_size &&
+      !(HasComputedGoto &&
+        MF->getSubtarget().enableEarlyTailDupComputedGoto())) {
     // If TailBB or any of its successors contains a phi, we may have to add a
     // large number of additional phis with additional incoming values.
     if (NumPhis != 0 || any_of(TailBB.successors(), [](MachineBasicBlock *MBB) {
