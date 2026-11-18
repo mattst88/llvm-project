@@ -154,6 +154,10 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   // There is no integer division instruction; call the division millicode.
   for (auto Op : {ISD::SDIV, ISD::UDIV, ISD::SREM, ISD::UREM})
     setOperationAction(Op, {MVT::i32, MVT::i64}, Custom);
+  // A quadword division whose operands turn out to fit in 32 bits divides as
+  // a longword one, in the floating-point unit inline, rather than calling
+  // the millicode, which costs over 100 cycles (see LowerDivRem32).
+  addBypassSlowDiv(64, 32);
 
   // There is no half-precision support; convert to/from f16 with libcalls and
   // split f16 loads/stores into an i16 access plus a conversion.
