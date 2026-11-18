@@ -25,8 +25,8 @@ define double @kmod_store(ptr %m, i64 %i, i64 %j) {
 ; CHECK-LABEL: kmod_store:
 ; CHECK:       subl $[[D:[0-9]+]], $[[B:[0-9]+]], $[[D]]
 ; CHECK-NOT:   subq
-; CHECK:       addl $[[D]], $[[M:[0-9]+]], $[[M]]
-; CHECK-NEXT:  cmovlt $[[D]], $[[M]], $[[D]]
+; CHECK:       addl $[[D]], $[[M:[0-9]+]], $[[A:[0-9]+]]
+; CHECK-NEXT:  cmovlt $[[D]], $[[A]], $[[D]]
 ; CHECK-NOT:   addl
 ; CHECK:       itoft $[[D]], $f0
 ; CHECK:       stl $[[D]], 0($[[P:[0-9]+]])

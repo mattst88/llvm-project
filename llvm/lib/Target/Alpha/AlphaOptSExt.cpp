@@ -137,6 +137,10 @@ static unsigned getZExtWidth(const MachineInstr &MI) {
     return 16;
   case Alpha::ANDi:
     return 8;
+  case Alpha::LDIMM: {
+    int64_t V = MI.getOperand(1).getImm();
+    return V < 0 ? 64 : 64 - llvm::countl_zero(static_cast<uint64_t>(V));
+  }
   case Alpha::ZAPNOTi: {
     // The literal is a byte mask: keeping the low N bytes.
     int64_t M = MI.getOperand(2).getImm();
@@ -266,6 +270,12 @@ bool AlphaOptSExt::isSignExtended(
     case Alpha::LDAH:
       if (MI->getOperand(1).isImm() && MI->getOperand(2).isReg() &&
           MI->getOperand(2).getReg() == Alpha::R31)
+        continue;
+      return false;
+
+    // A constant of two or three instructions.
+    case Alpha::LDIMM:
+      if (isInt<32>(MI->getOperand(1).getImm()))
         continue;
       return false;
 

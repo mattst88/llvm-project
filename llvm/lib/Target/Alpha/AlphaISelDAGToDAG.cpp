@@ -21,6 +21,11 @@
 
 using namespace llvm;
 
+static cl::opt<bool> DisableWholeConstants(
+    "alpha-disable-whole-constants", cl::Hidden, cl::init(false),
+    cl::desc("Select a constant of two or three instructions as separate "
+             "instructions rather than as one rematerializable LDIMM"));
+
 #define DEBUG_TYPE "alpha-isel"
 #define PASS_NAME "Alpha DAG->DAG Pattern Instruction Selection"
 
@@ -288,8 +293,17 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
     int64_t V = cast<ConstantSDNode>(Node)->getSExtValue();
     SDLoc DL(Node);
     SmallVector<Alpha::ConstantStep, 8> Steps;
+    // A constant of two or three instructions is selected whole, so that the
+    // register allocator can rematerialize it (see LDIMM).
+    auto EmitWhole = [&]() {
+      ReplaceNode(Node, CurDAG->getMachineNode(
+                            Alpha::LDIMM, DL, MVT::i64,
+                            CurDAG->getTargetConstant(V, DL, MVT::i64)));
+    };
     if (!isInt<16>(V) && isInt<32>(V)) {
       Alpha::buildCheapConstantSteps(V, 3, Steps);
+      if (!DisableWholeConstants && Steps.size() >= 2)
+        return EmitWhole();
       SDValue Zero = CurDAG->getRegister(Alpha::R31, MVT::i64);
       ReplaceNode(Node, emitConstantSteps(Steps, Zero, DL).getNode());
       return;
@@ -299,8 +313,10 @@ void AlphaDAGToDAGISel::Select(SDNode *Node) {
       // does, or when the constant pool must be avoided (ldah/lda of each
       // 32-bit half combined with a shift); otherwise place it in the pool and
       // load it GP-relative.
-      if (Alpha::buildCheapConstantSteps(V, 3, Steps) ||
-          Subtarget->hasBuildConstants()) {
+      bool Cheap = Alpha::buildCheapConstantSteps(V, 3, Steps);
+      if (Cheap && !DisableWholeConstants && Steps.size() >= 2)
+        return EmitWhole();
+      if (Cheap || Subtarget->hasBuildConstants()) {
         if (Steps.empty())
           Alpha::buildConstantSteps(V, Steps);
         SDValue Zero = CurDAG->getRegister(Alpha::R31, MVT::i64);

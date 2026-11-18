@@ -1106,6 +1106,16 @@ let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0, mayLoad = 0,
     mayStore = 0, Uses = [R29], isReMaterializable = 1, Size = 8 in
 def LDAgp : AlphaInst<(outs GPRC:$Ra), (ins gprellow_sym:$sym),
                       "# LDAgp $Ra, $sym", []>;
+// A constant that takes two or three instructions (ldah/lda, or one of the
+// shift and mask forms buildCheapConstantSteps finds), expanded after register
+// allocation.  The last instruction of the expansion reads the result of the
+// one before it, so it cannot be rematerialized on its own; as one instruction
+// the allocator recomputes the constant at a use rather than spill it across a
+// call.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 0, mayLoad = 0,
+    mayStore = 0, isReMaterializable = 1, Size = 12 in
+def LDIMM : AlphaInst<(outs GPRC:$Ra), (ins i64imm:$imm), "# LDIMM $Ra, $imm",
+                      []>;
 // Only an ldah no load or store shares: one that does is kept as it is.
 def AlphaGprelHiOneUse : PatFrag<(ops node:$sym, node:$base),
                                  (AlphaGprelHi node:$sym, node:$base), [{

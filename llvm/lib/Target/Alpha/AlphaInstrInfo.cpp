@@ -538,6 +538,32 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     return true;
   }
 
+  if (Opc == Alpha::LDIMM) {
+    MachineBasicBlock &MBB = *MI.getParent();
+    DebugLoc DL = MI.getDebugLoc();
+    Register Dst = MI.getOperand(0).getReg();
+    SmallVector<Alpha::ConstantStep, 3> Steps;
+    bool Cheap =
+        Alpha::buildCheapConstantSteps(MI.getOperand(1).getImm(), 3, Steps);
+    assert(Cheap && "LDIMM of a constant with no short sequence");
+    (void)Cheap;
+    Register Cur = Alpha::R31;
+    for (const Alpha::ConstantStep &S : Steps) {
+      MachineInstrBuilder B = BuildMI(MBB, MI, DL, get(S.Opc), Dst);
+      RegState CurState =
+          Cur == Alpha::R31 ? RegState::NoFlags : RegState::Kill;
+      if (S.Opc == Alpha::ORNOT)
+        B.addReg(Alpha::R31).addReg(Cur, CurState);
+      else if (Alpha::takesRegisterFirst(S.Opc))
+        B.addReg(Cur, CurState).addImm(S.Imm);
+      else
+        B.addImm(S.Imm).addReg(Cur, CurState);
+      Cur = Dst;
+    }
+    MI.eraseFromParent();
+    return true;
+  }
+
   if (Opc == Alpha::RMW_USTORE) {
     // A misaligned store: read the one or two quadwords the field falls in,
     // splice the field into them and write them back.  Both reads come before
