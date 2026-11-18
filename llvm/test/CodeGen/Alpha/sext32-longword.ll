@@ -74,3 +74,45 @@ define signext i32 @cmov_test(i64 %a, i64 %b, ptr %p) {
   %r = select i1 %c, i32 %x, i32 %t
   ret i32 %r
 }
+
+; A decrement that is stored and then compared, as in CPython's Py_DECREF:
+; the compare gets subl, the store the unextended lda.  The store reads only
+; the low 32 bits, so it takes the subl too.
+declare void @dealloc(ptr)
+
+define void @decref(ptr %o) {
+; CHECK-LABEL: decref:
+; CHECK:       ldl $[[V:[0-9]+]], 0($16)
+; CHECK-NEXT:  subl $[[V]], 1, $[[V]]
+; CHECK-NEXT:  stl $[[V]], 0($16)
+; CHECK-NEXT:  beq $[[V]],
+  %v = load i32, ptr %o, align 8
+  %d = add i32 %v, -1
+  store i32 %d, ptr %o, align 8
+  %c = icmp eq i32 %d, 0
+  br i1 %c, label %free, label %done
+free:
+  call void @dealloc(ptr %o)
+  br label %done
+done:
+  ret void
+}
+
+; The same with a positive constant, where the store gets addq.
+define void @add_store_test(ptr %o) {
+; CHECK-LABEL: add_store_test:
+; CHECK:       ldl $[[V:[0-9]+]], 0($16)
+; CHECK-NEXT:  addl $[[V]], 5, $[[V]]
+; CHECK-NEXT:  stl $[[V]], 0($16)
+; CHECK-NEXT:  blt $[[V]],
+  %v = load i32, ptr %o, align 8
+  %d = add i32 %v, 5
+  store i32 %d, ptr %o, align 8
+  %c = icmp slt i32 %d, 0
+  br i1 %c, label %free, label %done
+free:
+  call void @dealloc(ptr %o)
+  br label %done
+done:
+  ret void
+}

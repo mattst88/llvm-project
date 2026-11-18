@@ -34,8 +34,10 @@
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/Support/MathExtras.h"
+#include <optional>
 
 using namespace llvm;
 
@@ -69,6 +71,9 @@ private:
                       SmallVectorImpl<MachineInstr *> &Fixable) const;
   bool hasAllLow32Users(Register Reg) const;
   void makeLongword(MachineInstr &MI, SmallVectorImpl<MachineInstr *> &Dead);
+  bool mergeWithLongword(MachineInstr &MI,
+                         SmallVectorImpl<MachineInstr *> &Dead);
+  void mergeIdentical(MachineInstr &MI, SmallVectorImpl<MachineInstr *> &Dead);
 };
 } // end anonymous namespace
 
@@ -520,7 +525,90 @@ void AlphaOptSExt::makeLongword(MachineInstr &MI,
   LLVM_DEBUG(dbgs() << "Making longword: " << MI);
   MI.setDesc(TII->get(getLongwordOpcode(MI.getOpcode())));
   ++NumToLongword;
+  mergeIdentical(MI, Dead);
+}
 
+// An add of a register and a constant: the register and the constant added
+// (negative for a subtract), and whether it is the longword form.
+namespace {
+struct AddImm {
+  Register Src;
+  int64_t Imm;
+  bool Longword;
+};
+} // namespace
+
+static std::optional<AddImm> getAddImm(const MachineInstr &MI) {
+  auto RegImm = [&](unsigned RegOp, unsigned ImmOp, bool Neg,
+                    bool L) -> std::optional<AddImm> {
+    const MachineOperand &R = MI.getOperand(RegOp), &I = MI.getOperand(ImmOp);
+    if (!R.isReg() || !R.getReg().isVirtual() || !I.isImm())
+      return std::nullopt;
+    return AddImm{R.getReg(), Neg ? -I.getImm() : I.getImm(), L};
+  };
+  switch (MI.getOpcode()) {
+  case Alpha::LDA:
+    return RegImm(2, 1, false, false);
+  case Alpha::ADDQi:
+    return RegImm(1, 2, false, false);
+  case Alpha::SUBQi:
+    return RegImm(1, 2, true, false);
+  case Alpha::ADDLi:
+    return RegImm(1, 2, false, true);
+  case Alpha::SUBLi:
+    return RegImm(1, 2, true, true);
+  default:
+    return std::nullopt;
+  }
+}
+
+// The DAG promotes an i32 add to i64 and then sign-extends the sum for each
+// compare that tests it, and the extension is selected with the add as one
+// addl or subl.  A store of the sum then takes the unextended quadword add,
+// so both are computed:
+//
+//   subl $0, 1, $1
+//   lda $0, -1($0)
+//   stl $0, 0($16)
+//   beq $1, ...
+//
+// When every user of the quadword add reads only the low 32 bits, it can be
+// the longword one, and the two are merged.
+bool AlphaOptSExt::mergeWithLongword(MachineInstr &MI,
+                                     SmallVectorImpl<MachineInstr *> &Dead) {
+  std::optional<AddImm> Q = getAddImm(MI);
+  if (!Q || Q->Longword || Q->Imm < -255 || Q->Imm > 255)
+    return false;
+  Register Dst = MI.getOperand(0).getReg();
+  if (!Dst.isVirtual())
+    return false;
+  bool Found = false;
+  for (const MachineInstr &Other : MRI->use_nodbg_instructions(Q->Src)) {
+    if (Other.getParent() != MI.getParent() || is_contained(Dead, &Other))
+      continue;
+    std::optional<AddImm> L = getAddImm(Other);
+    if (L && L->Longword && L->Src == Q->Src && L->Imm == Q->Imm) {
+      Found = true;
+      break;
+    }
+  }
+  if (!Found || !hasAllLow32Users(Dst))
+    return false;
+
+  LLVM_DEBUG(dbgs() << "Making longword to merge: " << MI);
+  MI.setDesc(TII->get(Q->Imm < 0 ? Alpha::SUBLi : Alpha::ADDLi));
+  while (MI.getNumOperands() > 1)
+    MI.removeOperand(1);
+  MI.addOperand(MachineOperand::CreateReg(Q->Src, /*isDef=*/false));
+  MI.addOperand(MachineOperand::CreateImm(Q->Imm < 0 ? -Q->Imm : Q->Imm));
+  MRI->clearKillFlags(Q->Src);
+  ++NumToLongword;
+  mergeIdentical(MI, Dead);
+  return true;
+}
+
+void AlphaOptSExt::mergeIdentical(MachineInstr &MI,
+                                  SmallVectorImpl<MachineInstr *> &Dead) {
   MachineInstr *Keep = nullptr, *Drop = nullptr;
   for (MachineInstr &Other : *MI.getParent()) {
     if (&Other != &MI &&
@@ -558,6 +646,12 @@ bool AlphaOptSExt::runOnMachineFunction(MachineFunction &MF) {
   SmallVector<MachineInstr *, 4> Dead;
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : llvm::make_early_inc_range(MBB)) {
+      if (is_contained(Dead, &MI))
+        continue;
+      if (mergeWithLongword(MI, Dead)) {
+        Changed = true;
+        continue;
+      }
       if (!isSExtInReg32(MI))
         continue;
       Register Dst = MI.getOperand(0).getReg();
