@@ -45,6 +45,24 @@
 # GRP:      <f>:
 # GRP-NEXT:   movl $0x2, %eax
 
+## Without a SECTIONS command each kind joins its GNU ld output section rather
+## than becoming an orphan. An orphan .gnu.linkonce.t.* lands after all of .text,
+## where glibc's Alpha division helpers can no longer reach __divbyzero.
+# RUN: llvm-mc -filetype=obj -triple=x86_64 kinds.s -o kinds.o
+# RUN: ld.lld main.o a.o kinds.o -o out5
+# RUN: llvm-readelf -S out5 | FileCheck %s --check-prefix=SEC
+# RUN: llvm-objdump -t out5 | FileCheck %s --check-prefix=SYM
+# SEC-NOT: .gnu.linkonce
+# SEC:     .text
+# SEC-NOT: .gnu.linkonce
+# SYM-DAG: .text {{.*}} dup
+# SYM-DAG: .rodata {{.*}} r
+# SYM-DAG: .data {{.*}} d
+# SYM-DAG: .data.rel.ro {{.*}} drr
+# SYM-DAG: .bss {{.*}} b
+# SYM-DAG: .tdata {{.*}} td
+# SYM-DAG: .tbss {{.*}} tb
+
 #--- a.s
 .section .gnu.linkonce.t.dup,"ax",@progbits
 .globl dup
@@ -91,3 +109,17 @@ _start:
   callq g
   callq h
   retq
+
+#--- kinds.s
+.section .gnu.linkonce.r.r,"a",@progbits
+r: .byte 1
+.section .gnu.linkonce.d.d,"aw",@progbits
+d: .byte 1
+.section .gnu.linkonce.d.rel.ro.drr,"aw",@progbits
+drr: .quad r
+.section .gnu.linkonce.b.b,"aw",@nobits
+b: .zero 1
+.section .gnu.linkonce.td.td,"awT",@progbits
+td: .byte 1
+.section .gnu.linkonce.tb.tb,"awT",@nobits
+tb: .zero 1

@@ -82,6 +82,30 @@ StringRef LinkerScript::getOutputSectionName(const InputSection *s) const {
   // When no SECTIONS is specified, emulate GNU ld's internal linker scripts
   // by grouping sections with certain prefixes.
 
+  // GNU ld's scripts put a one-only .gnu.linkonce.<kind>.<name> section with
+  // the sections of its kind. Left as an orphan, glibc's Alpha
+  // .gnu.linkonce.t.divbyzero lands after all of .text, out of reach of the
+  // bsr in each division helper once a static link has more than 4MB of code.
+  if (LLVM_UNLIKELY(s->name().starts_with(".gnu.linkonce."))) {
+    auto [kind, rest] = s->name().substr(strlen(".gnu.linkonce.")).split('.');
+    if (kind == "t")
+      return ".text";
+    if (kind == "r")
+      return ".rodata";
+    if (kind == "d")
+      return rest.starts_with("rel.ro.") ? ".data.rel.ro" : ".data";
+    if (kind == "b")
+      return ".bss";
+    if (kind == "s")
+      return ".sdata";
+    if (kind == "sb")
+      return ".sbss";
+    if (kind == "td")
+      return ".tdata";
+    if (kind == "tb")
+      return ".tbss";
+  }
+
   // GNU ld places text sections with prefix ".text.hot.", ".text.unknown.",
   // ".text.unlikely.", ".text.startup." or ".text.exit." before others.
   // We provide an option -z keep-text-section-prefix to group such sections
