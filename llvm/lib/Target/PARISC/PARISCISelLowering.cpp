@@ -3970,12 +3970,14 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   if (IsTailCall) {
     SDValue Ret = DAG.getNode(PARISCISD::TAIL_CALL, DL, MVT::Other, Ops);
     DAG.addCallSiteInfo(Ret.getNode(), std::move(CSInfo));
+    DAG.addNoMergeSiteInfo(Ret.getNode(), CLI.NoMerge);
     return Ret;
   }
 
   SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
   Chain = DAG.getNode(PARISCISD::CALL, DL, NodeTys, Ops);
   DAG.addCallSiteInfo(Chain.getNode(), std::move(CSInfo));
+  DAG.addNoMergeSiteInfo(Chain.getNode(), CLI.NoMerge);
   InFlag = Chain.getValue(1);
 
   // Put the linkage-register restores inside the call sequence, before its
