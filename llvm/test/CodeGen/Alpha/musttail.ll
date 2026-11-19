@@ -6,6 +6,14 @@
 ; RUN:   %s | llvm-readelf -rs - | FileCheck --check-prefix=OBJ %s
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 \
 ; RUN:   -alpha-foreign-gp-sibcalls=0 < %s | FileCheck --check-prefix=OFF %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 \
+; RUN:   -binutils-version=2.48 < %s | FileCheck --check-prefix=KEEP %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 \
+; RUN:   -binutils-version=none -filetype=obj < %s | llvm-readelf -rs - | \
+; RUN:   FileCheck --check-prefix=KEEPOBJ %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 \
+; RUN:   -binutils-version=2.48 -alpha-linker-keeps-gp-reloads=0 < %s | \
+; RUN:   FileCheck %s
 ; A caller in this module reaches a function with a bsr under -msmall-text and
 ; keeps no gp reload; under -msmall-data every dso-local callee counts as
 ; sharing our gp.  Either way a function may not return on a foreign gp.
@@ -51,6 +59,16 @@ define i64 @good(i64 %x) {
 ; CHECK-DAG:  ldq $17, 0(
 ; CHECK-DAG:  bis $31, $16, $27
 ; CHECK:      jmp $31, ($27), 0
+;
+; GNU ld from 2.48 on, and lld, keep a caller's gp reload however they relax
+; the call, so there is nothing to withhold, and withholding it costs every
+; caller: the linker then has to keep the caller's procedure-value load and
+; enter us at the ldah, which waits for that load.  The tail jump stays.
+; KEEP-LABEL: indirect:
+; KEEP:       .prologue 1
+; KEEP-NEXT:  # %bb.0:
+; KEEP-NEXT:  ldgp $29, 0($27)
+; KEEP:       jmp $31, ($27), 0
 @g = global i64 0
 define dso_local i64 @indirect(ptr %fp, i64 %x) {
   %v = load i64, ptr @g
@@ -95,3 +113,10 @@ define i64 @sib(ptr %fp, i64 %x) {
 ; OBJ:      FUNC GLOBAL DEFAULT 2 indirect
 ; OBJ:      FUNC GLOBAL DEFAULT 2 via
 ; OBJ-NEXT: FUNC GLOBAL DEFAULT 2 sib
+; KEEPOBJ:      R_ALPHA_GPDISP 4
+; KEEPOBJ-NEXT: R_ALPHA_LITERAL {{.*}} target + 0
+; KEEPOBJ-NEXT: R_ALPHA_LITUSE 3
+; KEEPOBJ-NEXT: R_ALPHA_GPDISP 4
+; KEEPOBJ:      FUNC GLOBAL DEFAULT [<other: 0x88>] 2 indirect
+; KEEPOBJ:      FUNC GLOBAL DEFAULT [<other: 0x88>] 2 via
+; KEEPOBJ-NEXT: FUNC GLOBAL DEFAULT [<other: 0x88>] 2 sib

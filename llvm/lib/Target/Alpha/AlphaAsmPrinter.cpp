@@ -128,11 +128,12 @@ void AlphaAsmPrinter::emitFunctionBodyStart() {
   emitArch(MF->getSubtarget<AlphaSubtarget>().getFeatureBits());
 
   bool UsesGP = MF->getInfo<AlphaMachineFunctionInfo>()->usesGP();
-  // A function that may return on a foreign gp claims neither: both markings
-  // let a linker delete a caller's gp reload after relaxing the call to it.
-  bool ForeignGP = MF->getSubtarget<AlphaSubtarget>()
-                       .getTargetLowering()
-                       ->returnsOnForeignGP(&MF->getFunction());
+  // A function that may return on a foreign gp claims neither where both
+  // markings would let the linker delete a caller's gp reload after relaxing
+  // the call to it; see hidesStdGPLoad.
+  bool ForeignGP =
+      MF->getSubtarget<AlphaSubtarget>().getTargetLowering()->hidesStdGPLoad(
+          MF->getFunction());
   unsigned Kind = ForeignGP ? 0
                   : UsesGP  ? ELF::STO_ALPHA_STD_GPLOAD
                             : ELF::STO_ALPHA_NOPV;

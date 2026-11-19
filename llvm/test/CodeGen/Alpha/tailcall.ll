@@ -51,7 +51,8 @@ define i64 @tail_direct(i64 %x) {
 ; An indirect callee's gp is unknowable: on return from a foreign gp our caller
 ; would find its own $29 gone, if the linker had deleted the reload that would
 ; have fixed it.  So the function says it returns on a foreign gp, with
-; .prologue 2, and the linker keeps every caller's reload.  The jump then
+; .prologue 2, and a GNU ld older than 2.48 keeps every caller's reload (later
+; ones and lld always keep it; see musttail.ll).  The jump then
 ; saves the frame and the return, which is what makes an allocator wrapper
 ; that calls through its hook cheap.  Without -alpha-foreign-gp-sibcalls the
 ; call stays a call.

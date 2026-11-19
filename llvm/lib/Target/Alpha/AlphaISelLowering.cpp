@@ -28,6 +28,7 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsAlpha.h"
 #include "llvm/IR/Module.h"
+#include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/Support/BranchProbability.h"
@@ -49,6 +50,12 @@ static cl::opt<bool> AlphaForeignGPSibcalls(
     cl::desc("Let a call in return position tail-jump to a callee that may "
              "run on another global pointer, advertising that the caller "
              "may return on it too"));
+
+static cl::opt<cl::boolOrDefault> AlphaLinkerKeepsGPReloads(
+    "alpha-linker-keeps-gp-reloads", cl::Hidden,
+    cl::desc("Whether the linker keeps a caller's gp reload when it relaxes "
+             "a call into a bsr (default: binutils 2.48 or later, or "
+             "-binutils-version=none)"));
 
 static cl::opt<bool> AlphaLocalBsr(
     "alpha-local-bsr", cl::init(true), cl::Hidden,
@@ -3498,6 +3505,30 @@ bool AlphaTargetLowering::mayReturnOnForeignGP() const {
   // as sharing its caller's gp, including one in another translation unit this
   // module cannot look into.
   return !Subtarget.hasSmallText() && !Subtarget.hasSmallData();
+}
+
+bool AlphaTargetLowering::hidesStdGPLoad(const Function &F) const {
+  // GNU ld before 2.48 deletes the caller's gp reload whenever it relaxes a
+  // call into a bsr past the callee's gp load, so a callee that may return on
+  // a foreign gp must not let it do that.  Later GNU ld always keeps the
+  // reload, and so does lld.  Advertising the gp load anyway is worth having:
+  // without it the linker keeps the caller's procedure-value load and enters
+  // the callee at its first instruction, so every call loads $27 from the GOT
+  // and the callee's first instruction waits for that load.
+  bool LinkerKeepsReloads;
+  switch (AlphaLinkerKeepsGPReloads) {
+  case cl::boolOrDefault::BOU_TRUE:
+    LinkerKeepsReloads = true;
+    break;
+  case cl::boolOrDefault::BOU_FALSE:
+    LinkerKeepsReloads = false;
+    break;
+  case cl::boolOrDefault::BOU_UNSET:
+    LinkerKeepsReloads =
+        getTargetMachine().getMCAsmInfo().binutilsIsAtLeast(2, 48);
+    break;
+  }
+  return !LinkerKeepsReloads && returnsOnForeignGP(&F);
 }
 
 bool AlphaTargetLowering::returnsOnForeignGP(const GlobalValue *GV) const {

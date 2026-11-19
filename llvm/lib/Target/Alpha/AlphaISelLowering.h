@@ -322,8 +322,14 @@ public:
   // ends in a musttail call to a callee that is not known to share its gp.  A
   // caller of such a function must reload gp after the call, so it is never a
   // tail-call target itself except from another musttail call, and it tells
-  // the linker so by advertising no standard gp load.
+  // the linker so by advertising no standard gp load where the linker needs
+  // telling (hidesStdGPLoad).
   bool returnsOnForeignGP(const GlobalValue *GV) const;
+
+  // True if F must not look to the linker as if it had the standard gp load:
+  // it returns on a foreign gp, and the linker is one that deletes a caller's
+  // gp reload after relaxing a call to a function with the standard gp load.
+  bool hidesStdGPLoad(const Function &F) const;
 
   // Whether this module lets a function return on a foreign gp at all.  Where
   // it does not, a musttail call to a callee that may not share our gp is

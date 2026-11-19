@@ -270,12 +270,13 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
   if (AFI->usesGP()) {
     MachineBasicBlock &Entry = MF.front();
     Entry.addLiveIn(Alpha::R27);
-    // A function that may hand its caller a foreign gp must not look to the
-    // linker as if it had the standard gp load; see LDGPsplit.
+    // A function that may hand its caller a foreign gp must not look to an
+    // older linker as if it had the standard gp load; see LDGPsplit and
+    // hidesStdGPLoad.
     const auto &TLI = *MF.getSubtarget<AlphaSubtarget>().getTargetLowering();
     BuildMI(Entry, Entry.begin(), DL,
-            TII.get(TLI.returnsOnForeignGP(&MF.getFunction()) ? Alpha::LDGPsplit
-                                                              : Alpha::LDGP));
+            TII.get(TLI.hidesStdGPLoad(MF.getFunction()) ? Alpha::LDGPsplit
+                                                         : Alpha::LDGP));
     emitEHPadGPReloads(MF, TII);
   }
 

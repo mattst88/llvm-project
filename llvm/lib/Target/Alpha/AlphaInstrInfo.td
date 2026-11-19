@@ -1037,7 +1037,8 @@ let Uses = [R27], Defs = [R29], hasSideEffects = 1, isPseudo = 1, Size = 8 in
 def LDGP : AlphaInst<(outs), (ins), "ldgp $$29, 0($$27)", []>;
 
 // The same gp load with a unop between its halves, for a function that may
-// return on a foreign gp (AlphaTargetLowering::returnsOnForeignGP).  A linker
+// return on a foreign gp (AlphaTargetLowering::returnsOnForeignGP) when the
+// linker is GNU ld before 2.48 (AlphaTargetLowering::hidesStdGPLoad).  A linker
 // that finds no st_other marking on a callee still treats it as sharing the
 // caller's gp if an R_ALPHA_GPDISP with an addend of 4 sits at its entry --
 // the relocation an adjacent pair carries -- and deletes the caller's gp
