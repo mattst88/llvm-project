@@ -1,0 +1,88 @@
+# RUN: llc -mtriple=alpha-unknown-linux-gnu -run-pass=alpha-split-branch-pairs %s -o - \
+# RUN:   | FileCheck %s
+
+# Branch relaxation has run by the time this pass pads a pair of branches apart,
+# so a function that might not fit in a branch's 4 MiB reach once padded is left
+# as it is.
+--- |
+  declare i64 @g()
+  define void @short() { ret void }
+  define void @long() { ret void }
+...
+
+# CHECK-LABEL: name: short
+# CHECK:       CMPEQi
+# CHECK-NEXT:  UNOP
+# CHECK-LABEL: name: long
+# CHECK:       CMPEQi
+# CHECK-NEXT:  BEQ
+
+---
+name:            short
+alignment:       16
+tracksRegLiveness: true
+machineFunctionInfo:
+  usesGP:          true
+body:             |
+  bb.0:
+    successors: %bb.3, %bb.1
+    liveins: $r26, $r27
+
+    LDGP implicit-def $r29, implicit killed $r27
+    $r30 = LDA -16, $r30
+    STQ killed $r26, $r30, 8
+    JSRd @g, csr_alpha_call, implicit-def dead $r26, implicit-def dead $r27, implicit-def dead $r29, implicit $r29, implicit-def $r30, implicit-def $r0
+    BEQ renamable $r0, %bb.3
+
+  bb.1:
+    successors: %bb.2, %bb.3
+    liveins: $r0
+
+    renamable $r0 = CMPEQi killed renamable $r0, 7
+    BEQ killed renamable $r0, %bb.3
+
+  bb.2:
+    $r26 = LDQ $r30, 8
+    $r30 = LDA 16, $r30
+    RET
+
+  bb.3:
+    $r26 = LDQ $r30, 8
+    $r30 = LDA 16, $r30
+    RET
+...
+
+---
+name:            long
+alignment:       16
+tracksRegLiveness: true
+machineFunctionInfo:
+  usesGP:          true
+body:             |
+  bb.0:
+    successors: %bb.3, %bb.1
+    liveins: $r26, $r27
+
+    LDGP implicit-def $r29, implicit killed $r27
+    $r30 = LDA -16, $r30
+    STQ killed $r26, $r30, 8
+    JSRd @g, csr_alpha_call, implicit-def dead $r26, implicit-def dead $r27, implicit-def dead $r29, implicit $r29, implicit-def $r30, implicit-def $r0
+    BEQ renamable $r0, %bb.3
+
+  bb.1:
+    successors: %bb.2, %bb.3
+    liveins: $r0
+
+    renamable $r0 = CMPEQi killed renamable $r0, 7
+    BEQ killed renamable $r0, %bb.3
+
+  bb.2:
+    $r26 = LDQ $r30, 8
+    $r30 = LDA 16, $r30
+    RET
+
+  bb.3 (align 4194304):
+    $r26 = LDQ $r30, 8
+    $r30 = LDA 16, $r30
+    RET
+...

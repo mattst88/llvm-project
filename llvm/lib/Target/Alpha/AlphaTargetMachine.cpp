@@ -46,6 +46,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
   initializeAlphaSplitEarlyReturnPass(PR);
   initializeAlphaReplicateDispatchPass(PR);
   initializeAlphaMergeJumpTablesPass(PR);
+  initializeAlphaSplitBranchPairsPass(PR);
   initializeAlphaRedundantSpillStorePass(PR);
   initializeAlphaSoftwareCompletionPass(PR);
   initializeAlphaZeroUndefFPPass(PR);
@@ -431,6 +432,11 @@ void AlphaPassConfig::addPreEmitPass2() {
   // after this point edits the CFG.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createAlphaMergeJumpTables());
+
+  // Then pad the code after calls and indirect jumps so that no octaword in
+  // it holds two conditional branches; this needs the final instructions.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAlphaSplitBranchPairs());
 
   // Last of all, in builds with assertions or on request: check the properties
   // no test can observe -- the reservation window this pass just built,

@@ -1,0 +1,147 @@
+# RUN: llc -mtriple=alpha-unknown-linux-gnu -run-pass=alpha-split-branch-pairs %s -o - \
+# RUN:   | FileCheck %s
+
+# Two branches in one octaword are padded apart only within eight octawords of
+# the call before them.
+
+# CHECK-LABEL: name: inside
+# CHECK:       CMPEQi
+# CHECK-NEXT:  UNOP
+# CHECK-LABEL: name: outside
+# CHECK:       CMPEQi
+# CHECK-NEXT:  BEQ
+--- |
+  declare i64 @g()
+  define void @inside() { ret void }
+  define void @outside() { ret void }
+...
+
+---
+name:            inside
+alignment:       16
+tracksRegLiveness: true
+machineFunctionInfo:
+  usesGP:          true
+body:             |
+  bb.0:
+    successors: %bb.3, %bb.1
+    liveins: $r26, $r27
+
+    LDGP implicit-def $r29, implicit killed $r27
+    $r30 = LDA -16, $r30
+    STQ killed $r26, $r30, 8
+    JSRd @g, csr_alpha_call, implicit-def dead $r26, implicit-def dead $r27, implicit-def dead $r29, implicit $r29, implicit-def $r30, implicit-def $r0
+    renamable $r1 = LDA 0, $r31
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    BEQ renamable $r0, %bb.3
+
+  bb.1:
+    successors: %bb.2, %bb.3
+    liveins: $r0
+
+    renamable $r0 = CMPEQi killed renamable $r0, 7
+    BEQ killed renamable $r0, %bb.3
+
+  bb.2:
+    $r26 = LDQ $r30, 8
+    $r30 = LDA 16, $r30
+    RET
+
+  bb.3:
+    $r26 = LDQ $r30, 8
+    $r30 = LDA 16, $r30
+    RET
+...
+
+---
+name:            outside
+alignment:       16
+tracksRegLiveness: true
+machineFunctionInfo:
+  usesGP:          true
+body:             |
+  bb.0:
+    successors: %bb.3, %bb.1
+    liveins: $r26, $r27
+
+    LDGP implicit-def $r29, implicit killed $r27
+    $r30 = LDA -16, $r30
+    STQ killed $r26, $r30, 8
+    JSRd @g, csr_alpha_call, implicit-def dead $r26, implicit-def dead $r27, implicit-def dead $r29, implicit $r29, implicit-def $r30, implicit-def $r0
+    renamable $r1 = LDA 0, $r31
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    renamable $r1 = ADDQi renamable $r1, 1
+    BEQ renamable $r0, %bb.3
+
+  bb.1:
+    successors: %bb.2, %bb.3
+    liveins: $r0
+
+    renamable $r0 = CMPEQi killed renamable $r0, 7
+    BEQ killed renamable $r0, %bb.3
+
+  bb.2:
+    $r26 = LDQ $r30, 8
+    $r30 = LDA 16, $r30
+    RET
+
+  bb.3:
+    $r26 = LDQ $r30, 8
+    $r30 = LDA 16, $r30
+    RET
+...
