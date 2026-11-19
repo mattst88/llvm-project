@@ -1,16 +1,20 @@
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 < %s | FileCheck %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 -global-isel \
-; RUN:   -global-isel-abort=1 < %s | FileCheck %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 -filetype=obj < %s \
-; RUN:   | llvm-readobj -r - | FileCheck --check-prefix=RELOC %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 -global-isel \
-; RUN:   -global-isel-abort=1 -filetype=obj < %s \
-; RUN:   | llvm-readobj -r - | FileCheck --check-prefix=RELOC %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 \
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -mcpu=ev6 < %s \
+; RUN:   | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -mcpu=ev6 \
+; RUN:   -global-isel -global-isel-abort=1 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -mcpu=ev6 \
+; RUN:   -filetype=obj < %s | llvm-readobj -r - | FileCheck \
+; RUN:   --check-prefix=RELOC %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -mcpu=ev6 \
+; RUN:   -global-isel -global-isel-abort=1 -filetype=obj < %s | llvm-readobj \
+; RUN:   -r - | FileCheck --check-prefix=RELOC %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -mcpu=ev6 \
 ; RUN:   -alpha-foreign-gp-sibcalls=0 < %s | FileCheck --check-prefix=OFF %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 -global-isel \
-; RUN:   -global-isel-abort=1 -alpha-foreign-gp-sibcalls=0 < %s \
-; RUN:   | FileCheck --check-prefix=OFF %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -mcpu=ev6 \
+; RUN:   -global-isel -global-isel-abort=1 -alpha-foreign-gp-sibcalls=0 < %s | \
+; RUN:   FileCheck --check-prefix=OFF %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -mcpu=ev6 < %s \
+; RUN:   | FileCheck --check-prefix=LOCAL %s
 
 ; A direct tail call carries the same relocations a direct call does, so the
 ; linker can relax the GOT load and the jump into a single br: a lituse_jsr
@@ -86,12 +90,19 @@ done:
 ; which return duplication steps over.  The caller comes first in the module, so
 ; its prologue is built before CodeGenPrepare has run on the callee, while its
 ; .prologue is printed after.  Both have to see the jump: a .prologue 2 over an
-; adjacent ldgp pair would still look to the linker like the standard gp load.
+; adjacent ldgp pair would still look to the linker like the standard gp load,
+; and with -alpha-local-bsr no caller may reach the callee with a bsr that
+; keeps its gp.
 ; CHECK-LABEL: calls_merged_lifetime:
 ; CHECK:      .prologue 2
 ; CHECK:      ldah $29, 0($27){{.*}}!gpdisp
 ; CHECK-NEXT: unop
 ; CHECK:      jmp $31, ($27)
+; LOCAL-LABEL: calls_merged_lifetime:
+; LOCAL:       .prologue 2
+; LOCAL-NOT:   bsr
+; LOCAL:       jmp $31, ($27)
+; LOCAL-LABEL: tail_indirect_merged_lifetime:
 ; CHECK-LABEL: tail_indirect_merged_lifetime:
 ; CHECK:      .prologue 2
 ; CHECK:      jmp $31, ($27), 0

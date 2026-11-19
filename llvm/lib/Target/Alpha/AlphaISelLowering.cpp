@@ -50,6 +50,11 @@ static cl::opt<bool> AlphaForeignGPSibcalls(
              "run on another global pointer, advertising that the caller "
              "may return on it too"));
 
+static cl::opt<bool> AlphaLocalBsr(
+    "alpha-local-bsr", cl::init(true), cl::Hidden,
+    cl::desc("Call a function defined in the same section of this module "
+             "with a bsr that keeps the caller's gp, as gcc does"));
+
 static cl::opt<unsigned> AlphaMinimumJumpTableEntries(
     "alpha-min-jump-table-entries", cl::init(10), cl::Hidden,
     cl::desc("Minimum number of entries to use a jump table on Alpha"));
@@ -3588,6 +3593,44 @@ bool AlphaTargetLowering::calleeSharesGP(const GlobalValue &GV) const {
          (GV.isStrongDefinitionForLinker() && !GV.hasComdat());
 }
 
+bool AlphaTargetLowering::callsByBranch(const MachineFunction &MF,
+                                        const GlobalValue &GV) const {
+  // A bsr names the definition directly, so it needs the same guarantee a
+  // gp-relative address does: an ifunc must be reached through the GOT so the
+  // resolver's answer is used rather than the resolver itself, and an
+  // undefined weak symbol has no address to branch to at all.
+  if (!isAlphaDirectlyNameable(GV))
+    return false;
+  if (Subtarget.hasSmallText())
+    return true;
+  if (!AlphaLocalBsr)
+    return false;
+  // Without -msmall-text, a branch is known to reach only a function in the
+  // caller's own section of this object: the linker keeps an input section in
+  // one piece, and none is anywhere near the bsr's 4 MB.  That is gcc's
+  // direct_call_operand.  The definition has to be the one the linker keeps,
+  // so a weak, linkonce or comdat copy that another object may supply does not
+  // qualify; being in this object also puts it in our GOT partition, so it
+  // runs on our gp.
+  const auto *F = dyn_cast<Function>(&GV);
+  if (!F || F->isDeclaration() || !F->hasExactDefinition() || F->hasComdat())
+    return false;
+  // The callee's own tail jumps must leave our gp in $29 when it returns, as
+  // they do when they reach callees on our gp; see returnsOnForeignGP.
+  if (returnsOnForeignGP(F))
+    return false;
+  // Function and basic-block sections, and the splitter's cold sections, put
+  // code where this object no longer keeps it together.
+  const TargetMachine &TM = getTargetMachine();
+  if (TM.getFunctionSections() ||
+      TM.getBBSectionsType() != BasicBlockSection::None ||
+      TM.Options.FunctionSplitting == FunctionSplittingMode::All)
+    return false;
+  const TargetLoweringObjectFile &TLOF = *TM.getObjFileLowering();
+  return TLOF.SectionForGlobal(F, TM) ==
+         TLOF.SectionForGlobal(&MF.getFunction(), TM);
+}
+
 bool AlphaTargetLowering::callsThroughGPRel(const MachineFunction &MF,
                                             const GlobalValue &GV) const {
   // The procedure value is the callee's address, so this needs exactly what
@@ -3779,12 +3822,7 @@ SDValue AlphaTargetLowering::LowerCall(CallLoweringInfo &CLI,
     TargetSym = DAG.getTargetGlobalAddress(G->getGlobal(), DL, MVT::i64);
     IsLocal = G->getGlobal()->isDSOLocal();
     IsGPRel = callsThroughGPRel(MF, *G->getGlobal());
-    // A bsr names the definition directly, so it needs the same guarantee a
-    // gp-relative address does: an ifunc must be reached through the GOT so the
-    // resolver's answer is used rather than the resolver itself, and an
-    // undefined weak symbol has no address to branch to at all.
-    BsrCall =
-        Subtarget.hasSmallText() && isAlphaDirectlyNameable(*G->getGlobal());
+    BsrCall = callsByBranch(MF, *G->getGlobal());
   } else if (auto *E = dyn_cast<ExternalSymbolSDNode>(Callee)) {
     // A runtime-library callee has no GlobalValue to ask about preemption, so
     // take the GOT: memcpy and friends are commonly the shared libc's.

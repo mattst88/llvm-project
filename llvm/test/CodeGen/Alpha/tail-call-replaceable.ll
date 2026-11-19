@@ -52,3 +52,13 @@ define dso_local void @tail_comdat() noinline {
   tail call void @comdat()
   ret void
 }
+
+; A strong definition is the one that will be linked.
+; CHECK-LABEL: tail_strong:
+; CHECK:       .prologue 1
+; CHECK:       br $31, strong
+define dso_local void @tail_strong() noinline {
+  store i64 5, ptr @w
+  tail call void @strong()
+  ret void
+}

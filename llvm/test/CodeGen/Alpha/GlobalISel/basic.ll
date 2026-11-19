@@ -1,8 +1,8 @@
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel -global-isel-abort=1 \
-; RUN:     < %s | FileCheck %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel -global-isel-abort=1 \
-; RUN:     -filetype=obj < %s | llvm-readobj -r - | FileCheck %s \
-; RUN:     --check-prefix=RELOC
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -global-isel \
+; RUN:   -global-isel-abort=1 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -global-isel \
+; RUN:   -global-isel-abort=1 -filetype=obj < %s | llvm-readobj -r - | \
+; RUN:   FileCheck %s --check-prefix=RELOC
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel -global-isel-abort=1 \
 ; RUN:     -mattr=+small-text < %s | FileCheck %s --check-prefix=SMALLTEXT
 ;

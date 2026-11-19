@@ -313,6 +313,10 @@ public:
   // caller's gp.  The GlobalISel call lowering asks the same question.
   bool calleeSharesGP(const GlobalValue &GV) const;
 
+  // True if a call from MF to GV can be a single `bsr $26, GV !samegp`, with
+  // neither a procedure-value load nor a gp reload after it.
+  bool callsByBranch(const MachineFunction &MF, const GlobalValue &GV) const;
+
   // True if GV is a function in this module that may return to its caller
   // with another module's or another GOT partition's gp in $29, because it
   // ends in a musttail call to a callee that is not known to share its gp.  A

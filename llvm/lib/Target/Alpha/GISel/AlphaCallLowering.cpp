@@ -438,7 +438,6 @@ bool AlphaCallLowering::lowerTailCall(MachineIRBuilder &MIRBuilder,
                                       SmallVectorImpl<ArgInfo> &OutArgs) const {
   MachineFunction &MF = MIRBuilder.getMF();
   MachineRegisterInfo &MRI = MF.getRegInfo();
-  const AlphaSubtarget &STI = MF.getSubtarget<AlphaSubtarget>();
   const GlobalValue *GV =
       Info.Callee.isGlobal() ? Info.Callee.getGlobal() : nullptr;
 
@@ -446,12 +445,11 @@ bool AlphaCallLowering::lowerTailCall(MachineIRBuilder &MIRBuilder,
   // direct one is almost always known to share our gp, and only a musttail
   // call names one that is not: that is the hint form, for a symbol the linker
   // may not resolve to a branch.  Otherwise the choice is between the local
-  // literal load, a gp-relative procedure value, and, under -msmall-text, a
-  // plain branch.
+  // literal load, a gp-relative procedure value, and a plain branch to a
+  // callee the branch is known to reach (see callsByBranch).
   const auto *TLI = getTLI<AlphaTargetLowering>();
-  unsigned Opc = !GV ? Alpha::TCRETURN
-                 : STI.hasSmallText() && isAlphaDirectlyNameable(*GV)
-                     ? Alpha::TCRETURNbr
+  unsigned Opc = !GV                               ? Alpha::TCRETURN
+                 : TLI->callsByBranch(MF, *GV)     ? Alpha::TCRETURNbr
                  : TLI->callsThroughGPRel(MF, *GV) ? Alpha::TCRETURNdg
                  : GV->isDSOLocal()                ? Alpha::TCRETURNdl
                                                    : Alpha::TCRETURNd;
@@ -610,7 +608,7 @@ bool AlphaCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
   unsigned CallOpc = IsIndirect ? Alpha::JSR : Alpha::JSRd;
   if (Info.Callee.isGlobal()) {
     const GlobalValue &GV = *Info.Callee.getGlobal();
-    if (STI.hasSmallText() && isAlphaDirectlyNameable(GV))
+    if (getTLI<AlphaTargetLowering>()->callsByBranch(MF, GV))
       CallOpc = Alpha::CALLbsr;
     else if (getTLI<AlphaTargetLowering>()->callsThroughGPRel(MF, GV))
       CallOpc = Alpha::JSRdg;

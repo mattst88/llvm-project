@@ -1,10 +1,11 @@
-; RUN: llc -mtriple=alpha-unknown-linux-gnu < %s | FileCheck %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel -global-isel-abort=1 < %s \
-; RUN:   | FileCheck %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -filetype=obj < %s \
-; RUN:   | llvm-readelf -rs - | FileCheck --check-prefix=OBJ %s
-; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-foreign-gp-sibcalls=0 < %s \
-; RUN:   | FileCheck --check-prefix=OFF %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 < %s | \
+; RUN:   FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -global-isel \
+; RUN:   -global-isel-abort=1 < %s | FileCheck %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 -filetype=obj < \
+; RUN:   %s | llvm-readelf -rs - | FileCheck --check-prefix=OBJ %s
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -alpha-local-bsr=0 \
+; RUN:   -alpha-foreign-gp-sibcalls=0 < %s | FileCheck --check-prefix=OFF %s
 ; A caller in this module reaches a function with a bsr under -msmall-text and
 ; keeps no gp reload; under -msmall-data every dso-local callee counts as
 ; sharing our gp.  Either way a function may not return on a foreign gp.
