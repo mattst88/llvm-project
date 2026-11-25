@@ -48,6 +48,17 @@ struct KernelSigaction {
 #if defined(__x86_64__)
 extern "C" void restorer();
 asm("restorer:mov $15,%rax\nsyscall");
+#elif defined(__alpha__)
+// Alpha passes the restorer as a fifth argument to rt_sigaction. The kernel
+// builds an rt frame only for SA_SIGINFO handlers, and each frame type has its
+// own sigreturn.
+#  define STR_(x) #x
+#  define STR(x) STR_(x)
+#  define RESTORER(name, nr)                                                   \
+    extern "C" void name();                                                    \
+    asm(".text\n" #name ":mov $30,$16\nlda $0," STR(nr) "($31)\ncallsys")
+RESTORER(restorer, __NR_sigreturn);
+RESTORER(rt_restorer, __NR_rt_sigreturn);
 #endif
 
 int InternalSigaction(int sig, KernelSigaction *act, KernelSigaction *oact) {
@@ -57,7 +68,12 @@ int InternalSigaction(int sig, KernelSigaction *act, KernelSigaction *oact) {
     act->restorer = &restorer;
 #endif
   }
+#if defined(__alpha__)
+  void (*r)() = act && (act->flags & SA_SIGINFO) ? rt_restorer : restorer;
+  return syscall(__NR_rt_sigaction, sig, act, oact, NSIG / 8, r);
+#else
   return syscall(__NR_rt_sigaction, sig, act, oact, NSIG / 8);
+#endif
 }
 
 struct KernelSigaction pre_asan = {};
