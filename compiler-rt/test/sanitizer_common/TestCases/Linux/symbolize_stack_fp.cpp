@@ -10,6 +10,9 @@
 /// Fast unwinder does not work with Thumb code
 // UNSUPPORTED: target={{.*thumb.*}}
 
+/// Alpha has no fast unwinder
+// UNSUPPORTED: target=alpha{{.*}}
+
 /// No .eh_frame && -g => .debug_frame
 // SEC: .debug_frame
 
