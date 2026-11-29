@@ -20,7 +20,11 @@
 // exact enough when both words are below 2^23: half an ulp of the quotient
 // is then below 1/b, since b * 2^e <= 2a < 2^24, and the remainder fits in
 // 24 bits.  So a divide tests (a | b) >> 23 and takes singles when it is
-// zero, unless known bits settle the test either way.
+// zero, unless known bits settle the test either way.  Both paths convert the
+// same two words, and a word reaches an FP register only through a store and
+// a load that waits for it, so the words move once, before the test: their
+// stores and loads overlap the test, and either path converts registers that
+// are already loaded.
 //
 // Millicode answers a power-of-two divisor in a few cycles, which hash tables
 // lean on, so a remainder tests for one first (and, if signed, for a dividend
@@ -55,6 +59,10 @@ static cl::opt<bool>
 static cl::opt<bool>
     DivideSigned("parisc-fp-word-divide-signed", cl::Hidden, cl::init(true),
                  cl::desc("Divide signed words through the FP unit too"));
+
+static cl::opt<bool> MoveBeforeTest(
+    "parisc-fp-word-divide-move-early", cl::Hidden, cl::init(true),
+    cl::desc("Move the words to FP registers before the singles test"));
 
 namespace {
 class PARISCFPWordDivide : public FunctionPass {
@@ -135,6 +143,7 @@ bool PARISCFPWordDivide::runOnFunction(Function &F) {
 
     // Operands below 2^23 divide in singles, unless one is known not to be.
     Instruction *SmallT = nullptr, *LargeT = Rest;
+    Value *AF = nullptr, *DF = nullptr;
     if (SmallDivide && !KnownHigh.One.isZero()) {
       // Known large: the double alone.
     } else if (SmallDivide && KnownHigh.Zero.isAllOnes()) {
@@ -142,6 +151,11 @@ bool PARISCFPWordDivide::runOnFunction(Function &F) {
       LargeT = nullptr;
     } else if (SmallDivide) {
       B.SetInsertPoint(Rest);
+      // Each path converts the words from these FP registers.
+      if (MoveBeforeTest) {
+        AF = B.CreateBitCast(A, FltTy);
+        DF = B.CreateBitCast(D, FltTy);
+      }
       Value *Small =
           B.CreateICmpEQ(B.CreateLShr(B.CreateOr(A, D), 23), B.getInt32(0));
       SplitBlockAndInsertIfThenElse(Small, Rest->getIterator(), &SmallT,
@@ -151,6 +165,8 @@ bool PARISCFPWordDivide::runOnFunction(Function &F) {
     auto Emit = [&](Instruction *At, Type *FTy, bool Sgn) -> Value * {
       IRBuilder<> E(At);
       auto ToFP = [&](Value *V) {
+        if (AF)
+          V = E.CreateBitCast(V == A ? AF : DF, Ty);
         return Sgn ? E.CreateSIToFP(V, FTy) : E.CreateUIToFP(V, FTy);
       };
       auto ToInt = [&](Value *V) {

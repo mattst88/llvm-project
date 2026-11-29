@@ -9,18 +9,24 @@
 ; unsigned words, instead of the millicode's ds loop.  Operands below 2^23
 ; divide in singles, which take half as long.
 
+; Both paths convert the same words, which move to FP registers once, before
+; the test: the singles convert the registers the doubles do.
 ; CHECK-LABEL: udiv:
 ; CHECK-NOT: $$divU
-; CHECK: or %r26, %r25, [[O:%r[0-9]+]]
+; CHECK: stw %r26, -16(%r30)
+; CHECK-NEXT: stw %r25, -12(%r30)
+; CHECK-NEXT: fldws -16(%r30), [[A:%fr[0-9]+L]]
+; CHECK-NEXT: or %r26, %r25, [[O:%r[0-9]+]]
 ; CHECK-NEXT: extru [[O]], 8, 9, [[O2:%r[0-9]+]]
-; CHECK-NEXT: comb,=,n [[O2]], %r0, [[SMALL:.LBB[0-9_]+]]
+; CHECK-NEXT: comb,= [[O2]], %r0, [[SMALL:.LBB[0-9_]+]]
+; CHECK-NEXT: fldws -12(%r30), [[B:%fr[0-9]+L]]
 ; CHECK: fcnv,uw,dbl
 ; CHECK: fcnv,uw,dbl
 ; CHECK-NEXT: fdiv,dbl
 ; CHECK-NEXT: fcnv,t,dbl,uw
 ; CHECK: [[SMALL]]:
-; CHECK: fcnvxf,sgl,sgl
-; CHECK: fcnvxf,sgl,sgl
+; CHECK-NEXT: fcnvxf,sgl,sgl [[B]], [[B]]
+; CHECK-NEXT: fcnvxf,sgl,sgl [[A]], [[A]]
 ; CHECK-NEXT: fdiv,sgl
 ; CHECK-NEXT: fcnvfxt,sgl,sgl
 ; CHECK-NOT: $$divU
@@ -38,8 +44,8 @@ define i32 @udiv(i32 %a, i32 %b) {
 ; CHECK-NOT: $$remU
 ; CHECK: ldo -1(%r25), [[M:%r[0-9]+]]
 ; CHECK-NEXT: and %r25, [[M]], [[T:%r[0-9]+]]
-; CHECK-NEXT: comb,= [[T]], %r0, [[POW2:.LBB[0-9_]+]]
-; CHECK: comb,=,n {{%r[0-9]+}}, %r0, [[SMALL:.LBB[0-9_]+]]
+; CHECK-NEXT: comb,=,n [[T]], %r0, [[POW2:.LBB[0-9_]+]]
+; CHECK: comb,= {{%r[0-9]+}}, %r0, [[SMALL:.LBB[0-9_]+]]
 ; CHECK: fdiv,dbl
 ; CHECK-NEXT: fcnvfxt,dbl,dbl
 ; CHECK-NEXT: fcnvxf,dbl,dbl
@@ -94,7 +100,7 @@ define i32 @sdiv(i32 %a, i32 %b) {
 ; CHECK-NEXT: and %r25, [[M]], [[T:%r[0-9]+]]
 ; CHECK: depi 0, 31, 31, [[S:%r[0-9]+]]
 ; CHECK-NEXT: or [[T]], [[S]], [[T2:%r[0-9]+]]
-; CHECK-NEXT: comb,= [[T2]], %r0, [[POW2:.LBB[0-9_]+]]
+; CHECK-NEXT: comb,=,n [[T2]], %r0, [[POW2:.LBB[0-9_]+]]
 ; CHECK: fdiv,dbl
 ; CHECK-NEXT: fcnvfxt,dbl,dbl
 ; CHECK-NEXT: fcnvxf,dbl,dbl
