@@ -31,6 +31,8 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/PatternMatch.h"
+#include "llvm/Support/CommandLine.h"
+#include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
 #include "llvm/Transforms/Utils/ScalarEvolutionExpander.h"
 
@@ -39,8 +41,14 @@ using namespace llvm::PatternMatch;
 
 #define DEBUG_TYPE "parisc-mul-recurrence"
 
+static cl::opt<bool> RemainderStarts(
+    "parisc-mul-recurrence-remainder", cl::Hidden, cl::init(true),
+    cl::desc("Start a remainder loop's multiply from the loop before"));
+
 STATISTIC(NumReplaced, "Number of multiplies replaced by a recurrence");
 STATISTIC(NumSplit, "Number of multiplies of a choice split into two");
+STATISTIC(NumRemainderStarts,
+          "Number of multiplies given a start from the loop before");
 
 // Olden mst's compute_dist multiplies min(i, c) by an invariant n, where i
 // is the loop's induction variable and c is invariant. The product of a
@@ -177,6 +185,175 @@ static bool replaceMuls(Loop &L, LoopInfo &LI, DominatorTree &DT,
   return true;
 }
 
+// Whether computing S takes a multiply of two variables or a divide.
+static bool needsVariableMul(const SCEV *S) {
+  return SCEVExprContains(S, [](const SCEV *X) {
+    if (isa<SCEVUDivExpr>(X))
+      return true;
+    auto *M = dyn_cast<SCEVMulExpr>(X);
+    return M && count_if(M->operands(), [](const SCEV *Op) {
+                  return !isa<SCEVConstant>(Op);
+                }) > 1;
+  });
+}
+
+// A runtime-unrolled loop's remainder continues the unrolled loop's
+// induction variable from a phi of its preheader,
+//
+//   epil.preheader:
+//     %k.init = phi i32 [ 0, %skip ], [ %k.next.7, %unrolled.exit ]
+//   epil:
+//     %k = phi i32 [ %k.init, %epil.preheader ], [ %k.next, %epil ]
+//     %mul = mul i32 %k, %n
+//
+// so strength reduction starts %mul's recurrence with a multiply of %k.init,
+// one round trip through the FP unit ahead of a loop that runs a few times.
+// The unrolled loop computes %k * %n too, though, and at its exit has the
+// start's value but for an invariant: coremark's 9 by 9 matrix product runs
+// one iteration of its loop unrolled by 8 and one of the remainder for each
+// element.  This pass gives %mul a recurrence of its own whose start is a phi
+// of the start on each edge into the preheader, there taken from a value of
+// the loop it leaves.
+static bool replaceRemainderStartMuls(Loop &L, DominatorTree &DT,
+                                      ScalarEvolution &SE) {
+  BasicBlock *Header = L.getHeader();
+  BasicBlock *Preheader = L.getLoopPreheader();
+  if (!L.isInnermost() || L.getNumBlocks() != 1 || L.getLoopLatch() != Header ||
+      !Preheader)
+    return false;
+
+  SCEVExpander Expander(SE, "parisc.mulrec");
+  SmallVector<BasicBlock *, 4> Preds;
+  for (BasicBlock *Pred : predecessors(Preheader))
+    if (!is_contained(Preds, Pred))
+      Preds.push_back(Pred);
+
+  // How the start reaches the preheader from one predecessor: S expanded at
+  // its end, or J's value at the end of the loop it leaves plus D.
+  struct Edge {
+    const SCEV *S;
+    Instruction *J;
+    const SCEV *D;
+  };
+  auto PlanEdge = [&](const SCEV *S, BasicBlock *Pred) -> std::optional<Edge> {
+    Instruction *T = Pred->getTerminator();
+    // A recurrence of the loop left takes its trip count and a multiply.
+    if (!needsVariableMul(S) && !SCEVExprContains(S, [](const SCEV *X) {
+          return isa<SCEVAddRecExpr>(X);
+        }))
+      return Expander.isSafeToExpandAt(S, T) ? std::optional<Edge>({S})
+                                             : std::nullopt;
+    auto *AR = dyn_cast<SCEVAddRecExpr>(S);
+    BasicBlock *Exiting = Pred->getSinglePredecessor();
+    if (!AR || !AR->isAffine() || !Exiting)
+      return std::nullopt;
+    const Loop *L0 = AR->getLoop();
+    if (L0->contains(Pred) || !L0->contains(Exiting) ||
+        !L0->isLoopExiting(Exiting))
+      return std::nullopt;
+    for (BasicBlock *BB : L0->blocks()) {
+      if (!DT.dominates(BB, Exiting))
+        continue;
+      for (Instruction &J : *BB) {
+        if (J.getType() != S->getType())
+          continue;
+        auto *ARJ = dyn_cast<SCEVAddRecExpr>(SE.getSCEV(&J));
+        if (!ARJ || ARJ->getLoop() != L0)
+          continue;
+        const SCEV *D = SE.getMinusSCEV(S, ARJ);
+        // Addresses of different objects have no difference.
+        if (!isa<SCEVCouldNotCompute>(D) && SE.isLoopInvariant(D, L0) &&
+            !needsVariableMul(D) && Expander.isSafeToExpandAt(D, T))
+          return Edge{S, &J, D};
+      }
+    }
+    return std::nullopt;
+  };
+
+  // The multiplies, and the addresses they feed: an address is what the
+  // loop before keeps in a register to its end, where its multiply is gone.
+  SmallVector<std::pair<WeakTrackingVH, SmallVector<Edge, 4>>, 4> Muls;
+  for (Instruction &I : *Header) {
+    bool IsMul =
+        I.getType()->isIntegerTy() && match(&I, m_Mul(m_Value(), m_Value())) &&
+        !isa<Constant>(I.getOperand(0)) && !isa<Constant>(I.getOperand(1));
+    if (!IsMul && !isa<GetElementPtrInst>(I))
+      continue;
+    auto *AR = dyn_cast<SCEVAddRecExpr>(SE.getSCEV(&I));
+    if (!AR || AR->getLoop() != &L || !AR->isAffine() ||
+        !needsVariableMul(AR->getStart()) ||
+        needsVariableMul(AR->getOperand(1)) ||
+        !Expander.isSafeToExpandAt(AR->getOperand(1),
+                                   Preheader->getTerminator()))
+      continue;
+    ValueToSCEVMapTy Map;
+    SmallVector<Edge, 4> Edges;
+    for (BasicBlock *Pred : Preds) {
+      Map.clear();
+      for (PHINode &P : Preheader->phis())
+        if (SE.isSCEVable(P.getType()))
+          Map[&P] = SE.getSCEV(P.getIncomingValueForBlock(Pred));
+      const SCEV *S = SCEVParameterRewriter::rewrite(AR->getStart(), SE, Map);
+      std::optional<Edge> E = PlanEdge(S, Pred);
+      if (!E)
+        break;
+      Edges.push_back(*E);
+    }
+    if (Edges.size() == Preds.size())
+      Muls.push_back({&I, std::move(Edges)});
+  }
+
+  bool Changed = false;
+  // Users first: an address replaced takes its multiply with it.
+  for (auto &[VH, Edges] : reverse(Muls)) {
+    auto *Mul = cast_or_null<Instruction>(VH);
+    if (!Mul)
+      continue;
+    Type *Ty = Mul->getType();
+    auto *AR = cast<SCEVAddRecExpr>(SE.getSCEV(Mul));
+    IRBuilder<> B(Preheader, Preheader->begin());
+    PHINode *Start =
+        B.CreatePHI(Ty, pred_size(Preheader), Mul->getName() + ".start");
+    for (auto [Pred, E] : zip(Preds, Edges)) {
+      Instruction *T = Pred->getTerminator();
+      Value *V;
+      if (!E.J) {
+        V = Expander.expandCodeFor(E.S, Ty, T);
+      } else {
+        // LCSSA: the value leaves its loop through a phi.
+        PHINode *Out = PHINode::Create(Ty, 1, E.J->getName() + ".lcssa");
+        Out->insertBefore(Pred->begin());
+        Out->addIncoming(E.J, Pred->getSinglePredecessor());
+        IRBuilder<> PB(T);
+        Value *D = Expander.expandCodeFor(E.D, E.D->getType(), T);
+        V = Ty->isPointerTy()
+                ? PB.CreatePtrAdd(Out, D, Mul->getName() + ".start")
+                : PB.CreateAdd(Out, D, Mul->getName() + ".start");
+      }
+      for (BasicBlock *P : predecessors(Preheader))
+        if (P == Pred)
+          Start->addIncoming(V, Pred);
+    }
+    const SCEV *StepS = AR->getOperand(1);
+    Value *Step = Expander.expandCodeFor(StepS, StepS->getType(),
+                                         Preheader->getTerminator());
+    B.SetInsertPoint(Header, Header->getFirstNonPHIIt());
+    PHINode *Val = B.CreatePHI(Ty, 2, Mul->getName() + ".rec");
+    B.SetInsertPoint(Header->getTerminator());
+    Value *Next = Ty->isPointerTy()
+                      ? B.CreatePtrAdd(Val, Step, Mul->getName() + ".rec.next")
+                      : B.CreateAdd(Val, Step, Mul->getName() + ".rec.next");
+    Val->addIncoming(Start, Preheader);
+    Val->addIncoming(Next, Header);
+    SE.forgetValue(Mul);
+    Mul->replaceAllUsesWith(Val);
+    RecursivelyDeleteTriviallyDeadInstructions(Mul);
+    ++NumRemainderStarts;
+    Changed = true;
+  }
+  return Changed;
+}
+
 PreservedAnalyses PARISCMulRecurrencePass::run(Function &F,
                                              FunctionAnalysisManager &AM) {
   auto &LI = AM.getResult<LoopAnalysis>(F);
@@ -186,6 +363,8 @@ PreservedAnalyses PARISCMulRecurrencePass::run(Function &F,
   for (Loop *L : LI.getLoopsInPreorder()) {
     Changed |= replaceMuls(*L, LI, DT, SE);
     Changed |= splitChoiceMuls(*L, LI, SE);
+    if (RemainderStarts)
+      Changed |= replaceRemainderStartMuls(*L, DT, SE);
   }
   if (!Changed)
     return PreservedAnalyses::all();
