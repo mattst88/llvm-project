@@ -120,6 +120,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCEarlyReturnPass(PR);
   initializePARISCFoldAddressPhisPass(PR);
   initializePARISCSplitZeroMulPass(PR);
+  initializePARISCHoistIntToFPPass(PR);
   initializePARISCFPWordDividePass(PR);
   initializePARISCFDivByConstantPass(PR);
   initializePARISCSmallRangeMulPass(PR);
@@ -213,6 +214,11 @@ static cl::opt<bool>
                           cl::init(true),
                           cl::desc("Recompute pointer phis of one address"));
 
+static cl::opt<bool> EnableHoistIntToFP(
+    "parisc-int-to-fp-before-branch", cl::Hidden, cl::init(true),
+    cl::desc("Convert an integer that every successor converts before the "
+             "branch"));
+
 static cl::opt<bool> EnableZeroMulEdge(
     "parisc-mul-nonzero-edge", cl::Hidden, cl::init(true),
     cl::desc("Multiply a phi with zero arms on its nonzero edge only"));
@@ -293,6 +299,8 @@ void PARISCPassConfig::addIRPasses() {
       addPass(createPARISCWideShiftBranchPass());
     if (EnableWordBuffers)
       addPass(createPARISCWordBuffersPass());
+    if (EnableHoistIntToFP)
+      addPass(createPARISCHoistIntToFPPass());
     // Give each handler of a switch-dispatched interpreter its own bv.
     addPass(createPARISCReplicateDispatch());
     // Return from the entry's frameless paths without the frame the rest of

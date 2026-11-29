@@ -45,6 +45,10 @@ void initializePARISCFDivByConstantPass(PassRegistry &);
 void initializePARISCFoldAddressPhisPass(PassRegistry &);
 void initializePARISCSplitZeroMulPass(PassRegistry &);
 
+// Convert an integer every successor of a branch converts before the branch.
+FunctionPass *createPARISCHoistIntToFPPass();
+void initializePARISCHoistIntToFPPass(PassRegistry &);
+
 // A multiply by a factor of at most four values becomes ALU work.
 FunctionPass *createPARISCSmallRangeMulPass();
 void initializePARISCSmallRangeMulPass(PassRegistry &);
