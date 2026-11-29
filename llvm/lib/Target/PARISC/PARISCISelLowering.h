@@ -335,6 +335,7 @@ private:
   SDValue LowerMUL(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerMUL64(SDValue Op, SelectionDAG &DAG) const;
   SDValue LowerConstantFP(SDValue Op, SelectionDAG &DAG) const;
+  SDValue LowerIS_FPCLASS(SDValue Op, SelectionDAG &DAG) const;
 
 public:
   bool mayBeEmittedAsTailCall(const CallInst *CI) const override {

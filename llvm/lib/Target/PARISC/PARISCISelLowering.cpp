@@ -446,6 +446,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
   setTargetDAGCombine(ISD::MUL);
   setTargetDAGCombine(ISD::FMA);
   setTargetDAGCombine(ISD::SINT_TO_FP);
+  setTargetDAGCombine(ISD::IS_FPCLASS);
   setTargetDAGCombine(ISD::BR_CC);
   setTargetDAGCombine(ISD::STORE);
   setTargetDAGCombine(ISD::LOAD);
@@ -560,6 +561,7 @@ PARISCTargetLowering::PARISCTargetLowering(const PARISCTargetMachine &TM,
     setOperationAction(ISD::FMUL, VT, Legal);
     setOperationAction(ISD::FDIV, VT, Legal);
     setOperationAction(ISD::FABS, VT, Legal);
+    setOperationAction(ISD::IS_FPCLASS, VT, Custom);
     setOperationAction(ISD::FSQRT, VT, Legal);
     // PA 2.0 has fneg; PA 1.1 flips the sign bit in a general register.
     setOperationAction(ISD::FNEG, VT,
@@ -1009,6 +1011,11 @@ static SDValue combineUnalignedLoad(LoadSDNode *Ld,
 
 SDValue PARISCTargetLowering::PerformDAGCombine(SDNode *N,
                                                 DAGCombinerInfo &DCI) const {
+  // IS_FPCLASS is Custom only to keep SelectionDAGBuilder from expanding it,
+  // so that it reaches this combine; it is lowered here before the types are
+  // legalized, as the generic expansion builds integer types we lack.
+  if (N->getOpcode() == ISD::IS_FPCLASS && DCI.isBeforeLegalize())
+    return LowerIS_FPCLASS(SDValue(N, 0), DCI.DAG);
   // A double truncated through a doubleword stays in its FP register, where
   // fcnv converts both ways, instead of a round trip through the stack.
   if (N->getOpcode() == ISD::SINT_TO_FP && N->getValueType(0) == MVT::f64 &&
@@ -1818,6 +1825,43 @@ SDValue PARISCTargetLowering::LowerConstantFP(SDValue Op,
                      MachinePointerInfo::getConstantPool(DAG.getMachineFunction()),
                      A, MachineMemOperand::MODereferenceable |
                             MachineMemOperand::MOInvariant);
+}
+
+// isinf(x) is fabs(x) >= inf, and isfinite(x) fabs(x) < inf.  The generic
+// expansion compares with an FP constant only where one is Legal; ours is a
+// constant-pool load, which leaves a loop, where the integer test instead
+// stores the value and reloads both words every time.  A relational compare
+// signals invalid for a NaN, so only where FP exceptions are not observed:
+// SimplifySetCC's fold of setcc (fabs x), inf, oeq into IS_FPCLASS drops the
+// node's flags, so the test is of the function.  The compares are >= and <,
+// not == and <>, so that the fold cannot turn them back into IS_FPCLASS.
+SDValue PARISCTargetLowering::LowerIS_FPCLASS(SDValue Op,
+                                              SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue X = Op.getOperand(0);
+  EVT VT = X.getValueType();
+  auto Test = static_cast<FPClassTest>(Op.getConstantOperandVal(1));
+  SDNodeFlags Flags = Op->getFlags();
+  bool NoExcept = Flags.hasNoFPExcept() ||
+                  !DAG.getMachineFunction().getFunction().hasFnAttribute(
+                      Attribute::StrictFP);
+  bool OwnLoad = ISD::isNormalLoad(X.getNode()) && X.hasOneUse();
+  ISD::CondCode CC = ISD::SETCC_INVALID;
+  if (Test == fcInf)
+    CC = ISD::SETOGE;
+  else if (Test == (fcInf | fcNan))
+    CC = ISD::SETUGE;
+  else if (Test == fcFinite)
+    CC = ISD::SETOLT;
+  else if (Test == (fcFinite | fcNan))
+    CC = ISD::SETULT;
+  if (!OwnLoad && NoExcept && CC != ISD::SETCC_INVALID) {
+    SDValue Abs = DAG.getNode(ISD::FABS, DL, VT, X);
+    SDValue Inf =
+        DAG.getConstantFP(APFloat::getInf(VT.getFltSemantics()), DL, VT);
+    return DAG.getSetCC(DL, Op.getValueType(), Abs, Inf, CC);
+  }
+  return expandIS_FPCLASS(Op.getValueType(), X, Test, Flags, DL, DAG);
 }
 
 // The setjmp buffer holds three pointer-sized slots, matching what the clang
