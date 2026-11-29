@@ -24,11 +24,11 @@ define i64 @schrage(i64 %x) {
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r25
-; CHECK-NEXT:    ldw -12(%r30), %r23
+; CHECK-NEXT:    ldw -12(%r30), %r24
+; CHECK-NEXT:    ldw -16(%r30), %r22
 ; CHECK-NEXT:    ldil 537824, %r21
-; CHECK-NEXT:    ldo 1455(%r21), %r22
-; CHECK-NEXT:    stw %r22, -12(%r30)
+; CHECK-NEXT:    ldo 1455(%r21), %r23
+; CHECK-NEXT:    stw %r23, -12(%r30)
 ; CHECK-NEXT:    stw %r20, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
@@ -36,14 +36,14 @@ define i64 @schrage(i64 %x) {
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    ldw -12(%r30), %r21
 ; CHECK-NEXT:    ldw -16(%r30), %r20
-; CHECK-NEXT:    stw %r22, -12(%r30)
+; CHECK-NEXT:    stw %r23, -12(%r30)
 ; CHECK-NEXT:    stw %r28, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r22
-; CHECK-NEXT:    ldw -16(%r30), %r24
+; CHECK-NEXT:    ldw -12(%r30), %r25
+; CHECK-NEXT:    ldw -16(%r30), %r23
 ; CHECK-NEXT:    stw %r29, -12(%r30)
 ; CHECK-NEXT:    stw %r28, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
@@ -51,22 +51,11 @@ define i64 @schrage(i64 %x) {
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    ldw -16(%r30), %r28
-; CHECK-NEXT:    add %r28, %r22, %r22
-; CHECK-NEXT:    addc %r24, %r0, %r24
-; CHECK-NEXT:    add,l %r22, %r23, %r23
-; CHECK-NEXT:    cmpclr,>>= %r23, %r22, %r23
-; CHECK-NEXT:    ldo 1(%r0), %r23
-; CHECK-NEXT:    extru %r23, 31, 1, %r22
-; CHECK-NEXT:    add,l %r24, %r25, %r25
-; CHECK-NEXT:    add,l %r25, %r22, %r22
-; CHECK-NEXT:    cmpclr,<> %r22, %r0, %r28
-; CHECK-NEXT:    ldo 1(%r0), %r28
-; CHECK-NEXT:    and %r28, %r23, %r23
-; CHECK-NEXT:    ldo 1(%r0), %r28
-; CHECK-NEXT:    cmpclr,>>= %r25, %r24, %r0
-; CHECK-NEXT:    or %r23, %r28, %r23
-; CHECK-NEXT:    extru %r23, 31, 1, %r23
-; CHECK-NEXT:    add,l %r20, %r23, %r20
+; CHECK-NEXT:    add %r28, %r25, %r25
+; CHECK-NEXT:    addc %r23, %r0, %r23
+; CHECK-NEXT:    add %r25, %r24, %r24
+; CHECK-NEXT:    addc %r23, %r22, %r22
+; CHECK-NEXT:    addc %r20, %r0, %r20
 ; CHECK-NEXT:    add %r22, %r21, %r21
 ; CHECK-NEXT:    addc %r20, %r0, %r20
 ; CHECK-NEXT:    shd %r20, %r21, 15, %r21
@@ -124,11 +113,11 @@ define i64 @schrage(i64 %x) {
 ; OFF-NEXT:    fldws -16(%r30), %fr5L
 ; OFF-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
-; OFF-NEXT:    ldw -16(%r30), %r28
-; OFF-NEXT:    ldw -12(%r30), %r23
+; OFF-NEXT:    ldw -12(%r30), %r24
+; OFF-NEXT:    ldw -16(%r30), %r22
 ; OFF-NEXT:    ldil 537824, %r21
-; OFF-NEXT:    ldo 1455(%r21), %r22
-; OFF-NEXT:    stw %r22, -12(%r30)
+; OFF-NEXT:    ldo 1455(%r21), %r23
+; OFF-NEXT:    stw %r23, -12(%r30)
 ; OFF-NEXT:    stw %r20, -16(%r30)
 ; OFF-NEXT:    fldws -12(%r30), %fr4L
 ; OFF-NEXT:    fldws -16(%r30), %fr5L
@@ -136,14 +125,14 @@ define i64 @schrage(i64 %x) {
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
 ; OFF-NEXT:    ldw -12(%r30), %r21
 ; OFF-NEXT:    ldw -16(%r30), %r20
-; OFF-NEXT:    stw %r22, -12(%r30)
+; OFF-NEXT:    stw %r23, -12(%r30)
 ; OFF-NEXT:    stw %r29, -16(%r30)
 ; OFF-NEXT:    fldws -12(%r30), %fr4L
 ; OFF-NEXT:    fldws -16(%r30), %fr5L
 ; OFF-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
-; OFF-NEXT:    ldw -12(%r30), %r22
-; OFF-NEXT:    ldw -16(%r30), %r24
+; OFF-NEXT:    ldw -12(%r30), %r28
+; OFF-NEXT:    ldw -16(%r30), %r23
 ; OFF-NEXT:    stw %r31, -12(%r30)
 ; OFF-NEXT:    stw %r29, -16(%r30)
 ; OFF-NEXT:    fldws -12(%r30), %fr4L
@@ -151,22 +140,11 @@ define i64 @schrage(i64 %x) {
 ; OFF-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
 ; OFF-NEXT:    ldw -16(%r30), %r29
-; OFF-NEXT:    add %r29, %r22, %r22
-; OFF-NEXT:    addc %r24, %r0, %r24
-; OFF-NEXT:    add,l %r22, %r23, %r23
-; OFF-NEXT:    cmpclr,>>= %r23, %r22, %r23
-; OFF-NEXT:    ldo 1(%r0), %r23
-; OFF-NEXT:    extru %r23, 31, 1, %r22
-; OFF-NEXT:    add,l %r24, %r28, %r28
-; OFF-NEXT:    add,l %r28, %r22, %r22
-; OFF-NEXT:    cmpclr,<> %r22, %r0, %r29
-; OFF-NEXT:    ldo 1(%r0), %r29
-; OFF-NEXT:    and %r29, %r23, %r23
-; OFF-NEXT:    ldo 1(%r0), %r29
-; OFF-NEXT:    cmpclr,>>= %r28, %r24, %r0
-; OFF-NEXT:    or %r23, %r29, %r23
-; OFF-NEXT:    extru %r23, 31, 1, %r23
-; OFF-NEXT:    add,l %r20, %r23, %r20
+; OFF-NEXT:    add %r29, %r28, %r28
+; OFF-NEXT:    addc %r23, %r0, %r23
+; OFF-NEXT:    add %r28, %r24, %r24
+; OFF-NEXT:    addc %r23, %r22, %r22
+; OFF-NEXT:    addc %r20, %r0, %r20
 ; OFF-NEXT:    add %r22, %r21, %r21
 ; OFF-NEXT:    addc %r20, %r0, %r20
 ; OFF-NEXT:    shd %r20, %r21, 15, %r21
@@ -261,8 +239,8 @@ define i64 @urem_mul(i64 %x) {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r25, -16(%r30)
 ; CHECK-NEXT:    ldil 101864, %r19
-; CHECK-NEXT:    ldo 1348(%r19), %r23
-; CHECK-NEXT:    stw %r23, -12(%r30)
+; CHECK-NEXT:    ldo 1348(%r19), %r22
+; CHECK-NEXT:    stw %r22, -12(%r30)
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
 ; CHECK-NEXT:    fldws -12(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr4L, %fr5L, %fr4
@@ -270,46 +248,35 @@ define i64 @urem_mul(i64 %x) {
 ; CHECK-NEXT:    ldw -12(%r30), %r19
 ; CHECK-NEXT:    ldw -16(%r30), %r20
 ; CHECK-NEXT:    ldil 1283763, %r21
-; CHECK-NEXT:    ldo 1129(%r21), %r21
-; CHECK-NEXT:    stw %r21, -12(%r30)
+; CHECK-NEXT:    ldo 1129(%r21), %r24
+; CHECK-NEXT:    stw %r24, -12(%r30)
 ; CHECK-NEXT:    stw %r25, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r24
-; CHECK-NEXT:    ldw -12(%r30), %r22
-; CHECK-NEXT:    stw %r21, -12(%r30)
+; CHECK-NEXT:    ldw -12(%r30), %r23
+; CHECK-NEXT:    ldw -16(%r30), %r21
+; CHECK-NEXT:    stw %r24, -12(%r30)
 ; CHECK-NEXT:    stw %r26, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r21
-; CHECK-NEXT:    stw %r23, -12(%r30)
+; CHECK-NEXT:    ldw -16(%r30), %r24
+; CHECK-NEXT:    stw %r22, -12(%r30)
 ; CHECK-NEXT:    stw %r26, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    ldw -12(%r30), %r28
-; CHECK-NEXT:    ldw -16(%r30), %r23
-; CHECK-NEXT:    add %r21, %r28, %r21
-; CHECK-NEXT:    addc %r23, %r0, %r23
-; CHECK-NEXT:    add,l %r21, %r22, %r22
-; CHECK-NEXT:    cmpclr,>>= %r22, %r21, %r22
-; CHECK-NEXT:    ldo 1(%r0), %r22
-; CHECK-NEXT:    extru %r22, 31, 1, %r21
-; CHECK-NEXT:    add,l %r23, %r24, %r24
-; CHECK-NEXT:    add,l %r24, %r21, %r21
-; CHECK-NEXT:    cmpclr,<> %r21, %r0, %r28
-; CHECK-NEXT:    ldo 1(%r0), %r28
-; CHECK-NEXT:    and %r28, %r22, %r22
-; CHECK-NEXT:    ldo 1(%r0), %r28
-; CHECK-NEXT:    cmpclr,>>= %r24, %r23, %r0
-; CHECK-NEXT:    or %r22, %r28, %r22
-; CHECK-NEXT:    extru %r22, 31, 1, %r22
-; CHECK-NEXT:    add,l %r20, %r22, %r20
+; CHECK-NEXT:    ldw -16(%r30), %r22
+; CHECK-NEXT:    add %r24, %r28, %r24
+; CHECK-NEXT:    addc %r22, %r0, %r22
+; CHECK-NEXT:    add %r24, %r23, %r23
+; CHECK-NEXT:    addc %r22, %r21, %r21
+; CHECK-NEXT:    addc %r20, %r0, %r20
 ; CHECK-NEXT:    add %r21, %r19, %r19
 ; CHECK-NEXT:    addc %r20, %r0, %r21
 ; CHECK-NEXT:    sub %r25, %r21, %r22
@@ -344,8 +311,8 @@ define i64 @urem_mul(i64 %x) {
 ; OFF:       ; %bb.0:
 ; OFF-NEXT:    stw %r25, -16(%r30)
 ; OFF-NEXT:    ldil 101864, %r19
-; OFF-NEXT:    ldo 1348(%r19), %r23
-; OFF-NEXT:    stw %r23, -12(%r30)
+; OFF-NEXT:    ldo 1348(%r19), %r22
+; OFF-NEXT:    stw %r22, -12(%r30)
 ; OFF-NEXT:    fldws -16(%r30), %fr4L
 ; OFF-NEXT:    fldws -12(%r30), %fr5L
 ; OFF-NEXT:    xmpyu %fr4L, %fr5L, %fr4
@@ -353,49 +320,38 @@ define i64 @urem_mul(i64 %x) {
 ; OFF-NEXT:    ldw -12(%r30), %r20
 ; OFF-NEXT:    ldw -16(%r30), %r19
 ; OFF-NEXT:    ldil 1283763, %r21
-; OFF-NEXT:    ldo 1129(%r21), %r21
-; OFF-NEXT:    stw %r21, -12(%r30)
+; OFF-NEXT:    ldo 1129(%r21), %r24
+; OFF-NEXT:    stw %r24, -12(%r30)
 ; OFF-NEXT:    stw %r25, -16(%r30)
 ; OFF-NEXT:    fldws -12(%r30), %fr4L
 ; OFF-NEXT:    fldws -16(%r30), %fr5L
 ; OFF-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
-; OFF-NEXT:    ldw -16(%r30), %r24
-; OFF-NEXT:    ldw -12(%r30), %r22
-; OFF-NEXT:    stw %r21, -12(%r30)
+; OFF-NEXT:    ldw -12(%r30), %r23
+; OFF-NEXT:    ldw -16(%r30), %r21
+; OFF-NEXT:    stw %r24, -12(%r30)
 ; OFF-NEXT:    stw %r26, -16(%r30)
 ; OFF-NEXT:    fldws -12(%r30), %fr4L
 ; OFF-NEXT:    fldws -16(%r30), %fr5L
 ; OFF-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
-; OFF-NEXT:    ldw -16(%r30), %r21
-; OFF-NEXT:    stw %r23, -12(%r30)
+; OFF-NEXT:    ldw -16(%r30), %r24
+; OFF-NEXT:    stw %r22, -12(%r30)
 ; OFF-NEXT:    stw %r26, -16(%r30)
 ; OFF-NEXT:    fldws -12(%r30), %fr4L
 ; OFF-NEXT:    fldws -16(%r30), %fr5L
 ; OFF-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
 ; OFF-NEXT:    ldw -12(%r30), %r28
-; OFF-NEXT:    ldw -16(%r30), %r23
+; OFF-NEXT:    ldw -16(%r30), %r22
 ; OFF-NEXT:    ldil 488, %r29
 ; OFF-NEXT:    ldo 579(%r29), %r29
 ; OFF-NEXT:    stw %r29, -12(%r30)
-; OFF-NEXT:    add %r21, %r28, %r21
-; OFF-NEXT:    addc %r23, %r0, %r23
-; OFF-NEXT:    add,l %r21, %r22, %r22
-; OFF-NEXT:    cmpclr,>>= %r22, %r21, %r22
-; OFF-NEXT:    ldo 1(%r0), %r22
-; OFF-NEXT:    extru %r22, 31, 1, %r21
-; OFF-NEXT:    add,l %r23, %r24, %r24
-; OFF-NEXT:    add,l %r24, %r21, %r21
-; OFF-NEXT:    cmpclr,<> %r21, %r0, %r28
-; OFF-NEXT:    ldo 1(%r0), %r28
-; OFF-NEXT:    and %r28, %r22, %r22
-; OFF-NEXT:    ldo 1(%r0), %r28
-; OFF-NEXT:    cmpclr,>>= %r24, %r23, %r0
-; OFF-NEXT:    or %r22, %r28, %r22
-; OFF-NEXT:    extru %r22, 31, 1, %r22
-; OFF-NEXT:    add,l %r19, %r22, %r19
+; OFF-NEXT:    add %r24, %r28, %r24
+; OFF-NEXT:    addc %r22, %r0, %r22
+; OFF-NEXT:    add %r24, %r23, %r23
+; OFF-NEXT:    addc %r22, %r21, %r21
+; OFF-NEXT:    addc %r19, %r0, %r19
 ; OFF-NEXT:    add %r21, %r20, %r20
 ; OFF-NEXT:    addc %r19, %r0, %r21
 ; OFF-NEXT:    sub %r25, %r21, %r22
@@ -464,10 +420,10 @@ define i64 @too_wide(i64 %x) {
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r28
-; CHECK-NEXT:    ldw -12(%r30), %r25
-; CHECK-NEXT:    zdepi -1, 31, 30, %r24
-; CHECK-NEXT:    stw %r24, -12(%r30)
+; CHECK-NEXT:    ldw -12(%r30), %r26
+; CHECK-NEXT:    ldw -16(%r30), %r24
+; CHECK-NEXT:    zdepi -1, 31, 30, %r25
+; CHECK-NEXT:    stw %r25, -12(%r30)
 ; CHECK-NEXT:    stw %r20, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
@@ -475,14 +431,14 @@ define i64 @too_wide(i64 %x) {
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    ldw -12(%r30), %r23
 ; CHECK-NEXT:    ldw -16(%r30), %r21
-; CHECK-NEXT:    stw %r24, -12(%r30)
+; CHECK-NEXT:    stw %r25, -12(%r30)
 ; CHECK-NEXT:    stw %r22, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r24
-; CHECK-NEXT:    ldw -16(%r30), %r26
+; CHECK-NEXT:    ldw -12(%r30), %r28
+; CHECK-NEXT:    ldw -16(%r30), %r25
 ; CHECK-NEXT:    stw %r29, -12(%r30)
 ; CHECK-NEXT:    stw %r22, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
@@ -491,22 +447,11 @@ define i64 @too_wide(i64 %x) {
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
 ; CHECK-NEXT:    stw %r29, -124(%r30)
 ; CHECK-NEXT:    ldw -16(%r30), %r29
-; CHECK-NEXT:    add %r29, %r24, %r24
-; CHECK-NEXT:    addc %r26, %r0, %r26
-; CHECK-NEXT:    add,l %r24, %r25, %r25
-; CHECK-NEXT:    cmpclr,>>= %r25, %r24, %r25
-; CHECK-NEXT:    ldo 1(%r0), %r25
-; CHECK-NEXT:    extru %r25, 31, 1, %r24
-; CHECK-NEXT:    add,l %r26, %r28, %r28
-; CHECK-NEXT:    add,l %r28, %r24, %r24
-; CHECK-NEXT:    cmpclr,<> %r24, %r0, %r29
-; CHECK-NEXT:    ldo 1(%r0), %r29
-; CHECK-NEXT:    and %r29, %r25, %r25
-; CHECK-NEXT:    ldo 1(%r0), %r29
-; CHECK-NEXT:    cmpclr,>>= %r28, %r26, %r0
-; CHECK-NEXT:    or %r25, %r29, %r25
-; CHECK-NEXT:    extru %r25, 31, 1, %r25
-; CHECK-NEXT:    add,l %r21, %r25, %r21
+; CHECK-NEXT:    add %r29, %r28, %r28
+; CHECK-NEXT:    addc %r25, %r0, %r25
+; CHECK-NEXT:    add %r28, %r26, %r26
+; CHECK-NEXT:    addc %r25, %r24, %r24
+; CHECK-NEXT:    addc %r21, %r0, %r21
 ; CHECK-NEXT:    add %r24, %r23, %r23
 ; CHECK-NEXT:    addc %r21, %r0, %r21
 ; CHECK-NEXT:    shd %r21, %r23, 29, %r23
@@ -553,10 +498,10 @@ define i64 @too_wide(i64 %x) {
 ; OFF-NEXT:    fldws -16(%r30), %fr5L
 ; OFF-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
-; OFF-NEXT:    ldw -16(%r30), %r28
-; OFF-NEXT:    ldw -12(%r30), %r25
-; OFF-NEXT:    zdepi -1, 31, 30, %r24
-; OFF-NEXT:    stw %r24, -12(%r30)
+; OFF-NEXT:    ldw -12(%r30), %r26
+; OFF-NEXT:    ldw -16(%r30), %r24
+; OFF-NEXT:    zdepi -1, 31, 30, %r25
+; OFF-NEXT:    stw %r25, -12(%r30)
 ; OFF-NEXT:    stw %r20, -16(%r30)
 ; OFF-NEXT:    fldws -12(%r30), %fr4L
 ; OFF-NEXT:    fldws -16(%r30), %fr5L
@@ -564,14 +509,14 @@ define i64 @too_wide(i64 %x) {
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
 ; OFF-NEXT:    ldw -12(%r30), %r23
 ; OFF-NEXT:    ldw -16(%r30), %r21
-; OFF-NEXT:    stw %r24, -12(%r30)
+; OFF-NEXT:    stw %r25, -12(%r30)
 ; OFF-NEXT:    stw %r22, -16(%r30)
 ; OFF-NEXT:    fldws -12(%r30), %fr4L
 ; OFF-NEXT:    fldws -16(%r30), %fr5L
 ; OFF-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
-; OFF-NEXT:    ldw -12(%r30), %r24
-; OFF-NEXT:    ldw -16(%r30), %r26
+; OFF-NEXT:    ldw -12(%r30), %r28
+; OFF-NEXT:    ldw -16(%r30), %r25
 ; OFF-NEXT:    stw %r29, -12(%r30)
 ; OFF-NEXT:    stw %r22, -16(%r30)
 ; OFF-NEXT:    fldws -12(%r30), %fr4L
@@ -580,22 +525,11 @@ define i64 @too_wide(i64 %x) {
 ; OFF-NEXT:    fstds %fr4, -16(%r30)
 ; OFF-NEXT:    stw %r29, -124(%r30)
 ; OFF-NEXT:    ldw -16(%r30), %r29
-; OFF-NEXT:    add %r29, %r24, %r24
-; OFF-NEXT:    addc %r26, %r0, %r26
-; OFF-NEXT:    add,l %r24, %r25, %r25
-; OFF-NEXT:    cmpclr,>>= %r25, %r24, %r25
-; OFF-NEXT:    ldo 1(%r0), %r25
-; OFF-NEXT:    extru %r25, 31, 1, %r24
-; OFF-NEXT:    add,l %r26, %r28, %r28
-; OFF-NEXT:    add,l %r28, %r24, %r24
-; OFF-NEXT:    cmpclr,<> %r24, %r0, %r29
-; OFF-NEXT:    ldo 1(%r0), %r29
-; OFF-NEXT:    and %r29, %r25, %r25
-; OFF-NEXT:    ldo 1(%r0), %r29
-; OFF-NEXT:    cmpclr,>>= %r28, %r26, %r0
-; OFF-NEXT:    or %r25, %r29, %r25
-; OFF-NEXT:    extru %r25, 31, 1, %r25
-; OFF-NEXT:    add,l %r21, %r25, %r21
+; OFF-NEXT:    add %r29, %r28, %r28
+; OFF-NEXT:    addc %r25, %r0, %r25
+; OFF-NEXT:    add %r28, %r26, %r26
+; OFF-NEXT:    addc %r25, %r24, %r24
+; OFF-NEXT:    addc %r21, %r0, %r21
 ; OFF-NEXT:    add %r24, %r23, %r23
 ; OFF-NEXT:    addc %r21, %r0, %r21
 ; OFF-NEXT:    shd %r21, %r23, 29, %r23

@@ -8178,8 +8178,15 @@ bool TargetLowering::expandMUL_LOHI(unsigned Opcode, EVT VT, const SDLoc &dl,
   SDValue Zero = DAG.getConstant(0, dl, HiLoVT);
   EVT BoolType = getSetCCResultType(DAG.getDataLayout(), *DAG.getContext(), VT);
 
+  // An ADDC of a type being expanded splits into an ADDC and an ADDE of the
+  // half type, so glue works whenever the half type has them and no carry op.
   bool UseGlue = (isOperationLegalOrCustom(ISD::ADDC, VT) &&
-                  isOperationLegalOrCustom(ISD::ADDE, VT));
+                  isOperationLegalOrCustom(ISD::ADDE, VT)) ||
+                 (getTypeAction(*DAG.getContext(), VT) == TypeExpandInteger &&
+                  getTypeToExpandTo(*DAG.getContext(), VT) == HiLoVT &&
+                  !isOperationLegalOrCustom(ISD::UADDO_CARRY, HiLoVT) &&
+                  isOperationLegalOrCustom(ISD::ADDC, HiLoVT) &&
+                  isOperationLegalOrCustom(ISD::ADDE, HiLoVT));
   if (UseGlue)
     Next = DAG.getNode(ISD::ADDC, dl, DAG.getVTList(VT, MVT::Glue), Next,
                        Merge(Lo, Hi));
