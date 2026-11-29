@@ -2836,6 +2836,126 @@ static bool hoistSubAddAssociation(Instruction &I, Loop &L,
   return true;
 }
 
+/// Split a multiply by a loop invariant of a sum with a loop-variant bit in it,
+///
+///   (INV1 + X +/- ext(C)) * INV2
+///     ==>  X * INV2 + select C, INV1 * INV2 +/- INV2, INV1 * INV2
+///   (select C, INV1, INV3) * INV2  ==>  select C, INV1 * INV2, INV3 * INV2
+///
+/// where ext is a zext (+1) or sext (-1) of an i1, INV1 a sum of invariants
+/// (possibly none), and X, if present, a phi of the loop's header.  The select
+/// of two invariants replaces the multiply, or leaves a multiply of an
+/// induction variable that strength reduction can turn into an add.  This is
+/// the index of a choice between neighbouring rows, "c ? i - 1 : i", scaled
+/// by a run-time stride.
+static bool hoistMulOfBoolAdjust(Instruction &I, Loop &L,
+                                 ICFLoopSafetyInfo &SafetyInfo,
+                                 MemorySSAUpdater &MSSAU) {
+  using namespace PatternMatch;
+  Value *Adjusted, *Factor;
+  if (!match(&I, m_c_Mul(m_Value(Adjusted), m_Value(Factor))))
+    return false;
+  if (!L.isLoopInvariant(Factor))
+    std::swap(Adjusted, Factor);
+  if (!L.isLoopInvariant(Factor) || L.isLoopInvariant(Adjusted))
+    return false;
+
+  auto *Preheader = L.getLoopPreheader();
+  assert(Preheader && "Loop is not in simplify form?");
+  IRBuilder<> Builder(Preheader->getTerminator());
+
+  Value *C, *T, *F;
+  if (match(Adjusted, m_Select(m_Value(C), m_Value(T), m_Value(F)))) {
+    if (!L.isLoopInvariant(T) || !L.isLoopInvariant(F))
+      return false;
+    Value *MT = Builder.CreateMul(T, Factor, "invariant.mul");
+    Value *MF = Builder.CreateMul(F, Factor, "invariant.mul");
+    auto *Sel =
+        SelectInst::Create(C, MT, MF, I.getName() + ".sel", I.getIterator());
+    Sel->setDebugLoc(DebugLoc::getDropped());
+    I.replaceAllUsesWith(Sel);
+    eraseInstruction(I, SafetyInfo, MSSAU);
+    return true;
+  }
+
+  // The terms of the sum, each with its sign: invariants, one extended bit,
+  // and at most one header phi.
+  SmallVector<std::pair<Value *, bool>, 4> Invariants;
+  Value *Ext = nullptr, *X = nullptr;
+  bool ExtNeg = false, XNeg = false;
+  C = nullptr;
+  auto Collect = [&](auto &Self, Value *V, bool Neg, unsigned Depth) -> bool {
+    if (L.isLoopInvariant(V)) {
+      Invariants.push_back({V, Neg});
+      return true;
+    }
+    Value *A, *B, *Bit;
+    if (Depth < 3) {
+      if (match(V, m_Add(m_Value(A), m_Value(B))))
+        return Self(Self, A, Neg, Depth + 1) && Self(Self, B, Neg, Depth + 1);
+      if (match(V, m_Sub(m_Value(A), m_Value(B))))
+        return Self(Self, A, Neg, Depth + 1) && Self(Self, B, !Neg, Depth + 1);
+    }
+    if (match(V, m_ZExtOrSExt(m_Value(Bit))) &&
+        Bit->getType()->isIntOrIntVectorTy(1)) {
+      if (Ext)
+        return false;
+      Ext = V;
+      C = Bit;
+      ExtNeg = Neg;
+      return true;
+    }
+    // An induction variable, whose multiply strength reduction can turn into
+    // an add; any other phi would leave the multiply and add a select.
+    auto *Phi = dyn_cast<PHINode>(V);
+    BasicBlock *Latch = L.getLoopLatch();
+    if (!Phi || Phi->getParent() != L.getHeader() || X || !Latch)
+      return false;
+    Value *Step;
+    if (!match(Phi->getIncomingValueForBlock(Latch),
+               m_c_Add(m_Specific(Phi), m_Value(Step))) ||
+        !L.isLoopInvariant(Step))
+      return false;
+    X = Phi;
+    XNeg = Neg;
+    return true;
+  };
+  if (!Collect(Collect, Adjusted, false, 0) || !Ext)
+    return false;
+  // The step is +1 for a zext, -1 for a sext, and negated by a sub.
+  bool Down = isa<SExtInst>(Ext) != ExtNeg;
+
+  // Wrapping arithmetic distributes, so no flags carry over.
+  Value *Sum = nullptr;
+  for (auto [V, Neg] : Invariants) {
+    if (!Sum)
+      Sum = Neg ? Builder.CreateNeg(V) : V;
+    else
+      Sum = Neg ? Builder.CreateSub(Sum, V) : Builder.CreateAdd(Sum, V);
+  }
+  Value *Off = Sum ? Builder.CreateMul(Sum, Factor, "invariant.mul")
+                   : Constant::getNullValue(I.getType());
+  Value *On = Down ? Builder.CreateSub(Off, Factor, "invariant.mul.dec")
+                   : Builder.CreateAdd(Off, Factor, "invariant.mul.inc");
+
+  auto *Sel =
+      SelectInst::Create(C, On, Off, I.getName() + ".sel", I.getIterator());
+  Sel->setDebugLoc(DebugLoc::getDropped());
+  Instruction *Result = Sel;
+  if (X) {
+    auto *XF = BinaryOperator::CreateMul(X, Factor, I.getName() + ".iv",
+                                         I.getIterator());
+    XF->setDebugLoc(I.getDebugLoc());
+    Result =
+        BinaryOperator::Create(XNeg ? Instruction::Sub : Instruction::Add, Sel,
+                               XF, I.getName() + ".reass", I.getIterator());
+    Result->setDebugLoc(DebugLoc::getDropped());
+  }
+  I.replaceAllUsesWith(Result);
+  eraseInstruction(I, SafetyInfo, MSSAU);
+  return true;
+}
+
 static bool hoistArithmetics(Instruction &I, Loop &L,
                              ICFLoopSafetyInfo &SafetyInfo,
                              MemorySSAUpdater &MSSAU, AssumptionCache *AC,
@@ -2882,6 +3002,12 @@ static bool hoistArithmetics(Instruction &I, Loop &L,
   if (hoistSubAddAssociation(I, L, SafetyInfo, MSSAU, AC, DT)) {
     ++NumHoisted;
     ++NumBOAssociationsHoisted;
+    return true;
+  }
+
+  if (hoistMulOfBoolAdjust(I, L, SafetyInfo, MSSAU)) {
+    ++NumHoisted;
+    ++NumIntAssociationsHoisted;
     return true;
   }
 
