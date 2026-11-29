@@ -10,11 +10,11 @@ define i32 @sw(i32 %x) nounwind {
 ; CHECK-LABEL: sw:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    cmpib,<<,n 5, %r26, .LBB0_8
-; CHECK-NEXT:    ldil L%.LJTI0_0, %r20
+; CHECK-NEXT:    ldil L%.LJTI0_0, %r19
 ; CHECK-NEXT:  .LBB0_1: ; %entry
-; CHECK-NEXT:    ldo R%.LJTI0_0(%r20), %r20
-; CHECK-NEXT:    ldwx,s %r26(%r20), %r20
-; CHECK-NEXT:    bv,n %r0(%r20)
+; CHECK-NEXT:    ldo R%.LJTI0_0(%r19), %r19
+; CHECK-NEXT:    ldwx,s %r26(%r19), %r19
+; CHECK-NEXT:    bv,n %r0(%r19)
 ; CHECK-NEXT:  .LBB0_2: ; %b0
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo 10(%r0), %r28

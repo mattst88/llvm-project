@@ -12,14 +12,14 @@
 define float @sel_f32_on_f64(double %x, float %a, float %b) {
 ; CHECK-LABEL: sel_f32_on_f64:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldil L%.LCPI0_0, %r20
-; CHECK-NEXT:    ldo R%.LCPI0_0(%r20), %r20
-; CHECK-NEXT:    fldds 0(%r20), %fr4
-; CHECK-NEXT:    ldo 1(%r0), %r20
+; CHECK-NEXT:    ldil L%.LCPI0_0, %r19
+; CHECK-NEXT:    ldo R%.LCPI0_0(%r19), %r19
+; CHECK-NEXT:    fldds 0(%r19), %fr4
+; CHECK-NEXT:    ldo 1(%r0), %r19
 ; CHECK-NEXT:    fcmp,dbl,!>= %fr5, %fr4
 ; CHECK-NEXT:    ftest
-; CHECK-NEXT:    ldo 0(%r0), %r20
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB0_2
+; CHECK-NEXT:    ldo 0(%r0), %r19
+; CHECK-NEXT:    comb,<> %r19, %r0, .LBB0_2
 ; CHECK-NEXT:    fcpy,sgl %fr6L, %fr4L
 ; CHECK-NEXT:  ; %bb.1:
 ; CHECK-NEXT:    fcpy,sgl %fr7L, %fr4L
@@ -48,18 +48,18 @@ define float @sel_f32_on_f64(double %x, float %a, float %b) {
 define double @sel_f64_on_f32(float %x, double %a, double %b) {
 ; CHECK-LABEL: sel_f64_on_f32:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldil L%.LCPI1_0, %r20
-; CHECK-NEXT:    ldo R%.LCPI1_0(%r20), %r20
-; CHECK-NEXT:    fldws 0(%r20), %fr5L
-; CHECK-NEXT:    ldo 1(%r0), %r20
+; CHECK-NEXT:    ldil L%.LCPI1_0, %r19
+; CHECK-NEXT:    ldo R%.LCPI1_0(%r19), %r19
+; CHECK-NEXT:    fldws 0(%r19), %fr5L
+; CHECK-NEXT:    ldo 1(%r0), %r19
 ; CHECK-NEXT:    fcmp,sgl,< %fr4L, %fr5L
 ; CHECK-NEXT:    ftest
-; CHECK-NEXT:    ldo 0(%r0), %r20
-; CHECK-NEXT:    comb,<> %r20, %r0, .LBB1_2
+; CHECK-NEXT:    ldo 0(%r0), %r19
+; CHECK-NEXT:    comb,<> %r19, %r0, .LBB1_2
 ; CHECK-NEXT:    fcpy,dbl %fr7, %fr4
 ; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    ldo -56(%r30), %r20
-; CHECK-NEXT:    fldds 0(%r20), %fr4
+; CHECK-NEXT:    ldo -56(%r30), %r19
+; CHECK-NEXT:    fldds 0(%r19), %fr4
 ; CHECK-NEXT:  .LBB1_2:
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;

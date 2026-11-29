@@ -23,17 +23,17 @@ define i32 @sum(i32 %n, ...) nounwind {
 ; CHECK-NEXT:    stw %r25, -104(%r30)
 ; CHECK-NEXT:    stw %r24, -108(%r30)
 ; CHECK-NEXT:    stw %r23, -112(%r30)
-; CHECK-NEXT:    ldo -100(%r30), %r20
-; CHECK-NEXT:    stw %r20, -64(%r30)
+; CHECK-NEXT:    ldo -100(%r30), %r19
+; CHECK-NEXT:    stw %r19, -64(%r30)
+; CHECK-NEXT:    ldw -64(%r30), %r19
+; CHECK-NEXT:    ldo -4(%r19), %r19
+; CHECK-NEXT:    stw %r19, -64(%r30)
 ; CHECK-NEXT:    ldw -64(%r30), %r20
+; CHECK-NEXT:    ldw 0(%r19), %r19
 ; CHECK-NEXT:    ldo -4(%r20), %r20
 ; CHECK-NEXT:    stw %r20, -64(%r30)
-; CHECK-NEXT:    ldw -64(%r30), %r21
 ; CHECK-NEXT:    ldw 0(%r20), %r20
-; CHECK-NEXT:    ldo -4(%r21), %r21
-; CHECK-NEXT:    stw %r21, -64(%r30)
-; CHECK-NEXT:    ldw 0(%r21), %r21
-; CHECK-NEXT:    add,l %r20, %r21, %r28
+; CHECK-NEXT:    add,l %r19, %r20, %r28
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -75,41 +75,41 @@ define i64 @kinds(i32 %n, ...) nounwind {
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    ldo 64(%r30), %r30
-; CHECK-NEXT:    stw %r3, -56(%r30)
-; CHECK-NEXT:    stw %r4, -60(%r30)
-; CHECK-NEXT:    stw %r5, -64(%r30)
+; CHECK-NEXT:    stw %r3, -56(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r4, -60(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r5, -64(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    stw %r25, -104(%r30)
 ; CHECK-NEXT:    stw %r24, -108(%r30)
 ; CHECK-NEXT:    stw %r23, -112(%r30)
-; CHECK-NEXT:    ldo -100(%r30), %r20
-; CHECK-NEXT:    stw %r20, -52(%r30)
-; CHECK-NEXT:    ldw -52(%r30), %r20
-; CHECK-NEXT:    ldo -8(%r20), %r20
-; CHECK-NEXT:    ldo -8(%r0), %r21
-; CHECK-NEXT:    and %r20, %r21, %r22
-; CHECK-NEXT:    stw %r22, -52(%r30)
-; CHECK-NEXT:    ldw -52(%r30), %r20
-; CHECK-NEXT:    ldw 4(%r22), %r4
-; CHECK-NEXT:    ldw 0(%r22), %r3
-; CHECK-NEXT:    ldo -8(%r20), %r20
-; CHECK-NEXT:    and %r20, %r21, %r21
+; CHECK-NEXT:    ldo -100(%r30), %r19
+; CHECK-NEXT:    stw %r19, -52(%r30)
+; CHECK-NEXT:    ldw -52(%r30), %r19
+; CHECK-NEXT:    ldo -8(%r19), %r19
+; CHECK-NEXT:    ldo -8(%r0), %r20
+; CHECK-NEXT:    and %r19, %r20, %r21
 ; CHECK-NEXT:    stw %r21, -52(%r30)
-; CHECK-NEXT:    ldw -52(%r30), %r20
-; CHECK-NEXT:    fldds 0(%r21), %fr5
-; CHECK-NEXT:    ldo -4(%r20), %r20
+; CHECK-NEXT:    ldw -52(%r30), %r19
+; CHECK-NEXT:    ldw 4(%r21), %r4
+; CHECK-NEXT:    ldw 0(%r21), %r3
+; CHECK-NEXT:    ldo -8(%r19), %r19
+; CHECK-NEXT:    and %r19, %r20, %r20
 ; CHECK-NEXT:    stw %r20, -52(%r30)
+; CHECK-NEXT:    ldw -52(%r30), %r19
+; CHECK-NEXT:    fldds 0(%r20), %fr5
+; CHECK-NEXT:    ldo -4(%r19), %r19
+; CHECK-NEXT:    stw %r19, -52(%r30)
 ; CHECK-NEXT:    bl __fixdfdi, %r2
-; CHECK-NEXT:    ldw 0(%r20), %r5
-; CHECK-NEXT:    ldw 4(%r5), %r22
-; CHECK-NEXT:    ldw 0(%r5), %r20
-; CHECK-NEXT:    add %r4, %r29, %r23
-; CHECK-NEXT:    addc %r3, %r28, %r21
-; CHECK-NEXT:    add %r23, %r22, %r29
-; CHECK-NEXT:    addc %r21, %r20, %r28
-; CHECK-NEXT:    ldw -64(%r30), %r5
-; CHECK-NEXT:    ldw -60(%r30), %r4
-; CHECK-NEXT:    ldw -56(%r30), %r3
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw 0(%r19), %r5
+; CHECK-NEXT:    ldw 4(%r5), %r21
+; CHECK-NEXT:    ldw 0(%r5), %r19
+; CHECK-NEXT:    add %r4, %r29, %r22
+; CHECK-NEXT:    addc %r3, %r28, %r20
+; CHECK-NEXT:    add %r22, %r21, %r29
+; CHECK-NEXT:    addc %r20, %r19, %r28
+; CHECK-NEXT:    ldw -64(%r30), %r5 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -60(%r30), %r4 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -56(%r30), %r3 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -164,12 +164,12 @@ define i32 @named_stack(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f,
 ; CHECK-LABEL: named_stack:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    ldo 64(%r30), %r30
-; CHECK-NEXT:    ldo -168(%r30), %r20
-; CHECK-NEXT:    stw %r20, -64(%r30)
-; CHECK-NEXT:    ldw -64(%r30), %r20
-; CHECK-NEXT:    ldo -4(%r20), %r20
-; CHECK-NEXT:    stw %r20, -64(%r30)
-; CHECK-NEXT:    ldw 0(%r20), %r28
+; CHECK-NEXT:    ldo -168(%r30), %r19
+; CHECK-NEXT:    stw %r19, -64(%r30)
+; CHECK-NEXT:    ldw -64(%r30), %r19
+; CHECK-NEXT:    ldo -4(%r19), %r19
+; CHECK-NEXT:    stw %r19, -64(%r30)
+; CHECK-NEXT:    ldw 0(%r19), %r28
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -199,19 +199,19 @@ define i32 @copy(i32 %n, ...) nounwind {
 ; CHECK-NEXT:    stw %r25, -104(%r30)
 ; CHECK-NEXT:    stw %r24, -108(%r30)
 ; CHECK-NEXT:    stw %r23, -112(%r30)
-; CHECK-NEXT:    ldo -100(%r30), %r20
-; CHECK-NEXT:    stw %r20, -64(%r30)
-; CHECK-NEXT:    ldw -64(%r30), %r20
-; CHECK-NEXT:    stw %r20, -60(%r30)
-; CHECK-NEXT:    ldw -64(%r30), %r20
+; CHECK-NEXT:    ldo -100(%r30), %r19
+; CHECK-NEXT:    stw %r19, -64(%r30)
+; CHECK-NEXT:    ldw -64(%r30), %r19
+; CHECK-NEXT:    stw %r19, -60(%r30)
+; CHECK-NEXT:    ldw -64(%r30), %r19
+; CHECK-NEXT:    ldo -4(%r19), %r19
+; CHECK-NEXT:    stw %r19, -64(%r30)
+; CHECK-NEXT:    ldw -60(%r30), %r20
+; CHECK-NEXT:    ldw 0(%r19), %r19
 ; CHECK-NEXT:    ldo -4(%r20), %r20
-; CHECK-NEXT:    stw %r20, -64(%r30)
-; CHECK-NEXT:    ldw -60(%r30), %r21
+; CHECK-NEXT:    stw %r20, -60(%r30)
 ; CHECK-NEXT:    ldw 0(%r20), %r20
-; CHECK-NEXT:    ldo -4(%r21), %r21
-; CHECK-NEXT:    stw %r21, -60(%r30)
-; CHECK-NEXT:    ldw 0(%r21), %r21
-; CHECK-NEXT:    add,l %r20, %r21, %r28
+; CHECK-NEXT:    add,l %r19, %r20, %r28
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;

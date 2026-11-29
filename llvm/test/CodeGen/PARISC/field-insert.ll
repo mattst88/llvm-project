@@ -65,8 +65,8 @@ define i32 @ins_high(i32 %t, i32 %x) {
 define i32 @ins_byte(i32 %t, ptr %p) {
 ; NARROW-LABEL: ins_byte:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldb 0(%r25), %r20
-; NARROW-NEXT:    dep %r20, 23, 12, %r26
+; NARROW-NEXT:    ldb 0(%r25), %r19
+; NARROW-NEXT:    dep %r19, 23, 12, %r26
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    copy %r26, %r28
 ;
@@ -108,10 +108,10 @@ define i32 @ins_tzero(i32 %y, i32 %x) {
 define void @bitfield(ptr %p, i32 %v) {
 ; NARROW-LABEL: bitfield:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldw 0(%r26), %r20
-; NARROW-NEXT:    dep %r25, 18, 7, %r20
+; NARROW-NEXT:    ldw 0(%r26), %r19
+; NARROW-NEXT:    dep %r25, 18, 7, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    stw %r20, 0(%r26)
+; NARROW-NEXT:    stw %r19, 0(%r26)
 ;
 ; WIDE-LABEL: bitfield:
 ; WIDE:       ; %bb.0:
@@ -172,10 +172,10 @@ define i32 @not_below(i32 %t, i32 %x) {
 ; NARROW-LABEL: not_below:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    depi 0, 27, 8, %r26
-; NARROW-NEXT:    ldo 4080(%r0), %r20
-; NARROW-NEXT:    and %r25, %r20, %r20
+; NARROW-NEXT:    ldo 4080(%r0), %r19
+; NARROW-NEXT:    and %r25, %r19, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    or %r26, %r20, %r28
+; NARROW-NEXT:    or %r26, %r19, %r28
 ;
 ; WIDE-LABEL: not_below:
 ; WIDE:       ; %bb.0:
@@ -193,10 +193,10 @@ define i32 @not_below(i32 %t, i32 %x) {
 define i32 @not_wider(i32 %t, i32 %x) {
 ; NARROW-LABEL: not_wider:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extru %r26, 31, 20, %r20
-; NARROW-NEXT:    zdep %r25, 11, 8, %r21
+; NARROW-NEXT:    extru %r26, 31, 20, %r19
+; NARROW-NEXT:    zdep %r25, 11, 8, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    or %r20, %r21, %r28
+; NARROW-NEXT:    or %r19, %r20, %r28
 ;
 ; WIDE-LABEL: not_wider:
 ; WIDE:       ; %bb.0:

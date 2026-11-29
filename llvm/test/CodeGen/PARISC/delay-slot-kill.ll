@@ -6,9 +6,9 @@
 ; must not kill it.
 
 ; CHECK-LABEL: shift_reused:
-; CHECK:       mtsar %r20
-; CHECK-NEXT:  zvdepi 1, 32, %r20
-; CHECK-NEXT:  comb,<<=,n %r0, %r20, .LBB0_2
+; CHECK:       mtsar [[R:%r[0-9]+]]
+; CHECK-NEXT:  zvdepi 1, 32, [[R]]
+; CHECK-NEXT:  comb,<<=,n %r0, [[R]], .LBB0_2
 ; CHECK-NEXT:  zvdepi 1, 32, %r28
 define i32 @shift_reused(i1 %b) {
 entry:

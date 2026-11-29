@@ -17,10 +17,10 @@ define i32 @sum(i32 %n, ...) nounwind {
 ; CHECK-NEXT:    stw %r23, -112(%r30)
 ; CHECK-NEXT:    stw %r25, -104(%r30)
 ; CHECK-NEXT:    stw %r24, -108(%r30)
-; CHECK-NEXT:    ldo -100(%r30), %r20
-; CHECK-NEXT:    ldo -8(%r20), %r20
+; CHECK-NEXT:    ldo -100(%r30), %r19
+; CHECK-NEXT:    ldo -8(%r19), %r19
 ; CHECK-NEXT:    add,l %r25, %r24, %r28
-; CHECK-NEXT:    stw %r20, -64(%r30)
+; CHECK-NEXT:    stw %r19, -64(%r30)
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -62,7 +62,7 @@ define i32 @call_variadic(ptr %fmt, i32 %x, i32 %y) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl vprintf_like, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -74,7 +74,7 @@ define i32 @call_variadic(ptr %fmt, i32 %x, i32 %y) nounwind {
 ; WIDE-NEXT:    extrd,s %r24, 63, 32, %r24
 ; WIDE-NEXT:    b,l vprintf_like, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
   %r = call i32 (ptr, ...) @vprintf_like(ptr %fmt, i32 %x, i32 %y)

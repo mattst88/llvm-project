@@ -98,10 +98,11 @@ define double @underaligned() {
 }
 
 ; A global that may be defined in another module is still reached through the
-; linkage table.
+; linkage table, which an executable addresses from %dp, as the linker would
+; rewrite a %r19 base to.
 define i32 @load_ext() {
 ; STATIC-LABEL: load_ext:
-; STATIC:       addil LT'ext, %r19
+; STATIC:       addil LT'ext, %r27
 ; STATIC:       ldw RT'ext(%r1),
   %v = load i32, ptr @ext
   ret i32 %v

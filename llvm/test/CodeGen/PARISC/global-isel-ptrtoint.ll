@@ -76,9 +76,9 @@ define i8 @p2c(ptr %p) {
 define ptr @align(ptr %p) {
 ; CHECK-LABEL: align:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldo -8(%r0), %r20
+; CHECK-NEXT:    ldo -8(%r0), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    and %r26, %r20, %r28
+; CHECK-NEXT:    and %r26, %r19, %r28
 ;
 ; WIDE-LABEL: align:
 ; WIDE:       ; %bb.0:

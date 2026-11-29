@@ -16,8 +16,8 @@ define void @f(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f, i32 %g, ...) {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -64
-; CHECK-NEXT:    ldo -124(%r30), %r20
-; CHECK-NEXT:    stw %r20, -64(%r30)
+; CHECK-NEXT:    ldo -124(%r30), %r19
+; CHECK-NEXT:    stw %r19, -64(%r30)
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -43,9 +43,9 @@ define i32 @g(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e, i64 %f, i64 %g, i64 %h,
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -64
-; CHECK-NEXT:    ldo -168(%r30), %r20
-; CHECK-NEXT:    ldo -4(%r20), %r20
-; CHECK-NEXT:    stw %r20, -64(%r30)
+; CHECK-NEXT:    ldo -168(%r30), %r19
+; CHECK-NEXT:    ldo -4(%r19), %r19
+; CHECK-NEXT:    stw %r19, -64(%r30)
 ; CHECK-NEXT:    ldw -172(%r30), %r28
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30

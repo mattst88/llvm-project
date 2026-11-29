@@ -18,11 +18,11 @@
 define i32 @load_gd() nounwind {
 ; CHECK-LABEL: load_gd:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    addil LT'gd_var-$tls_ieoff$, %r19
-; CHECK-NEXT:    ldw RT'gd_var-$tls_ieoff$(%r1), %r20
-; CHECK-NEXT:    mfctl %cr27, %r21
+; CHECK-NEXT:    addil LT'gd_var-$tls_ieoff$, %r27
+; CHECK-NEXT:    ldw RT'gd_var-$tls_ieoff$(%r1), %r19
+; CHECK-NEXT:    mfctl %cr27, %r20
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldwx %r21(%r20), %r28
+; CHECK-NEXT:    ldwx %r20(%r19), %r28
   %v = load i32, ptr @gd_var
   ret i32 %v
 }
@@ -30,11 +30,11 @@ define i32 @load_gd() nounwind {
 define i32 @load_ld() nounwind {
 ; CHECK-LABEL: load_ld:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    addil LT'ld_var-$tls_ieoff$, %r19
-; CHECK-NEXT:    ldw RT'ld_var-$tls_ieoff$(%r1), %r20
-; CHECK-NEXT:    mfctl %cr27, %r21
+; CHECK-NEXT:    addil LT'ld_var-$tls_ieoff$, %r27
+; CHECK-NEXT:    ldw RT'ld_var-$tls_ieoff$(%r1), %r19
+; CHECK-NEXT:    mfctl %cr27, %r20
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldwx %r21(%r20), %r28
+; CHECK-NEXT:    ldwx %r20(%r19), %r28
   %v = load i32, ptr @ld_var
   ret i32 %v
 }
@@ -42,11 +42,11 @@ define i32 @load_ld() nounwind {
 define i32 @load_ie() nounwind {
 ; CHECK-LABEL: load_ie:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    addil LT'ie_var-$tls_ieoff$, %r19
-; CHECK-NEXT:    ldw RT'ie_var-$tls_ieoff$(%r1), %r20
-; CHECK-NEXT:    mfctl %cr27, %r21
+; CHECK-NEXT:    addil LT'ie_var-$tls_ieoff$, %r27
+; CHECK-NEXT:    ldw RT'ie_var-$tls_ieoff$(%r1), %r19
+; CHECK-NEXT:    mfctl %cr27, %r20
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldwx %r21(%r20), %r28
+; CHECK-NEXT:    ldwx %r20(%r19), %r28
   %v = load i32, ptr @ie_var
   ret i32 %v
 }
@@ -54,11 +54,11 @@ define i32 @load_ie() nounwind {
 define i32 @load_le() nounwind {
 ; CHECK-LABEL: load_le:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    mfctl %cr27, %r20
-; CHECK-NEXT:    addil LR'le_var-$tls_leoff$, %r20
-; CHECK-NEXT:    ldo RR'le_var-$tls_leoff$(%r1), %r20
+; CHECK-NEXT:    mfctl %cr27, %r19
+; CHECK-NEXT:    addil LR'le_var-$tls_leoff$, %r19
+; CHECK-NEXT:    ldo RR'le_var-$tls_leoff$(%r1), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldw 0(%r20), %r28
+; CHECK-NEXT:    ldw 0(%r19), %r28
   %v = load i32, ptr @le_var
   ret i32 %v
 }

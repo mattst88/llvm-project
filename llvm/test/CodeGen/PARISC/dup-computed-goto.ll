@@ -8,18 +8,18 @@
 ; dispatch, so each path has an indirect branch for the PA-8900 to predict.
 
 ; CHECK-LABEL: interp:
-; CHECK:       comb,<> %r20, %r0, [[COPY:.LBB0_[0-9]+]]
+; CHECK:       comb,<> [[R:%r[0-9]+]], %r0, [[COPY:.LBB0_[0-9]+]]
 ; CHECK:       bl release, %r2
 ; CHECK:       ; %join
-; CHECK:       ldb,mb 2(%r26), %r20
-; CHECK-NEXT:  ldwx,s %r20(%r3), %r20
+; CHECK:       ldb,mb 2(%r26), [[R]]
+; CHECK-NEXT:  ldwx,s [[R]](%r3), [[R]]
 ; CHECK-NEXT:  ldo 1(%r28), %r28
-; CHECK-NEXT:  bv,n %r0(%r20)
+; CHECK-NEXT:  bv,n %r0([[R]])
 ; CHECK-NEXT:  [[COPY]]:
-; CHECK:       ldb,mb 2(%r26), %r20
-; CHECK-NEXT:  ldwx,s %r20(%r3), %r20
+; CHECK:       ldb,mb 2(%r26), [[R]]
+; CHECK-NEXT:  ldwx,s [[R]](%r3), [[R]]
 ; CHECK-NEXT:  ldo 1(%r28), %r28
-; CHECK-NEXT:  bv,n %r0(%r20)
+; CHECK-NEXT:  bv,n %r0([[R]])
 
 ; OFF-LABEL: interp:
 ; OFF-COUNT-3: bv,n

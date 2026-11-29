@@ -6,15 +6,15 @@
 ; RUN:   -cgp-widen-switch-range=1 < %s | FileCheck %s --check-prefix=OFF
 
 ; CHECK-LABEL: dispatch:
-; CHECK:         extru %r26, 31, 3, %r20
+; CHECK:         extru %r26, 31, 3, [[R:%r[0-9]+]]
 ; CHECK-NOT:     cmp
-; CHECK:         ldwx,s %r20(%r21), %r20
-; CHECK-NEXT:    bv,n %r0(%r20)
+; CHECK:         ldwx,s [[R]]([[T:%r[0-9]+]]), [[R]]
+; CHECK-NEXT:    bv,n %r0([[R]])
 ; CHECK:       .LJTI0_0:
 ; CHECK-COUNT-8: .long
 ; OFF-LABEL:   dispatch:
-; OFF:           cmpib,<<,n 4, %r20, .LBB0_7
-; OFF:           bv,n %r0(%r20)
+; OFF:           cmpib,<<,n 4, [[R:%r[0-9]+]], .LBB0_7
+; OFF:           bv,n %r0([[R]])
 
 define i32 @dispatch(i32 %i, ptr %p) {
 entry:

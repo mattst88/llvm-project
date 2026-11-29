@@ -17,22 +17,22 @@ define void @colour(i32 %a0, i32 %a1, i32 %a2, i32 %a3, i32 %a4, ptr %p) {
 ; CHECK-NEXT:    stw %r24, -104(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    stw %r23, -96(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    fldw -180(%r30), %fr4L
-; CHECK-NEXT:    ldw -180(%r30), %r20
-; CHECK-NEXT:    ldo 1(%r26), %r21
-; CHECK-NEXT:    ldo 3(%r25), %r25
-; CHECK-NEXT:    stw %r21, -120(%r30) ; 4-byte Folded Spill
-; CHECK-NEXT:    ldo 5(%r24), %r22
-; CHECK-NEXT:    ldo 7(%r23), %r21
-; CHECK-NEXT:    stw %r25, -128(%r30) ; 4-byte Folded Spill
-; CHECK-NEXT:    ldo 9(%r20), %r20
+; CHECK-NEXT:    ldw -180(%r30), %r19
+; CHECK-NEXT:    ldo 1(%r26), %r20
+; CHECK-NEXT:    ldo 3(%r25), %r22
+; CHECK-NEXT:    stw %r20, -120(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    ldo 5(%r24), %r21
+; CHECK-NEXT:    ldo 7(%r23), %r20
+; CHECK-NEXT:    stw %r22, -128(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    ldo 9(%r19), %r19
 ; CHECK-NEXT:    fldw -120(%r30), %fr5L ; 4-byte Folded Reload
-; CHECK-NEXT:    stw %r22, -120(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r21, -120(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    fcnvxf,sgl,dbl %fr5L, %fr24
 ; CHECK-NEXT:    fldw -128(%r30), %fr5L ; 4-byte Folded Reload
-; CHECK-NEXT:    stw %r21, -128(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r20, -128(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    fcnvxf,sgl,dbl %fr5L, %fr23
 ; CHECK-NEXT:    fldw -120(%r30), %fr5L ; 4-byte Folded Reload
-; CHECK-NEXT:    stw %r20, -120(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r19, -120(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    fcnvxf,sgl,dbl %fr5L, %fr22
 ; CHECK-NEXT:    fldw -128(%r30), %fr5L ; 4-byte Folded Reload
 ; CHECK-NEXT:    fcnvxf,sgl,dbl %fr5L, %fr11
@@ -44,12 +44,12 @@ define void @colour(i32 %a0, i32 %a1, i32 %a2, i32 %a3, i32 %a4, ptr %p) {
 ; CHECK-NEXT:    fldw -96(%r30), %fr5L ; 4-byte Folded Reload
 ; CHECK-NEXT:    xmpyu %fr9L, %fr7L, %fr8
 ; CHECK-NEXT:    xmpyu %fr7L, %fr6L, %fr7
-; CHECK-NEXT:    ldw -184(%r30), %r20
-; CHECK-NEXT:    fstds %fr24, 0(%r20)
-; CHECK-NEXT:    fstds %fr23, 8(%r20)
-; CHECK-NEXT:    fstd %fr22, 16(%r20)
-; CHECK-NEXT:    fstd %fr11, 24(%r20)
-; CHECK-NEXT:    fstd %fr10, 32(%r20)
+; CHECK-NEXT:    ldw -184(%r30), %r19
+; CHECK-NEXT:    fstds %fr24, 0(%r19)
+; CHECK-NEXT:    fstds %fr23, 8(%r19)
+; CHECK-NEXT:    fstd %fr22, 16(%r19)
+; CHECK-NEXT:    fstd %fr11, 24(%r19)
+; CHECK-NEXT:    fstd %fr10, 32(%r19)
 ; CHECK-NEXT:    xmpyu %fr6L, %fr5L, %fr6
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr5
 ; CHECK-NEXT:    xmpyu %fr4L, %fr9L, %fr4
@@ -58,16 +58,16 @@ define void @colour(i32 %a0, i32 %a1, i32 %a2, i32 %a3, i32 %a4, ptr %p) {
 ; CHECK-NEXT:    fstd %fr6, -104(%r30) ; 8-byte Folded Spill
 ; CHECK-NEXT:    fstd %fr5, -96(%r30) ; 8-byte Folded Spill
 ; CHECK-NEXT:    fstd %fr4, -120(%r30) ; 8-byte Folded Spill
-; CHECK-NEXT:    ldw -12(%r30), %r25
-; CHECK-NEXT:    ldw -108(%r30), %r24 ; 4-byte Folded Reload
-; CHECK-NEXT:    ldw -100(%r30), %r23 ; 4-byte Folded Reload
-; CHECK-NEXT:    ldw -92(%r30), %r22 ; 4-byte Folded Reload
-; CHECK-NEXT:    ldw -116(%r30), %r21 ; 4-byte Folded Reload
-; CHECK-NEXT:    stw %r25, 80(%r20)
-; CHECK-NEXT:    stw %r24, 84(%r20)
-; CHECK-NEXT:    stw %r23, 88(%r20)
-; CHECK-NEXT:    stw %r22, 92(%r20)
-; CHECK-NEXT:    stw %r21, 96(%r20)
+; CHECK-NEXT:    ldw -12(%r30), %r24
+; CHECK-NEXT:    ldw -108(%r30), %r23 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -100(%r30), %r22 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -92(%r30), %r21 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -116(%r30), %r20 ; 4-byte Folded Reload
+; CHECK-NEXT:    stw %r24, 80(%r19)
+; CHECK-NEXT:    stw %r23, 84(%r19)
+; CHECK-NEXT:    stw %r22, 88(%r19)
+; CHECK-NEXT:    stw %r21, 92(%r19)
+; CHECK-NEXT:    stw %r20, 96(%r19)
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
   %b0 = add i32 %a0, 1

@@ -2,7 +2,8 @@
 ; RUN:     -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -global-isel -global-isel-abort=1 \
-; RUN:     -relocation-model=pic -verify-machineinstrs < %s | FileCheck %s
+; RUN:     -relocation-model=pic -verify-machineinstrs < %s \
+; RUN:     | FileCheck %s --check-prefixes=CHECK,PIC
 
 ; The same checks run against both paths: they share the tablegen calling
 ; convention, so a direct call in the narrow ABI has to come out the same
@@ -33,7 +34,7 @@ define void @call_twice() {
 ; CHECK-LABEL: call_twice:
 ; CHECK:         bl g0, %r2
 ; CHECK:         bl g0, %r2
-; CHECK-NEXT:    ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
+; PIC-NEXT:      ldw -{{[0-9]+}}(%r{{[0-9]+}}), %r19
 ; CHECK-NOT:     %r19
 ; CHECK:         bv %r0(%r2)
   call void @g0()

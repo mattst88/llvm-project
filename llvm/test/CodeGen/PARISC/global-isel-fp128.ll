@@ -21,7 +21,7 @@ define fp128 @add(fp128 %x, fp128 %y) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __addtf3, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -30,30 +30,30 @@ define fp128 @add(fp128 %x, fp128 %y) {
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
-; NARROW-NEXT:    stw %r3, -128(%r30)
+; NARROW-NEXT:    stw %r3, -128(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    .cfi_offset 3, 0
-; NARROW-NEXT:    ldw -192(%r30), %r29
-; NARROW-NEXT:    ldw -188(%r30), %r22
-; NARROW-NEXT:    ldw -184(%r30), %r21
-; NARROW-NEXT:    ldw -180(%r30), %r20
+; NARROW-NEXT:    ldw -192(%r30), %r22
+; NARROW-NEXT:    ldw -188(%r30), %r21
+; NARROW-NEXT:    ldw -184(%r30), %r20
+; NARROW-NEXT:    ldw -180(%r30), %r19
 ; NARROW-NEXT:    copy %r28, %r3
 ; NARROW-NEXT:    ldo -112(%r30), %r28
-; NARROW-NEXT:    stw %r29, -64(%r30)
-; NARROW-NEXT:    stw %r22, -60(%r30)
-; NARROW-NEXT:    stw %r21, -56(%r30)
+; NARROW-NEXT:    stw %r22, -64(%r30)
+; NARROW-NEXT:    stw %r21, -60(%r30)
+; NARROW-NEXT:    stw %r20, -56(%r30)
 ; NARROW-NEXT:    bl __addtf3, %r2
-; NARROW-NEXT:    stw %r20, -52(%r30)
-; NARROW-NEXT:    ldw -100(%r30), %r23
-; NARROW-NEXT:    ldw -104(%r30), %r22
-; NARROW-NEXT:    ldw -108(%r30), %r21
-; NARROW-NEXT:    ldw -112(%r30), %r20
-; NARROW-NEXT:    stw %r23, 12(%r3)
-; NARROW-NEXT:    stw %r22, 8(%r3)
-; NARROW-NEXT:    stw %r21, 4(%r3)
-; NARROW-NEXT:    stw %r20, 0(%r3)
-; NARROW-NEXT:    ldw -128(%r30), %r3
-; NARROW-NEXT:    ldw -148(%r30), %r2
+; NARROW-NEXT:    stw %r19, -52(%r30)
+; NARROW-NEXT:    ldw -100(%r30), %r22
+; NARROW-NEXT:    ldw -104(%r30), %r21
+; NARROW-NEXT:    ldw -108(%r30), %r20
+; NARROW-NEXT:    ldw -112(%r30), %r19
+; NARROW-NEXT:    stw %r22, 12(%r3)
+; NARROW-NEXT:    stw %r21, 8(%r3)
+; NARROW-NEXT:    stw %r20, 4(%r3)
+; NARROW-NEXT:    stw %r19, 0(%r3)
+; NARROW-NEXT:    ldw -128(%r30), %r3 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30
   %r = fadd fp128 %x, %y
@@ -73,7 +73,7 @@ define i1 @lt(fp128 %x, fp128 %y) {
 ; CHECK-NEXT:    ldo 0(%r0), %r28
 ; CHECK-NEXT:  ; %bb.1:
 ; CHECK-NEXT:  .LBB1_2:
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ; CHECK-NEXT:  .LBB1_3:
@@ -86,20 +86,20 @@ define i1 @lt(fp128 %x, fp128 %y) {
 ; NARROW-NEXT:    ldo 64(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -64
 ; NARROW-NEXT:    .cfi_offset 2, -20
-; NARROW-NEXT:    ldw -128(%r30), %r28
-; NARROW-NEXT:    ldw -124(%r30), %r22
-; NARROW-NEXT:    ldw -120(%r30), %r21
-; NARROW-NEXT:    ldw -116(%r30), %r20
-; NARROW-NEXT:    stw %r28, -64(%r30)
-; NARROW-NEXT:    stw %r22, -60(%r30)
-; NARROW-NEXT:    stw %r21, -56(%r30)
+; NARROW-NEXT:    ldw -128(%r30), %r22
+; NARROW-NEXT:    ldw -124(%r30), %r21
+; NARROW-NEXT:    ldw -120(%r30), %r20
+; NARROW-NEXT:    ldw -116(%r30), %r19
+; NARROW-NEXT:    stw %r22, -64(%r30)
+; NARROW-NEXT:    stw %r21, -60(%r30)
+; NARROW-NEXT:    stw %r20, -56(%r30)
 ; NARROW-NEXT:    bl __lttf2, %r2
-; NARROW-NEXT:    stw %r20, -52(%r30)
+; NARROW-NEXT:    stw %r19, -52(%r30)
 ; NARROW-NEXT:    comb,<,n %r28, %r0, .LBB1_3
 ; NARROW-NEXT:    ldo 0(%r0), %r28
 ; NARROW-NEXT:  ; %bb.1:
 ; NARROW-NEXT:  .LBB1_2:
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
 ; NARROW-NEXT:  .LBB1_3:
@@ -118,7 +118,7 @@ define double @trunc(fp128 %x) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __trunctfdf2, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -130,7 +130,7 @@ define double @trunc(fp128 %x) {
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    bl __trunctfdf2, %r2
 ; NARROW-NEXT:    nop
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
   %r = fptrunc fp128 %x to double
@@ -146,7 +146,7 @@ define i128 @d2i(double %a) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __fixdfti, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -155,22 +155,22 @@ define i128 @d2i(double %a) {
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
-; NARROW-NEXT:    stw %r3, -128(%r30)
+; NARROW-NEXT:    stw %r3, -128(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    .cfi_offset 3, 0
 ; NARROW-NEXT:    copy %r28, %r3
 ; NARROW-NEXT:    bl __fixdfti, %r2
 ; NARROW-NEXT:    ldo -120(%r30), %r28
-; NARROW-NEXT:    ldw -108(%r30), %r23
-; NARROW-NEXT:    ldw -112(%r30), %r22
-; NARROW-NEXT:    ldw -116(%r30), %r21
-; NARROW-NEXT:    ldw -120(%r30), %r20
-; NARROW-NEXT:    stw %r23, 12(%r3)
-; NARROW-NEXT:    stw %r22, 8(%r3)
-; NARROW-NEXT:    stw %r21, 4(%r3)
-; NARROW-NEXT:    stw %r20, 0(%r3)
-; NARROW-NEXT:    ldw -128(%r30), %r3
-; NARROW-NEXT:    ldw -148(%r30), %r2
+; NARROW-NEXT:    ldw -108(%r30), %r22
+; NARROW-NEXT:    ldw -112(%r30), %r21
+; NARROW-NEXT:    ldw -116(%r30), %r20
+; NARROW-NEXT:    ldw -120(%r30), %r19
+; NARROW-NEXT:    stw %r22, 12(%r3)
+; NARROW-NEXT:    stw %r21, 8(%r3)
+; NARROW-NEXT:    stw %r20, 4(%r3)
+; NARROW-NEXT:    stw %r19, 0(%r3)
+; NARROW-NEXT:    ldw -128(%r30), %r3 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30
   %r = fptosi double %a to i128
@@ -186,7 +186,7 @@ define i128 @f2u(float %a) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __fixunssfti, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -195,22 +195,22 @@ define i128 @f2u(float %a) {
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
-; NARROW-NEXT:    stw %r3, -128(%r30)
+; NARROW-NEXT:    stw %r3, -128(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    .cfi_offset 3, 0
 ; NARROW-NEXT:    copy %r28, %r3
 ; NARROW-NEXT:    bl __fixunssfti, %r2
 ; NARROW-NEXT:    ldo -120(%r30), %r28
-; NARROW-NEXT:    ldw -108(%r30), %r23
-; NARROW-NEXT:    ldw -112(%r30), %r22
-; NARROW-NEXT:    ldw -116(%r30), %r21
-; NARROW-NEXT:    ldw -120(%r30), %r20
-; NARROW-NEXT:    stw %r23, 12(%r3)
-; NARROW-NEXT:    stw %r22, 8(%r3)
-; NARROW-NEXT:    stw %r21, 4(%r3)
-; NARROW-NEXT:    stw %r20, 0(%r3)
-; NARROW-NEXT:    ldw -128(%r30), %r3
-; NARROW-NEXT:    ldw -148(%r30), %r2
+; NARROW-NEXT:    ldw -108(%r30), %r22
+; NARROW-NEXT:    ldw -112(%r30), %r21
+; NARROW-NEXT:    ldw -116(%r30), %r20
+; NARROW-NEXT:    ldw -120(%r30), %r19
+; NARROW-NEXT:    stw %r22, 12(%r3)
+; NARROW-NEXT:    stw %r21, 8(%r3)
+; NARROW-NEXT:    stw %r20, 4(%r3)
+; NARROW-NEXT:    stw %r19, 0(%r3)
+; NARROW-NEXT:    ldw -128(%r30), %r3 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30
   %r = fptoui float %a to i128
@@ -226,7 +226,7 @@ define double @i2d(i128 %a) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __floattidf, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -238,7 +238,7 @@ define double @i2d(i128 %a) {
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    bl __floattidf, %r2
 ; NARROW-NEXT:    nop
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
   %r = sitofp i128 %a to double
@@ -254,7 +254,7 @@ define float @u2f(i128 %a) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __floatuntisf, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -266,7 +266,7 @@ define float @u2f(i128 %a) {
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    bl __floatuntisf, %r2
 ; NARROW-NEXT:    nop
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
   %r = uitofp i128 %a to float
@@ -282,7 +282,7 @@ define i32 @q2i(fp128 %a) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __fixtfsi, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -294,7 +294,7 @@ define i32 @q2i(fp128 %a) {
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    bl __fixtfsi, %r2
 ; NARROW-NEXT:    nop
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
   %r = fptosi fp128 %a to i32
@@ -310,7 +310,7 @@ define i64 @q2u(fp128 %a) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __fixunstfdi, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -322,7 +322,7 @@ define i64 @q2u(fp128 %a) {
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    bl __fixunstfdi, %r2
 ; NARROW-NEXT:    nop
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
   %r = fptoui fp128 %a to i64
@@ -339,7 +339,7 @@ define fp128 @i2q(i32 %a) {
 ; CHECK-NEXT:    extrd,s %r26, 63, 32, %r26
 ; CHECK-NEXT:    b,l __floatsitf, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -348,22 +348,22 @@ define fp128 @i2q(i32 %a) {
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
-; NARROW-NEXT:    stw %r3, -128(%r30)
+; NARROW-NEXT:    stw %r3, -128(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    .cfi_offset 3, 0
 ; NARROW-NEXT:    copy %r28, %r3
 ; NARROW-NEXT:    bl __floatsitf, %r2
 ; NARROW-NEXT:    ldo -112(%r30), %r28
-; NARROW-NEXT:    ldw -100(%r30), %r23
-; NARROW-NEXT:    ldw -104(%r30), %r22
-; NARROW-NEXT:    ldw -108(%r30), %r21
-; NARROW-NEXT:    ldw -112(%r30), %r20
-; NARROW-NEXT:    stw %r23, 12(%r3)
-; NARROW-NEXT:    stw %r22, 8(%r3)
-; NARROW-NEXT:    stw %r21, 4(%r3)
-; NARROW-NEXT:    stw %r20, 0(%r3)
-; NARROW-NEXT:    ldw -128(%r30), %r3
-; NARROW-NEXT:    ldw -148(%r30), %r2
+; NARROW-NEXT:    ldw -100(%r30), %r22
+; NARROW-NEXT:    ldw -104(%r30), %r21
+; NARROW-NEXT:    ldw -108(%r30), %r20
+; NARROW-NEXT:    ldw -112(%r30), %r19
+; NARROW-NEXT:    stw %r22, 12(%r3)
+; NARROW-NEXT:    stw %r21, 8(%r3)
+; NARROW-NEXT:    stw %r20, 4(%r3)
+; NARROW-NEXT:    stw %r19, 0(%r3)
+; NARROW-NEXT:    ldw -128(%r30), %r3 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30
   %r = sitofp i32 %a to fp128
@@ -379,7 +379,7 @@ define fp128 @u2q(i64 %a) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __floatunditf, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -388,22 +388,22 @@ define fp128 @u2q(i64 %a) {
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
-; NARROW-NEXT:    stw %r3, -128(%r30)
+; NARROW-NEXT:    stw %r3, -128(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    .cfi_offset 3, 0
 ; NARROW-NEXT:    copy %r28, %r3
 ; NARROW-NEXT:    bl __floatunditf, %r2
 ; NARROW-NEXT:    ldo -112(%r30), %r28
-; NARROW-NEXT:    ldw -100(%r30), %r23
-; NARROW-NEXT:    ldw -104(%r30), %r22
-; NARROW-NEXT:    ldw -108(%r30), %r21
-; NARROW-NEXT:    ldw -112(%r30), %r20
-; NARROW-NEXT:    stw %r23, 12(%r3)
-; NARROW-NEXT:    stw %r22, 8(%r3)
-; NARROW-NEXT:    stw %r21, 4(%r3)
-; NARROW-NEXT:    stw %r20, 0(%r3)
-; NARROW-NEXT:    ldw -128(%r30), %r3
-; NARROW-NEXT:    ldw -148(%r30), %r2
+; NARROW-NEXT:    ldw -100(%r30), %r22
+; NARROW-NEXT:    ldw -104(%r30), %r21
+; NARROW-NEXT:    ldw -108(%r30), %r20
+; NARROW-NEXT:    ldw -112(%r30), %r19
+; NARROW-NEXT:    stw %r22, 12(%r3)
+; NARROW-NEXT:    stw %r21, 8(%r3)
+; NARROW-NEXT:    stw %r20, 4(%r3)
+; NARROW-NEXT:    stw %r19, 0(%r3)
+; NARROW-NEXT:    ldw -128(%r30), %r3 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30
   %r = uitofp i64 %a to fp128
@@ -419,7 +419,7 @@ define fp128 @ext(double %a) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __extenddftf2, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -428,22 +428,22 @@ define fp128 @ext(double %a) {
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
-; NARROW-NEXT:    stw %r3, -128(%r30)
+; NARROW-NEXT:    stw %r3, -128(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    .cfi_offset 3, 0
 ; NARROW-NEXT:    copy %r28, %r3
 ; NARROW-NEXT:    bl __extenddftf2, %r2
 ; NARROW-NEXT:    ldo -112(%r30), %r28
-; NARROW-NEXT:    ldw -100(%r30), %r23
-; NARROW-NEXT:    ldw -104(%r30), %r22
-; NARROW-NEXT:    ldw -108(%r30), %r21
-; NARROW-NEXT:    ldw -112(%r30), %r20
-; NARROW-NEXT:    stw %r23, 12(%r3)
-; NARROW-NEXT:    stw %r22, 8(%r3)
-; NARROW-NEXT:    stw %r21, 4(%r3)
-; NARROW-NEXT:    stw %r20, 0(%r3)
-; NARROW-NEXT:    ldw -128(%r30), %r3
-; NARROW-NEXT:    ldw -148(%r30), %r2
+; NARROW-NEXT:    ldw -100(%r30), %r22
+; NARROW-NEXT:    ldw -104(%r30), %r21
+; NARROW-NEXT:    ldw -108(%r30), %r20
+; NARROW-NEXT:    ldw -112(%r30), %r19
+; NARROW-NEXT:    stw %r22, 12(%r3)
+; NARROW-NEXT:    stw %r21, 8(%r3)
+; NARROW-NEXT:    stw %r20, 4(%r3)
+; NARROW-NEXT:    stw %r19, 0(%r3)
+; NARROW-NEXT:    ldw -128(%r30), %r3 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30
   %r = fpext double %a to fp128
@@ -459,7 +459,7 @@ define float @tr(fp128 %a) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __trunctfsf2, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -471,7 +471,7 @@ define float @tr(fp128 %a) {
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    bl __trunctfsf2, %r2
 ; NARROW-NEXT:    nop
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
   %r = fptrunc fp128 %a to float
@@ -487,12 +487,12 @@ define fp128 @abs(fp128 %a) {
 ;
 ; NARROW-LABEL: abs:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extru %r26, 31, 31, %r20
+; NARROW-NEXT:    extru %r26, 31, 31, %r19
 ; NARROW-NEXT:    stw %r23, 12(%r28)
 ; NARROW-NEXT:    stw %r24, 8(%r28)
 ; NARROW-NEXT:    stw %r25, 4(%r28)
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    stw %r20, 0(%r28)
+; NARROW-NEXT:    stw %r19, 0(%r28)
   %r = call fp128 @llvm.fabs.f128(fp128 %a)
   ret fp128 %r
 }
@@ -506,7 +506,7 @@ define fp128 @dv(fp128 %a, fp128 %b) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __divtf3, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -515,30 +515,30 @@ define fp128 @dv(fp128 %a, fp128 %b) {
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
-; NARROW-NEXT:    stw %r3, -128(%r30)
+; NARROW-NEXT:    stw %r3, -128(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    .cfi_offset 3, 0
-; NARROW-NEXT:    ldw -192(%r30), %r29
-; NARROW-NEXT:    ldw -188(%r30), %r22
-; NARROW-NEXT:    ldw -184(%r30), %r21
-; NARROW-NEXT:    ldw -180(%r30), %r20
+; NARROW-NEXT:    ldw -192(%r30), %r22
+; NARROW-NEXT:    ldw -188(%r30), %r21
+; NARROW-NEXT:    ldw -184(%r30), %r20
+; NARROW-NEXT:    ldw -180(%r30), %r19
 ; NARROW-NEXT:    copy %r28, %r3
 ; NARROW-NEXT:    ldo -112(%r30), %r28
-; NARROW-NEXT:    stw %r29, -64(%r30)
-; NARROW-NEXT:    stw %r22, -60(%r30)
-; NARROW-NEXT:    stw %r21, -56(%r30)
+; NARROW-NEXT:    stw %r22, -64(%r30)
+; NARROW-NEXT:    stw %r21, -60(%r30)
+; NARROW-NEXT:    stw %r20, -56(%r30)
 ; NARROW-NEXT:    bl __divtf3, %r2
-; NARROW-NEXT:    stw %r20, -52(%r30)
-; NARROW-NEXT:    ldw -100(%r30), %r23
-; NARROW-NEXT:    ldw -104(%r30), %r22
-; NARROW-NEXT:    ldw -108(%r30), %r21
-; NARROW-NEXT:    ldw -112(%r30), %r20
-; NARROW-NEXT:    stw %r23, 12(%r3)
-; NARROW-NEXT:    stw %r22, 8(%r3)
-; NARROW-NEXT:    stw %r21, 4(%r3)
-; NARROW-NEXT:    stw %r20, 0(%r3)
-; NARROW-NEXT:    ldw -128(%r30), %r3
-; NARROW-NEXT:    ldw -148(%r30), %r2
+; NARROW-NEXT:    stw %r19, -52(%r30)
+; NARROW-NEXT:    ldw -100(%r30), %r22
+; NARROW-NEXT:    ldw -104(%r30), %r21
+; NARROW-NEXT:    ldw -108(%r30), %r20
+; NARROW-NEXT:    ldw -112(%r30), %r19
+; NARROW-NEXT:    stw %r22, 12(%r3)
+; NARROW-NEXT:    stw %r21, 8(%r3)
+; NARROW-NEXT:    stw %r20, 4(%r3)
+; NARROW-NEXT:    stw %r19, 0(%r3)
+; NARROW-NEXT:    ldw -128(%r30), %r3 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30
   %r = fdiv fp128 %a, %b
@@ -558,7 +558,7 @@ define i1 @une(fp128 %a, fp128 %b) {
 ; CHECK-NEXT:    ldo 0(%r0), %r28
 ; CHECK-NEXT:  ; %bb.1:
 ; CHECK-NEXT:  .LBB15_2:
-; CHECK-NEXT:    ldd -144(%r30), %r2
+; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ; CHECK-NEXT:  .LBB15_3:
@@ -571,20 +571,20 @@ define i1 @une(fp128 %a, fp128 %b) {
 ; NARROW-NEXT:    ldo 64(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -64
 ; NARROW-NEXT:    .cfi_offset 2, -20
-; NARROW-NEXT:    ldw -128(%r30), %r28
-; NARROW-NEXT:    ldw -124(%r30), %r22
-; NARROW-NEXT:    ldw -120(%r30), %r21
-; NARROW-NEXT:    ldw -116(%r30), %r20
-; NARROW-NEXT:    stw %r28, -64(%r30)
-; NARROW-NEXT:    stw %r22, -60(%r30)
-; NARROW-NEXT:    stw %r21, -56(%r30)
+; NARROW-NEXT:    ldw -128(%r30), %r22
+; NARROW-NEXT:    ldw -124(%r30), %r21
+; NARROW-NEXT:    ldw -120(%r30), %r20
+; NARROW-NEXT:    ldw -116(%r30), %r19
+; NARROW-NEXT:    stw %r22, -64(%r30)
+; NARROW-NEXT:    stw %r21, -60(%r30)
+; NARROW-NEXT:    stw %r20, -56(%r30)
 ; NARROW-NEXT:    bl __netf2, %r2
-; NARROW-NEXT:    stw %r20, -52(%r30)
+; NARROW-NEXT:    stw %r19, -52(%r30)
 ; NARROW-NEXT:    comb,<>,n %r28, %r0, .LBB15_3
 ; NARROW-NEXT:    ldo 0(%r0), %r28
 ; NARROW-NEXT:  ; %bb.1:
 ; NARROW-NEXT:  .LBB15_2:
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
 ; NARROW-NEXT:  .LBB15_3:
@@ -600,12 +600,12 @@ define i1 @ueq(fp128 %a, fp128 %b) {
 ; CHECK-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo 192(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -192
-; CHECK-NEXT:    std %r3, -152(%r30)
-; CHECK-NEXT:    std %r4, -160(%r30)
-; CHECK-NEXT:    std %r5, -168(%r30)
-; CHECK-NEXT:    std %r6, -176(%r30)
-; CHECK-NEXT:    std %r7, -184(%r30)
-; CHECK-NEXT:    std %r8, -192(%r30)
+; CHECK-NEXT:    std %r3, -152(%r30) ; 8-byte Folded Spill
+; CHECK-NEXT:    std %r4, -160(%r30) ; 8-byte Folded Spill
+; CHECK-NEXT:    std %r5, -168(%r30) ; 8-byte Folded Spill
+; CHECK-NEXT:    std %r6, -176(%r30) ; 8-byte Folded Spill
+; CHECK-NEXT:    std %r7, -184(%r30) ; 8-byte Folded Spill
+; CHECK-NEXT:    std %r8, -192(%r30) ; 8-byte Folded Spill
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    .cfi_offset 3, 40
 ; CHECK-NEXT:    .cfi_offset 4, 32
@@ -638,32 +638,31 @@ define i1 @ueq(fp128 %a, fp128 %b) {
 ; CHECK-NEXT:  ; %bb.3:
 ; CHECK-NEXT:  .LBB16_4:
 ; CHECK-NEXT:    or %r8, %r7, %r28
-; CHECK-NEXT:    ldd -192(%r30), %r8
-; CHECK-NEXT:    ldd -184(%r30), %r7
-; CHECK-NEXT:    ldd -176(%r30), %r6
-; CHECK-NEXT:    ldd -168(%r30), %r5
-; CHECK-NEXT:    ldd -160(%r30), %r4
-; CHECK-NEXT:    ldd -152(%r30), %r3
-; CHECK-NEXT:    ldd -208(%r30), %r2
+; CHECK-NEXT:    ldd -192(%r30), %r8 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldd -184(%r30), %r7 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldd -176(%r30), %r6 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldd -168(%r30), %r5 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldd -160(%r30), %r4 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldd -152(%r30), %r3 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldd -208(%r30), %r2 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -192(%r30), %r30
 ;
 ; NARROW-LABEL: ueq:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
-; NARROW-NEXT:    stw %r19, -32(%r30)
 ; NARROW-NEXT:    ldo 128(%r30), %r30
 ; NARROW-NEXT:    .cfi_def_cfa_offset -128
-; NARROW-NEXT:    stw %r3, -92(%r30)
-; NARROW-NEXT:    stw %r4, -96(%r30)
-; NARROW-NEXT:    stw %r5, -100(%r30)
-; NARROW-NEXT:    stw %r6, -104(%r30)
-; NARROW-NEXT:    stw %r7, -108(%r30)
-; NARROW-NEXT:    stw %r8, -112(%r30)
-; NARROW-NEXT:    stw %r9, -116(%r30)
-; NARROW-NEXT:    stw %r10, -120(%r30)
-; NARROW-NEXT:    stw %r11, -124(%r30)
-; NARROW-NEXT:    stw %r12, -128(%r30)
+; NARROW-NEXT:    stw %r3, -92(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r4, -96(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r5, -100(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r6, -104(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r7, -108(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r8, -112(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r9, -116(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r10, -120(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r11, -124(%r30) ; 4-byte Folded Spill
+; NARROW-NEXT:    stw %r12, -128(%r30) ; 4-byte Folded Spill
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    .cfi_offset 3, 36
 ; NARROW-NEXT:    .cfi_offset 4, 32
@@ -688,7 +687,6 @@ define i1 @ueq(fp128 %a, fp128 %b) {
 ; NARROW-NEXT:    stw %r8, -56(%r30)
 ; NARROW-NEXT:    bl __eqtf2, %r2
 ; NARROW-NEXT:    stw %r7, -52(%r30)
-; NARROW-NEXT:    ldw -160(%r30), %r19
 ; NARROW-NEXT:    ldo 1(%r0), %r11
 ; NARROW-NEXT:    comb,= %r28, %r0, .LBB16_2
 ; NARROW-NEXT:    copy %r11, %r12
@@ -709,17 +707,17 @@ define i1 @ueq(fp128 %a, fp128 %b) {
 ; NARROW-NEXT:  ; %bb.3:
 ; NARROW-NEXT:  .LBB16_4:
 ; NARROW-NEXT:    or %r12, %r11, %r28
-; NARROW-NEXT:    ldw -128(%r30), %r12
-; NARROW-NEXT:    ldw -124(%r30), %r11
-; NARROW-NEXT:    ldw -120(%r30), %r10
-; NARROW-NEXT:    ldw -116(%r30), %r9
-; NARROW-NEXT:    ldw -112(%r30), %r8
-; NARROW-NEXT:    ldw -108(%r30), %r7
-; NARROW-NEXT:    ldw -104(%r30), %r6
-; NARROW-NEXT:    ldw -100(%r30), %r5
-; NARROW-NEXT:    ldw -96(%r30), %r4
-; NARROW-NEXT:    ldw -92(%r30), %r3
-; NARROW-NEXT:    ldw -148(%r30), %r2
+; NARROW-NEXT:    ldw -128(%r30), %r12 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -124(%r30), %r11 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -120(%r30), %r10 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -116(%r30), %r9 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -112(%r30), %r8 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -108(%r30), %r7 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -104(%r30), %r6 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -100(%r30), %r5 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -96(%r30), %r4 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -92(%r30), %r3 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -128(%r30), %r30
   %r = fcmp ueq fp128 %a, %b

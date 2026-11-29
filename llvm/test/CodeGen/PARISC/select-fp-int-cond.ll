@@ -14,8 +14,8 @@ define double @sel_f64(i32 %c, double %a, double %b) {
 ; CHECK-NEXT:    comb,<> %r26, %r0, .LBB0_2
 ; CHECK-NEXT:    fcpy,dbl %fr7, %fr4
 ; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    ldo -56(%r30), %r20
-; CHECK-NEXT:    fldds 0(%r20), %fr4
+; CHECK-NEXT:    ldo -56(%r30), %r19
+; CHECK-NEXT:    fldds 0(%r19), %fr4
 ; CHECK-NEXT:  .LBB0_2:
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
@@ -61,8 +61,8 @@ define double @sel_f64_cmp(i32 %x, i32 %y, double %a, double %b) {
 ; CHECK-NEXT:    comb,< %r26, %r25, .LBB2_2
 ; CHECK-NEXT:    fcpy,dbl %fr7, %fr4
 ; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    ldo -56(%r30), %r20
-; CHECK-NEXT:    fldds 0(%r20), %fr4
+; CHECK-NEXT:    ldo -56(%r30), %r19
+; CHECK-NEXT:    fldds 0(%r19), %fr4
 ; CHECK-NEXT:  .LBB2_2:
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;

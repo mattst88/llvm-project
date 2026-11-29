@@ -45,9 +45,9 @@ define i32 @m9(i32 %a) {
 define i32 @m10(i32 %a) {
 ; NARROW-LABEL: m10:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh2addl %r26, %r26, %r20
+; NARROW-NEXT:    sh2addl %r26, %r26, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    zdep %r20, 30, 31, %r28
+; NARROW-NEXT:    zdep %r19, 30, 31, %r28
 ;
 ; WDAG-LABEL: m10:
 ; WDAG:       ; %bb.0:
@@ -66,9 +66,9 @@ define i32 @m10(i32 %a) {
 define i32 @m7(i32 %a) {
 ; NARROW-LABEL: m7:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh1addl %r26, %r26, %r20
+; NARROW-NEXT:    sh1addl %r26, %r26, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sh1addl %r20, %r26, %r28
+; NARROW-NEXT:    sh1addl %r19, %r26, %r28
 ;
 ; WIDE-LABEL: m7:
 ; WIDE:       ; %bb.0:
@@ -81,9 +81,9 @@ define i32 @m7(i32 %a) {
 define i32 @mn3(i32 %a) {
 ; NARROW-LABEL: mn3:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh1addl %r26, %r26, %r20
+; NARROW-NEXT:    sh1addl %r26, %r26, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sub %r0, %r20, %r28
+; NARROW-NEXT:    sub %r0, %r19, %r28
 ;
 ; WIDE-LABEL: mn3:
 ; WIDE:       ; %bb.0:
@@ -98,9 +98,9 @@ define i32 @mn3(i32 %a) {
 define i32 @mn7(i32 %a) {
 ; NARROW-LABEL: mn7:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    zdep %r26, 28, 29, %r20
+; NARROW-NEXT:    zdep %r26, 28, 29, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sub %r26, %r20, %r28
+; NARROW-NEXT:    sub %r26, %r19, %r28
 ;
 ; WDAG-LABEL: mn7:
 ; WDAG:       ; %bb.0:
@@ -119,10 +119,10 @@ define i32 @mn7(i32 %a) {
 define i32 @mn14(i32 %a) {
 ; NARROW-LABEL: mn14:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    zdep %r26, 28, 29, %r20
-; NARROW-NEXT:    sub %r26, %r20, %r20
+; NARROW-NEXT:    zdep %r26, 28, 29, %r19
+; NARROW-NEXT:    sub %r26, %r19, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    zdep %r20, 30, 31, %r28
+; NARROW-NEXT:    zdep %r19, 30, 31, %r28
 ;
 ; WDAG-LABEL: mn14:
 ; WDAG:       ; %bb.0:
@@ -143,19 +143,19 @@ define i32 @mn14(i32 %a) {
 define i32 @mn118(i32 %a) {
 ; NDAG-LABEL: mn118:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    zdep %r26, 25, 26, %r20
-; NDAG-NEXT:    sh2addl %r26, %r26, %r21
-; NDAG-NEXT:    sub %r21, %r20, %r20
+; NDAG-NEXT:    zdep %r26, 25, 26, %r19
+; NDAG-NEXT:    sh2addl %r26, %r26, %r20
+; NDAG-NEXT:    sub %r20, %r19, %r19
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    zdep %r20, 30, 31, %r28
+; NDAG-NEXT:    zdep %r19, 30, 31, %r28
 ;
 ; NGISEL-LABEL: mn118:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    sh2addl %r26, %r26, %r20
-; NGISEL-NEXT:    zdep %r26, 25, 26, %r21
-; NGISEL-NEXT:    sub %r20, %r21, %r20
+; NGISEL-NEXT:    sh2addl %r26, %r26, %r19
+; NGISEL-NEXT:    zdep %r26, 25, 26, %r20
+; NGISEL-NEXT:    sub %r19, %r20, %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    zdep %r20, 30, 31, %r28
+; NGISEL-NEXT:    zdep %r19, 30, 31, %r28
 ;
 ; WDAG-LABEL: mn118:
 ; WDAG:       ; %bb.0:
@@ -180,9 +180,9 @@ define i32 @mn118(i32 %a) {
 define i32 @m34(i32 %a) {
 ; NARROW-LABEL: m34:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    zdep %r26, 26, 27, %r20
+; NARROW-NEXT:    zdep %r26, 26, 27, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sh1addl %r26, %r20, %r28
+; NARROW-NEXT:    sh1addl %r26, %r19, %r28
 ;
 ; WDAG-LABEL: m34:
 ; WDAG:       ; %bb.0:
@@ -201,10 +201,10 @@ define i32 @m34(i32 %a) {
 define i32 @m98(i32 %a) {
 ; NARROW-LABEL: m98:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh1addl %r26, %r26, %r20
-; NARROW-NEXT:    zdep %r20, 26, 27, %r20
+; NARROW-NEXT:    sh1addl %r26, %r26, %r19
+; NARROW-NEXT:    zdep %r19, 26, 27, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sh1addl %r26, %r20, %r28
+; NARROW-NEXT:    sh1addl %r26, %r19, %r28
 ;
 ; WDAG-LABEL: m98:
 ; WDAG:       ; %bb.0:
@@ -225,23 +225,23 @@ define i32 @m98(i32 %a) {
 define i64 @m132w(i64 %a) {
 ; NDAG-LABEL: m132w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 30, %r20
-; NDAG-NEXT:    shd %r25, %r26, 25, %r21
-; NDAG-NEXT:    zdep %r26, 29, 30, %r22
-; NDAG-NEXT:    zdep %r26, 24, 25, %r23
-; NDAG-NEXT:    add %r23, %r22, %r29
+; NDAG-NEXT:    shd %r25, %r26, 30, %r19
+; NDAG-NEXT:    shd %r25, %r26, 25, %r20
+; NDAG-NEXT:    zdep %r26, 29, 30, %r21
+; NDAG-NEXT:    zdep %r26, 24, 25, %r22
+; NDAG-NEXT:    add %r22, %r21, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    addc %r21, %r20, %r28
+; NDAG-NEXT:    addc %r20, %r19, %r28
 ;
 ; NGISEL-LABEL: m132w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    zdep %r26, 26, 27, %r20
-; NGISEL-NEXT:    shd %r25, %r26, 27, %r21
-; NGISEL-NEXT:    add %r20, %r26, %r20
-; NGISEL-NEXT:    addc %r21, %r25, %r21
-; NGISEL-NEXT:    zdep %r20, 29, 30, %r29
+; NGISEL-NEXT:    zdep %r26, 26, 27, %r19
+; NGISEL-NEXT:    shd %r25, %r26, 27, %r20
+; NGISEL-NEXT:    add %r19, %r26, %r19
+; NGISEL-NEXT:    addc %r20, %r25, %r20
+; NGISEL-NEXT:    zdep %r19, 29, 30, %r29
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    shd %r21, %r20, 30, %r28
+; NGISEL-NEXT:    shd %r20, %r19, 30, %r28
 ;
 ; WIDE-LABEL: m132w:
 ; WIDE:       ; %bb.0:
@@ -257,11 +257,11 @@ define i64 @m132w(i64 %a) {
 define i32 @mn157(i32 %a) {
 ; NARROW-LABEL: mn157:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh2addl %r26, %r26, %r20
-; NARROW-NEXT:    zdep %r20, 27, 28, %r20
-; NARROW-NEXT:    sub %r26, %r20, %r20
+; NARROW-NEXT:    sh2addl %r26, %r26, %r19
+; NARROW-NEXT:    zdep %r19, 27, 28, %r19
+; NARROW-NEXT:    sub %r26, %r19, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sh1addl %r20, %r26, %r28
+; NARROW-NEXT:    sh1addl %r19, %r26, %r28
 ;
 ; WDAG-LABEL: mn157:
 ; WDAG:       ; %bb.0:
@@ -286,11 +286,11 @@ define i32 @mn157(i32 %a) {
 define i32 @mn139(i32 %a) {
 ; NARROW-LABEL: mn139:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh2addl %r26, %r26, %r20
-; NARROW-NEXT:    zdep %r20, 28, 29, %r21
-; NARROW-NEXT:    sub %r20, %r21, %r20
+; NARROW-NEXT:    sh2addl %r26, %r26, %r19
+; NARROW-NEXT:    zdep %r19, 28, 29, %r20
+; NARROW-NEXT:    sub %r19, %r20, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sh2addl %r20, %r26, %r28
+; NARROW-NEXT:    sh2addl %r19, %r26, %r28
 ;
 ; WDAG-LABEL: mn139:
 ; WDAG:       ; %bb.0:
@@ -315,38 +315,38 @@ define i32 @mn139(i32 %a) {
 define i64 @mn269w(i64 %a) {
 ; NDAG-LABEL: mn269w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 29, %r21
-; NDAG-NEXT:    zdep %r26, 28, 29, %r20
-; NDAG-NEXT:    add %r20, %r26, %r20
-; NDAG-NEXT:    addc %r21, %r25, %r21
-; NDAG-NEXT:    zdep %r20, 27, 28, %r23
-; NDAG-NEXT:    shd %r21, %r20, 28, %r22
-; NDAG-NEXT:    sub %r20, %r23, %r20
-; NDAG-NEXT:    subb %r21, %r22, %r22
-; NDAG-NEXT:    zdep %r20, 30, 31, %r21
-; NDAG-NEXT:    shd %r22, %r20, 31, %r20
-; NDAG-NEXT:    add %r21, %r26, %r29
+; NDAG-NEXT:    shd %r25, %r26, 29, %r20
+; NDAG-NEXT:    zdep %r26, 28, 29, %r19
+; NDAG-NEXT:    add %r19, %r26, %r19
+; NDAG-NEXT:    addc %r20, %r25, %r20
+; NDAG-NEXT:    zdep %r19, 27, 28, %r22
+; NDAG-NEXT:    shd %r20, %r19, 28, %r21
+; NDAG-NEXT:    sub %r19, %r22, %r19
+; NDAG-NEXT:    subb %r20, %r21, %r21
+; NDAG-NEXT:    zdep %r19, 30, 31, %r20
+; NDAG-NEXT:    shd %r21, %r19, 31, %r19
+; NDAG-NEXT:    add %r20, %r26, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    addc %r20, %r25, %r28
+; NDAG-NEXT:    addc %r19, %r25, %r28
 ;
 ; NGISEL-LABEL: mn269w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldo -269(%r0), %r20
+; NGISEL-NEXT:    ldo -269(%r0), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
 ; NGISEL-NEXT:    ldw -12(%r30), %r29
-; NGISEL-NEXT:    ldw -16(%r30), %r21
-; NGISEL-NEXT:    sh3addl %r25, %r25, %r20
-; NGISEL-NEXT:    zdep %r20, 27, 28, %r22
-; NGISEL-NEXT:    sub %r20, %r22, %r20
-; NGISEL-NEXT:    sh1addl %r20, %r25, %r20
-; NGISEL-NEXT:    add,l %r21, %r20, %r20
+; NGISEL-NEXT:    ldw -16(%r30), %r20
+; NGISEL-NEXT:    sh3addl %r25, %r25, %r19
+; NGISEL-NEXT:    zdep %r19, 27, 28, %r21
+; NGISEL-NEXT:    sub %r19, %r21, %r19
+; NGISEL-NEXT:    sh1addl %r19, %r25, %r19
+; NGISEL-NEXT:    add,l %r20, %r19, %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    sub %r20, %r26, %r28
+; NGISEL-NEXT:    sub %r19, %r26, %r28
 ;
 ; WIDE-LABEL: mn269w:
 ; WIDE:       ; %bb.0:
@@ -362,9 +362,9 @@ define i64 @mn269w(i64 %a) {
 define i32 @m45(i32 %a) {
 ; NARROW-LABEL: m45:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh3addl %r26, %r26, %r20
+; NARROW-NEXT:    sh3addl %r26, %r26, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sh2addl %r20, %r20, %r28
+; NARROW-NEXT:    sh2addl %r19, %r19, %r28
 ;
 ; WIDE-LABEL: m45:
 ; WIDE:       ; %bb.0:
@@ -377,19 +377,19 @@ define i32 @m45(i32 %a) {
 define i64 @m9w(i64 %a) {
 ; NDAG-LABEL: m9w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 29, %r20
-; NDAG-NEXT:    zdep %r26, 28, 29, %r21
-; NDAG-NEXT:    add %r21, %r26, %r29
+; NDAG-NEXT:    shd %r25, %r26, 29, %r19
+; NDAG-NEXT:    zdep %r26, 28, 29, %r20
+; NDAG-NEXT:    add %r20, %r26, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    addc %r20, %r25, %r28
+; NDAG-NEXT:    addc %r19, %r25, %r28
 ;
 ; NGISEL-LABEL: m9w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    zdep %r26, 28, 29, %r21
-; NGISEL-NEXT:    shd %r25, %r26, 29, %r20
-; NGISEL-NEXT:    add %r21, %r26, %r29
+; NGISEL-NEXT:    zdep %r26, 28, 29, %r20
+; NGISEL-NEXT:    shd %r25, %r26, 29, %r19
+; NGISEL-NEXT:    add %r20, %r26, %r29
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    addc %r20, %r25, %r28
+; NGISEL-NEXT:    addc %r19, %r25, %r28
 ;
 ; WIDE-LABEL: m9w:
 ; WIDE:       ; %bb.0:
@@ -401,19 +401,19 @@ define i64 @m9w(i64 %a) {
 define i64 @m255w(i64 %a) {
 ; NDAG-LABEL: m255w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 24, %r20
-; NDAG-NEXT:    zdep %r26, 23, 24, %r21
-; NDAG-NEXT:    sub %r21, %r26, %r29
+; NDAG-NEXT:    shd %r25, %r26, 24, %r19
+; NDAG-NEXT:    zdep %r26, 23, 24, %r20
+; NDAG-NEXT:    sub %r20, %r26, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    subb %r20, %r25, %r28
+; NDAG-NEXT:    subb %r19, %r25, %r28
 ;
 ; NGISEL-LABEL: m255w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    zdep %r26, 23, 24, %r21
-; NGISEL-NEXT:    shd %r25, %r26, 24, %r20
-; NGISEL-NEXT:    sub %r21, %r26, %r29
+; NGISEL-NEXT:    zdep %r26, 23, 24, %r20
+; NGISEL-NEXT:    shd %r25, %r26, 24, %r19
+; NGISEL-NEXT:    sub %r20, %r26, %r29
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    subb %r20, %r25, %r28
+; NGISEL-NEXT:    subb %r19, %r25, %r28
 ;
 ; WIDE-LABEL: m255w:
 ; WIDE:       ; %bb.0:
@@ -428,23 +428,23 @@ define i64 @m255w(i64 %a) {
 define i64 @m24w(i64 %a) {
 ; NDAG-LABEL: m24w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 29, %r20
-; NDAG-NEXT:    shd %r25, %r26, 28, %r21
-; NDAG-NEXT:    zdep %r26, 28, 29, %r22
-; NDAG-NEXT:    zdep %r26, 27, 28, %r23
-; NDAG-NEXT:    add %r23, %r22, %r29
+; NDAG-NEXT:    shd %r25, %r26, 29, %r19
+; NDAG-NEXT:    shd %r25, %r26, 28, %r20
+; NDAG-NEXT:    zdep %r26, 28, 29, %r21
+; NDAG-NEXT:    zdep %r26, 27, 28, %r22
+; NDAG-NEXT:    add %r22, %r21, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    addc %r21, %r20, %r28
+; NDAG-NEXT:    addc %r20, %r19, %r28
 ;
 ; NGISEL-LABEL: m24w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    zdep %r26, 30, 31, %r20
-; NGISEL-NEXT:    shd %r25, %r26, 31, %r21
-; NGISEL-NEXT:    add %r20, %r26, %r20
-; NGISEL-NEXT:    addc %r21, %r25, %r21
-; NGISEL-NEXT:    zdep %r20, 28, 29, %r29
+; NGISEL-NEXT:    zdep %r26, 30, 31, %r19
+; NGISEL-NEXT:    shd %r25, %r26, 31, %r20
+; NGISEL-NEXT:    add %r19, %r26, %r19
+; NGISEL-NEXT:    addc %r20, %r25, %r20
+; NGISEL-NEXT:    zdep %r19, 28, 29, %r29
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    shd %r21, %r20, 29, %r28
+; NGISEL-NEXT:    shd %r20, %r19, 29, %r28
 ;
 ; WIDE-LABEL: m24w:
 ; WIDE:       ; %bb.0:
@@ -457,19 +457,19 @@ define i64 @m24w(i64 %a) {
 define i64 @mn7w(i64 %a) {
 ; NDAG-LABEL: mn7w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 29, %r20
-; NDAG-NEXT:    zdep %r26, 28, 29, %r21
-; NDAG-NEXT:    sub %r26, %r21, %r29
+; NDAG-NEXT:    shd %r25, %r26, 29, %r19
+; NDAG-NEXT:    zdep %r26, 28, 29, %r20
+; NDAG-NEXT:    sub %r26, %r20, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    subb %r25, %r20, %r28
+; NDAG-NEXT:    subb %r25, %r19, %r28
 ;
 ; NGISEL-LABEL: mn7w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    zdep %r26, 28, 29, %r21
-; NGISEL-NEXT:    shd %r25, %r26, 29, %r20
-; NGISEL-NEXT:    sub %r26, %r21, %r29
+; NGISEL-NEXT:    zdep %r26, 28, 29, %r20
+; NGISEL-NEXT:    shd %r25, %r26, 29, %r19
+; NGISEL-NEXT:    sub %r26, %r20, %r29
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    subb %r25, %r20, %r28
+; NGISEL-NEXT:    subb %r25, %r19, %r28
 ;
 ; WIDE-LABEL: mn7w:
 ; WIDE:       ; %bb.0:
@@ -482,19 +482,19 @@ define i64 @mn7w(i64 %a) {
 define i64 @mn3w(i64 %a) {
 ; NDAG-LABEL: mn3w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 30, %r20
-; NDAG-NEXT:    zdep %r26, 29, 30, %r21
-; NDAG-NEXT:    sub %r26, %r21, %r29
+; NDAG-NEXT:    shd %r25, %r26, 30, %r19
+; NDAG-NEXT:    zdep %r26, 29, 30, %r20
+; NDAG-NEXT:    sub %r26, %r20, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    subb %r25, %r20, %r28
+; NDAG-NEXT:    subb %r25, %r19, %r28
 ;
 ; NGISEL-LABEL: mn3w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    zdep %r26, 29, 30, %r21
-; NGISEL-NEXT:    shd %r25, %r26, 30, %r20
-; NGISEL-NEXT:    sub %r26, %r21, %r29
+; NGISEL-NEXT:    zdep %r26, 29, 30, %r20
+; NGISEL-NEXT:    shd %r25, %r26, 30, %r19
+; NGISEL-NEXT:    sub %r26, %r20, %r29
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    subb %r25, %r20, %r28
+; NGISEL-NEXT:    subb %r25, %r19, %r28
 ;
 ; WIDE-LABEL: mn3w:
 ; WIDE:       ; %bb.0:
@@ -508,23 +508,23 @@ define i64 @mn3w(i64 %a) {
 define i64 @mn6w(i64 %a) {
 ; NDAG-LABEL: mn6w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 30, %r21
-; NDAG-NEXT:    zdep %r26, 29, 30, %r20
-; NDAG-NEXT:    sub %r26, %r20, %r20
-; NDAG-NEXT:    subb %r25, %r21, %r21
-; NDAG-NEXT:    shd %r21, %r20, 31, %r28
+; NDAG-NEXT:    shd %r25, %r26, 30, %r20
+; NDAG-NEXT:    zdep %r26, 29, 30, %r19
+; NDAG-NEXT:    sub %r26, %r19, %r19
+; NDAG-NEXT:    subb %r25, %r20, %r20
+; NDAG-NEXT:    shd %r20, %r19, 31, %r28
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    zdep %r20, 30, 31, %r29
+; NDAG-NEXT:    zdep %r19, 30, 31, %r29
 ;
 ; NGISEL-LABEL: mn6w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    zdep %r26, 29, 30, %r20
-; NGISEL-NEXT:    shd %r25, %r26, 30, %r21
-; NGISEL-NEXT:    sub %r26, %r20, %r20
-; NGISEL-NEXT:    subb %r25, %r21, %r21
-; NGISEL-NEXT:    zdep %r20, 30, 31, %r29
+; NGISEL-NEXT:    zdep %r26, 29, 30, %r19
+; NGISEL-NEXT:    shd %r25, %r26, 30, %r20
+; NGISEL-NEXT:    sub %r26, %r19, %r19
+; NGISEL-NEXT:    subb %r25, %r20, %r20
+; NGISEL-NEXT:    zdep %r19, 30, 31, %r29
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    shd %r21, %r20, 31, %r28
+; NGISEL-NEXT:    shd %r20, %r19, 31, %r28
 ;
 ; WIDE-LABEL: mn6w:
 ; WIDE:       ; %bb.0:
@@ -540,34 +540,34 @@ define i64 @mn6w(i64 %a) {
 define i64 @mn11w(i64 %a) {
 ; NDAG-LABEL: mn11w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 30, %r21
-; NDAG-NEXT:    zdep %r26, 29, 30, %r20
+; NDAG-NEXT:    shd %r25, %r26, 30, %r20
+; NDAG-NEXT:    zdep %r26, 29, 30, %r19
+; NDAG-NEXT:    add %r19, %r26, %r19
+; NDAG-NEXT:    addc %r20, %r25, %r21
+; NDAG-NEXT:    zdep %r19, 30, 31, %r20
+; NDAG-NEXT:    shd %r21, %r19, 31, %r19
 ; NDAG-NEXT:    add %r20, %r26, %r20
-; NDAG-NEXT:    addc %r21, %r25, %r22
-; NDAG-NEXT:    zdep %r20, 30, 31, %r21
-; NDAG-NEXT:    shd %r22, %r20, 31, %r20
-; NDAG-NEXT:    add %r21, %r26, %r21
-; NDAG-NEXT:    addc %r20, %r25, %r20
-; NDAG-NEXT:    sub %r0, %r21, %r29
+; NDAG-NEXT:    addc %r19, %r25, %r19
+; NDAG-NEXT:    sub %r0, %r20, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    subb %r0, %r20, %r28
+; NDAG-NEXT:    subb %r0, %r19, %r28
 ;
 ; NGISEL-LABEL: mn11w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldo -11(%r0), %r20
+; NGISEL-NEXT:    ldo -11(%r0), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
-; NGISEL-NEXT:    ldw -16(%r30), %r21
+; NGISEL-NEXT:    ldw -16(%r30), %r20
 ; NGISEL-NEXT:    ldw -12(%r30), %r29
-; NGISEL-NEXT:    sh2addl %r25, %r25, %r20
-; NGISEL-NEXT:    sh1addl %r20, %r25, %r20
-; NGISEL-NEXT:    sub %r21, %r20, %r20
+; NGISEL-NEXT:    sh2addl %r25, %r25, %r19
+; NGISEL-NEXT:    sh1addl %r19, %r25, %r19
+; NGISEL-NEXT:    sub %r20, %r19, %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    sub %r20, %r26, %r28
+; NGISEL-NEXT:    sub %r19, %r26, %r28
 ;
 ; WIDE-LABEL: mn11w:
 ; WIDE:       ; %bb.0:
@@ -583,34 +583,34 @@ define i64 @mn11w(i64 %a) {
 define i64 @mn13w(i64 %a) {
 ; NDAG-LABEL: mn13w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 31, %r21
-; NDAG-NEXT:    zdep %r26, 30, 31, %r20
+; NDAG-NEXT:    shd %r25, %r26, 31, %r20
+; NDAG-NEXT:    zdep %r26, 30, 31, %r19
+; NDAG-NEXT:    add %r19, %r26, %r19
+; NDAG-NEXT:    addc %r20, %r25, %r21
+; NDAG-NEXT:    zdep %r19, 29, 30, %r20
+; NDAG-NEXT:    shd %r21, %r19, 30, %r19
 ; NDAG-NEXT:    add %r20, %r26, %r20
-; NDAG-NEXT:    addc %r21, %r25, %r22
-; NDAG-NEXT:    zdep %r20, 29, 30, %r21
-; NDAG-NEXT:    shd %r22, %r20, 30, %r20
-; NDAG-NEXT:    add %r21, %r26, %r21
-; NDAG-NEXT:    addc %r20, %r25, %r20
-; NDAG-NEXT:    sub %r0, %r21, %r29
+; NDAG-NEXT:    addc %r19, %r25, %r19
+; NDAG-NEXT:    sub %r0, %r20, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    subb %r0, %r20, %r28
+; NDAG-NEXT:    subb %r0, %r19, %r28
 ;
 ; NGISEL-LABEL: mn13w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldo -13(%r0), %r20
+; NGISEL-NEXT:    ldo -13(%r0), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
-; NGISEL-NEXT:    ldw -16(%r30), %r21
+; NGISEL-NEXT:    ldw -16(%r30), %r20
 ; NGISEL-NEXT:    ldw -12(%r30), %r29
-; NGISEL-NEXT:    sh1addl %r25, %r25, %r20
-; NGISEL-NEXT:    sh2addl %r20, %r25, %r20
-; NGISEL-NEXT:    sub %r21, %r20, %r20
+; NGISEL-NEXT:    sh1addl %r25, %r25, %r19
+; NGISEL-NEXT:    sh2addl %r19, %r25, %r19
+; NGISEL-NEXT:    sub %r20, %r19, %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    sub %r20, %r26, %r28
+; NGISEL-NEXT:    sub %r19, %r26, %r28
 ;
 ; WIDE-LABEL: mn13w:
 ; WIDE:       ; %bb.0:
@@ -639,31 +639,31 @@ define i64 @mminw(i64 %a) {
 define i64 @m11w(i64 %a) {
 ; NDAG-LABEL: m11w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 30, %r21
-; NDAG-NEXT:    zdep %r26, 29, 30, %r20
-; NDAG-NEXT:    add %r20, %r26, %r20
-; NDAG-NEXT:    addc %r21, %r25, %r22
-; NDAG-NEXT:    zdep %r20, 30, 31, %r21
-; NDAG-NEXT:    shd %r22, %r20, 31, %r20
-; NDAG-NEXT:    add %r21, %r26, %r29
+; NDAG-NEXT:    shd %r25, %r26, 30, %r20
+; NDAG-NEXT:    zdep %r26, 29, 30, %r19
+; NDAG-NEXT:    add %r19, %r26, %r19
+; NDAG-NEXT:    addc %r20, %r25, %r21
+; NDAG-NEXT:    zdep %r19, 30, 31, %r20
+; NDAG-NEXT:    shd %r21, %r19, 31, %r19
+; NDAG-NEXT:    add %r20, %r26, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    addc %r20, %r25, %r28
+; NDAG-NEXT:    addc %r19, %r25, %r28
 ;
 ; NGISEL-LABEL: m11w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldo 11(%r0), %r20
+; NGISEL-NEXT:    ldo 11(%r0), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
-; NGISEL-NEXT:    ldw -16(%r30), %r21
+; NGISEL-NEXT:    ldw -16(%r30), %r20
 ; NGISEL-NEXT:    ldw -12(%r30), %r29
-; NGISEL-NEXT:    sh2addl %r25, %r25, %r20
-; NGISEL-NEXT:    sh1addl %r20, %r25, %r20
+; NGISEL-NEXT:    sh2addl %r25, %r25, %r19
+; NGISEL-NEXT:    sh1addl %r19, %r25, %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    add,l %r21, %r20, %r28
+; NGISEL-NEXT:    add,l %r20, %r19, %r28
 ;
 ; WIDE-LABEL: m11w:
 ; WIDE:       ; %bb.0:
@@ -677,9 +677,9 @@ define i64 @m11w(i64 %a) {
 define i32 @m11(i32 %a) {
 ; NARROW-LABEL: m11:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh2addl %r26, %r26, %r20
+; NARROW-NEXT:    sh2addl %r26, %r26, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sh1addl %r20, %r26, %r28
+; NARROW-NEXT:    sh1addl %r19, %r26, %r28
 ;
 ; WIDE-LABEL: m11:
 ; WIDE:       ; %bb.0:
@@ -692,9 +692,9 @@ define i32 @m11(i32 %a) {
 define i32 @m13(i32 %a) {
 ; NARROW-LABEL: m13:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh1addl %r26, %r26, %r20
+; NARROW-NEXT:    sh1addl %r26, %r26, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sh2addl %r20, %r26, %r28
+; NARROW-NEXT:    sh2addl %r19, %r26, %r28
 ;
 ; WIDE-LABEL: m13:
 ; WIDE:       ; %bb.0:
@@ -707,10 +707,10 @@ define i32 @m13(i32 %a) {
 define i32 @m100(i32 %a) {
 ; NARROW-LABEL: m100:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh2addl %r26, %r26, %r20
-; NARROW-NEXT:    sh2addl %r20, %r20, %r20
+; NARROW-NEXT:    sh2addl %r26, %r26, %r19
+; NARROW-NEXT:    sh2addl %r19, %r19, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    zdep %r20, 29, 30, %r28
+; NARROW-NEXT:    zdep %r19, 29, 30, %r28
 ;
 ; WDAG-LABEL: m100:
 ; WDAG:       ; %bb.0:
@@ -731,12 +731,12 @@ define i32 @m100(i32 %a) {
 define i32 @m12345(i32 %a) {
 ; NARROW-LABEL: m12345:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    zdep %r26, 23, 24, %r20
-; NARROW-NEXT:    add,l %r20, %r26, %r20
-; NARROW-NEXT:    sh3addl %r20, %r26, %r20
-; NARROW-NEXT:    sh1addl %r20, %r26, %r20
+; NARROW-NEXT:    zdep %r26, 23, 24, %r19
+; NARROW-NEXT:    add,l %r19, %r26, %r19
+; NARROW-NEXT:    sh3addl %r19, %r26, %r19
+; NARROW-NEXT:    sh1addl %r19, %r26, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sh1addl %r20, %r20, %r28
+; NARROW-NEXT:    sh1addl %r19, %r19, %r28
 ;
 ; WDAG-LABEL: m12345:
 ; WDAG:       ; %bb.0:
@@ -761,10 +761,10 @@ define i32 @m12345(i32 %a) {
 define i32 @mn45(i32 %a) {
 ; NARROW-LABEL: mn45:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    sh3addl %r26, %r26, %r20
-; NARROW-NEXT:    sh2addl %r20, %r20, %r20
+; NARROW-NEXT:    sh3addl %r26, %r26, %r19
+; NARROW-NEXT:    sh2addl %r19, %r19, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sub %r0, %r20, %r28
+; NARROW-NEXT:    sub %r0, %r19, %r28
 ;
 ; WIDE-LABEL: mn45:
 ; WIDE:       ; %bb.0:
@@ -780,9 +780,9 @@ define i32 @m123456789(i32 %a) {
 ; NDAG-LABEL: m123456789:
 ; NDAG:       ; %bb.0:
 ; NDAG-NEXT:    stw %r26, -16(%r30)
-; NDAG-NEXT:    ldil 60281, %r20
-; NDAG-NEXT:    ldo 1301(%r20), %r20
-; NDAG-NEXT:    stw %r20, -12(%r30)
+; NDAG-NEXT:    ldil 60281, %r19
+; NDAG-NEXT:    ldo 1301(%r19), %r19
+; NDAG-NEXT:    stw %r19, -12(%r30)
 ; NDAG-NEXT:    fldws -16(%r30), %fr4L
 ; NDAG-NEXT:    fldws -12(%r30), %fr5L
 ; NDAG-NEXT:    xmpyu %fr4L, %fr5L, %fr4
@@ -792,10 +792,10 @@ define i32 @m123456789(i32 %a) {
 ;
 ; NGISEL-LABEL: m123456789:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldil 60281, %r20
-; NGISEL-NEXT:    ldo 1301(%r20), %r20
+; NGISEL-NEXT:    ldil 60281, %r19
+; NGISEL-NEXT:    ldo 1301(%r19), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
@@ -838,43 +838,43 @@ define i32 @m123456789(i32 %a) {
 define i64 @m12345w(i64 %a) {
 ; NDAG-LABEL: m12345w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 24, %r20
-; NDAG-NEXT:    zdep %r26, 23, 24, %r21
-; NDAG-NEXT:    add %r21, %r26, %r21
-; NDAG-NEXT:    addc %r20, %r25, %r22
-; NDAG-NEXT:    zdep %r21, 28, 29, %r20
-; NDAG-NEXT:    shd %r22, %r21, 29, %r21
+; NDAG-NEXT:    shd %r25, %r26, 24, %r19
+; NDAG-NEXT:    zdep %r26, 23, 24, %r20
 ; NDAG-NEXT:    add %r20, %r26, %r20
-; NDAG-NEXT:    addc %r21, %r25, %r22
-; NDAG-NEXT:    zdep %r20, 30, 31, %r21
-; NDAG-NEXT:    shd %r22, %r20, 31, %r20
-; NDAG-NEXT:    add %r21, %r26, %r22
-; NDAG-NEXT:    addc %r20, %r25, %r20
-; NDAG-NEXT:    zdep %r22, 30, 31, %r23
-; NDAG-NEXT:    shd %r20, %r22, 31, %r21
-; NDAG-NEXT:    add %r23, %r22, %r29
+; NDAG-NEXT:    addc %r19, %r25, %r21
+; NDAG-NEXT:    zdep %r20, 28, 29, %r19
+; NDAG-NEXT:    shd %r21, %r20, 29, %r20
+; NDAG-NEXT:    add %r19, %r26, %r19
+; NDAG-NEXT:    addc %r20, %r25, %r21
+; NDAG-NEXT:    zdep %r19, 30, 31, %r20
+; NDAG-NEXT:    shd %r21, %r19, 31, %r19
+; NDAG-NEXT:    add %r20, %r26, %r21
+; NDAG-NEXT:    addc %r19, %r25, %r19
+; NDAG-NEXT:    zdep %r21, 30, 31, %r22
+; NDAG-NEXT:    shd %r19, %r21, 31, %r20
+; NDAG-NEXT:    add %r22, %r21, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    addc %r21, %r20, %r28
+; NDAG-NEXT:    addc %r20, %r19, %r28
 ;
 ; NGISEL-LABEL: m12345w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldil 6, %r20
-; NGISEL-NEXT:    ldo 57(%r20), %r20
+; NGISEL-NEXT:    ldil 6, %r19
+; NGISEL-NEXT:    ldo 57(%r19), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
 ; NGISEL-NEXT:    ldw -12(%r30), %r29
-; NGISEL-NEXT:    ldw -16(%r30), %r21
-; NGISEL-NEXT:    zdep %r25, 23, 24, %r20
-; NGISEL-NEXT:    add,l %r20, %r25, %r20
-; NGISEL-NEXT:    sh3addl %r20, %r25, %r20
-; NGISEL-NEXT:    sh1addl %r20, %r25, %r20
-; NGISEL-NEXT:    sh1addl %r20, %r20, %r20
+; NGISEL-NEXT:    ldw -16(%r30), %r20
+; NGISEL-NEXT:    zdep %r25, 23, 24, %r19
+; NGISEL-NEXT:    add,l %r19, %r25, %r19
+; NGISEL-NEXT:    sh3addl %r19, %r25, %r19
+; NGISEL-NEXT:    sh1addl %r19, %r25, %r19
+; NGISEL-NEXT:    sh1addl %r19, %r19, %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    add,l %r21, %r20, %r28
+; NGISEL-NEXT:    add,l %r20, %r19, %r28
 ;
 ; WIDE-LABEL: m12345w:
 ; WIDE:       ; %bb.0:
@@ -891,46 +891,46 @@ define i64 @m123456789w(i64 %a) {
 ; NDAG-LABEL: m123456789w:
 ; NDAG:       ; %bb.0:
 ; NDAG-NEXT:    stw %r25, -16(%r30)
-; NDAG-NEXT:    ldil 60281, %r20
-; NDAG-NEXT:    ldo 1301(%r20), %r21
-; NDAG-NEXT:    stw %r21, -12(%r30)
+; NDAG-NEXT:    ldil 60281, %r19
+; NDAG-NEXT:    ldo 1301(%r19), %r20
+; NDAG-NEXT:    stw %r20, -12(%r30)
 ; NDAG-NEXT:    fldws -16(%r30), %fr4L
 ; NDAG-NEXT:    fldws -12(%r30), %fr5L
 ; NDAG-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NDAG-NEXT:    fstds %fr4, -16(%r30)
-; NDAG-NEXT:    ldw -12(%r30), %r20
-; NDAG-NEXT:    stw %r21, -12(%r30)
+; NDAG-NEXT:    ldw -12(%r30), %r19
+; NDAG-NEXT:    stw %r20, -12(%r30)
 ; NDAG-NEXT:    stw %r26, -16(%r30)
 ; NDAG-NEXT:    fldws -12(%r30), %fr4L
 ; NDAG-NEXT:    fldws -16(%r30), %fr5L
 ; NDAG-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; NDAG-NEXT:    fstds %fr4, -16(%r30)
-; NDAG-NEXT:    ldw -16(%r30), %r21
+; NDAG-NEXT:    ldw -16(%r30), %r20
 ; NDAG-NEXT:    ldw -12(%r30), %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    add,l %r21, %r20, %r28
+; NDAG-NEXT:    add,l %r20, %r19, %r28
 ;
 ; NGISEL-LABEL: m123456789w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldil 60281, %r20
-; NGISEL-NEXT:    ldo 1301(%r20), %r20
+; NGISEL-NEXT:    ldil 60281, %r19
+; NGISEL-NEXT:    ldo 1301(%r19), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
 ; NGISEL-NEXT:    ldw -12(%r30), %r29
-; NGISEL-NEXT:    ldw -16(%r30), %r21
+; NGISEL-NEXT:    ldw -16(%r30), %r20
 ; NGISEL-NEXT:    stw %r25, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
-; NGISEL-NEXT:    ldw -12(%r30), %r20
+; NGISEL-NEXT:    ldw -12(%r30), %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    add,l %r21, %r20, %r28
+; NGISEL-NEXT:    add,l %r20, %r19, %r28
 ;
 ; WIDE-LABEL: m123456789w:
 ; WIDE:       ; %bb.0:
@@ -954,72 +954,72 @@ define i64 @mbigw(i64 %a) {
 ; NDAG-LABEL: mbigw:
 ; NDAG:       ; %bb.0:
 ; NDAG-NEXT:    stw %r26, -16(%r30)
-; NDAG-NEXT:    ldil 9320, %r20
-; NDAG-NEXT:    ldo 1383(%r20), %r20
-; NDAG-NEXT:    stw %r20, -12(%r30)
+; NDAG-NEXT:    ldil 9320, %r19
+; NDAG-NEXT:    ldo 1383(%r19), %r19
+; NDAG-NEXT:    stw %r19, -12(%r30)
 ; NDAG-NEXT:    fldws -16(%r30), %fr4L
 ; NDAG-NEXT:    fldws -12(%r30), %fr5L
 ; NDAG-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NDAG-NEXT:    fstds %fr4, -16(%r30)
-; NDAG-NEXT:    ldw -12(%r30), %r21
-; NDAG-NEXT:    ldil 1127801, %r20
-; NDAG-NEXT:    ldo 1519(%r20), %r20
-; NDAG-NEXT:    stw %r20, -12(%r30)
+; NDAG-NEXT:    ldw -12(%r30), %r20
+; NDAG-NEXT:    ldil 1127801, %r19
+; NDAG-NEXT:    ldo 1519(%r19), %r19
+; NDAG-NEXT:    stw %r19, -12(%r30)
 ; NDAG-NEXT:    stw %r26, -16(%r30)
 ; NDAG-NEXT:    fldws -12(%r30), %fr4L
 ; NDAG-NEXT:    fldws -16(%r30), %fr5L
 ; NDAG-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; NDAG-NEXT:    fstds %fr4, -16(%r30)
-; NDAG-NEXT:    zdep %r25, 18, 19, %r20
-; NDAG-NEXT:    add,l %r20, %r25, %r20
-; NDAG-NEXT:    sh3addl %r20, %r20, %r20
-; NDAG-NEXT:    sh2addl %r20, %r20, %r20
-; NDAG-NEXT:    zdep %r25, 8, 9, %r22
-; NDAG-NEXT:    sub %r22, %r20, %r20
-; NDAG-NEXT:    sh1addl %r20, %r25, %r20
-; NDAG-NEXT:    sh3addl %r20, %r20, %r20
-; NDAG-NEXT:    ldw -16(%r30), %r22
-; NDAG-NEXT:    zdep %r20, 27, 28, %r20
+; NDAG-NEXT:    zdep %r25, 18, 19, %r19
+; NDAG-NEXT:    add,l %r19, %r25, %r19
+; NDAG-NEXT:    sh3addl %r19, %r19, %r19
+; NDAG-NEXT:    sh2addl %r19, %r19, %r19
+; NDAG-NEXT:    zdep %r25, 8, 9, %r21
+; NDAG-NEXT:    sub %r21, %r19, %r19
+; NDAG-NEXT:    sh1addl %r19, %r25, %r19
+; NDAG-NEXT:    sh3addl %r19, %r19, %r19
+; NDAG-NEXT:    ldw -16(%r30), %r21
+; NDAG-NEXT:    zdep %r19, 27, 28, %r19
 ; NDAG-NEXT:    ldw -12(%r30), %r29
-; NDAG-NEXT:    sub %r20, %r25, %r20
-; NDAG-NEXT:    add,l %r22, %r21, %r21
+; NDAG-NEXT:    sub %r19, %r25, %r19
+; NDAG-NEXT:    add,l %r21, %r20, %r20
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    add,l %r21, %r20, %r28
+; NDAG-NEXT:    add,l %r20, %r19, %r28
 ;
 ; NGISEL-LABEL: mbigw:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldil 1127801, %r20
-; NGISEL-NEXT:    ldo 1519(%r20), %r20
+; NGISEL-NEXT:    ldil 1127801, %r19
+; NGISEL-NEXT:    ldo 1519(%r19), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
 ; NGISEL-NEXT:    ldw -12(%r30), %r29
-; NGISEL-NEXT:    ldw -16(%r30), %r21
-; NGISEL-NEXT:    zdep %r25, 18, 19, %r20
-; NGISEL-NEXT:    add,l %r20, %r25, %r20
-; NGISEL-NEXT:    sh3addl %r20, %r20, %r20
-; NGISEL-NEXT:    sh2addl %r20, %r20, %r20
-; NGISEL-NEXT:    ldil 9320, %r22
-; NGISEL-NEXT:    ldo 1383(%r22), %r22
-; NGISEL-NEXT:    stw %r22, -16(%r30)
+; NGISEL-NEXT:    ldw -16(%r30), %r20
+; NGISEL-NEXT:    zdep %r25, 18, 19, %r19
+; NGISEL-NEXT:    add,l %r19, %r25, %r19
+; NGISEL-NEXT:    sh3addl %r19, %r19, %r19
+; NGISEL-NEXT:    sh2addl %r19, %r19, %r19
+; NGISEL-NEXT:    ldil 9320, %r21
+; NGISEL-NEXT:    ldo 1383(%r21), %r21
+; NGISEL-NEXT:    stw %r21, -16(%r30)
 ; NGISEL-NEXT:    stw %r26, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
-; NGISEL-NEXT:    zdep %r25, 8, 9, %r22
-; NGISEL-NEXT:    sub %r22, %r20, %r20
-; NGISEL-NEXT:    sh1addl %r20, %r25, %r20
+; NGISEL-NEXT:    zdep %r25, 8, 9, %r21
+; NGISEL-NEXT:    sub %r21, %r19, %r19
+; NGISEL-NEXT:    sh1addl %r19, %r25, %r19
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
-; NGISEL-NEXT:    ldw -12(%r30), %r22
-; NGISEL-NEXT:    sh3addl %r20, %r20, %r20
-; NGISEL-NEXT:    zdep %r20, 27, 28, %r20
-; NGISEL-NEXT:    sub %r20, %r25, %r20
-; NGISEL-NEXT:    add,l %r20, %r22, %r20
+; NGISEL-NEXT:    ldw -12(%r30), %r21
+; NGISEL-NEXT:    sh3addl %r19, %r19, %r19
+; NGISEL-NEXT:    zdep %r19, 27, 28, %r19
+; NGISEL-NEXT:    sub %r19, %r25, %r19
+; NGISEL-NEXT:    add,l %r19, %r21, %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    add,l %r21, %r20, %r28
+; NGISEL-NEXT:    add,l %r20, %r19, %r28
 ;
 ; WDAG-LABEL: mbigw:
 ; WDAG:       ; %bb.0:
@@ -1095,48 +1095,48 @@ define i64 @mbigw(i64 %a) {
 define i64 @fnvw(i64 %a) {
 ; NDAG-LABEL: fnvw:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    add,l %r26, %r25, %r20
-; NDAG-NEXT:    shd %r20, %r26, 31, %r20
-; NDAG-NEXT:    zdep %r26, 30, 31, %r21
-; NDAG-NEXT:    add %r21, %r26, %r21
-; NDAG-NEXT:    addc %r20, %r25, %r22
-; NDAG-NEXT:    zdep %r21, 29, 30, %r20
-; NDAG-NEXT:    shd %r22, %r21, 30, %r21
+; NDAG-NEXT:    add,l %r26, %r25, %r19
+; NDAG-NEXT:    shd %r19, %r26, 31, %r19
+; NDAG-NEXT:    zdep %r26, 30, 31, %r20
 ; NDAG-NEXT:    add %r20, %r26, %r20
-; NDAG-NEXT:    addc %r21, %r25, %r22
-; NDAG-NEXT:    zdep %r20, 30, 31, %r21
-; NDAG-NEXT:    shd %r22, %r20, 31, %r20
-; NDAG-NEXT:    add %r21, %r26, %r21
-; NDAG-NEXT:    addc %r20, %r25, %r22
-; NDAG-NEXT:    zdep %r21, 28, 29, %r20
-; NDAG-NEXT:    shd %r22, %r21, 29, %r21
+; NDAG-NEXT:    addc %r19, %r25, %r21
+; NDAG-NEXT:    zdep %r20, 29, 30, %r19
+; NDAG-NEXT:    shd %r21, %r20, 30, %r20
+; NDAG-NEXT:    add %r19, %r26, %r19
+; NDAG-NEXT:    addc %r20, %r25, %r21
+; NDAG-NEXT:    zdep %r19, 30, 31, %r20
+; NDAG-NEXT:    shd %r21, %r19, 31, %r19
 ; NDAG-NEXT:    add %r20, %r26, %r20
-; NDAG-NEXT:    addc %r21, %r25, %r22
-; NDAG-NEXT:    zdep %r20, 30, 31, %r21
-; NDAG-NEXT:    shd %r22, %r20, 31, %r20
-; NDAG-NEXT:    add %r21, %r26, %r29
+; NDAG-NEXT:    addc %r19, %r25, %r21
+; NDAG-NEXT:    zdep %r20, 28, 29, %r19
+; NDAG-NEXT:    shd %r21, %r20, 29, %r20
+; NDAG-NEXT:    add %r19, %r26, %r19
+; NDAG-NEXT:    addc %r20, %r25, %r21
+; NDAG-NEXT:    zdep %r19, 30, 31, %r20
+; NDAG-NEXT:    shd %r21, %r19, 31, %r19
+; NDAG-NEXT:    add %r20, %r26, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    addc %r20, %r25, %r28
+; NDAG-NEXT:    addc %r19, %r25, %r28
 ;
 ; NGISEL-LABEL: fnvw:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldo 435(%r0), %r20
+; NGISEL-NEXT:    ldo 435(%r0), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
 ; NGISEL-NEXT:    ldw -12(%r30), %r29
-; NGISEL-NEXT:    ldw -16(%r30), %r21
-; NGISEL-NEXT:    sh3addl %r25, %r25, %r20
-; NGISEL-NEXT:    zdep %r20, 27, 28, %r20
-; NGISEL-NEXT:    add,l %r20, %r25, %r20
-; NGISEL-NEXT:    sh1addl %r20, %r20, %r20
-; NGISEL-NEXT:    zdep %r26, 23, 24, %r22
-; NGISEL-NEXT:    add,l %r20, %r22, %r20
+; NGISEL-NEXT:    ldw -16(%r30), %r20
+; NGISEL-NEXT:    sh3addl %r25, %r25, %r19
+; NGISEL-NEXT:    zdep %r19, 27, 28, %r19
+; NGISEL-NEXT:    add,l %r19, %r25, %r19
+; NGISEL-NEXT:    sh1addl %r19, %r19, %r19
+; NGISEL-NEXT:    zdep %r26, 23, 24, %r21
+; NGISEL-NEXT:    add,l %r19, %r21, %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    add,l %r21, %r20, %r28
+; NGISEL-NEXT:    add,l %r20, %r19, %r28
 ;
 ; WIDE-LABEL: fnvw:
 ; WIDE:       ; %bb.0:
@@ -1157,42 +1157,42 @@ define i64 @fnvw(i64 %a) {
 define i64 @m2p63m295w(i64 %a) {
 ; NDAG-LABEL: m2p63m295w:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    zdep %r26, 8, 9, %r20
-; NDAG-NEXT:    add,l %r20, %r25, %r20
-; NDAG-NEXT:    shd %r20, %r26, 29, %r20
-; NDAG-NEXT:    zdep %r26, 28, 29, %r21
-; NDAG-NEXT:    add %r21, %r26, %r21
-; NDAG-NEXT:    addc %r20, %r25, %r22
-; NDAG-NEXT:    zdep %r21, 29, 30, %r20
-; NDAG-NEXT:    shd %r22, %r21, 30, %r21
+; NDAG-NEXT:    zdep %r26, 8, 9, %r19
+; NDAG-NEXT:    add,l %r19, %r25, %r19
+; NDAG-NEXT:    shd %r19, %r26, 29, %r19
+; NDAG-NEXT:    zdep %r26, 28, 29, %r20
 ; NDAG-NEXT:    add %r20, %r26, %r20
-; NDAG-NEXT:    addc %r21, %r25, %r22
-; NDAG-NEXT:    zdep %r20, 28, 29, %r21
-; NDAG-NEXT:    shd %r22, %r20, 29, %r20
-; NDAG-NEXT:    sub %r26, %r21, %r29
+; NDAG-NEXT:    addc %r19, %r25, %r21
+; NDAG-NEXT:    zdep %r20, 29, 30, %r19
+; NDAG-NEXT:    shd %r21, %r20, 30, %r20
+; NDAG-NEXT:    add %r19, %r26, %r19
+; NDAG-NEXT:    addc %r20, %r25, %r21
+; NDAG-NEXT:    zdep %r19, 28, 29, %r20
+; NDAG-NEXT:    shd %r21, %r19, 29, %r19
+; NDAG-NEXT:    sub %r26, %r20, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    subb %r25, %r20, %r28
+; NDAG-NEXT:    subb %r25, %r19, %r28
 ;
 ; NGISEL-LABEL: m2p63m295w:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    ldo -295(%r0), %r20
+; NGISEL-NEXT:    ldo -295(%r0), %r19
 ; NGISEL-NEXT:    stw %r26, -16(%r30)
-; NGISEL-NEXT:    stw %r20, -12(%r30)
+; NGISEL-NEXT:    stw %r19, -12(%r30)
 ; NGISEL-NEXT:    fldws -16(%r30), %fr4L
 ; NGISEL-NEXT:    fldws -12(%r30), %fr5L
 ; NGISEL-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NGISEL-NEXT:    fstds %fr4, -16(%r30)
 ; NGISEL-NEXT:    ldw -12(%r30), %r29
-; NGISEL-NEXT:    ldw -16(%r30), %r21
-; NGISEL-NEXT:    sh3addl %r25, %r25, %r20
-; NGISEL-NEXT:    sh2addl %r20, %r25, %r20
-; NGISEL-NEXT:    zdep %r20, 28, 29, %r20
-; NGISEL-NEXT:    sub %r25, %r20, %r20
-; NGISEL-NEXT:    zdep %r26, 0, 1, %r22
-; NGISEL-NEXT:    sub %r22, %r26, %r22
-; NGISEL-NEXT:    add,l %r20, %r22, %r20
+; NGISEL-NEXT:    ldw -16(%r30), %r20
+; NGISEL-NEXT:    sh3addl %r25, %r25, %r19
+; NGISEL-NEXT:    sh2addl %r19, %r25, %r19
+; NGISEL-NEXT:    zdep %r19, 28, 29, %r19
+; NGISEL-NEXT:    sub %r25, %r19, %r19
+; NGISEL-NEXT:    zdep %r26, 0, 1, %r21
+; NGISEL-NEXT:    sub %r21, %r26, %r21
+; NGISEL-NEXT:    add,l %r19, %r21, %r19
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    add,l %r21, %r20, %r28
+; NGISEL-NEXT:    add,l %r20, %r19, %r28
 ;
 ; WIDE-LABEL: m2p63m295w:
 ; WIDE:       ; %bb.0:

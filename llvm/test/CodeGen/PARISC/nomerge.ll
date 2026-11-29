@@ -9,7 +9,6 @@ define void @foo(i32 %i) nounwind {
 ; CHECK-LABEL: foo:
 ; CHECK:       ; %bb.0: ; %entry
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
-; CHECK-NEXT:    stw %r19, -32(%r30)
 ; CHECK-NEXT:    cmpib,= 7, %r26, .LBB0_3
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:  ; %bb.1: ; %entry
@@ -18,14 +17,14 @@ define void @foo(i32 %i) nounwind {
 ; CHECK-NEXT:  ; %bb.2: ; %if.then
 ; CHECK-NEXT:    bl bar, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    b .LBB0_4
-; CHECK-NEXT:    ldw -96(%r30), %r19
+; CHECK-NEXT:    b .LBB0_5 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -84(%r30), %r2
 ; CHECK-NEXT:  .LBB0_3: ; %if.then2
 ; CHECK-NEXT:    bl bar, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -96(%r30), %r19
 ; CHECK-NEXT:  .LBB0_4: ; %if.end3
 ; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
+; CHECK-NEXT:  .LBB0_5: ; %if.end3
 ; CHECK-NEXT:    bl bar, %r0
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 entry:

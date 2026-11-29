@@ -79,71 +79,71 @@ define i32 @fcmp_sel(double %a, double %b, i32 %x, i32 %y) nounwind {
 define void @memcpy_fixed(ptr %d, ptr %s) nounwind {
 ; CHECK-LABEL: memcpy_fixed:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldb 0(%r25), %r20
-; CHECK-NEXT:    stb %r20, 0(%r26)
-; CHECK-NEXT:    ldb 16(%r25), %r20
-; CHECK-NEXT:    stb %r20, 16(%r26)
-; CHECK-NEXT:    ldb 8(%r25), %r20
-; CHECK-NEXT:    stb %r20, 8(%r26)
-; CHECK-NEXT:    ldb 24(%r25), %r20
-; CHECK-NEXT:    stb %r20, 24(%r26)
-; CHECK-NEXT:    ldb 4(%r25), %r20
-; CHECK-NEXT:    stb %r20, 4(%r26)
-; CHECK-NEXT:    ldb 20(%r25), %r20
-; CHECK-NEXT:    stb %r20, 20(%r26)
-; CHECK-NEXT:    ldb 12(%r25), %r20
-; CHECK-NEXT:    stb %r20, 12(%r26)
-; CHECK-NEXT:    ldb 28(%r25), %r20
-; CHECK-NEXT:    stb %r20, 28(%r26)
-; CHECK-NEXT:    ldb 1(%r25), %r20
-; CHECK-NEXT:    stb %r20, 1(%r26)
-; CHECK-NEXT:    ldb 17(%r25), %r20
-; CHECK-NEXT:    stb %r20, 17(%r26)
-; CHECK-NEXT:    ldb 9(%r25), %r20
-; CHECK-NEXT:    stb %r20, 9(%r26)
-; CHECK-NEXT:    ldb 25(%r25), %r20
-; CHECK-NEXT:    stb %r20, 25(%r26)
-; CHECK-NEXT:    ldb 5(%r25), %r20
-; CHECK-NEXT:    stb %r20, 5(%r26)
-; CHECK-NEXT:    ldb 21(%r25), %r20
-; CHECK-NEXT:    stb %r20, 21(%r26)
-; CHECK-NEXT:    ldb 13(%r25), %r20
-; CHECK-NEXT:    stb %r20, 13(%r26)
-; CHECK-NEXT:    ldb 29(%r25), %r20
-; CHECK-NEXT:    stb %r20, 29(%r26)
-; CHECK-NEXT:    ldb 2(%r25), %r20
-; CHECK-NEXT:    stb %r20, 2(%r26)
-; CHECK-NEXT:    ldb 18(%r25), %r20
-; CHECK-NEXT:    stb %r20, 18(%r26)
-; CHECK-NEXT:    ldb 10(%r25), %r20
-; CHECK-NEXT:    stb %r20, 10(%r26)
-; CHECK-NEXT:    ldb 26(%r25), %r20
-; CHECK-NEXT:    stb %r20, 26(%r26)
-; CHECK-NEXT:    ldb 6(%r25), %r20
-; CHECK-NEXT:    stb %r20, 6(%r26)
-; CHECK-NEXT:    ldb 22(%r25), %r20
-; CHECK-NEXT:    stb %r20, 22(%r26)
-; CHECK-NEXT:    ldb 14(%r25), %r20
-; CHECK-NEXT:    stb %r20, 14(%r26)
-; CHECK-NEXT:    ldb 30(%r25), %r20
-; CHECK-NEXT:    stb %r20, 30(%r26)
-; CHECK-NEXT:    ldb 3(%r25), %r20
-; CHECK-NEXT:    stb %r20, 3(%r26)
-; CHECK-NEXT:    ldb 19(%r25), %r20
-; CHECK-NEXT:    stb %r20, 19(%r26)
-; CHECK-NEXT:    ldb 11(%r25), %r20
-; CHECK-NEXT:    stb %r20, 11(%r26)
-; CHECK-NEXT:    ldb 27(%r25), %r20
-; CHECK-NEXT:    stb %r20, 27(%r26)
-; CHECK-NEXT:    ldb 7(%r25), %r20
-; CHECK-NEXT:    stb %r20, 7(%r26)
-; CHECK-NEXT:    ldb 23(%r25), %r20
-; CHECK-NEXT:    stb %r20, 23(%r26)
-; CHECK-NEXT:    ldb 15(%r25), %r20
-; CHECK-NEXT:    stb %r20, 15(%r26)
-; CHECK-NEXT:    ldb 31(%r25), %r20
+; CHECK-NEXT:    ldb 0(%r25), %r19
+; CHECK-NEXT:    stb %r19, 0(%r26)
+; CHECK-NEXT:    ldb 16(%r25), %r19
+; CHECK-NEXT:    stb %r19, 16(%r26)
+; CHECK-NEXT:    ldb 8(%r25), %r19
+; CHECK-NEXT:    stb %r19, 8(%r26)
+; CHECK-NEXT:    ldb 24(%r25), %r19
+; CHECK-NEXT:    stb %r19, 24(%r26)
+; CHECK-NEXT:    ldb 4(%r25), %r19
+; CHECK-NEXT:    stb %r19, 4(%r26)
+; CHECK-NEXT:    ldb 20(%r25), %r19
+; CHECK-NEXT:    stb %r19, 20(%r26)
+; CHECK-NEXT:    ldb 12(%r25), %r19
+; CHECK-NEXT:    stb %r19, 12(%r26)
+; CHECK-NEXT:    ldb 28(%r25), %r19
+; CHECK-NEXT:    stb %r19, 28(%r26)
+; CHECK-NEXT:    ldb 1(%r25), %r19
+; CHECK-NEXT:    stb %r19, 1(%r26)
+; CHECK-NEXT:    ldb 17(%r25), %r19
+; CHECK-NEXT:    stb %r19, 17(%r26)
+; CHECK-NEXT:    ldb 9(%r25), %r19
+; CHECK-NEXT:    stb %r19, 9(%r26)
+; CHECK-NEXT:    ldb 25(%r25), %r19
+; CHECK-NEXT:    stb %r19, 25(%r26)
+; CHECK-NEXT:    ldb 5(%r25), %r19
+; CHECK-NEXT:    stb %r19, 5(%r26)
+; CHECK-NEXT:    ldb 21(%r25), %r19
+; CHECK-NEXT:    stb %r19, 21(%r26)
+; CHECK-NEXT:    ldb 13(%r25), %r19
+; CHECK-NEXT:    stb %r19, 13(%r26)
+; CHECK-NEXT:    ldb 29(%r25), %r19
+; CHECK-NEXT:    stb %r19, 29(%r26)
+; CHECK-NEXT:    ldb 2(%r25), %r19
+; CHECK-NEXT:    stb %r19, 2(%r26)
+; CHECK-NEXT:    ldb 18(%r25), %r19
+; CHECK-NEXT:    stb %r19, 18(%r26)
+; CHECK-NEXT:    ldb 10(%r25), %r19
+; CHECK-NEXT:    stb %r19, 10(%r26)
+; CHECK-NEXT:    ldb 26(%r25), %r19
+; CHECK-NEXT:    stb %r19, 26(%r26)
+; CHECK-NEXT:    ldb 6(%r25), %r19
+; CHECK-NEXT:    stb %r19, 6(%r26)
+; CHECK-NEXT:    ldb 22(%r25), %r19
+; CHECK-NEXT:    stb %r19, 22(%r26)
+; CHECK-NEXT:    ldb 14(%r25), %r19
+; CHECK-NEXT:    stb %r19, 14(%r26)
+; CHECK-NEXT:    ldb 30(%r25), %r19
+; CHECK-NEXT:    stb %r19, 30(%r26)
+; CHECK-NEXT:    ldb 3(%r25), %r19
+; CHECK-NEXT:    stb %r19, 3(%r26)
+; CHECK-NEXT:    ldb 19(%r25), %r19
+; CHECK-NEXT:    stb %r19, 19(%r26)
+; CHECK-NEXT:    ldb 11(%r25), %r19
+; CHECK-NEXT:    stb %r19, 11(%r26)
+; CHECK-NEXT:    ldb 27(%r25), %r19
+; CHECK-NEXT:    stb %r19, 27(%r26)
+; CHECK-NEXT:    ldb 7(%r25), %r19
+; CHECK-NEXT:    stb %r19, 7(%r26)
+; CHECK-NEXT:    ldb 23(%r25), %r19
+; CHECK-NEXT:    stb %r19, 23(%r26)
+; CHECK-NEXT:    ldb 15(%r25), %r19
+; CHECK-NEXT:    stb %r19, 15(%r26)
+; CHECK-NEXT:    ldb 31(%r25), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stb %r20, 31(%r26)
+; CHECK-NEXT:    stb %r19, 31(%r26)
 ;
 ; WIDE-LABEL: memcpy_fixed:
 ; WIDE:       ; %bb.0:
@@ -283,13 +283,13 @@ define i64 @fcmp_val(double %a, double %b) nounwind {
 define i1 @fcmp_ueq(float %a, float %b) nounwind {
 ; CHECK-LABEL: fcmp_ueq:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldo 1(%r0), %r20
+; CHECK-NEXT:    ldo 1(%r0), %r19
 ; CHECK-NEXT:    fcmp,sgl,<> %fr4L, %fr5L
 ; CHECK-NEXT:    ftest
-; CHECK-NEXT:    ldo 0(%r0), %r20
-; CHECK-NEXT:    ldo 1(%r0), %r21
+; CHECK-NEXT:    ldo 0(%r0), %r19
+; CHECK-NEXT:    ldo 1(%r0), %r20
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    xor %r20, %r21, %r28
+; CHECK-NEXT:    xor %r19, %r20, %r28
 ;
 ; WIDE-LABEL: fcmp_ueq:
 ; WIDE:       ; %bb.0:

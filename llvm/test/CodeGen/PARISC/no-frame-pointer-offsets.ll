@@ -21,13 +21,12 @@ define i32 @spills_without_fp(i32 %a, i32 %b, i32 %c) "frame-pointer"="none" {
 ; CHECK-LABEL: spills_without_fp:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
-; CHECK-NEXT:    stw %r19, -32(%r30)
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
-; CHECK-NEXT:    stw %r3, -116(%r30)
-; CHECK-NEXT:    stw %r4, -120(%r30)
-; CHECK-NEXT:    stw %r5, -124(%r30)
-; CHECK-NEXT:    stw %r6, -128(%r30)
+; CHECK-NEXT:    stw %r3, -116(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r4, -120(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r5, -124(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r6, -128(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    .cfi_offset 2, -20
 ; CHECK-NEXT:    .cfi_offset 3, 12
 ; CHECK-NEXT:    .cfi_offset 4, 8
@@ -40,17 +39,16 @@ define i32 @spills_without_fp(i32 %a, i32 %b, i32 %c) "frame-pointer"="none" {
 ; CHECK-NEXT:    copy %r6, %r26
 ; CHECK-NEXT:    bl use, %r2
 ; CHECK-NEXT:    copy %r4, %r25
-; CHECK-NEXT:    ldw -160(%r30), %r19
 ; CHECK-NEXT:    copy %r6, %r26
 ; CHECK-NEXT:    bl use, %r2
 ; CHECK-NEXT:    copy %r5, %r25
-; CHECK-NEXT:    add,l %r4, %r5, %r20
-; CHECK-NEXT:    add,l %r20, %r3, %r28
-; CHECK-NEXT:    ldw -128(%r30), %r6
-; CHECK-NEXT:    ldw -124(%r30), %r5
-; CHECK-NEXT:    ldw -120(%r30), %r4
-; CHECK-NEXT:    ldw -116(%r30), %r3
-; CHECK-NEXT:    ldw -148(%r30), %r2
+; CHECK-NEXT:    add,l %r4, %r5, %r19
+; CHECK-NEXT:    add,l %r19, %r3, %r28
+; CHECK-NEXT:    ldw -128(%r30), %r6 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -124(%r30), %r5 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -120(%r30), %r4 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -116(%r30), %r3 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ;
@@ -59,11 +57,11 @@ define i32 @spills_without_fp(i32 %a, i32 %b, i32 %c) "frame-pointer"="none" {
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 256(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -256
-; WIDE-NEXT:    std %r3, -224(%r30)
-; WIDE-NEXT:    std %r4, -232(%r30)
-; WIDE-NEXT:    std %r5, -240(%r30)
-; WIDE-NEXT:    std %r6, -248(%r30)
-; WIDE-NEXT:    std %r7, -256(%r30)
+; WIDE-NEXT:    std %r3, -224(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r4, -232(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r5, -240(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r6, -248(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r7, -256(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    .cfi_offset 3, 32
 ; WIDE-NEXT:    .cfi_offset 4, 24
@@ -86,12 +84,12 @@ define i32 @spills_without_fp(i32 %a, i32 %b, i32 %c) "frame-pointer"="none" {
 ; WIDE-NEXT:    copy %r6, %r26
 ; WIDE-NEXT:    add,l %r4, %r5, %r19
 ; WIDE-NEXT:    add,l %r19, %r3, %r28
-; WIDE-NEXT:    ldd -256(%r30), %r7
-; WIDE-NEXT:    ldd -248(%r30), %r6
-; WIDE-NEXT:    ldd -240(%r30), %r5
-; WIDE-NEXT:    ldd -232(%r30), %r4
-; WIDE-NEXT:    ldd -224(%r30), %r3
-; WIDE-NEXT:    ldd -272(%r30), %r2
+; WIDE-NEXT:    ldd -256(%r30), %r7 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -248(%r30), %r6 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -240(%r30), %r5 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -232(%r30), %r4 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -224(%r30), %r3 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -272(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -256(%r30), %r30
   %buf = alloca [16 x i32], align 4

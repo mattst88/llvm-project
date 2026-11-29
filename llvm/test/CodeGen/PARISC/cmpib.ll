@@ -25,10 +25,10 @@ define void @eq_neg(i32 %a) {
 ; DAG-NARROW-NEXT:    cmpib,<> -16, %r26, .LBB0_2
 ; DAG-NARROW-NEXT:    nop
 ; DAG-NARROW-NEXT:  ; %bb.1: ; %t
-; DAG-NARROW-NEXT:    addil LT'g, %r19
-; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
+; DAG-NARROW-NEXT:    addil LT'g, %r27
+; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    stw %r20, 0(%r19)
 ; DAG-NARROW-NEXT:  .LBB0_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -46,11 +46,11 @@ define void @eq_neg(i32 %a) {
 ; GISEL-NARROW-LABEL: eq_neg:
 ; GISEL-NARROW:       ; %bb.0:
 ; GISEL-NARROW-NEXT:    cmpib,<>,n -16, %r26, .LBB0_2
-; GISEL-NARROW-NEXT:    ldo 1(%r0), %r21
+; GISEL-NARROW-NEXT:    ldo 1(%r0), %r20
 ; GISEL-NARROW-NEXT:  ; %bb.1: ; %t
-; GISEL-NARROW-NEXT:    addil LT'g, %r19
-; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; GISEL-NARROW-NEXT:    stw %r21, 0(%r20)
+; GISEL-NARROW-NEXT:    addil LT'g, %r27
+; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; GISEL-NARROW-NEXT:    stw %r20, 0(%r19)
 ; GISEL-NARROW-NEXT:  .LBB0_2: ; %e
 ; GISEL-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -79,10 +79,10 @@ define void @slt_const(i32 %a) {
 ; DAG-NARROW-NEXT:    cmpib,< 6, %r26, .LBB1_2
 ; DAG-NARROW-NEXT:    nop
 ; DAG-NARROW-NEXT:  ; %bb.1: ; %t
-; DAG-NARROW-NEXT:    addil LT'g, %r19
-; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
+; DAG-NARROW-NEXT:    addil LT'g, %r27
+; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    stw %r20, 0(%r19)
 ; DAG-NARROW-NEXT:  .LBB1_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -100,11 +100,11 @@ define void @slt_const(i32 %a) {
 ; GISEL-NARROW-LABEL: slt_const:
 ; GISEL-NARROW:       ; %bb.0:
 ; GISEL-NARROW-NEXT:    cmpib,<=,n 7, %r26, .LBB1_2
-; GISEL-NARROW-NEXT:    ldo 1(%r0), %r21
+; GISEL-NARROW-NEXT:    ldo 1(%r0), %r20
 ; GISEL-NARROW-NEXT:  ; %bb.1: ; %t
-; GISEL-NARROW-NEXT:    addil LT'g, %r19
-; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; GISEL-NARROW-NEXT:    stw %r21, 0(%r20)
+; GISEL-NARROW-NEXT:    addil LT'g, %r27
+; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; GISEL-NARROW-NEXT:    stw %r20, 0(%r19)
 ; GISEL-NARROW-NEXT:  .LBB1_2: ; %e
 ; GISEL-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -133,10 +133,10 @@ define void @ugt_const(i32 %a) {
 ; DAG-NARROW-NEXT:    cmpib,>>= 15, %r26, .LBB2_2
 ; DAG-NARROW-NEXT:    nop
 ; DAG-NARROW-NEXT:  ; %bb.1: ; %t
-; DAG-NARROW-NEXT:    addil LT'g, %r19
-; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
+; DAG-NARROW-NEXT:    addil LT'g, %r27
+; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    stw %r20, 0(%r19)
 ; DAG-NARROW-NEXT:  .LBB2_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -154,11 +154,11 @@ define void @ugt_const(i32 %a) {
 ; GISEL-NARROW-LABEL: ugt_const:
 ; GISEL-NARROW:       ; %bb.0:
 ; GISEL-NARROW-NEXT:    cmpib,>>=,n 15, %r26, .LBB2_2
-; GISEL-NARROW-NEXT:    ldo 1(%r0), %r21
+; GISEL-NARROW-NEXT:    ldo 1(%r0), %r20
 ; GISEL-NARROW-NEXT:  ; %bb.1: ; %t
-; GISEL-NARROW-NEXT:    addil LT'g, %r19
-; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; GISEL-NARROW-NEXT:    stw %r21, 0(%r20)
+; GISEL-NARROW-NEXT:    addil LT'g, %r27
+; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; GISEL-NARROW-NEXT:    stw %r20, 0(%r19)
 ; GISEL-NARROW-NEXT:  .LBB2_2: ; %e
 ; GISEL-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -184,19 +184,19 @@ e:
 define void @ule64(i64 %a) {
 ; DAG-NARROW-LABEL: ule64:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    cmpiclr,>>= 9, %r26, %r21
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    cmpclr,= %r25, %r0, %r20
+; DAG-NARROW-NEXT:    cmpiclr,>>= 9, %r26, %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    cmpclr,= %r25, %r0, %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r19
 ; DAG-NARROW-NEXT:    cmpclr,<> %r25, %r0, %r0
-; DAG-NARROW-NEXT:    ldo 0(%r21), %r20
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB3_2
+; DAG-NARROW-NEXT:    ldo 0(%r20), %r19
+; DAG-NARROW-NEXT:    comb,<> %r19, %r0, .LBB3_2
 ; DAG-NARROW-NEXT:    nop
 ; DAG-NARROW-NEXT:  ; %bb.1: ; %t
-; DAG-NARROW-NEXT:    addil LT'g, %r19
-; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
+; DAG-NARROW-NEXT:    addil LT'g, %r27
+; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    stw %r20, 0(%r19)
 ; DAG-NARROW-NEXT:  .LBB3_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -213,28 +213,28 @@ define void @ule64(i64 %a) {
 ;
 ; GISEL-NARROW-LABEL: ule64:
 ; GISEL-NARROW:       ; %bb.0:
-; GISEL-NARROW-NEXT:    ldo 9(%r0), %r22
-; GISEL-NARROW-NEXT:    ldo 1(%r0), %r20
-; GISEL-NARROW-NEXT:    comb,<< %r22, %r26, .LBB3_2
-; GISEL-NARROW-NEXT:    copy %r20, %r21
+; GISEL-NARROW-NEXT:    ldo 9(%r0), %r21
+; GISEL-NARROW-NEXT:    ldo 1(%r0), %r19
+; GISEL-NARROW-NEXT:    comb,<< %r21, %r26, .LBB3_2
+; GISEL-NARROW-NEXT:    copy %r19, %r20
 ; GISEL-NARROW-NEXT:  ; %bb.1:
-; GISEL-NARROW-NEXT:    copy %r0, %r21
+; GISEL-NARROW-NEXT:    copy %r0, %r20
 ; GISEL-NARROW-NEXT:  .LBB3_2:
 ; GISEL-NARROW-NEXT:    comb,<< %r0, %r25, .LBB3_4
-; GISEL-NARROW-NEXT:    copy %r20, %r22
+; GISEL-NARROW-NEXT:    copy %r19, %r21
 ; GISEL-NARROW-NEXT:  ; %bb.3:
-; GISEL-NARROW-NEXT:    copy %r0, %r22
+; GISEL-NARROW-NEXT:    copy %r0, %r21
 ; GISEL-NARROW-NEXT:  .LBB3_4:
 ; GISEL-NARROW-NEXT:    comb,=,n %r25, %r0, .LBB3_6
-; GISEL-NARROW-NEXT:    ldo 0(%r22), %r21
+; GISEL-NARROW-NEXT:    ldo 0(%r21), %r20
 ; GISEL-NARROW-NEXT:  ; %bb.5:
 ; GISEL-NARROW-NEXT:  .LBB3_6:
-; GISEL-NARROW-NEXT:    comb,<> %r21, %r0, .LBB3_8
+; GISEL-NARROW-NEXT:    comb,<> %r20, %r0, .LBB3_8
 ; GISEL-NARROW-NEXT:    nop
 ; GISEL-NARROW-NEXT:  ; %bb.7: ; %t
-; GISEL-NARROW-NEXT:    addil LT'g, %r19
-; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r21
-; GISEL-NARROW-NEXT:    stw %r20, 0(%r21)
+; GISEL-NARROW-NEXT:    addil LT'g, %r27
+; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r20
+; GISEL-NARROW-NEXT:    stw %r19, 0(%r20)
 ; GISEL-NARROW-NEXT:  .LBB3_8: ; %e
 ; GISEL-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -260,19 +260,19 @@ e:
 define void @ugt64(i64 %a) {
 ; DAG-NARROW-LABEL: ugt64:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    cmpiclr,<<= -2, %r26, %r21
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    cmpiclr,= -1, %r25, %r20
+; DAG-NARROW-NEXT:    cmpiclr,<<= -2, %r26, %r20
 ; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    cmpiclr,= -1, %r25, %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r19
 ; DAG-NARROW-NEXT:    cmpiclr,<> -1, %r25, %r0
-; DAG-NARROW-NEXT:    ldo 0(%r21), %r20
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB4_2
+; DAG-NARROW-NEXT:    ldo 0(%r20), %r19
+; DAG-NARROW-NEXT:    comb,<> %r19, %r0, .LBB4_2
 ; DAG-NARROW-NEXT:    nop
 ; DAG-NARROW-NEXT:  ; %bb.1: ; %t
-; DAG-NARROW-NEXT:    addil LT'g, %r19
-; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
+; DAG-NARROW-NEXT:    addil LT'g, %r27
+; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    stw %r20, 0(%r19)
 ; DAG-NARROW-NEXT:  .LBB4_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -289,29 +289,29 @@ define void @ugt64(i64 %a) {
 ;
 ; GISEL-NARROW-LABEL: ugt64:
 ; GISEL-NARROW:       ; %bb.0:
-; GISEL-NARROW-NEXT:    ldo -3(%r0), %r23
-; GISEL-NARROW-NEXT:    ldo 1(%r0), %r20
-; GISEL-NARROW-NEXT:    ldo -1(%r0), %r22
-; GISEL-NARROW-NEXT:    comb,<<= %r26, %r23, .LBB4_2
-; GISEL-NARROW-NEXT:    copy %r20, %r21
+; GISEL-NARROW-NEXT:    ldo -3(%r0), %r22
+; GISEL-NARROW-NEXT:    ldo 1(%r0), %r19
+; GISEL-NARROW-NEXT:    ldo -1(%r0), %r21
+; GISEL-NARROW-NEXT:    comb,<<= %r26, %r22, .LBB4_2
+; GISEL-NARROW-NEXT:    copy %r19, %r20
 ; GISEL-NARROW-NEXT:  ; %bb.1:
-; GISEL-NARROW-NEXT:    copy %r0, %r21
+; GISEL-NARROW-NEXT:    copy %r0, %r20
 ; GISEL-NARROW-NEXT:  .LBB4_2:
-; GISEL-NARROW-NEXT:    comb,<<= %r25, %r22, .LBB4_4
-; GISEL-NARROW-NEXT:    copy %r20, %r23
+; GISEL-NARROW-NEXT:    comb,<<= %r25, %r21, .LBB4_4
+; GISEL-NARROW-NEXT:    copy %r19, %r22
 ; GISEL-NARROW-NEXT:  ; %bb.3:
-; GISEL-NARROW-NEXT:    copy %r0, %r23
+; GISEL-NARROW-NEXT:    copy %r0, %r22
 ; GISEL-NARROW-NEXT:  .LBB4_4:
-; GISEL-NARROW-NEXT:    comb,=,n %r25, %r22, .LBB4_6
-; GISEL-NARROW-NEXT:    ldo 0(%r23), %r21
+; GISEL-NARROW-NEXT:    comb,=,n %r25, %r21, .LBB4_6
+; GISEL-NARROW-NEXT:    ldo 0(%r22), %r20
 ; GISEL-NARROW-NEXT:  ; %bb.5:
 ; GISEL-NARROW-NEXT:  .LBB4_6:
-; GISEL-NARROW-NEXT:    comb,<> %r21, %r0, .LBB4_8
+; GISEL-NARROW-NEXT:    comb,<> %r20, %r0, .LBB4_8
 ; GISEL-NARROW-NEXT:    nop
 ; GISEL-NARROW-NEXT:  ; %bb.7: ; %t
-; GISEL-NARROW-NEXT:    addil LT'g, %r19
-; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r21
-; GISEL-NARROW-NEXT:    stw %r20, 0(%r21)
+; GISEL-NARROW-NEXT:    addil LT'g, %r27
+; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r20
+; GISEL-NARROW-NEXT:    stw %r19, 0(%r20)
 ; GISEL-NARROW-NEXT:  .LBB4_8: ; %e
 ; GISEL-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -338,17 +338,17 @@ e:
 define void @ule64_min(i64 %a) {
 ; DAG-NARROW-LABEL: ule64_min:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    cmpiclr,>>= -16, %r26, %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    cmpiclr,>>= -16, %r26, %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r19
 ; DAG-NARROW-NEXT:    cmpiclr,= -1, %r25, %r0
-; DAG-NARROW-NEXT:    ldo 0(%r0), %r20
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB5_2
+; DAG-NARROW-NEXT:    ldo 0(%r0), %r19
+; DAG-NARROW-NEXT:    comb,<> %r19, %r0, .LBB5_2
 ; DAG-NARROW-NEXT:    nop
 ; DAG-NARROW-NEXT:  ; %bb.1: ; %t
-; DAG-NARROW-NEXT:    addil LT'g, %r19
-; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
+; DAG-NARROW-NEXT:    addil LT'g, %r27
+; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    stw %r20, 0(%r19)
 ; DAG-NARROW-NEXT:  .LBB5_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -365,29 +365,29 @@ define void @ule64_min(i64 %a) {
 ;
 ; GISEL-NARROW-LABEL: ule64_min:
 ; GISEL-NARROW:       ; %bb.0:
-; GISEL-NARROW-NEXT:    ldo -16(%r0), %r23
-; GISEL-NARROW-NEXT:    ldo 1(%r0), %r20
-; GISEL-NARROW-NEXT:    ldo -1(%r0), %r22
-; GISEL-NARROW-NEXT:    comb,<< %r23, %r26, .LBB5_2
-; GISEL-NARROW-NEXT:    copy %r20, %r21
+; GISEL-NARROW-NEXT:    ldo -16(%r0), %r22
+; GISEL-NARROW-NEXT:    ldo 1(%r0), %r19
+; GISEL-NARROW-NEXT:    ldo -1(%r0), %r21
+; GISEL-NARROW-NEXT:    comb,<< %r22, %r26, .LBB5_2
+; GISEL-NARROW-NEXT:    copy %r19, %r20
 ; GISEL-NARROW-NEXT:  ; %bb.1:
-; GISEL-NARROW-NEXT:    copy %r0, %r21
+; GISEL-NARROW-NEXT:    copy %r0, %r20
 ; GISEL-NARROW-NEXT:  .LBB5_2:
-; GISEL-NARROW-NEXT:    comb,<< %r22, %r25, .LBB5_4
-; GISEL-NARROW-NEXT:    copy %r20, %r23
+; GISEL-NARROW-NEXT:    comb,<< %r21, %r25, .LBB5_4
+; GISEL-NARROW-NEXT:    copy %r19, %r22
 ; GISEL-NARROW-NEXT:  ; %bb.3:
-; GISEL-NARROW-NEXT:    copy %r0, %r23
+; GISEL-NARROW-NEXT:    copy %r0, %r22
 ; GISEL-NARROW-NEXT:  .LBB5_4:
-; GISEL-NARROW-NEXT:    comb,=,n %r25, %r22, .LBB5_6
-; GISEL-NARROW-NEXT:    ldo 0(%r23), %r21
+; GISEL-NARROW-NEXT:    comb,=,n %r25, %r21, .LBB5_6
+; GISEL-NARROW-NEXT:    ldo 0(%r22), %r20
 ; GISEL-NARROW-NEXT:  ; %bb.5:
 ; GISEL-NARROW-NEXT:  .LBB5_6:
-; GISEL-NARROW-NEXT:    comb,<> %r21, %r0, .LBB5_8
+; GISEL-NARROW-NEXT:    comb,<> %r20, %r0, .LBB5_8
 ; GISEL-NARROW-NEXT:    nop
 ; GISEL-NARROW-NEXT:  ; %bb.7: ; %t
-; GISEL-NARROW-NEXT:    addil LT'g, %r19
-; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r21
-; GISEL-NARROW-NEXT:    stw %r20, 0(%r21)
+; GISEL-NARROW-NEXT:    addil LT'g, %r27
+; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r20
+; GISEL-NARROW-NEXT:    stw %r19, 0(%r20)
 ; GISEL-NARROW-NEXT:  .LBB5_8: ; %e
 ; GISEL-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -414,14 +414,14 @@ e:
 define void @eq_big(i32 %a) {
 ; DAG-NARROW-LABEL: eq_big:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    ldo 16(%r0), %r20
-; DAG-NARROW-NEXT:    comb,<> %r26, %r20, .LBB6_2
+; DAG-NARROW-NEXT:    ldo 16(%r0), %r19
+; DAG-NARROW-NEXT:    comb,<> %r26, %r19, .LBB6_2
 ; DAG-NARROW-NEXT:    nop
 ; DAG-NARROW-NEXT:  ; %bb.1: ; %t
-; DAG-NARROW-NEXT:    addil LT'g, %r19
-; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
+; DAG-NARROW-NEXT:    addil LT'g, %r27
+; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    stw %r20, 0(%r19)
 ; DAG-NARROW-NEXT:  .LBB6_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -439,13 +439,13 @@ define void @eq_big(i32 %a) {
 ;
 ; GISEL-NARROW-LABEL: eq_big:
 ; GISEL-NARROW:       ; %bb.0:
-; GISEL-NARROW-NEXT:    ldo 16(%r0), %r20
-; GISEL-NARROW-NEXT:    comb,<>,n %r26, %r20, .LBB6_2
-; GISEL-NARROW-NEXT:    ldo 1(%r0), %r21
+; GISEL-NARROW-NEXT:    ldo 16(%r0), %r19
+; GISEL-NARROW-NEXT:    comb,<>,n %r26, %r19, .LBB6_2
+; GISEL-NARROW-NEXT:    ldo 1(%r0), %r20
 ; GISEL-NARROW-NEXT:  ; %bb.1: ; %t
-; GISEL-NARROW-NEXT:    addil LT'g, %r19
-; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; GISEL-NARROW-NEXT:    stw %r21, 0(%r20)
+; GISEL-NARROW-NEXT:    addil LT'g, %r27
+; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; GISEL-NARROW-NEXT:    stw %r20, 0(%r19)
 ; GISEL-NARROW-NEXT:  .LBB6_2: ; %e
 ; GISEL-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -471,17 +471,17 @@ e:
 define void @uge64(i64 %a) {
 ; DAG-NARROW-LABEL: uge64:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    cmpiclr,<<= 5, %r26, %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    cmpiclr,<<= 5, %r26, %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r19
 ; DAG-NARROW-NEXT:    cmpclr,= %r25, %r0, %r0
-; DAG-NARROW-NEXT:    ldo 0(%r0), %r20
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB7_2
+; DAG-NARROW-NEXT:    ldo 0(%r0), %r19
+; DAG-NARROW-NEXT:    comb,<> %r19, %r0, .LBB7_2
 ; DAG-NARROW-NEXT:    nop
 ; DAG-NARROW-NEXT:  ; %bb.1: ; %t
-; DAG-NARROW-NEXT:    addil LT'g, %r19
-; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
+; DAG-NARROW-NEXT:    addil LT'g, %r27
+; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    stw %r20, 0(%r19)
 ; DAG-NARROW-NEXT:  .LBB7_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -498,28 +498,28 @@ define void @uge64(i64 %a) {
 ;
 ; GISEL-NARROW-LABEL: uge64:
 ; GISEL-NARROW:       ; %bb.0:
-; GISEL-NARROW-NEXT:    ldo 5(%r0), %r22
-; GISEL-NARROW-NEXT:    ldo 1(%r0), %r20
-; GISEL-NARROW-NEXT:    comb,<< %r26, %r22, .LBB7_2
-; GISEL-NARROW-NEXT:    copy %r20, %r21
+; GISEL-NARROW-NEXT:    ldo 5(%r0), %r21
+; GISEL-NARROW-NEXT:    ldo 1(%r0), %r19
+; GISEL-NARROW-NEXT:    comb,<< %r26, %r21, .LBB7_2
+; GISEL-NARROW-NEXT:    copy %r19, %r20
 ; GISEL-NARROW-NEXT:  ; %bb.1:
-; GISEL-NARROW-NEXT:    copy %r0, %r21
+; GISEL-NARROW-NEXT:    copy %r0, %r20
 ; GISEL-NARROW-NEXT:  .LBB7_2:
 ; GISEL-NARROW-NEXT:    comb,<< %r25, %r0, .LBB7_4
-; GISEL-NARROW-NEXT:    copy %r20, %r22
+; GISEL-NARROW-NEXT:    copy %r19, %r21
 ; GISEL-NARROW-NEXT:  ; %bb.3:
-; GISEL-NARROW-NEXT:    copy %r0, %r22
+; GISEL-NARROW-NEXT:    copy %r0, %r21
 ; GISEL-NARROW-NEXT:  .LBB7_4:
 ; GISEL-NARROW-NEXT:    comb,=,n %r25, %r0, .LBB7_6
-; GISEL-NARROW-NEXT:    ldo 0(%r22), %r21
+; GISEL-NARROW-NEXT:    ldo 0(%r21), %r20
 ; GISEL-NARROW-NEXT:  ; %bb.5:
 ; GISEL-NARROW-NEXT:  .LBB7_6:
-; GISEL-NARROW-NEXT:    comb,<> %r21, %r0, .LBB7_8
+; GISEL-NARROW-NEXT:    comb,<> %r20, %r0, .LBB7_8
 ; GISEL-NARROW-NEXT:    nop
 ; GISEL-NARROW-NEXT:  ; %bb.7: ; %t
-; GISEL-NARROW-NEXT:    addil LT'g, %r19
-; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r21
-; GISEL-NARROW-NEXT:    stw %r20, 0(%r21)
+; GISEL-NARROW-NEXT:    addil LT'g, %r27
+; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r20
+; GISEL-NARROW-NEXT:    stw %r19, 0(%r20)
 ; GISEL-NARROW-NEXT:  .LBB7_8: ; %e
 ; GISEL-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -545,17 +545,17 @@ e:
 define void @ult64(i64 %a) {
 ; DAG-NARROW-LABEL: ult64:
 ; DAG-NARROW:       ; %bb.0:
-; DAG-NARROW-NEXT:    cmpiclr,>>= -5, %r26, %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    cmpiclr,>>= -5, %r26, %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r19
 ; DAG-NARROW-NEXT:    cmpiclr,= -1, %r25, %r0
-; DAG-NARROW-NEXT:    ldo 0(%r0), %r20
-; DAG-NARROW-NEXT:    comb,<> %r20, %r0, .LBB8_2
+; DAG-NARROW-NEXT:    ldo 0(%r0), %r19
+; DAG-NARROW-NEXT:    comb,<> %r19, %r0, .LBB8_2
 ; DAG-NARROW-NEXT:    nop
 ; DAG-NARROW-NEXT:  ; %bb.1: ; %t
-; DAG-NARROW-NEXT:    addil LT'g, %r19
-; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r20
-; DAG-NARROW-NEXT:    ldo 1(%r0), %r21
-; DAG-NARROW-NEXT:    stw %r21, 0(%r20)
+; DAG-NARROW-NEXT:    addil LT'g, %r27
+; DAG-NARROW-NEXT:    ldw RT'g(%r1), %r19
+; DAG-NARROW-NEXT:    ldo 1(%r0), %r20
+; DAG-NARROW-NEXT:    stw %r20, 0(%r19)
 ; DAG-NARROW-NEXT:  .LBB8_2: ; %e
 ; DAG-NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -572,29 +572,29 @@ define void @ult64(i64 %a) {
 ;
 ; GISEL-NARROW-LABEL: ult64:
 ; GISEL-NARROW:       ; %bb.0:
-; GISEL-NARROW-NEXT:    ldo -4(%r0), %r23
-; GISEL-NARROW-NEXT:    ldo 1(%r0), %r20
-; GISEL-NARROW-NEXT:    ldo -1(%r0), %r22
-; GISEL-NARROW-NEXT:    comb,<<= %r23, %r26, .LBB8_2
-; GISEL-NARROW-NEXT:    copy %r20, %r21
+; GISEL-NARROW-NEXT:    ldo -4(%r0), %r22
+; GISEL-NARROW-NEXT:    ldo 1(%r0), %r19
+; GISEL-NARROW-NEXT:    ldo -1(%r0), %r21
+; GISEL-NARROW-NEXT:    comb,<<= %r22, %r26, .LBB8_2
+; GISEL-NARROW-NEXT:    copy %r19, %r20
 ; GISEL-NARROW-NEXT:  ; %bb.1:
-; GISEL-NARROW-NEXT:    copy %r0, %r21
+; GISEL-NARROW-NEXT:    copy %r0, %r20
 ; GISEL-NARROW-NEXT:  .LBB8_2:
-; GISEL-NARROW-NEXT:    comb,<<= %r22, %r25, .LBB8_4
-; GISEL-NARROW-NEXT:    copy %r20, %r23
+; GISEL-NARROW-NEXT:    comb,<<= %r21, %r25, .LBB8_4
+; GISEL-NARROW-NEXT:    copy %r19, %r22
 ; GISEL-NARROW-NEXT:  ; %bb.3:
-; GISEL-NARROW-NEXT:    copy %r0, %r23
+; GISEL-NARROW-NEXT:    copy %r0, %r22
 ; GISEL-NARROW-NEXT:  .LBB8_4:
-; GISEL-NARROW-NEXT:    comb,=,n %r25, %r22, .LBB8_6
-; GISEL-NARROW-NEXT:    ldo 0(%r23), %r21
+; GISEL-NARROW-NEXT:    comb,=,n %r25, %r21, .LBB8_6
+; GISEL-NARROW-NEXT:    ldo 0(%r22), %r20
 ; GISEL-NARROW-NEXT:  ; %bb.5:
 ; GISEL-NARROW-NEXT:  .LBB8_6:
-; GISEL-NARROW-NEXT:    comb,<> %r21, %r0, .LBB8_8
+; GISEL-NARROW-NEXT:    comb,<> %r20, %r0, .LBB8_8
 ; GISEL-NARROW-NEXT:    nop
 ; GISEL-NARROW-NEXT:  ; %bb.7: ; %t
-; GISEL-NARROW-NEXT:    addil LT'g, %r19
-; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r21
-; GISEL-NARROW-NEXT:    stw %r20, 0(%r21)
+; GISEL-NARROW-NEXT:    addil LT'g, %r27
+; GISEL-NARROW-NEXT:    ldw RT'g(%r1), %r20
+; GISEL-NARROW-NEXT:    stw %r19, 0(%r20)
 ; GISEL-NARROW-NEXT:  .LBB8_8: ; %e
 ; GISEL-NARROW-NEXT:    bv,n %r0(%r2)
 ;

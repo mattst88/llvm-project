@@ -10,10 +10,10 @@
 define i32 @bswap32(i32 %x) nounwind {
 ; NARROW-LABEL: bswap32:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    shd %r26, %r26, 16, %r20
-; NARROW-NEXT:    dep %r20, 15, 8, %r20
+; NARROW-NEXT:    shd %r26, %r26, 16, %r19
+; NARROW-NEXT:    dep %r19, 15, 8, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    shd %r26, %r20, 8, %r28
+; NARROW-NEXT:    shd %r26, %r19, 8, %r28
 ;
 ; WIDE-LABEL: bswap32:
 ; WIDE:       ; %bb.0:
@@ -61,13 +61,13 @@ define i32 @bswap16_zext(i16 %x) nounwind {
 define i64 @bswap64(i64 %x) nounwind {
 ; NARROW-LABEL: bswap64:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    shd %r26, %r26, 16, %r20
-; NARROW-NEXT:    dep %r20, 15, 8, %r20
-; NARROW-NEXT:    shd %r26, %r20, 8, %r28
-; NARROW-NEXT:    shd %r25, %r25, 16, %r20
-; NARROW-NEXT:    dep %r20, 15, 8, %r20
+; NARROW-NEXT:    shd %r26, %r26, 16, %r19
+; NARROW-NEXT:    dep %r19, 15, 8, %r19
+; NARROW-NEXT:    shd %r26, %r19, 8, %r28
+; NARROW-NEXT:    shd %r25, %r25, 16, %r19
+; NARROW-NEXT:    dep %r19, 15, 8, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    shd %r25, %r20, 8, %r29
+; NARROW-NEXT:    shd %r25, %r19, 8, %r29
 ;
 ; WIDE-LABEL: bswap64:
 ; WIDE:       ; %bb.0:
@@ -83,11 +83,11 @@ define i64 @bswap64(i64 %x) nounwind {
 define i32 @load_bswap32(ptr %p) nounwind {
 ; NARROW-LABEL: load_bswap32:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldw 0(%r26), %r20
-; NARROW-NEXT:    shd %r20, %r20, 16, %r21
-; NARROW-NEXT:    dep %r21, 15, 8, %r21
+; NARROW-NEXT:    ldw 0(%r26), %r19
+; NARROW-NEXT:    shd %r19, %r19, 16, %r20
+; NARROW-NEXT:    dep %r20, 15, 8, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    shd %r20, %r21, 8, %r28
+; NARROW-NEXT:    shd %r19, %r20, 8, %r28
 ;
 ; WIDE-LABEL: load_bswap32:
 ; WIDE:       ; %bb.0:
@@ -104,10 +104,10 @@ define i32 @load_bswap32(ptr %p) nounwind {
 define i32 @bswap16_sext(i16 %x) nounwind {
 ; NARROW-LABEL: bswap16_sext:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extru %r26, 23, 8, %r20
-; NARROW-NEXT:    dep %r26, 23, 8, %r20
+; NARROW-NEXT:    extru %r26, 23, 8, %r19
+; NARROW-NEXT:    dep %r26, 23, 8, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    extrs %r20, 31, 16, %r28
+; NARROW-NEXT:    extrs %r19, 31, 16, %r28
 ;
 ; WIDE-LABEL: bswap16_sext:
 ; WIDE:       ; %bb.0:

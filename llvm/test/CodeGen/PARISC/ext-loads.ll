@@ -23,9 +23,9 @@ define i32 @zext_load_i8(ptr %p) nounwind {
 define i32 @sext_load_i8(ptr %p) nounwind {
 ; CHECK-LABEL: sext_load_i8:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldb 0(%r26), %r20
+; CHECK-NEXT:    ldb 0(%r26), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    extrs %r20, 31, 8, %r28
+; CHECK-NEXT:    extrs %r19, 31, 8, %r28
 ;
 ; WIDE-LABEL: sext_load_i8:
 ; WIDE:       ; %bb.0:
@@ -55,9 +55,9 @@ define i32 @zext_load_i16(ptr %p) nounwind {
 define i32 @sext_load_i16(ptr %p) nounwind {
 ; CHECK-LABEL: sext_load_i16:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldh 0(%r26), %r20
+; CHECK-NEXT:    ldh 0(%r26), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    extrs %r20, 31, 16, %r28
+; CHECK-NEXT:    extrs %r19, 31, 16, %r28
 ;
 ; WIDE-LABEL: sext_load_i16:
 ; WIDE:       ; %bb.0:

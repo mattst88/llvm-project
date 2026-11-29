@@ -76,8 +76,8 @@ define i32 @xor_i32(i32 %a, i32 %b) nounwind {
 define i32 @shl_i32(i32 %a, i32 %b) nounwind {
 ; CHECK-LABEL: shl_i32:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    subi 31, %r25, %r20
-; CHECK-NEXT:    mtsar %r20
+; CHECK-NEXT:    subi 31, %r25, %r19
+; CHECK-NEXT:    mtsar %r19
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    zvdep %r26, 32, %r28
 ;
@@ -111,8 +111,8 @@ define i32 @lshr_i32(i32 %a, i32 %b) nounwind {
 define i32 @ashr_i32(i32 %a, i32 %b) nounwind {
 ; CHECK-LABEL: ashr_i32:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    subi 31, %r25, %r20
-; CHECK-NEXT:    mtsar %r20
+; CHECK-NEXT:    subi 31, %r25, %r19
+; CHECK-NEXT:    mtsar %r19
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    vextrs %r26, 32, %r28
 ;
@@ -141,10 +141,10 @@ define i32 @mul_i32(i32 %a, i32 %b) nounwind {
 ; WIDE-LABEL: mul_i32:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    stw %r25, -56(%r30)
-; WIDE-NEXT:    stw %r26, -52(%r30)
-; WIDE-NEXT:    fldw -56(%r30), %fr4L
-; WIDE-NEXT:    fldw -52(%r30), %fr5L
+; WIDE-NEXT:    stw %r25, -56(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    stw %r26, -52(%r30) ; 4-byte Folded Spill
+; WIDE-NEXT:    fldw -56(%r30), %fr4L ; 4-byte Folded Reload
+; WIDE-NEXT:    fldw -52(%r30), %fr5L ; 4-byte Folded Reload
 ; WIDE-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; WIDE-NEXT:    fstd %fr4, -64(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldw -60(%r30), %r28 ; 4-byte Folded Reload

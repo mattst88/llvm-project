@@ -248,9 +248,9 @@ def FR31 : FR64<31,"%fr31", FR31L, FR31R>, DwarfRegAlias<FR31L>;
 // Allocation order: caller-saved first (prefer not to spill callee-saved),
 // then callee-saved.
 def GPRC : RegisterClass<"PARISC", [i32], 32, (add
-  // Caller-saved (no callee obligation): r19-r26, r28-r29
+  // Caller-saved (no callee obligation): r19-r26, r28-r29, r31
   R19, R20, R21, R22, R23, R24, R25, R26,
-  R28, R29,
+  R28, R29, R31,
   // Callee-saved: r3-r18
   R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17, R18,
   // Reserved but in class so they can be addressed:
@@ -258,7 +258,6 @@ def GPRC : RegisterClass<"PARISC", [i32], 32, (add
   R2,   // return pointer
   R27,  // data pointer
   R30,  // stack pointer
-  R31,  // millicode return pointer
   R0    // always-zero
 )>;
 

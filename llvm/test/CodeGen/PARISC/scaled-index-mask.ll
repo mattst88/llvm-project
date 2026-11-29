@@ -16,11 +16,11 @@
 define i32 @word_top(i32 %x) {
 ; NARROW-LABEL: word_top:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extru %r26, 7, 8, %r20
-; NARROW-NEXT:    addil LT't, %r19
-; NARROW-NEXT:    ldw RT't(%r1), %r21
+; NARROW-NEXT:    extru %r26, 7, 8, %r19
+; NARROW-NEXT:    addil LT't, %r27
+; NARROW-NEXT:    ldw RT't(%r1), %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    ldwx,s %r20(%r21), %r28
+; NARROW-NEXT:    ldwx,s %r19(%r20), %r28
 ;
 ; WIDE-LABEL: word_top:
 ; WIDE:       ; %bb.0:
@@ -38,11 +38,11 @@ define i32 @word_top(i32 %x) {
 define i32 @word(i32 %x) {
 ; NARROW-LABEL: word:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extru %r26, 23, 8, %r20
-; NARROW-NEXT:    addil LT't, %r19
-; NARROW-NEXT:    ldw RT't(%r1), %r21
+; NARROW-NEXT:    extru %r26, 23, 8, %r19
+; NARROW-NEXT:    addil LT't, %r27
+; NARROW-NEXT:    ldw RT't(%r1), %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    ldwx,s %r20(%r21), %r28
+; NARROW-NEXT:    ldwx,s %r19(%r20), %r28
 ;
 ; WIDE-LABEL: word:
 ; WIDE:       ; %bb.0:
@@ -61,11 +61,11 @@ define i32 @word(i32 %x) {
 define i32 @half(i32 %x) {
 ; NARROW-LABEL: half:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extru %r26, 23, 8, %r20
-; NARROW-NEXT:    addil LT'h, %r19
-; NARROW-NEXT:    ldw RT'h(%r1), %r21
+; NARROW-NEXT:    extru %r26, 23, 8, %r19
+; NARROW-NEXT:    addil LT'h, %r27
+; NARROW-NEXT:    ldw RT'h(%r1), %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    ldhx,s %r20(%r21), %r28
+; NARROW-NEXT:    ldhx,s %r19(%r20), %r28
 ;
 ; WIDE-LABEL: half:
 ; WIDE:       ; %bb.0:
@@ -85,11 +85,11 @@ define i32 @half(i32 %x) {
 define double @dword(i32 %x) {
 ; NARROW-LABEL: dword:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extru %r26, 23, 8, %r20
-; NARROW-NEXT:    addil LT'd, %r19
-; NARROW-NEXT:    ldw RT'd(%r1), %r21
+; NARROW-NEXT:    extru %r26, 23, 8, %r19
+; NARROW-NEXT:    addil LT'd, %r27
+; NARROW-NEXT:    ldw RT'd(%r1), %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    flddx,s %r20(%r21), %fr4
+; NARROW-NEXT:    flddx,s %r19(%r20), %fr4
 ;
 ; WIDE-LABEL: dword:
 ; WIDE:       ; %bb.0:
@@ -110,12 +110,12 @@ define double @dword(i32 %x) {
 define i32 @unaligned(i32 %x) {
 ; NARROW-LABEL: unaligned:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extru %r26, 22, 9, %r20
-; NARROW-NEXT:    zdep %r20, 30, 9, %r20
-; NARROW-NEXT:    addil LT't, %r19
-; NARROW-NEXT:    ldw RT't(%r1), %r21
+; NARROW-NEXT:    extru %r26, 22, 9, %r19
+; NARROW-NEXT:    zdep %r19, 30, 9, %r19
+; NARROW-NEXT:    addil LT't, %r27
+; NARROW-NEXT:    ldw RT't(%r1), %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    ldwx %r20(%r21), %r28
+; NARROW-NEXT:    ldwx %r19(%r20), %r28
 ;
 ; WIDE-LABEL: unaligned:
 ; WIDE:       ; %bb.0:

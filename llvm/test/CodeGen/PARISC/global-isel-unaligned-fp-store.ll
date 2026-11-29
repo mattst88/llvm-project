@@ -12,22 +12,22 @@ define void @st_f32_a1(float %v, ptr %p) {
 ; CHECK-LABEL: st_f32_a1:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fstws %fr4L, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r20
-; CHECK-NEXT:    fstws %fr4L, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r21
-; CHECK-NEXT:    extru %r20, 15, 16, %r20
-; CHECK-NEXT:    extru %r21, 7, 8, %r21
-; CHECK-NEXT:    stb %r21, 0(%r25)
-; CHECK-NEXT:    stb %r20, 1(%r25)
+; CHECK-NEXT:    ldw -16(%r30), %r19
 ; CHECK-NEXT:    fstws %fr4L, -16(%r30)
 ; CHECK-NEXT:    ldw -16(%r30), %r20
-; CHECK-NEXT:    extru %r20, 31, 16, %r20
-; CHECK-NEXT:    extru %r20, 23, 24, %r20
-; CHECK-NEXT:    stb %r20, 2(%r25)
+; CHECK-NEXT:    extru %r19, 15, 16, %r19
+; CHECK-NEXT:    extru %r20, 7, 8, %r20
+; CHECK-NEXT:    stb %r20, 0(%r25)
+; CHECK-NEXT:    stb %r19, 1(%r25)
 ; CHECK-NEXT:    fstws %fr4L, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r20
+; CHECK-NEXT:    ldw -16(%r30), %r19
+; CHECK-NEXT:    extru %r19, 31, 16, %r19
+; CHECK-NEXT:    extru %r19, 23, 24, %r19
+; CHECK-NEXT:    stb %r19, 2(%r25)
+; CHECK-NEXT:    fstws %fr4L, -16(%r30)
+; CHECK-NEXT:    ldw -16(%r30), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stb %r20, 3(%r25)
+; CHECK-NEXT:    stb %r19, 3(%r25)
 ;
 ; WIDE-LABEL: st_f32_a1:
 ; WIDE:       ; %bb.0:
@@ -54,13 +54,13 @@ define void @st_f32_a2(float %v, ptr %p) {
 ; CHECK-LABEL: st_f32_a2:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fstws %fr4L, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r20
-; CHECK-NEXT:    extru %r20, 15, 16, %r20
-; CHECK-NEXT:    sth %r20, 0(%r25)
+; CHECK-NEXT:    ldw -16(%r30), %r19
+; CHECK-NEXT:    extru %r19, 15, 16, %r19
+; CHECK-NEXT:    sth %r19, 0(%r25)
 ; CHECK-NEXT:    fstws %fr4L, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r20
+; CHECK-NEXT:    ldw -16(%r30), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    sth %r20, 2(%r25)
+; CHECK-NEXT:    sth %r19, 2(%r25)
 ;
 ; WIDE-LABEL: st_f32_a2:
 ; WIDE:       ; %bb.0:
@@ -82,25 +82,25 @@ define void @st_f64_a1(double %v, ptr %p) {
 ; CHECK-LABEL: st_f64_a1:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fstds %fr5, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r21
-; CHECK-NEXT:    ldw -16(%r30), %r20
-; CHECK-NEXT:    extru %r21, 15, 16, %r22
-; CHECK-NEXT:    extru %r21, 7, 8, %r23
-; CHECK-NEXT:    stb %r23, 4(%r24)
-; CHECK-NEXT:    stb %r22, 5(%r24)
-; CHECK-NEXT:    extru %r21, 31, 16, %r22
-; CHECK-NEXT:    extru %r22, 23, 24, %r22
-; CHECK-NEXT:    stb %r22, 6(%r24)
-; CHECK-NEXT:    stb %r21, 7(%r24)
+; CHECK-NEXT:    ldw -12(%r30), %r20
+; CHECK-NEXT:    ldw -16(%r30), %r19
 ; CHECK-NEXT:    extru %r20, 15, 16, %r21
 ; CHECK-NEXT:    extru %r20, 7, 8, %r22
-; CHECK-NEXT:    stb %r22, 0(%r24)
-; CHECK-NEXT:    stb %r21, 1(%r24)
+; CHECK-NEXT:    stb %r22, 4(%r24)
+; CHECK-NEXT:    stb %r21, 5(%r24)
 ; CHECK-NEXT:    extru %r20, 31, 16, %r21
 ; CHECK-NEXT:    extru %r21, 23, 24, %r21
-; CHECK-NEXT:    stb %r21, 2(%r24)
+; CHECK-NEXT:    stb %r21, 6(%r24)
+; CHECK-NEXT:    stb %r20, 7(%r24)
+; CHECK-NEXT:    extru %r19, 15, 16, %r20
+; CHECK-NEXT:    extru %r19, 7, 8, %r21
+; CHECK-NEXT:    stb %r21, 0(%r24)
+; CHECK-NEXT:    stb %r20, 1(%r24)
+; CHECK-NEXT:    extru %r19, 31, 16, %r20
+; CHECK-NEXT:    extru %r20, 23, 24, %r20
+; CHECK-NEXT:    stb %r20, 2(%r24)
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stb %r20, 3(%r24)
+; CHECK-NEXT:    stb %r19, 3(%r24)
 ;
 ; WIDE-LABEL: st_f64_a1:
 ; WIDE:       ; %bb.0:
@@ -146,11 +146,11 @@ define void @st_f64_a4(double %v, ptr %p) {
 ; CHECK-LABEL: st_f64_a4:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fstds %fr5, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r21
-; CHECK-NEXT:    ldw -16(%r30), %r20
-; CHECK-NEXT:    stw %r21, 4(%r24)
+; CHECK-NEXT:    ldw -12(%r30), %r20
+; CHECK-NEXT:    ldw -16(%r30), %r19
+; CHECK-NEXT:    stw %r20, 4(%r24)
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stw %r20, 0(%r24)
+; CHECK-NEXT:    stw %r19, 0(%r24)
 ;
 ; WIDE-LABEL: st_f64_a4:
 ; WIDE:       ; %bb.0:

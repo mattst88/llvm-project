@@ -7,12 +7,12 @@
 define void @rev4(ptr noalias %p, ptr noalias %q) {
 ; CHECK-LABEL: rev4:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    ldw 0(%r26), %r20
-; CHECK-NEXT:    shd %r20, %r20, 16, %r21
-; CHECK-NEXT:    dep %r21, 15, 8, %r21
-; CHECK-NEXT:    shd %r20, %r21, 8, %r20
+; CHECK-NEXT:    ldw 0(%r26), %r19
+; CHECK-NEXT:    shd %r19, %r19, 16, %r20
+; CHECK-NEXT:    dep %r20, 15, 8, %r20
+; CHECK-NEXT:    shd %r19, %r20, 8, %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stw %r20, 0(%r25)
+; CHECK-NEXT:    stw %r19, 0(%r25)
 entry:
   %p1 = getelementptr inbounds i8, ptr %p, i32 1
   %p2 = getelementptr inbounds i8, ptr %p, i32 2
@@ -36,15 +36,15 @@ entry:
 define void @rev4_unaligned(ptr noalias %p, ptr noalias %q) {
 ; CHECK-LABEL: rev4_unaligned:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    ldb 0(%r26), %r20
-; CHECK-NEXT:    ldb 1(%r26), %r21
-; CHECK-NEXT:    ldb 2(%r26), %r22
-; CHECK-NEXT:    ldb 3(%r26), %r23
-; CHECK-NEXT:    stb %r23, 0(%r25)
-; CHECK-NEXT:    stb %r22, 1(%r25)
-; CHECK-NEXT:    stb %r21, 2(%r25)
+; CHECK-NEXT:    ldb 0(%r26), %r19
+; CHECK-NEXT:    ldb 1(%r26), %r20
+; CHECK-NEXT:    ldb 2(%r26), %r21
+; CHECK-NEXT:    ldb 3(%r26), %r22
+; CHECK-NEXT:    stb %r22, 0(%r25)
+; CHECK-NEXT:    stb %r21, 1(%r25)
+; CHECK-NEXT:    stb %r20, 2(%r25)
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stb %r20, 3(%r25)
+; CHECK-NEXT:    stb %r19, 3(%r25)
 entry:
   %p1 = getelementptr inbounds i8, ptr %p, i32 1
   %p2 = getelementptr inbounds i8, ptr %p, i32 2
@@ -67,12 +67,12 @@ entry:
 define void @rev4_inplace(ptr %p) {
 ; CHECK-LABEL: rev4_inplace:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    ldw 0(%r26), %r20
-; CHECK-NEXT:    shd %r20, %r20, 16, %r21
-; CHECK-NEXT:    dep %r21, 15, 8, %r21
-; CHECK-NEXT:    shd %r20, %r21, 8, %r20
+; CHECK-NEXT:    ldw 0(%r26), %r19
+; CHECK-NEXT:    shd %r19, %r19, 16, %r20
+; CHECK-NEXT:    dep %r20, 15, 8, %r20
+; CHECK-NEXT:    shd %r19, %r20, 8, %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stw %r20, 0(%r26)
+; CHECK-NEXT:    stw %r19, 0(%r26)
 entry:
   %p1 = getelementptr inbounds i8, ptr %p, i32 1
   %p2 = getelementptr inbounds i8, ptr %p, i32 2

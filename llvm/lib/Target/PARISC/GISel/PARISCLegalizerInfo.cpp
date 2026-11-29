@@ -891,6 +891,7 @@ static bool legalizeTLSGlobalValue(LegalizerHelper &Helper, MachineInstr &MI,
                   PARISCMO::MO_TLS_LE_LO);
   } else if (Model == TLSModel::InitialExec) {
     auto Off = Word(PARISC::LOAD_TLS_IE).addGlobalAddress(GV);
+    PARISCInstrInfo::useExecutableDLTBase(*Off);
     auto TP = Word(PARISC::MFCTL_CR27);
     // A pointer add, so that a load from the variable becomes ldwx.
     Addr =
@@ -900,6 +901,7 @@ static bool legalizeTLSGlobalValue(LegalizerHelper &Helper, MachineInstr &MI,
     bool IsLD = Model == TLSModel::LocalDynamic;
     auto Desc = Word(IsLD ? PARISC::LOAD_TLS_LDM : PARISC::LOAD_TLS_GD)
                     .addGlobalAddress(GV);
+    PARISCInstrInfo::useExecutableDLTBase(*Desc);
     Type *PtrIRTy = PointerType::getUnqual(MIRBuilder.getContext());
     Register Ret = MRI.createGenericVirtualRegister(IsLD ? s32 : PtrTy);
     if (Helper.createLibcall("__tls_get_addr", {Ret, PtrIRTy, 0},

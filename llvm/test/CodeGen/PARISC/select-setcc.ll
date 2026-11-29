@@ -105,14 +105,14 @@ define i32 @setcc_sgt(i32 %a, i32 %b) nounwind {
 define void @branch_on_carry(ptr %p, ptr %q) nounwind {
 ; CHECK-LABEL: branch_on_carry:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    ldw 0(%r26), %r20
-; CHECK-NEXT:    ldo 1(%r20), %r21
-; CHECK-NEXT:    cmpib,<> -1, %r20, .LBB5_2
-; CHECK-NEXT:    stw %r21, 0(%r26)
+; CHECK-NEXT:    ldw 0(%r26), %r19
+; CHECK-NEXT:    ldo 1(%r19), %r20
+; CHECK-NEXT:    cmpib,<> -1, %r19, .LBB5_2
+; CHECK-NEXT:    stw %r20, 0(%r26)
 ; CHECK-NEXT:  ; %bb.1: ; %t
-; CHECK-NEXT:    ldw 0(%r25), %r20
-; CHECK-NEXT:    ldo 1(%r20), %r20
-; CHECK-NEXT:    stw %r20, 0(%r25)
+; CHECK-NEXT:    ldw 0(%r25), %r19
+; CHECK-NEXT:    ldo 1(%r19), %r19
+; CHECK-NEXT:    stw %r19, 0(%r25)
 ; CHECK-NEXT:  .LBB5_2: ; %e
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
@@ -149,12 +149,12 @@ e:
 define i32 @select_on_carry(i32 %a, i32 %b, ptr %r) nounwind {
 ; CHECK-LABEL: select_on_carry:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    add,l %r25, %r26, %r20
+; CHECK-NEXT:    add,l %r25, %r26, %r19
 ; CHECK-NEXT:    ldo 3(%r0), %r28
-; CHECK-NEXT:    cmpclr,>>= %r20, %r25, %r0
+; CHECK-NEXT:    cmpclr,>>= %r19, %r25, %r0
 ; CHECK-NEXT:    ldo 7(%r0), %r28
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stw %r20, 0(%r24)
+; CHECK-NEXT:    stw %r19, 0(%r24)
 ;
 ; WIDE-LABEL: select_on_carry:
 ; WIDE:       ; %bb.0:
@@ -177,14 +177,14 @@ define i32 @select_on_carry(i32 %a, i32 %b, ptr %r) nounwind {
 define void @branch_on_carry_var(ptr %p, i32 %n) nounwind {
 ; CHECK-LABEL: branch_on_carry_var:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    ldw 0(%r26), %r20
-; CHECK-NEXT:    add,l %r20, %r25, %r21
-; CHECK-NEXT:    comb,<<= %r20, %r21, .LBB7_2
-; CHECK-NEXT:    stw %r21, 0(%r26)
+; CHECK-NEXT:    ldw 0(%r26), %r19
+; CHECK-NEXT:    add,l %r19, %r25, %r20
+; CHECK-NEXT:    comb,<<= %r19, %r20, .LBB7_2
+; CHECK-NEXT:    stw %r20, 0(%r26)
 ; CHECK-NEXT:  ; %bb.1: ; %t
-; CHECK-NEXT:    ldw 4(%r26), %r20
-; CHECK-NEXT:    ldo 1(%r20), %r20
-; CHECK-NEXT:    stw %r20, 4(%r26)
+; CHECK-NEXT:    ldw 4(%r26), %r19
+; CHECK-NEXT:    ldo 1(%r19), %r19
+; CHECK-NEXT:    stw %r19, 4(%r26)
 ; CHECK-NEXT:  .LBB7_2: ; %e
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;

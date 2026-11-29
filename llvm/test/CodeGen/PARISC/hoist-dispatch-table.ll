@@ -11,21 +11,21 @@
 ; CHECK-LABEL: run:
 ; CHECK:       ldil L%run.targets, [[H:%r[0-9]+]]
 ; CHECK-NEXT:  ldo R%run.targets([[H]]), [[T:%r[0-9]+]]
-; CHECK:       ldwx,s %r20([[T]]), %r20
-; CHECK-NEXT:  bv,n %r0(%r20)
+; CHECK:       ldwx,s [[R:%r[0-9]+]]([[T]]), [[R]]
+; CHECK-NEXT:  bv,n %r0([[R]])
 ; CHECK:       b,l f, %r2
 ; CHECK-NOT:   run.targets
-; CHECK:       ldwx,s %r20([[T]]), %r20
-; CHECK-NEXT:  bv,n %r0(%r20)
+; CHECK:       ldwx,s [[R]]([[T]]), [[R]]
+; CHECK-NEXT:  bv,n %r0([[R]])
 ; CHECK-NOT:   run.targets
 ; CHECK:       .Lfunc_end0:
 
 ; OFF-LABEL:   run:
 ; OFF:         ldil L%run.targets
-; OFF:         bv,n %r0(%r20)
+; OFF:         bv,n %r0(%r{{[0-9]+}})
 ; OFF:         b,l f, %r2
 ; OFF:         ldil L%run.targets
-; OFF:         bv,n %r0(%r20)
+; OFF:         bv,n %r0(%r{{[0-9]+}})
 
 @run.targets = internal unnamed_addr constant [4 x ptr] [ptr blockaddress(@run, %op0), ptr blockaddress(@run, %op1), ptr blockaddress(@run, %op2), ptr blockaddress(@run, %op3)], align 4
 

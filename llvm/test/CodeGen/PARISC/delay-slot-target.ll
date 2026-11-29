@@ -7,13 +7,13 @@
 define i32 @chase(ptr %p, ptr %q) {
 ; CHECK-LABEL: chase:
 ; CHECK:       ; %bb.1: ; %loop
-; CHECK-NEXT:    ldw 0(%r26), %r20
+; CHECK-NEXT:    ldw 0(%r26), [[V:%r[0-9]+]]
 ; CHECK-NEXT:  [[REST:\.LBB[0-9_]+]]: ; %loop
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    add,l %r28, %r20, %r28
-; CHECK-NEXT:    ldw 0(%r25), %r20
-; CHECK-NEXT:    comb,<>,n %r20, %r28, [[REST]]
-; CHECK-NEXT:    ldw 0(%r26), %r20
+; CHECK-NEXT:    add,l %r28, [[V]], %r28
+; CHECK-NEXT:    ldw 0(%r25), [[V]]
+; CHECK-NEXT:    comb,<>,n [[V]], %r28, [[REST]]
+; CHECK-NEXT:    ldw 0(%r26), [[V]]
 ; CHECK-NEXT:  ; %bb.2: ; %exit
 entry:
   br label %loop

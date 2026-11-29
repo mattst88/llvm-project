@@ -11,13 +11,13 @@
 define i64 @get(ptr %ap) {
 ; CHECK-LABEL: get:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldw 0(%r26), %r20
-; CHECK-NEXT:    ldo -8(%r20), %r20
-; CHECK-NEXT:    depi 0, 31, 3, %r20
-; CHECK-NEXT:    stw %r20, 0(%r26)
-; CHECK-NEXT:    ldw 4(%r20), %r29
+; CHECK-NEXT:    ldw 0(%r26), %r19
+; CHECK-NEXT:    ldo -8(%r19), %r19
+; CHECK-NEXT:    depi 0, 31, 3, %r19
+; CHECK-NEXT:    stw %r19, 0(%r26)
+; CHECK-NEXT:    ldw 4(%r19), %r29
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldw 0(%r20), %r28
+; CHECK-NEXT:    ldw 0(%r19), %r28
 ;
 ; WIDE-LABEL: get:
 ; WIDE:       ; %bb.0:

@@ -613,9 +613,9 @@ bool PARISCCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
       // millicode stub leaves %dp alone.
       LinkageReg = PARISC::R27;
     }
-  } else {
-    // %r19 is the linkage-table pointer in the narrow ABI and a call may
-    // leave the callee's behind.
+  } else if (MF.getTarget().isPositionIndependent()) {
+    // %r19 is the linkage-table pointer of narrow position-independent code
+    // and a call may leave the callee's behind.
     LinkageReg = PARISC::R19;
   }
   // The caller restores the linkage register it was entered with, as the

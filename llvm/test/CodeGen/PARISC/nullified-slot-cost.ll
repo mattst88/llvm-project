@@ -9,7 +9,7 @@
 define void @even(i32 %a, i32 %b, i32 %c, ptr %p) nounwind {
 ; CHECK-LABEL: even:
 ; CHECK:       comb,{{[^,]+}} %r{{[0-9]+}}, %r{{[0-9]+}}, .LBB0_{{[0-9]+}}
-; CHECK-NEXT:  xor %r25, %r24, %r20
+; CHECK-NEXT:  xor %r25, %r24, %r{{[0-9]+}}
 ; CHECK-NEXT:  ; %bb.1:
 ; CHECK-NEXT:  or %r
   %t = icmp eq i32 %a, %b

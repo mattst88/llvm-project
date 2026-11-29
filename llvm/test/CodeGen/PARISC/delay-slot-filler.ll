@@ -14,9 +14,9 @@ define i32 @sum(ptr %p, i32 %n) {
 ; CHECK-NEXT:    copy %r0, %r28
 ; CHECK-NEXT:  .LBB0_1: ; %loop
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    ldw,ma 4(%r26), %r20
+; CHECK-NEXT:    ldw,ma 4(%r26), %r19
 ; CHECK-NEXT:    addib,<> -1, %r25, .LBB0_1
-; CHECK-NEXT:    add,l %r28, %r20, %r28
+; CHECK-NEXT:    add,l %r28, %r19, %r28
 ; CHECK-NEXT:  .LBB0_2: ; %exit.early
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;
@@ -56,24 +56,24 @@ exit:
 define i32 @latch(ptr %p, i32 %n, i32 %m) {
 ; CHECK-LABEL: latch:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    copy %r0, %r20
+; CHECK-NEXT:    copy %r0, %r19
 ; CHECK-NEXT:    copy %r0, %r28
 ; CHECK-NEXT:  .LBB1_1: ; %outer
 ; CHECK-NEXT:    ; =>This Loop Header: Depth=1
 ; CHECK-NEXT:    ; Child Loop BB1_3 Depth 2
-; CHECK-NEXT:    comb,=,n %r20, %r24, .LBB1_4
-; CHECK-NEXT:    ldo 1(%r20), %r20
+; CHECK-NEXT:    comb,=,n %r19, %r24, .LBB1_4
+; CHECK-NEXT:    ldo 1(%r19), %r19
 ; CHECK-NEXT:  ; %bb.2: ; %inner.preheader
 ; CHECK-NEXT:    ; in Loop: Header=BB1_1 Depth=1
-; CHECK-NEXT:    copy %r25, %r21
-; CHECK-NEXT:    copy %r26, %r22
+; CHECK-NEXT:    copy %r25, %r20
+; CHECK-NEXT:    copy %r26, %r21
 ; CHECK-NEXT:  .LBB1_3: ; %inner
 ; CHECK-NEXT:    ; Parent Loop BB1_1 Depth=1
 ; CHECK-NEXT:    ; => This Inner Loop Header: Depth=2
-; CHECK-NEXT:    ldw,ma 4(%r22), %r23
-; CHECK-NEXT:    ldo -1(%r21), %r21
-; CHECK-NEXT:    comb,< %r0, %r21, .LBB1_3
-; CHECK-NEXT:    add,l %r28, %r23, %r28
+; CHECK-NEXT:    ldw,ma 4(%r21), %r22
+; CHECK-NEXT:    ldo -1(%r20), %r20
+; CHECK-NEXT:    comb,< %r0, %r20, .LBB1_3
+; CHECK-NEXT:    add,l %r28, %r22, %r28
 ; CHECK-NEXT:    b .LBB1_1
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .LBB1_4: ; %exit

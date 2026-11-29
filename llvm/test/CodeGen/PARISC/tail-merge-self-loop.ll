@@ -10,21 +10,21 @@
 define void @remove(ptr %l, ptr %p) {
 ; CHECK-LABEL: remove:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    ldw 4(%r26), %r20
-; CHECK-NEXT:    comb,= %r20, %r25, .LBB0_2
+; CHECK-NEXT:    ldw 4(%r26), %r19
+; CHECK-NEXT:    comb,= %r19, %r25, .LBB0_2
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .LBB0_1: ; %loop
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    ldw 0(%r26), %r26
-; CHECK-NEXT:    ldw 4(%r26), %r20
-; CHECK-NEXT:    comb,<> %r20, %r25, .LBB0_1
+; CHECK-NEXT:    ldw 4(%r26), %r19
+; CHECK-NEXT:    comb,<> %r19, %r25, .LBB0_1
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:  .LBB0_2: ; %found
-; CHECK-NEXT:    ldw 8(%r26), %r20
-; CHECK-NEXT:    ldw 0(%r26), %r21
-; CHECK-NEXT:    stw %r21, 0(%r20)
+; CHECK-NEXT:    ldw 8(%r26), %r19
+; CHECK-NEXT:    ldw 0(%r26), %r20
+; CHECK-NEXT:    stw %r20, 0(%r19)
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stw %r20, 8(%r21)
+; CHECK-NEXT:    stw %r19, 8(%r20)
 entry:
   %pp = getelementptr inbounds i8, ptr %l, i32 4
   %v0 = load ptr, ptr %pp, align 4

@@ -12,7 +12,7 @@
 define i32 @dispatch(i32 %i, ptr %base, i32 %off) {
 ; CHECK-LABEL: dispatch:
 ; CHECK:       zdep %r24, 27, 28, [[X:%r[0-9]+]]
-; CHECK-NEXT:  addil LT'table, %r19
+; CHECK-NEXT:  addil LT'table, %r27
 ; CHECK-NEXT:  ldw RT'table(%r1), [[T:%r[0-9]+]]
 ; CHECK-NEXT:  ldwx,s %r26([[T]]), [[T]]
 ; CHECK-NEXT:  add,l %r25, [[X]], [[X]]
@@ -21,7 +21,7 @@ define i32 @dispatch(i32 %i, ptr %base, i32 %off) {
 ; OFF-LABEL: dispatch:
 ; OFF:       zdep %r24, 27, 28, [[X:%r[0-9]+]]
 ; OFF-NEXT:  add,l %r25, [[X]], [[X]]
-; OFF-NEXT:  addil LT'table, %r19
+; OFF-NEXT:  addil LT'table, %r27
 entry:
   %x = shl i32 %off, 4
   %p = getelementptr i8, ptr %base, i32 %x

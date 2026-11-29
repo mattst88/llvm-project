@@ -13,15 +13,15 @@
 define void @cp16_8(ptr %d, ptr %s) {
 ; NARROW-LABEL: cp16_8:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldw 0(%r25), %r20
-; NARROW-NEXT:    stw %r20, 0(%r26)
-; NARROW-NEXT:    ldw 4(%r25), %r20
-; NARROW-NEXT:    stw %r20, 4(%r26)
-; NARROW-NEXT:    ldw 8(%r25), %r20
-; NARROW-NEXT:    stw %r20, 8(%r26)
-; NARROW-NEXT:    ldw 12(%r25), %r20
+; NARROW-NEXT:    ldw 0(%r25), %r19
+; NARROW-NEXT:    stw %r19, 0(%r26)
+; NARROW-NEXT:    ldw 4(%r25), %r19
+; NARROW-NEXT:    stw %r19, 4(%r26)
+; NARROW-NEXT:    ldw 8(%r25), %r19
+; NARROW-NEXT:    stw %r19, 8(%r26)
+; NARROW-NEXT:    ldw 12(%r25), %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    stw %r20, 12(%r26)
+; NARROW-NEXT:    stw %r19, 12(%r26)
 ;
 ; WIDE-LABEL: cp16_8:
 ; WIDE:       ; %bb.0:
@@ -37,15 +37,15 @@ define void @cp16_8(ptr %d, ptr %s) {
 define void @cp16_4(ptr %d, ptr %s) {
 ; NARROW-LABEL: cp16_4:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldw 0(%r25), %r20
-; NARROW-NEXT:    stw %r20, 0(%r26)
-; NARROW-NEXT:    ldw 4(%r25), %r20
-; NARROW-NEXT:    stw %r20, 4(%r26)
-; NARROW-NEXT:    ldw 8(%r25), %r20
-; NARROW-NEXT:    stw %r20, 8(%r26)
-; NARROW-NEXT:    ldw 12(%r25), %r20
+; NARROW-NEXT:    ldw 0(%r25), %r19
+; NARROW-NEXT:    stw %r19, 0(%r26)
+; NARROW-NEXT:    ldw 4(%r25), %r19
+; NARROW-NEXT:    stw %r19, 4(%r26)
+; NARROW-NEXT:    ldw 8(%r25), %r19
+; NARROW-NEXT:    stw %r19, 8(%r26)
+; NARROW-NEXT:    ldw 12(%r25), %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    stw %r20, 12(%r26)
+; NARROW-NEXT:    stw %r19, 12(%r26)
 ;
 ; WIDE-LABEL: cp16_4:
 ; WIDE:       ; %bb.0:
@@ -65,19 +65,19 @@ define void @cp16_4(ptr %d, ptr %s) {
 define void @cp12_mixed(ptr %d, ptr %s) {
 ; NARROW-LABEL: cp12_mixed:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldh 0(%r25), %r20
-; NARROW-NEXT:    sth %r20, 0(%r26)
-; NARROW-NEXT:    ldh 2(%r25), %r20
-; NARROW-NEXT:    sth %r20, 2(%r26)
-; NARROW-NEXT:    ldh 4(%r25), %r20
-; NARROW-NEXT:    sth %r20, 4(%r26)
-; NARROW-NEXT:    ldh 6(%r25), %r20
-; NARROW-NEXT:    sth %r20, 6(%r26)
-; NARROW-NEXT:    ldh 8(%r25), %r20
-; NARROW-NEXT:    sth %r20, 8(%r26)
-; NARROW-NEXT:    ldh 10(%r25), %r20
+; NARROW-NEXT:    ldh 0(%r25), %r19
+; NARROW-NEXT:    sth %r19, 0(%r26)
+; NARROW-NEXT:    ldh 2(%r25), %r19
+; NARROW-NEXT:    sth %r19, 2(%r26)
+; NARROW-NEXT:    ldh 4(%r25), %r19
+; NARROW-NEXT:    sth %r19, 4(%r26)
+; NARROW-NEXT:    ldh 6(%r25), %r19
+; NARROW-NEXT:    sth %r19, 6(%r26)
+; NARROW-NEXT:    ldh 8(%r25), %r19
+; NARROW-NEXT:    sth %r19, 8(%r26)
+; NARROW-NEXT:    ldh 10(%r25), %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sth %r20, 10(%r26)
+; NARROW-NEXT:    sth %r19, 10(%r26)
 ;
 ; WIDE-LABEL: cp12_mixed:
 ; WIDE:       ; %bb.0:
@@ -101,12 +101,12 @@ define void @cp12_mixed(ptr %d, ptr %s) {
 define void @set12(ptr %d) {
 ; NARROW-LABEL: set12:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil 57568, %r20
-; NARROW-NEXT:    ldo 1799(%r20), %r20
-; NARROW-NEXT:    stw %r20, 0(%r26)
-; NARROW-NEXT:    stw %r20, 4(%r26)
+; NARROW-NEXT:    ldil 57568, %r19
+; NARROW-NEXT:    ldo 1799(%r19), %r19
+; NARROW-NEXT:    stw %r19, 0(%r26)
+; NARROW-NEXT:    stw %r19, 4(%r26)
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    stw %r20, 8(%r26)
+; NARROW-NEXT:    stw %r19, 8(%r26)
 ;
 ; WIDE-LABEL: set12:
 ; WIDE:       ; %bb.0:
@@ -123,13 +123,13 @@ define void @set12(ptr %d) {
 define void @mv12(ptr %d, ptr %s) {
 ; NARROW-LABEL: mv12:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldw 0(%r25), %r22
-; NARROW-NEXT:    ldw 4(%r25), %r21
-; NARROW-NEXT:    ldw 8(%r25), %r20
-; NARROW-NEXT:    stw %r22, 0(%r26)
-; NARROW-NEXT:    stw %r21, 4(%r26)
+; NARROW-NEXT:    ldw 0(%r25), %r21
+; NARROW-NEXT:    ldw 4(%r25), %r20
+; NARROW-NEXT:    ldw 8(%r25), %r19
+; NARROW-NEXT:    stw %r21, 0(%r26)
+; NARROW-NEXT:    stw %r20, 4(%r26)
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    stw %r20, 8(%r26)
+; NARROW-NEXT:    stw %r19, 8(%r26)
 ;
 ; WIDE-LABEL: mv12:
 ; WIDE:       ; %bb.0:

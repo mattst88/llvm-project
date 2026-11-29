@@ -16,12 +16,12 @@ define void @call_int_float_int_float() {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -64
 ; CHECK-NEXT:    .cfi_offset 2, -20
-; CHECK-NEXT:    ldil L%.LCPI0_0, %r20
-; CHECK-NEXT:    ldo R%.LCPI0_0(%r20), %r20
-; CHECK-NEXT:    fldws 0(%r20), %fr5L
-; CHECK-NEXT:    ldil L%.LCPI0_1, %r20
-; CHECK-NEXT:    ldo R%.LCPI0_1(%r20), %r20
-; CHECK-NEXT:    fldws 0(%r20), %fr7L
+; CHECK-NEXT:    ldil L%.LCPI0_0, %r19
+; CHECK-NEXT:    ldo R%.LCPI0_0(%r19), %r19
+; CHECK-NEXT:    fldws 0(%r19), %fr5L
+; CHECK-NEXT:    ldil L%.LCPI0_1, %r19
+; CHECK-NEXT:    ldo R%.LCPI0_1(%r19), %r19
+; CHECK-NEXT:    fldws 0(%r19), %fr7L
 ; CHECK-NEXT:    ldo 1(%r0), %r26
 ; CHECK-NEXT:    bl sink_ifif, %r2
 ; CHECK-NEXT:    ldo 3(%r0), %r24
@@ -58,12 +58,12 @@ define void @call_float_int_float_int() {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -64
 ; CHECK-NEXT:    .cfi_offset 2, -20
-; CHECK-NEXT:    ldil L%.LCPI1_0, %r20
-; CHECK-NEXT:    ldo R%.LCPI1_0(%r20), %r20
-; CHECK-NEXT:    fldws 0(%r20), %fr4L
-; CHECK-NEXT:    ldil L%.LCPI1_1, %r20
-; CHECK-NEXT:    ldo R%.LCPI1_1(%r20), %r20
-; CHECK-NEXT:    fldws 0(%r20), %fr6L
+; CHECK-NEXT:    ldil L%.LCPI1_0, %r19
+; CHECK-NEXT:    ldo R%.LCPI1_0(%r19), %r19
+; CHECK-NEXT:    fldws 0(%r19), %fr4L
+; CHECK-NEXT:    ldil L%.LCPI1_1, %r19
+; CHECK-NEXT:    ldo R%.LCPI1_1(%r19), %r19
+; CHECK-NEXT:    fldws 0(%r19), %fr6L
 ; CHECK-NEXT:    ldo 2(%r0), %r25
 ; CHECK-NEXT:    bl sink_fifi, %r2
 ; CHECK-NEXT:    ldo 4(%r0), %r23
@@ -100,19 +100,19 @@ define void @call_all_floats() {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -64
 ; CHECK-NEXT:    .cfi_offset 2, -20
-; CHECK-NEXT:    ldil L%.LCPI2_0, %r20
-; CHECK-NEXT:    ldo R%.LCPI2_0(%r20), %r20
-; CHECK-NEXT:    fldws 0(%r20), %fr4L
-; CHECK-NEXT:    ldil L%.LCPI2_1, %r20
-; CHECK-NEXT:    ldo R%.LCPI2_1(%r20), %r20
-; CHECK-NEXT:    fldws 0(%r20), %fr5L
-; CHECK-NEXT:    ldil L%.LCPI2_2, %r20
-; CHECK-NEXT:    ldo R%.LCPI2_2(%r20), %r20
-; CHECK-NEXT:    fldws 0(%r20), %fr6L
-; CHECK-NEXT:    ldil L%.LCPI2_3, %r20
-; CHECK-NEXT:    ldo R%.LCPI2_3(%r20), %r20
+; CHECK-NEXT:    ldil L%.LCPI2_0, %r19
+; CHECK-NEXT:    ldo R%.LCPI2_0(%r19), %r19
+; CHECK-NEXT:    fldws 0(%r19), %fr4L
+; CHECK-NEXT:    ldil L%.LCPI2_1, %r19
+; CHECK-NEXT:    ldo R%.LCPI2_1(%r19), %r19
+; CHECK-NEXT:    fldws 0(%r19), %fr5L
+; CHECK-NEXT:    ldil L%.LCPI2_2, %r19
+; CHECK-NEXT:    ldo R%.LCPI2_2(%r19), %r19
+; CHECK-NEXT:    fldws 0(%r19), %fr6L
+; CHECK-NEXT:    ldil L%.LCPI2_3, %r19
+; CHECK-NEXT:    ldo R%.LCPI2_3(%r19), %r19
 ; CHECK-NEXT:    bl sink_ffff, %r2
-; CHECK-NEXT:    fldws 0(%r20), %fr7L
+; CHECK-NEXT:    fldws 0(%r19), %fr7L
 ; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30

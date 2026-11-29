@@ -20,6 +20,7 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
+#include "llvm/Target/TargetMachine.h"
 
 #define GET_REGINFO_TARGET_DESC
 #include "PARISCGenRegisterInfo.inc"
@@ -164,8 +165,10 @@ bool PARISCRegisterInfo::isReturnAddressCalleeSave(MCRegister Reg) const {
 
 bool PARISCRegisterInfo::isCallerPreservedPhysReg(
     MCRegister PhysReg, const MachineFunction &MF) const {
-  return PhysReg ==
-         (MF.getSubtarget<PARISCSubtarget>().isWide() ? PARISC::R27 : PARISC::R19);
+  if (MF.getSubtarget<PARISCSubtarget>().isWide())
+    return PhysReg == PARISC::R27;
+  // Outside position-independent code %r19 is an ordinary allocatable register.
+  return PhysReg == PARISC::R19 && MF.getTarget().isPositionIndependent();
 }
 
 BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
@@ -183,19 +186,23 @@ BitVector PARISCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   markSuperRegs(Reserved, PARISC::R1);
   // r2 is the return pointer.
   markSuperRegs(Reserved, PARISC::R2);
-  // In the narrow (32-bit) ABI r19 is the GOT/DP pointer set by PLT stubs and
-  // must not be clobbered.  In the wide (64-bit) ABI dp is r27 and r19 is an
-  // ordinary caller-saved argument register (arg7) -- reserving it there would
-  // corrupt the 8th register argument across a call (it is not spilled because
-  // the allocator believes r19 holds a stable value).
-  if (!MF.getSubtarget<PARISCSubtarget>().isWide())
+  // In narrow position-independent code r19 is the linkage table pointer an
+  // import stub sets and the DLT is reached through.  An executable reaches
+  // its DLT and its import stubs through %dp instead (the linker rewrites a
+  // %r19 base to %dp there, and the AsmPrinter names %dp itself), so r19 is
+  // an ordinary caller-saved register, as gcc treats it without -fpic.  r31,
+  // the millicode return pointer, is one too: every call and millicode call
+  // declares that it clobbers it.  In the wide (64-bit) ABI dp is r27
+  // and r19 is an ordinary caller-saved argument register (arg7) -- reserving
+  // it there would corrupt the 8th register argument across a call (it is not
+  // spilled because the allocator believes r19 holds a stable value).
+  if (!MF.getSubtarget<PARISCSubtarget>().isWide() &&
+      MF.getTarget().isPositionIndependent())
     markSuperRegs(Reserved, PARISC::R19);
   // r27 is the static link register (callee-saved, used as DP in some ABIs).
   markSuperRegs(Reserved, PARISC::R27);
   // r30 is the stack pointer.
   markSuperRegs(Reserved, PARISC::R30);
-  // r31 is the millicode return pointer.
-  markSuperRegs(Reserved, PARISC::R31);
   // fr0 is the floating-point status register and fr1-fr3 are the floating-
   // point exception registers; none of them hold data.  Reserve all four (and
   // their 32-bit halves) so the allocator never uses them.  This also

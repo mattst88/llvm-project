@@ -11,11 +11,11 @@
 define i32 @barrier32(i32 %x) {
 ; NARROW-LABEL: barrier32:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil 149130, %r20
-; NARROW-NEXT:    ldo 1656(%r20), %r21
-; NARROW-NEXT:    add,l %r26, %r21, %r20
+; NARROW-NEXT:    ldil 149130, %r19
+; NARROW-NEXT:    ldo 1656(%r19), %r20
+; NARROW-NEXT:    add,l %r26, %r20, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    xor %r20, %r21, %r28
+; NARROW-NEXT:    xor %r19, %r20, %r28
 ;
 ; WIDE-LABEL: barrier32:
 ; WIDE:       ; %bb.0:
@@ -33,15 +33,15 @@ define i32 @barrier32(i32 %x) {
 define i64 @barrier64(i64 %x) {
 ; NARROW-LABEL: barrier64:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil 1127801, %r20
-; NARROW-NEXT:    ldo 1519(%r20), %r23
-; NARROW-NEXT:    ldil 9320, %r20
-; NARROW-NEXT:    ldo 1383(%r20), %r21
-; NARROW-NEXT:    add %r26, %r23, %r22
-; NARROW-NEXT:    addc %r25, %r21, %r20
-; NARROW-NEXT:    xor %r22, %r23, %r29
+; NARROW-NEXT:    ldil 1127801, %r19
+; NARROW-NEXT:    ldo 1519(%r19), %r22
+; NARROW-NEXT:    ldil 9320, %r19
+; NARROW-NEXT:    ldo 1383(%r19), %r20
+; NARROW-NEXT:    add %r26, %r22, %r21
+; NARROW-NEXT:    addc %r25, %r20, %r19
+; NARROW-NEXT:    xor %r21, %r22, %r29
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    xor %r20, %r21, %r28
+; NARROW-NEXT:    xor %r19, %r20, %r28
 ;
 ; WIDE-LABEL: barrier64:
 ; WIDE:       ; %bb.0:
@@ -63,37 +63,33 @@ define i64 @barrier64(i64 %x) {
 define <4 x i32> @phi_v4i32(i1 %c, <4 x i32> %a, <4 x i32> %b) {
 ; NARROW-LABEL: phi_v4i32:
 ; NARROW:       ; %bb.0: ; %entry
-; NARROW-NEXT:    ldw -52(%r30), %r20
-; NARROW-NEXT:    ldo 1(%r0), %r22
-; NARROW-NEXT:    xor %r26, %r22, %r22
-; NARROW-NEXT:    extru %r22, 31, 1, %r22
-; NARROW-NEXT:    comb,<> %r22, %r0, .LBB2_2
-; NARROW-NEXT:    ldw -56(%r30), %r21
+; NARROW-NEXT:    ldw -52(%r30), %r19
+; NARROW-NEXT:    ldo 1(%r0), %r21
+; NARROW-NEXT:    xor %r26, %r21, %r21
+; NARROW-NEXT:    extru %r21, 31, 1, %r21
+; NARROW-NEXT:    comb,<> %r21, %r0, .LBB2_2
+; NARROW-NEXT:    ldw -56(%r30), %r20
 ; NARROW-NEXT:  ; %bb.1: ; %then
-; NARROW-NEXT:    ldw -60(%r30), %r29
-; NARROW-NEXT:    ldw -64(%r30), %r26
-; NARROW-NEXT:    ldw -68(%r30), %r25
-; NARROW-NEXT:    ldw -72(%r30), %r22
-; NARROW-NEXT:    add,l %r24, %r29, %r24
-; NARROW-NEXT:    add,l %r23, %r26, %r23
-; NARROW-NEXT:    add,l %r20, %r25, %r20
-; NARROW-NEXT:    add,l %r21, %r22, %r21
+; NARROW-NEXT:    ldw -60(%r30), %r26
+; NARROW-NEXT:    ldw -64(%r30), %r25
+; NARROW-NEXT:    ldw -68(%r30), %r22
+; NARROW-NEXT:    ldw -72(%r30), %r21
+; NARROW-NEXT:    add,l %r24, %r26, %r24
+; NARROW-NEXT:    add,l %r23, %r25, %r23
+; NARROW-NEXT:    add,l %r19, %r22, %r19
+; NARROW-NEXT:    add,l %r20, %r21, %r20
 ; NARROW-NEXT:  .LBB2_2: ; %join
 ; NARROW-NEXT:    stw %r24, 0(%r28)
 ; NARROW-NEXT:    stw %r23, 4(%r28)
-; NARROW-NEXT:    stw %r20, 8(%r28)
+; NARROW-NEXT:    stw %r19, 8(%r28)
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    stw %r21, 12(%r28)
+; NARROW-NEXT:    stw %r20, 12(%r28)
 ;
 ; WIDE-LABEL: phi_v4i32:
 ; WIDE:       ; %bb.0: ; %entry
-; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    .cfi_def_cfa_offset -64
-; WIDE-NEXT:    std %r3, -64(%r30)
-; WIDE-NEXT:    .cfi_offset 3, 0
 ; WIDE-NEXT:    ldw 4(%r29), %r25
-; WIDE-NEXT:    ldo 1(%r0), %r3
-; WIDE-NEXT:    xor %r26, %r3, %r26
+; WIDE-NEXT:    ldo 1(%r0), %r31
+; WIDE-NEXT:    xor %r26, %r31, %r26
 ; WIDE-NEXT:    extrd,u %r26, 63, 1, %r26
 ; WIDE-NEXT:    cmpb,*<> %r26, %r0, .LBB2_2
 ; WIDE-NEXT:    ldw 12(%r29), %r29
@@ -106,10 +102,8 @@ define <4 x i32> @phi_v4i32(i1 %c, <4 x i32> %a, <4 x i32> %b) {
 ; WIDE-NEXT:    stw %r24, 0(%r28)
 ; WIDE-NEXT:    stw %r23, 4(%r28)
 ; WIDE-NEXT:    stw %r22, 8(%r28)
-; WIDE-NEXT:    stw %r21, 12(%r28)
-; WIDE-NEXT:    ldd -64(%r30), %r3
 ; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    ldo -64(%r30), %r30
+; WIDE-NEXT:    stw %r21, 12(%r28)
 entry:
   br i1 %c, label %then, label %join
 then:
@@ -123,27 +117,27 @@ join:
 define <2 x i64> @phi_v2i64(i1 %c, <2 x i64> %a, <2 x i64> %b) {
 ; NARROW-LABEL: phi_v2i64:
 ; NARROW:       ; %bb.0: ; %entry
-; NARROW-NEXT:    ldw -56(%r30), %r20
-; NARROW-NEXT:    ldo 1(%r0), %r22
-; NARROW-NEXT:    xor %r26, %r22, %r22
-; NARROW-NEXT:    extru %r22, 31, 1, %r22
-; NARROW-NEXT:    comb,<> %r22, %r0, .LBB3_2
-; NARROW-NEXT:    ldw -52(%r30), %r21
+; NARROW-NEXT:    ldw -56(%r30), %r19
+; NARROW-NEXT:    ldo 1(%r0), %r21
+; NARROW-NEXT:    xor %r26, %r21, %r21
+; NARROW-NEXT:    extru %r21, 31, 1, %r21
+; NARROW-NEXT:    comb,<> %r21, %r0, .LBB3_2
+; NARROW-NEXT:    ldw -52(%r30), %r20
 ; NARROW-NEXT:  ; %bb.1: ; %then
-; NARROW-NEXT:    ldw -64(%r30), %r29
-; NARROW-NEXT:    ldw -60(%r30), %r26
-; NARROW-NEXT:    ldw -72(%r30), %r25
-; NARROW-NEXT:    ldw -68(%r30), %r22
-; NARROW-NEXT:    add %r23, %r29, %r23
-; NARROW-NEXT:    addc %r24, %r26, %r24
-; NARROW-NEXT:    add %r20, %r25, %r20
-; NARROW-NEXT:    addc %r21, %r22, %r21
+; NARROW-NEXT:    ldw -64(%r30), %r26
+; NARROW-NEXT:    ldw -60(%r30), %r25
+; NARROW-NEXT:    ldw -72(%r30), %r22
+; NARROW-NEXT:    ldw -68(%r30), %r21
+; NARROW-NEXT:    add %r23, %r26, %r23
+; NARROW-NEXT:    addc %r24, %r25, %r24
+; NARROW-NEXT:    add %r19, %r22, %r19
+; NARROW-NEXT:    addc %r20, %r21, %r20
 ; NARROW-NEXT:  .LBB3_2: ; %join
 ; NARROW-NEXT:    stw %r23, 4(%r28)
 ; NARROW-NEXT:    stw %r24, 0(%r28)
-; NARROW-NEXT:    stw %r20, 12(%r28)
+; NARROW-NEXT:    stw %r19, 12(%r28)
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    stw %r21, 8(%r28)
+; NARROW-NEXT:    stw %r20, 8(%r28)
 ;
 ; WIDE-LABEL: phi_v2i64:
 ; WIDE:       ; %bb.0: ; %entry

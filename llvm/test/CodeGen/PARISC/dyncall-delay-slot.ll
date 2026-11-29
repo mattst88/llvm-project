@@ -3,11 +3,13 @@
 ; that leaves alone what the expansion reads and writes (%r22, %r19, %r1,
 ; %r2, %r31, %dp) and that is neither a store, which the descriptor loads
 ; might read, nor a load.
-; RUN: llc -mtriple=hppa-unknown-linux-gnu -mcpu=pa8000 -verify-machineinstrs \
-; RUN:   < %s | FileCheck %s
-; RUN: llc -mtriple=hppa-unknown-linux-gnu -mcpu=pa8000 -verify-machineinstrs \
-; RUN:   -disable-parisc-delay-filler < %s | FileCheck %s --check-prefix=NOFILL
-; RUN: llc -mtriple=hppa-unknown-linux-gnu -mcpu=pa8000 -filetype=obj < %s \
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -mcpu=pa8000 -relocation-model=pic \
+; RUN:   -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -mcpu=pa8000 -relocation-model=pic \
+; RUN:   -verify-machineinstrs -disable-parisc-delay-filler < %s \
+; RUN:   | FileCheck %s --check-prefix=NOFILL
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -mcpu=pa8000 -relocation-model=pic \
+; RUN:   -filetype=obj < %s \
 ; RUN:   | llvm-objdump -d --no-show-raw-insn - | FileCheck %s --check-prefix=OBJ
 
 ; An argument copy fills the slot; the stored argument stays put.

@@ -22,42 +22,42 @@ define i32 @sj(ptr %buf) {
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    ldo 192(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -192
-; CHECK-NEXT:    stw %r3, -52(%r30)
-; CHECK-NEXT:    stw %r4, -56(%r30)
-; CHECK-NEXT:    stw %r5, -60(%r30)
-; CHECK-NEXT:    stw %r6, -64(%r30)
-; CHECK-NEXT:    stw %r7, -68(%r30)
-; CHECK-NEXT:    stw %r8, -72(%r30)
-; CHECK-NEXT:    stw %r9, -76(%r30)
-; CHECK-NEXT:    stw %r10, -80(%r30)
-; CHECK-NEXT:    stw %r11, -84(%r30)
-; CHECK-NEXT:    stw %r12, -88(%r30)
-; CHECK-NEXT:    stw %r13, -92(%r30)
-; CHECK-NEXT:    stw %r14, -96(%r30)
-; CHECK-NEXT:    stw %r15, -100(%r30)
-; CHECK-NEXT:    stw %r16, -104(%r30)
-; CHECK-NEXT:    stw %r17, -108(%r30)
-; CHECK-NEXT:    stw %r18, -112(%r30)
+; CHECK-NEXT:    stw %r3, -52(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r4, -56(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r5, -60(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r6, -64(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r7, -68(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r8, -72(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r9, -76(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r10, -80(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r11, -84(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r12, -88(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r13, -92(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r14, -96(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r15, -100(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r16, -104(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r17, -108(%r30) ; 4-byte Folded Spill
+; CHECK-NEXT:    stw %r18, -112(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    ldo -120(%r30), %r1
-; CHECK-NEXT:    fstds %fr12, 0(%r1)
+; CHECK-NEXT:    fstds %fr12, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -128(%r30), %r1
-; CHECK-NEXT:    fstds %fr13, 0(%r1)
+; CHECK-NEXT:    fstds %fr13, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -136(%r30), %r1
-; CHECK-NEXT:    fstds %fr14, 0(%r1)
+; CHECK-NEXT:    fstds %fr14, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -144(%r30), %r1
-; CHECK-NEXT:    fstds %fr15, 0(%r1)
+; CHECK-NEXT:    fstds %fr15, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -152(%r30), %r1
-; CHECK-NEXT:    fstds %fr16, 0(%r1)
+; CHECK-NEXT:    fstds %fr16, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -160(%r30), %r1
-; CHECK-NEXT:    fstds %fr17, 0(%r1)
+; CHECK-NEXT:    fstds %fr17, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -168(%r30), %r1
-; CHECK-NEXT:    fstds %fr18, 0(%r1)
+; CHECK-NEXT:    fstds %fr18, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -176(%r30), %r1
-; CHECK-NEXT:    fstds %fr19, 0(%r1)
+; CHECK-NEXT:    fstds %fr19, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -184(%r30), %r1
-; CHECK-NEXT:    fstds %fr20, 0(%r1)
+; CHECK-NEXT:    fstds %fr20, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -192(%r30), %r1
-; CHECK-NEXT:    fstds %fr21, 0(%r1)
+; CHECK-NEXT:    fstds %fr21, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    .cfi_offset 2, -20
 ; CHECK-NEXT:    .cfi_offset 3, 140
 ; CHECK-NEXT:    .cfi_offset 4, 136
@@ -95,49 +95,49 @@ define i32 @sj(ptr %buf) {
 ; CHECK-NEXT:    .cfi_offset 65, 12
 ; CHECK-NEXT:    .cfi_offset 66, 0
 ; CHECK-NEXT:    .cfi_offset 67, 4
-; CHECK-NEXT:    ldil L%.LBB0_3, %r20
-; CHECK-NEXT:    ldo R%.LBB0_3(%r20), %r20
-; CHECK-NEXT:    stw %r20, 4(%r26)
+; CHECK-NEXT:    ldil L%.LBB0_3, %r19
+; CHECK-NEXT:    ldo R%.LBB0_3(%r19), %r19
+; CHECK-NEXT:    stw %r19, 4(%r26)
 ; CHECK-NEXT:  ; %bb.1:
 ; CHECK-NEXT:    ldo 0(%r0), %r28
 ; CHECK-NEXT:  .LBB0_2:
 ; CHECK-NEXT:    ldo -192(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr21
+; CHECK-NEXT:    fldds 0(%r1), %fr21 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -184(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr20
+; CHECK-NEXT:    fldds 0(%r1), %fr20 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -176(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr19
+; CHECK-NEXT:    fldds 0(%r1), %fr19 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -168(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr18
+; CHECK-NEXT:    fldds 0(%r1), %fr18 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -160(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr17
+; CHECK-NEXT:    fldds 0(%r1), %fr17 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -152(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr16
+; CHECK-NEXT:    fldds 0(%r1), %fr16 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -144(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr15
+; CHECK-NEXT:    fldds 0(%r1), %fr15 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -136(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr14
+; CHECK-NEXT:    fldds 0(%r1), %fr14 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -128(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr13
+; CHECK-NEXT:    fldds 0(%r1), %fr13 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -120(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr12
-; CHECK-NEXT:    ldw -112(%r30), %r18
-; CHECK-NEXT:    ldw -108(%r30), %r17
-; CHECK-NEXT:    ldw -104(%r30), %r16
-; CHECK-NEXT:    ldw -100(%r30), %r15
-; CHECK-NEXT:    ldw -96(%r30), %r14
-; CHECK-NEXT:    ldw -92(%r30), %r13
-; CHECK-NEXT:    ldw -88(%r30), %r12
-; CHECK-NEXT:    ldw -84(%r30), %r11
-; CHECK-NEXT:    ldw -80(%r30), %r10
-; CHECK-NEXT:    ldw -76(%r30), %r9
-; CHECK-NEXT:    ldw -72(%r30), %r8
-; CHECK-NEXT:    ldw -68(%r30), %r7
-; CHECK-NEXT:    ldw -64(%r30), %r6
-; CHECK-NEXT:    ldw -60(%r30), %r5
-; CHECK-NEXT:    ldw -56(%r30), %r4
-; CHECK-NEXT:    ldw -52(%r30), %r3
-; CHECK-NEXT:    ldw -212(%r30), %r2
+; CHECK-NEXT:    fldds 0(%r1), %fr12 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldw -112(%r30), %r18 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -108(%r30), %r17 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -104(%r30), %r16 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -100(%r30), %r15 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -96(%r30), %r14 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -92(%r30), %r13 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -88(%r30), %r12 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -84(%r30), %r11 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -80(%r30), %r10 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -76(%r30), %r9 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -72(%r30), %r8 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -68(%r30), %r7 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -64(%r30), %r6 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -60(%r30), %r5 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -56(%r30), %r4 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -52(%r30), %r3 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -212(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -192(%r30), %r30
 ; CHECK-NEXT:  .LBB0_3: ; Block address taken
@@ -149,32 +149,32 @@ define i32 @sj(ptr %buf) {
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 256(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -256
-; WIDE-NEXT:    std %r3, -56(%r30)
-; WIDE-NEXT:    std %r4, -64(%r30)
-; WIDE-NEXT:    std %r5, -72(%r30)
-; WIDE-NEXT:    std %r6, -80(%r30)
-; WIDE-NEXT:    std %r7, -88(%r30)
-; WIDE-NEXT:    std %r8, -96(%r30)
-; WIDE-NEXT:    std %r9, -104(%r30)
-; WIDE-NEXT:    std %r10, -112(%r30)
-; WIDE-NEXT:    std %r11, -120(%r30)
-; WIDE-NEXT:    std %r12, -128(%r30)
-; WIDE-NEXT:    std %r13, -136(%r30)
-; WIDE-NEXT:    std %r14, -144(%r30)
-; WIDE-NEXT:    std %r15, -152(%r30)
-; WIDE-NEXT:    std %r16, -160(%r30)
-; WIDE-NEXT:    std %r17, -168(%r30)
-; WIDE-NEXT:    std %r18, -176(%r30)
-; WIDE-NEXT:    fstd %fr12, -184(%r30)
-; WIDE-NEXT:    fstd %fr13, -192(%r30)
-; WIDE-NEXT:    fstd %fr14, -200(%r30)
-; WIDE-NEXT:    fstd %fr15, -208(%r30)
-; WIDE-NEXT:    fstd %fr16, -216(%r30)
-; WIDE-NEXT:    fstd %fr17, -224(%r30)
-; WIDE-NEXT:    fstd %fr18, -232(%r30)
-; WIDE-NEXT:    fstd %fr19, -240(%r30)
-; WIDE-NEXT:    fstd %fr20, -248(%r30)
-; WIDE-NEXT:    fstd %fr21, -256(%r30)
+; WIDE-NEXT:    std %r3, -56(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r4, -64(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r5, -72(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r6, -80(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r7, -88(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r8, -96(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r9, -104(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r10, -112(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r11, -120(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r12, -128(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r13, -136(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r14, -144(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r15, -152(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r16, -160(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r17, -168(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r18, -176(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr12, -184(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr13, -192(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr14, -200(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr15, -208(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr16, -216(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr17, -224(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr18, -232(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr19, -240(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr20, -248(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr21, -256(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    .cfi_offset 3, 200
 ; WIDE-NEXT:    .cfi_offset 4, 192
@@ -208,33 +208,33 @@ define i32 @sj(ptr %buf) {
 ; WIDE-NEXT:  ; %bb.1:
 ; WIDE-NEXT:    ldo 0(%r0), %r28
 ; WIDE-NEXT:  .LBB0_2:
-; WIDE-NEXT:    fldd -256(%r30), %fr21
-; WIDE-NEXT:    fldd -248(%r30), %fr20
-; WIDE-NEXT:    fldd -240(%r30), %fr19
-; WIDE-NEXT:    fldd -232(%r30), %fr18
-; WIDE-NEXT:    fldd -224(%r30), %fr17
-; WIDE-NEXT:    fldd -216(%r30), %fr16
-; WIDE-NEXT:    fldd -208(%r30), %fr15
-; WIDE-NEXT:    fldd -200(%r30), %fr14
-; WIDE-NEXT:    fldd -192(%r30), %fr13
-; WIDE-NEXT:    fldd -184(%r30), %fr12
-; WIDE-NEXT:    ldd -176(%r30), %r18
-; WIDE-NEXT:    ldd -168(%r30), %r17
-; WIDE-NEXT:    ldd -160(%r30), %r16
-; WIDE-NEXT:    ldd -152(%r30), %r15
-; WIDE-NEXT:    ldd -144(%r30), %r14
-; WIDE-NEXT:    ldd -136(%r30), %r13
-; WIDE-NEXT:    ldd -128(%r30), %r12
-; WIDE-NEXT:    ldd -120(%r30), %r11
-; WIDE-NEXT:    ldd -112(%r30), %r10
-; WIDE-NEXT:    ldd -104(%r30), %r9
-; WIDE-NEXT:    ldd -96(%r30), %r8
-; WIDE-NEXT:    ldd -88(%r30), %r7
-; WIDE-NEXT:    ldd -80(%r30), %r6
-; WIDE-NEXT:    ldd -72(%r30), %r5
-; WIDE-NEXT:    ldd -64(%r30), %r4
-; WIDE-NEXT:    ldd -56(%r30), %r3
-; WIDE-NEXT:    ldd -272(%r30), %r2
+; WIDE-NEXT:    fldd -256(%r30), %fr21 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -248(%r30), %fr20 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -240(%r30), %fr19 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -232(%r30), %fr18 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -224(%r30), %fr17 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -216(%r30), %fr16 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -208(%r30), %fr15 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -200(%r30), %fr14 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -192(%r30), %fr13 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -184(%r30), %fr12 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -176(%r30), %r18 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -168(%r30), %r17 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -160(%r30), %r16 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -152(%r30), %r15 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -144(%r30), %r14 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -136(%r30), %r13 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -128(%r30), %r12 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -120(%r30), %r11 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -112(%r30), %r10 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -104(%r30), %r9 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -96(%r30), %r8 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -88(%r30), %r7 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -80(%r30), %r6 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -72(%r30), %r5 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -64(%r30), %r4 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -56(%r30), %r3 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -272(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -256(%r30), %r30
 ; WIDE-NEXT:  .LBB0_3: ; Block address taken
@@ -251,18 +251,18 @@ define void @lj(ptr %buf) {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -64
-; CHECK-NEXT:    stw %r3, -64(%r30)
+; CHECK-NEXT:    stw %r3, -64(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    .cfi_offset 3, 0
 ; CHECK-NEXT:    ldw 0(%r26), %r3
-; CHECK-NEXT:    ldw 4(%r26), %r20
+; CHECK-NEXT:    ldw 4(%r26), %r19
 ; CHECK-NEXT:    ldw 8(%r26), %r30
-; CHECK-NEXT:    bv,n %r0(%r20)
+; CHECK-NEXT:    bv,n %r0(%r19)
 ;
 ; WIDE-LABEL: lj:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -64
-; WIDE-NEXT:    std %r3, -64(%r30)
+; WIDE-NEXT:    std %r3, -64(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    .cfi_offset 3, 0
 ; WIDE-NEXT:    ldd 8(%r26), %r1
 ; WIDE-NEXT:    ldd 0(%r26), %r3

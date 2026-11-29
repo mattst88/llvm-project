@@ -8,7 +8,7 @@
 ; gets its own dispatch, and the hook keeps the original.
 
 ; CHECK-LABEL: run:
-; CHECK-COUNT-17: bv,n %r0(%r20)
+; CHECK-COUNT-17: bv,n %r0(%r{{[0-9]+}})
 ; CHECK-NOT:   bv,n
 ; CHECK:       .size run,
 

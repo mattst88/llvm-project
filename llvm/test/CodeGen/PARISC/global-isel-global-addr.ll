@@ -35,7 +35,7 @@ define void @local() {
 define ptr @data_ext() {
 ; NARROW-LABEL: data_ext:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    addil LT'g, %r19
+; NARROW-NEXT:    addil LT'g, %r27
 ; NARROW-NEXT:    ldw RT'g(%r1), %r28
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -50,9 +50,9 @@ define ptr @data_ext() {
 define ptr @data_local() {
 ; NARROW-LABEL: data_local:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil L%h, %r20
+; NARROW-NEXT:    ldil L%h, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    ldo R%h(%r20), %r28
+; NARROW-NEXT:    ldo R%h(%r19), %r28
 ;
 ; WIDE-LABEL: data_local:
 ; WIDE:       ; %bb.0:
@@ -65,7 +65,7 @@ define ptr @data_local() {
 define ptr @func_ext() {
 ; NARROW-LABEL: func_ext:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    addil LT'.LPL00, %r19
+; NARROW-NEXT:    addil LT'.LPL00, %r27
 ; NARROW-NEXT:    ldw RT'.LPL00(%r1), %r28
 ; NARROW-NEXT:    ldw 0(%r28), %r28
 ; NARROW-NEXT:    bv,n %r0(%r2)
@@ -92,7 +92,7 @@ define ptr @func_ext() {
 define ptr @func_local() {
 ; NARROW-LABEL: func_local:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    addil LT'.LPL10, %r19
+; NARROW-NEXT:    addil LT'.LPL10, %r27
 ; NARROW-NEXT:    ldw RT'.LPL10(%r1), %r28
 ; NARROW-NEXT:    ldw 0(%r28), %r28
 ; NARROW-NEXT:    bv,n %r0(%r2)

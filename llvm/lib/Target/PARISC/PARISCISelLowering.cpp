@@ -2752,6 +2752,10 @@ static bool isLinkageRegReadAfter(MachineInstr &Def, MCRegister Reg,
 }
 
 void PARISCTargetLowering::finalizeLowering(MachineFunction &MF) const {
+  // An executable reaches its DLT through %dp (see dltBase in the AsmPrinter).
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : MBB)
+      PARISCInstrInfo::useExecutableDLTBase(MI);
   // Both selectors call this (GlobalISel from InstructionSelect and again from
   // FinalizeISel), so do the work once.
   auto *FuncInfo = MF.getInfo<PARISCMachineFunctionInfo>();
@@ -3881,8 +3885,10 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
   }
 
   // PLT stubs and callees may leave another module's %r19 (linkage-table
-  // pointer) behind, so restore it after return from the copy of the one this
-  // function was entered with, as gcc restores it from %r4.  Wide mode's %r19
+  // pointer) behind, so position-independent code restores it after return
+  // from the copy of the one this function was entered with, as gcc restores
+  // it from %r4.  Code for an executable does not read it (see
+  // getReservedRegs).  Wide mode's %r19
   // is an argument register; its %dp is r27, handled below.  Millicode leaves
   // %r19 alone, as does a function of this module (but its landing pad may not
   // find it so).
@@ -3894,7 +3900,7 @@ PARISCTargetLowering::LowerCall(CallLoweringInfo &CLI,
           keepsLinkage(Subtarget, dyn_cast<Function>(G->getGlobal()), Visited);
     }
   SDValue SavedR19;
-  if (!Subtarget.isWide() && !KeepsR19) {
+  if (!Subtarget.isWide() && isPositionIndependent() && !KeepsR19) {
     SavedR19 = DAG.getCopyFromReg(
         Chain, DL, getLinkageVReg(DAG.getMachineFunction()), PtrVT);
     Chain = SavedR19.getValue(1);

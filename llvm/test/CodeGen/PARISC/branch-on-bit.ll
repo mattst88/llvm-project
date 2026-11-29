@@ -26,7 +26,7 @@ define void @mask_set(i32 %x) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l e, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB0_2: ; %r
 ; WIDE-NEXT:    bve,n (%r2)
@@ -60,7 +60,7 @@ define void @mask_clear(i32 %x) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l e, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB1_2: ; %r
 ; WIDE-NEXT:    bve,n (%r2)
@@ -94,7 +94,7 @@ define void @low_bit(i32 %x) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l e, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB2_2: ; %r
 ; WIDE-NEXT:    bve,n (%r2)
@@ -110,9 +110,9 @@ r:
 define void @shifted(i32 %x, i32 %y) nounwind {
 ; CHECK-LABEL: shifted:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    extru %r26, 27, 28, %r20
-; CHECK-NEXT:    add,l %r20, %r25, %r20
-; CHECK-NEXT:    stw %r20, 0(%r0)
+; CHECK-NEXT:    extru %r26, 27, 28, %r19
+; CHECK-NEXT:    add,l %r19, %r25, %r19
+; CHECK-NEXT:    stw %r19, 0(%r0)
 ; CHECK-NEXT:    bb,>= %r26, 26, .LBB3_2
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:  ; %bb.1: ; %t
@@ -133,7 +133,7 @@ define void @shifted(i32 %x, i32 %y) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l e, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB3_2: ; %r
 ; WIDE-NEXT:    bve,n (%r2)
@@ -154,9 +154,9 @@ r:
 define void @two_bits(i32 %x) nounwind {
 ; CHECK-LABEL: two_bits:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldo 65(%r0), %r20
-; CHECK-NEXT:    and %r26, %r20, %r20
-; CHECK-NEXT:    comb,= %r20, %r0, .LBB4_2
+; CHECK-NEXT:    ldo 65(%r0), %r19
+; CHECK-NEXT:    and %r26, %r19, %r19
+; CHECK-NEXT:    comb,= %r19, %r0, .LBB4_2
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:  ; %bb.1: ; %t
 ; CHECK-NEXT:    bl e, %r0
@@ -175,7 +175,7 @@ define void @two_bits(i32 %x) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l e, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB4_2: ; %r
 ; WIDE-NEXT:    bve,n (%r2)
@@ -194,12 +194,12 @@ r:
 define i32 @byte_sign(ptr %p, ptr %o) nounwind {
 ; CHECK-LABEL: byte_sign:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldb 0(%r26), %r20
-; CHECK-NEXT:    bb,<,n %r20, 24, .LBB5_2
+; CHECK-NEXT:    ldb 0(%r26), %r19
+; CHECK-NEXT:    bb,<,n %r19, 24, .LBB5_2
 ; CHECK-NEXT:    ldo 1(%r0), %r28
 ; CHECK-NEXT:  ; %bb.1: ; %t
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stw %r20, 0(%r25)
+; CHECK-NEXT:    stw %r19, 0(%r25)
 ; CHECK-NEXT:  .LBB5_2: ; %r
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    copy %r0, %r28
@@ -230,8 +230,8 @@ r:
 define i32 @half_sign(ptr %p) nounwind {
 ; CHECK-LABEL: half_sign:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldh 0(%r26), %r20
-; CHECK-NEXT:    bb,<,n %r20, 16, .LBB6_2
+; CHECK-NEXT:    ldh 0(%r26), %r19
+; CHECK-NEXT:    bb,<,n %r19, 16, .LBB6_2
 ; CHECK-NEXT:    ldo 0(%r0), %r28
 ; CHECK-NEXT:  ; %bb.1: ; %r
 ; CHECK-NEXT:    bv,n %r0(%r2)
@@ -280,7 +280,7 @@ define void @high_word(i64 %x) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l e, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB7_2: ; %r
 ; WIDE-NEXT:    bve,n (%r2)
@@ -314,7 +314,7 @@ define void @low_word(i64 %x) nounwind {
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    b,l e, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB8_2: ; %r
 ; WIDE-NEXT:    bve,n (%r2)

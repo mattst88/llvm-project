@@ -21,10 +21,10 @@ define i32 @ret_i32(i32 %a) nounwind {
 define i32 @add_args(i32 %a, i32 %b, i32 %c, i32 %d) nounwind {
 ; CHECK-LABEL: add_args:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    add,l %r26, %r25, %r20
-; CHECK-NEXT:    add,l %r20, %r24, %r20
+; CHECK-NEXT:    add,l %r26, %r25, %r19
+; CHECK-NEXT:    add,l %r19, %r24, %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    add,l %r20, %r23, %r28
+; CHECK-NEXT:    add,l %r19, %r23, %r28
 ;
 ; WIDE-LABEL: add_args:
 ; WIDE:       ; %bb.0:
@@ -42,9 +42,9 @@ define i32 @add_args(i32 %a, i32 %b, i32 %c, i32 %d) nounwind {
 define i32 @five_args(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e) nounwind {
 ; CHECK-LABEL: five_args:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldw -52(%r30), %r20
+; CHECK-NEXT:    ldw -52(%r30), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    add,l %r26, %r20, %r28
+; CHECK-NEXT:    add,l %r26, %r19, %r28
 ;
 ; WIDE-LABEL: five_args:
 ; WIDE:       ; %bb.0:
@@ -78,7 +78,7 @@ define i32 @call_ext(i32 %a, i32 %b) nounwind {
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl ext, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -90,7 +90,7 @@ define i32 @call_ext(i32 %a, i32 %b) nounwind {
 ; WIDE-NEXT:    extrd,s %r25, 63, 32, %r25
 ; WIDE-NEXT:    b,l ext, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
   %r = call i32 @ext(i32 %a, i32 %b)

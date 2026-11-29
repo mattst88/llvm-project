@@ -27,6 +27,26 @@
 
 using namespace llvm;
 
+void PARISCInstrInfo::useExecutableDLTBase(MachineInstr &MI) {
+  const MachineFunction &MF = *MI.getMF();
+  if (MF.getSubtarget<PARISCSubtarget>().isWide() ||
+      MF.getTarget().isPositionIndependent())
+    return;
+  switch (MI.getOpcode()) {
+  case PARISC::LOAD_FUNC_PLABEL:
+  case PARISC::LOAD_DATA_GOT:
+  case PARISC::LOAD_TLS_IE:
+  case PARISC::LOAD_TLS_GD:
+  case PARISC::LOAD_TLS_LDM:
+    for (MachineOperand &MO : MI.implicit_operands())
+      if (MO.isReg() && MO.isUse() && MO.getReg() == PARISC::R19)
+        MO.setReg(PARISC::R27);
+    break;
+  default:
+    break;
+  }
+}
+
 PARISCInstrInfo::PARISCInstrInfo(const PARISCSubtarget &STI)
     : PARISCGenInstrInfo(STI, RI, PARISC::ADJCALLSTACKDOWN,
                          PARISC::ADJCALLSTACKUP),

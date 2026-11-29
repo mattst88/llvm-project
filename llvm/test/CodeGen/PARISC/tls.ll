@@ -8,11 +8,11 @@
 define i32 @load_tls() nounwind {
 ; CHECK-LABEL: load_tls:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    addil LT'tls_var-$tls_ieoff$, %r19
-; CHECK-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r20
-; CHECK-NEXT:    mfctl %cr27, %r21
+; CHECK-NEXT:    addil LT'tls_var-$tls_ieoff$, %r27
+; CHECK-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r19
+; CHECK-NEXT:    mfctl %cr27, %r20
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldwx %r21(%r20), %r28
+; CHECK-NEXT:    ldwx %r20(%r19), %r28
   %v = load i32, ptr @tls_var
   ret i32 %v
 }
@@ -20,21 +20,21 @@ define i32 @load_tls() nounwind {
 define void @store_tls(i32 %v) nounwind {
 ; DAG-LABEL: store_tls:
 ; DAG:       ; %bb.0:
-; DAG-NEXT:    mfctl %cr27, %r20
-; DAG-NEXT:    addil LT'tls_var-$tls_ieoff$, %r19
-; DAG-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r21
-; DAG-NEXT:    add,l %r21, %r20, %r20
+; DAG-NEXT:    mfctl %cr27, %r19
+; DAG-NEXT:    addil LT'tls_var-$tls_ieoff$, %r27
+; DAG-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r20
+; DAG-NEXT:    add,l %r20, %r19, %r19
 ; DAG-NEXT:    bv %r0(%r2)
-; DAG-NEXT:    stw %r26, 0(%r20)
+; DAG-NEXT:    stw %r26, 0(%r19)
 ;
 ; GISEL-LABEL: store_tls:
 ; GISEL:       ; %bb.0:
-; GISEL-NEXT:    addil LT'tls_var-$tls_ieoff$, %r19
-; GISEL-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r20
-; GISEL-NEXT:    mfctl %cr27, %r21
-; GISEL-NEXT:    add,l %r20, %r21, %r20
+; GISEL-NEXT:    addil LT'tls_var-$tls_ieoff$, %r27
+; GISEL-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r19
+; GISEL-NEXT:    mfctl %cr27, %r20
+; GISEL-NEXT:    add,l %r19, %r20, %r19
 ; GISEL-NEXT:    bv %r0(%r2)
-; GISEL-NEXT:    stw %r26, 0(%r20)
+; GISEL-NEXT:    stw %r26, 0(%r19)
   store i32 %v, ptr @tls_var
   ret void
 }
@@ -42,18 +42,18 @@ define void @store_tls(i32 %v) nounwind {
 define ptr @addr_tls() nounwind {
 ; DAG-LABEL: addr_tls:
 ; DAG:       ; %bb.0:
-; DAG-NEXT:    mfctl %cr27, %r20
-; DAG-NEXT:    addil LT'tls_var-$tls_ieoff$, %r19
-; DAG-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r21
+; DAG-NEXT:    mfctl %cr27, %r19
+; DAG-NEXT:    addil LT'tls_var-$tls_ieoff$, %r27
+; DAG-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r20
 ; DAG-NEXT:    bv %r0(%r2)
-; DAG-NEXT:    add,l %r21, %r20, %r28
+; DAG-NEXT:    add,l %r20, %r19, %r28
 ;
 ; GISEL-LABEL: addr_tls:
 ; GISEL:       ; %bb.0:
-; GISEL-NEXT:    addil LT'tls_var-$tls_ieoff$, %r19
-; GISEL-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r20
-; GISEL-NEXT:    mfctl %cr27, %r21
+; GISEL-NEXT:    addil LT'tls_var-$tls_ieoff$, %r27
+; GISEL-NEXT:    ldw RT'tls_var-$tls_ieoff$(%r1), %r19
+; GISEL-NEXT:    mfctl %cr27, %r20
 ; GISEL-NEXT:    bv %r0(%r2)
-; GISEL-NEXT:    add,l %r20, %r21, %r28
+; GISEL-NEXT:    add,l %r19, %r20, %r28
   ret ptr @tls_var
 }

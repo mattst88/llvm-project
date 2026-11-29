@@ -60,9 +60,9 @@ define i32 @sh3add_commuted(i32 %a, i32 %b) {
 define i32 @shl4_add(i32 %a, i32 %b) {
 ; NARROW-LABEL: shl4_add:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    zdep %r26, 27, 28, %r20
+; NARROW-NEXT:    zdep %r26, 27, 28, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add,l %r20, %r25, %r28
+; NARROW-NEXT:    add,l %r19, %r25, %r28
 ;
 ; WDAG-LABEL: shl4_add:
 ; WDAG:       ; %bb.0:
@@ -83,19 +83,19 @@ define i32 @shl4_add(i32 %a, i32 %b) {
 define i64 @sh3add_i64(i64 %a, i64 %b) {
 ; NDAG-LABEL: sh3add_i64:
 ; NDAG:       ; %bb.0:
-; NDAG-NEXT:    shd %r25, %r26, 29, %r20
-; NDAG-NEXT:    zdep %r26, 28, 29, %r21
-; NDAG-NEXT:    add %r21, %r24, %r29
+; NDAG-NEXT:    shd %r25, %r26, 29, %r19
+; NDAG-NEXT:    zdep %r26, 28, 29, %r20
+; NDAG-NEXT:    add %r20, %r24, %r29
 ; NDAG-NEXT:    bv %r0(%r2)
-; NDAG-NEXT:    addc %r20, %r23, %r28
+; NDAG-NEXT:    addc %r19, %r23, %r28
 ;
 ; NGISEL-LABEL: sh3add_i64:
 ; NGISEL:       ; %bb.0:
-; NGISEL-NEXT:    zdep %r26, 28, 29, %r21
-; NGISEL-NEXT:    shd %r25, %r26, 29, %r20
-; NGISEL-NEXT:    add %r21, %r24, %r29
+; NGISEL-NEXT:    zdep %r26, 28, 29, %r20
+; NGISEL-NEXT:    shd %r25, %r26, 29, %r19
+; NGISEL-NEXT:    add %r20, %r24, %r29
 ; NGISEL-NEXT:    bv %r0(%r2)
-; NGISEL-NEXT:    addc %r20, %r23, %r28
+; NGISEL-NEXT:    addc %r19, %r23, %r28
 ;
 ; WIDE-LABEL: sh3add_i64:
 ; WIDE:       ; %bb.0:

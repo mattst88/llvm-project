@@ -13,13 +13,13 @@ define double @negd(double %a) {
 ; PA11:       ; %bb.0:
 ; PA11-NEXT:    ldo 64(%r30), %r30
 ; PA11-NEXT:    .cfi_def_cfa_offset -64
-; PA11-NEXT:    ldo -64(%r30), %r20
-; PA11-NEXT:    fstds %fr5, 0(%r20)
-; PA11-NEXT:    ldb -64(%r30), %r21
-; PA11-NEXT:    ldo 128(%r0), %r22
-; PA11-NEXT:    xor %r21, %r22, %r21
-; PA11-NEXT:    stb %r21, -64(%r30)
-; PA11-NEXT:    fldds 0(%r20), %fr4
+; PA11-NEXT:    ldo -64(%r30), %r19
+; PA11-NEXT:    fstds %fr5, 0(%r19)
+; PA11-NEXT:    ldb -64(%r30), %r20
+; PA11-NEXT:    ldo 128(%r0), %r21
+; PA11-NEXT:    xor %r20, %r21, %r20
+; PA11-NEXT:    stb %r20, -64(%r30)
+; PA11-NEXT:    fldds 0(%r19), %fr4
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30
 ;
@@ -40,10 +40,10 @@ define float @negf(float %a) {
 ; PA11-LABEL: negf:
 ; PA11:       ; %bb.0:
 ; PA11-NEXT:    fstws %fr4L, -16(%r30)
-; PA11-NEXT:    ldw -16(%r30), %r20
-; PA11-NEXT:    ldil 1048576, %r21
-; PA11-NEXT:    xor %r20, %r21, %r20
-; PA11-NEXT:    stw %r20, -16(%r30)
+; PA11-NEXT:    ldw -16(%r30), %r19
+; PA11-NEXT:    ldil 1048576, %r20
+; PA11-NEXT:    xor %r19, %r20, %r19
+; PA11-NEXT:    stw %r19, -16(%r30)
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    fldws -16(%r30), %fr4L
 ;
@@ -66,13 +66,13 @@ define double @nabsd(double %a) {
 ; PA11-NEXT:    ldo 64(%r30), %r30
 ; PA11-NEXT:    .cfi_def_cfa_offset -64
 ; PA11-NEXT:    fabs,dbl %fr5, %fr4
-; PA11-NEXT:    ldo -64(%r30), %r20
-; PA11-NEXT:    fstds %fr4, 0(%r20)
-; PA11-NEXT:    ldb -64(%r30), %r21
-; PA11-NEXT:    ldo 128(%r0), %r22
-; PA11-NEXT:    xor %r21, %r22, %r21
-; PA11-NEXT:    stb %r21, -64(%r30)
-; PA11-NEXT:    fldds 0(%r20), %fr4
+; PA11-NEXT:    ldo -64(%r30), %r19
+; PA11-NEXT:    fstds %fr4, 0(%r19)
+; PA11-NEXT:    ldb -64(%r30), %r20
+; PA11-NEXT:    ldo 128(%r0), %r21
+; PA11-NEXT:    xor %r20, %r21, %r20
+; PA11-NEXT:    stb %r20, -64(%r30)
+; PA11-NEXT:    fldds 0(%r19), %fr4
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30
 ;
@@ -95,10 +95,10 @@ define float @nabsf(float %a) {
 ; PA11:       ; %bb.0:
 ; PA11-NEXT:    fabs,sgl %fr4L, %fr4L
 ; PA11-NEXT:    fstws %fr4L, -16(%r30)
-; PA11-NEXT:    ldw -16(%r30), %r20
-; PA11-NEXT:    ldil 1048576, %r21
-; PA11-NEXT:    xor %r20, %r21, %r20
-; PA11-NEXT:    stw %r20, -16(%r30)
+; PA11-NEXT:    ldw -16(%r30), %r19
+; PA11-NEXT:    ldil 1048576, %r20
+; PA11-NEXT:    xor %r19, %r20, %r19
+; PA11-NEXT:    stw %r19, -16(%r30)
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    fldws -16(%r30), %fr4L
 ;
@@ -123,12 +123,12 @@ define double @fmad(double %a, double %b, double %c) {
 ; PA11-NEXT:    ldo 64(%r30), %r30
 ; PA11-NEXT:    .cfi_def_cfa_offset -64
 ; PA11-NEXT:    .cfi_offset 2, -20
-; PA11-NEXT:    ldo -120(%r30), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr4
-; PA11-NEXT:    ldo -56(%r30), %r20
+; PA11-NEXT:    ldo -120(%r30), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr4
+; PA11-NEXT:    ldo -56(%r30), %r19
 ; PA11-NEXT:    bl fma, %r2
-; PA11-NEXT:    fstds %fr4, 0(%r20)
-; PA11-NEXT:    ldw -84(%r30), %r2
+; PA11-NEXT:    fstds %fr4, 0(%r19)
+; PA11-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30
 ;
@@ -155,7 +155,7 @@ define float @fmaf(float %a, float %b, float %c) {
 ; PA11-NEXT:    .cfi_offset 2, -20
 ; PA11-NEXT:    bl fmaf, %r2
 ; PA11-NEXT:    nop
-; PA11-NEXT:    ldw -84(%r30), %r2
+; PA11-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30
 ;
@@ -179,19 +179,19 @@ define double @nfmad(double %a, double %b, double %c) {
 ; PA11-NEXT:    ldo 64(%r30), %r30
 ; PA11-NEXT:    .cfi_def_cfa_offset -64
 ; PA11-NEXT:    .cfi_offset 2, -20
-; PA11-NEXT:    ldo -64(%r30), %r20
-; PA11-NEXT:    fstds %fr5, 0(%r20)
-; PA11-NEXT:    ldb -64(%r30), %r21
-; PA11-NEXT:    ldo -120(%r30), %r22
-; PA11-NEXT:    fldds 0(%r22), %fr4
-; PA11-NEXT:    ldo 128(%r0), %r22
-; PA11-NEXT:    xor %r21, %r22, %r21
-; PA11-NEXT:    stb %r21, -64(%r30)
-; PA11-NEXT:    fldds 0(%r20), %fr5
-; PA11-NEXT:    ldo -56(%r30), %r20
+; PA11-NEXT:    ldo -64(%r30), %r19
+; PA11-NEXT:    fstds %fr5, 0(%r19)
+; PA11-NEXT:    ldb -64(%r30), %r20
+; PA11-NEXT:    ldo -120(%r30), %r21
+; PA11-NEXT:    fldds 0(%r21), %fr4
+; PA11-NEXT:    ldo 128(%r0), %r21
+; PA11-NEXT:    xor %r20, %r21, %r20
+; PA11-NEXT:    stb %r20, -64(%r30)
+; PA11-NEXT:    fldds 0(%r19), %fr5
+; PA11-NEXT:    ldo -56(%r30), %r19
 ; PA11-NEXT:    bl fma, %r2
-; PA11-NEXT:    fstds %fr4, 0(%r20)
-; PA11-NEXT:    ldw -84(%r30), %r2
+; PA11-NEXT:    fstds %fr4, 0(%r19)
+; PA11-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30
 ;
@@ -218,13 +218,13 @@ define float @nfmaf(float %a, float %b, float %c) {
 ; PA11-NEXT:    .cfi_def_cfa_offset -64
 ; PA11-NEXT:    .cfi_offset 2, -20
 ; PA11-NEXT:    fstws %fr5L, -16(%r30)
-; PA11-NEXT:    ldw -16(%r30), %r20
-; PA11-NEXT:    ldil 1048576, %r21
-; PA11-NEXT:    xor %r20, %r21, %r20
-; PA11-NEXT:    stw %r20, -16(%r30)
+; PA11-NEXT:    ldw -16(%r30), %r19
+; PA11-NEXT:    ldil 1048576, %r20
+; PA11-NEXT:    xor %r19, %r20, %r19
+; PA11-NEXT:    stw %r19, -16(%r30)
 ; PA11-NEXT:    bl fmaf, %r2
 ; PA11-NEXT:    fldws -16(%r30), %fr5L
-; PA11-NEXT:    ldw -84(%r30), %r2
+; PA11-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30
 ;
@@ -245,8 +245,8 @@ define float @nfmaf(float %a, float %b, float %c) {
 define double @muladd(double %a, double %b, double %c) {
 ; PA11-LABEL: muladd:
 ; PA11:       ; %bb.0:
-; PA11-NEXT:    ldo -56(%r30), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr4
+; PA11-NEXT:    ldo -56(%r30), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr4
 ; PA11-NEXT:    fmpy,dbl %fr5, %fr7, %fr5
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    fadd,dbl %fr5, %fr4, %fr4
@@ -268,8 +268,8 @@ define double @muladd(double %a, double %b, double %c) {
 define double @mulsub(double %a, double %b, double %c) {
 ; PA11-LABEL: mulsub:
 ; PA11:       ; %bb.0:
-; PA11-NEXT:    ldo -56(%r30), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr4
+; PA11-NEXT:    ldo -56(%r30), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr4
 ; PA11-NEXT:    fmpy,dbl %fr5, %fr7, %fr5
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    fsub,dbl %fr5, %fr4, %fr4

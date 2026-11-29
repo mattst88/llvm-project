@@ -18,14 +18,14 @@ define void @order(ptr %p, ptr %q, i32 %n) {
 ; NARROW-NEXT:    .cfi_def_cfa_offset -64
 ; NARROW-NEXT:    .cfi_offset 2, -20
 ; NARROW-NEXT:    stw %r0, 0(%r26)
-; NARROW-NEXT:    ldw 0(%r25), %r20
-; NARROW-NEXT:    comb,<> %r20, %r24, .LBB0_2
+; NARROW-NEXT:    ldw 0(%r25), %r19
+; NARROW-NEXT:    comb,<> %r19, %r24, .LBB0_2
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.1: ; %a
 ; NARROW-NEXT:    bl f, %r2
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  .LBB0_2: ; %b
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
 ;
@@ -43,7 +43,7 @@ define void @order(ptr %p, ptr %q, i32 %n) {
 ; WIDE-NEXT:    b,l f, %r2
 ; WIDE-NEXT:    nop
 ; WIDE-NEXT:  .LBB0_2: ; %b
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 entry:
@@ -72,7 +72,7 @@ define void @fill(ptr %p, i32 %v, i32 %n) {
 ; NARROW-NEXT:    bl f, %r2
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  .LBB1_2: ; %b
-; NARROW-NEXT:    ldw -84(%r30), %r2
+; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
 ;
@@ -88,7 +88,7 @@ define void @fill(ptr %p, i32 %v, i32 %n) {
 ; WIDE-NEXT:    b,l f, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:  .LBB1_2: ; %b
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 entry:

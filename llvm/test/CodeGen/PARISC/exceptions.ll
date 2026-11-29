@@ -24,10 +24,9 @@ define i32 @with_cleanup(i32 %x) personality ptr @__gxx_personality_v0 {
 ; CHECK-NEXT:    .cfi_lsda 27, .Lexception0
 ; CHECK-NEXT:  ; %bb.0: ; %entry
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
-; CHECK-NEXT:    stw %r19, -32(%r30)
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -64
-; CHECK-NEXT:    stw %r3, -64(%r30)
+; CHECK-NEXT:    stw %r3, -64(%r30) ; 4-byte Folded Spill
 ; CHECK-NEXT:    .cfi_offset 2, -20
 ; CHECK-NEXT:    .cfi_offset 3, 0
 ; CHECK-NEXT:    copy %r26, %r3
@@ -37,13 +36,12 @@ define i32 @with_cleanup(i32 %x) personality ptr @__gxx_personality_v0 {
 ; CHECK-NEXT:  .Ltmp1: ; EH_LABEL
 ; CHECK-NEXT:  ; %bb.1: ; %cont
 ; CHECK-NEXT:    copy %r3, %r28
-; CHECK-NEXT:    ldw -64(%r30), %r3
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -64(%r30), %r3 ; 4-byte Folded Reload
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ; CHECK-NEXT:  .LBB0_2: ; %lpad
 ; CHECK-NEXT:  .Ltmp2: ; EH_LABEL
-; CHECK-NEXT:    ldw -96(%r30), %r19
 ; CHECK-NEXT:    bl _Unwind_Resume, %r2
 ; CHECK-NEXT:    copy %r20, %r26
 ;
@@ -56,8 +54,8 @@ define i32 @with_cleanup(i32 %x) personality ptr @__gxx_personality_v0 {
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 128(%r30), %r30
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
-; WIDE-NEXT:    std %r3, -120(%r30)
-; WIDE-NEXT:    std %r4, -128(%r30)
+; WIDE-NEXT:    std %r3, -120(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    std %r4, -128(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    .cfi_offset 3, 8
 ; WIDE-NEXT:    .cfi_offset 4, 0
@@ -69,9 +67,9 @@ define i32 @with_cleanup(i32 %x) personality ptr @__gxx_personality_v0 {
 ; WIDE-NEXT:  .Ltmp1: ; EH_LABEL
 ; WIDE-NEXT:  ; %bb.1: ; %cont
 ; WIDE-NEXT:    copy %r3, %r28
-; WIDE-NEXT:    ldd -128(%r30), %r4
-; WIDE-NEXT:    ldd -120(%r30), %r3
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -128(%r30), %r4 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -120(%r30), %r3 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
 ; WIDE-NEXT:  .LBB0_2: ; %lpad
@@ -103,8 +101,8 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; DAG-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; DAG-NEXT:    ldo 64(%r30), %r30
 ; DAG-NEXT:    .cfi_def_cfa_offset -64
-; DAG-NEXT:    stw %r3, -60(%r30)
-; DAG-NEXT:    stw %r4, -64(%r30)
+; DAG-NEXT:    stw %r3, -60(%r30) ; 4-byte Folded Spill
+; DAG-NEXT:    stw %r4, -64(%r30) ; 4-byte Folded Spill
 ; DAG-NEXT:    .cfi_offset 2, -20
 ; DAG-NEXT:    .cfi_offset 3, 4
 ; DAG-NEXT:    .cfi_offset 4, 0
@@ -117,9 +115,9 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; DAG-NEXT:  ; %bb.1: ; %cont
 ; DAG-NEXT:    copy %r4, %r28
 ; DAG-NEXT:  .LBB1_2: ; %cont
-; DAG-NEXT:    ldw -64(%r30), %r4
-; DAG-NEXT:    ldw -60(%r30), %r3
-; DAG-NEXT:    ldw -84(%r30), %r2
+; DAG-NEXT:    ldw -64(%r30), %r4 ; 4-byte Folded Reload
+; DAG-NEXT:    ldw -60(%r30), %r3 ; 4-byte Folded Reload
+; DAG-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; DAG-NEXT:    bv %r0(%r2)
 ; DAG-NEXT:    ldo -64(%r30), %r30
 ; DAG-NEXT:  .LBB1_3: ; %lpad
@@ -137,8 +135,8 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; GISEL-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    ldo 64(%r30), %r30
 ; GISEL-NEXT:    .cfi_def_cfa_offset -64
-; GISEL-NEXT:    stw %r3, -60(%r30)
-; GISEL-NEXT:    stw %r4, -64(%r30)
+; GISEL-NEXT:    stw %r3, -60(%r30) ; 4-byte Folded Spill
+; GISEL-NEXT:    stw %r4, -64(%r30) ; 4-byte Folded Spill
 ; GISEL-NEXT:    .cfi_offset 2, -20
 ; GISEL-NEXT:    .cfi_offset 3, 4
 ; GISEL-NEXT:    .cfi_offset 4, 0
@@ -151,9 +149,9 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; GISEL-NEXT:  ; %bb.1: ; %cont
 ; GISEL-NEXT:    copy %r4, %r28
 ; GISEL-NEXT:  .LBB1_2: ; %cont
-; GISEL-NEXT:    ldw -64(%r30), %r4
-; GISEL-NEXT:    ldw -60(%r30), %r3
-; GISEL-NEXT:    ldw -84(%r30), %r2
+; GISEL-NEXT:    ldw -64(%r30), %r4 ; 4-byte Folded Reload
+; GISEL-NEXT:    ldw -60(%r30), %r3 ; 4-byte Folded Reload
+; GISEL-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    ldo -64(%r30), %r30
 ; GISEL-NEXT:  .LBB1_3: ; %lpad
@@ -171,8 +169,8 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; WDAG-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WDAG-NEXT:    ldo 128(%r30), %r30
 ; WDAG-NEXT:    .cfi_def_cfa_offset -128
-; WDAG-NEXT:    std %r3, -120(%r30)
-; WDAG-NEXT:    std %r4, -128(%r30)
+; WDAG-NEXT:    std %r3, -120(%r30) ; 8-byte Folded Spill
+; WDAG-NEXT:    std %r4, -128(%r30) ; 8-byte Folded Spill
 ; WDAG-NEXT:    .cfi_offset 2, -16
 ; WDAG-NEXT:    .cfi_offset 3, 8
 ; WDAG-NEXT:    .cfi_offset 4, 0
@@ -185,9 +183,9 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; WDAG-NEXT:  ; %bb.1: ; %cont
 ; WDAG-NEXT:    copy %r4, %r28
 ; WDAG-NEXT:  .LBB1_2: ; %cont
-; WDAG-NEXT:    ldd -128(%r30), %r4
-; WDAG-NEXT:    ldd -120(%r30), %r3
-; WDAG-NEXT:    ldd -144(%r30), %r2
+; WDAG-NEXT:    ldd -128(%r30), %r4 ; 8-byte Folded Reload
+; WDAG-NEXT:    ldd -120(%r30), %r3 ; 8-byte Folded Reload
+; WDAG-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WDAG-NEXT:    bve (%r2)
 ; WDAG-NEXT:    ldo -128(%r30), %r30
 ; WDAG-NEXT:  .LBB1_3: ; %lpad
@@ -205,8 +203,8 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; WGISEL-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WGISEL-NEXT:    ldo 128(%r30), %r30
 ; WGISEL-NEXT:    .cfi_def_cfa_offset -128
-; WGISEL-NEXT:    std %r3, -120(%r30)
-; WGISEL-NEXT:    std %r4, -128(%r30)
+; WGISEL-NEXT:    std %r3, -120(%r30) ; 8-byte Folded Spill
+; WGISEL-NEXT:    std %r4, -128(%r30) ; 8-byte Folded Spill
 ; WGISEL-NEXT:    .cfi_offset 2, -16
 ; WGISEL-NEXT:    .cfi_offset 3, 8
 ; WGISEL-NEXT:    .cfi_offset 4, 0
@@ -219,9 +217,9 @@ define i32 @with_catch(i32 %x, ptr %out) personality ptr @__gxx_personality_v0 {
 ; WGISEL-NEXT:  ; %bb.1: ; %cont
 ; WGISEL-NEXT:    copy %r4, %r28
 ; WGISEL-NEXT:  .LBB1_2: ; %cont
-; WGISEL-NEXT:    ldd -128(%r30), %r4
-; WGISEL-NEXT:    ldd -120(%r30), %r3
-; WGISEL-NEXT:    ldd -144(%r30), %r2
+; WGISEL-NEXT:    ldd -128(%r30), %r4 ; 8-byte Folded Reload
+; WGISEL-NEXT:    ldd -120(%r30), %r3 ; 8-byte Folded Reload
+; WGISEL-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WGISEL-NEXT:    bve (%r2)
 ; WGISEL-NEXT:    ldo -128(%r30), %r30
 ; WGISEL-NEXT:  .LBB1_3: ; %lpad

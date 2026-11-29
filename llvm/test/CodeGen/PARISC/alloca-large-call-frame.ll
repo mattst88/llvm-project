@@ -12,9 +12,9 @@ declare void @use(ptr)
 
 define void @g(i32 %n) {
 ; NARROW-LABEL: g:
-; NARROW:       add,l %r30, %r20, %r20
+; NARROW:       add,l %r30, [[P:%r[0-9]+]], [[P]]
 ; NARROW-NEXT:  addil -4, %r30
-; NARROW-NEXT:  copy %r20, %r30
+; NARROW-NEXT:  copy [[P]], %r30
 ; NARROW-NEXT:  bl use, %r2
 ; NARROW-NEXT:  ldo -256(%r1), %r26
 ;

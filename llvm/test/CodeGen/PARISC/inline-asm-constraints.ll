@@ -138,9 +138,9 @@ define i32 @mod_i_imm(i32 %a) {
 ;
 ; GISEL-LABEL: mod_i_imm:
 ; GISEL:       ; %bb.0:
-; GISEL-NEXT:    ldo 5(%r0), %r20
+; GISEL-NEXT:    ldo 5(%r0), %r19
 ; GISEL-NEXT:    ;APP
-; GISEL-NEXT:    add %r20, %r26, %r28
+; GISEL-NEXT:    add %r19, %r26, %r28
 ; GISEL-EMPTY:
 ; GISEL-NEXT:    ;NO_APP
 ; GISEL-NEXT:    bv,n %r0(%r2)

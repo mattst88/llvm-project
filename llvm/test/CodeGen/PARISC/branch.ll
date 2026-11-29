@@ -95,15 +95,15 @@ else:
 define i32 @loop_count(i32 %n) nounwind {
 ; CHECK-LABEL: loop_count:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    copy %r0, %r20
+; CHECK-NEXT:    copy %r0, %r19
 ; CHECK-NEXT:    copy %r0, %r28
 ; CHECK-NEXT:  ; %bb.1: ; %loop
-; CHECK-NEXT:    add,l %r28, %r20, %r28
+; CHECK-NEXT:    add,l %r28, %r19, %r28
 ; CHECK-NEXT:  .LBB4_3: ; %loop
 ; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    ldo 1(%r20), %r20
-; CHECK-NEXT:    comb,<,n %r20, %r26, .LBB4_3
-; CHECK-NEXT:    add,l %r28, %r20, %r28
+; CHECK-NEXT:    ldo 1(%r19), %r19
+; CHECK-NEXT:    comb,<,n %r19, %r26, .LBB4_3
+; CHECK-NEXT:    add,l %r28, %r19, %r28
 ; CHECK-NEXT:  ; %bb.2: ; %exit
 ; CHECK-NEXT:    bv,n %r0(%r2)
 ;

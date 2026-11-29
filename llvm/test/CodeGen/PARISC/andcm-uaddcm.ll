@@ -87,9 +87,9 @@ define i64 @andn64(i64 %a, i64 %b) {
 define i32 @orn32(i32 %a, i32 %b) {
 ; NARROW-LABEL: orn32:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    uaddcm %r0, %r25, %r20
+; NARROW-NEXT:    uaddcm %r0, %r25, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    or %r26, %r20, %r28
+; NARROW-NEXT:    or %r26, %r19, %r28
 ;
 ; WIDE-LABEL: orn32:
 ; WIDE:       ; %bb.0:

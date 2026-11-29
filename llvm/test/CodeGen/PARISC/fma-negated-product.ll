@@ -7,18 +7,18 @@ declare double @llvm.fmuladd.f64(double, double, double)
 define void @shared(double %x, double %y, double %m, ptr %p, ptr %q) nounwind {
 ; CHECK-LABEL: shared:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldw -64(%r30), %r20
-; CHECK-NEXT:    ldw -60(%r30), %r21
+; CHECK-NEXT:    ldw -64(%r30), %r19
+; CHECK-NEXT:    ldw -60(%r30), %r20
 ; CHECK-NEXT:    fldd -56(%r30), %fr4
 ; CHECK-NEXT:    fmpy,dbl %fr5, %fr4, %fr8
 ; CHECK-NEXT:    fmpy,dbl %fr7, %fr4, %fr4
-; CHECK-NEXT:    fldds 0(%r21), %fr9
-; CHECK-NEXT:    fldds 0(%r20), %fr6
+; CHECK-NEXT:    fldds 0(%r20), %fr9
+; CHECK-NEXT:    fldds 0(%r19), %fr6
 ; CHECK-NEXT:    fmpynfadd,dbl %fr8, %fr5, %fr9, %fr5
 ; CHECK-NEXT:    fmpynfadd,dbl %fr4, %fr7, %fr6, %fr4
-; CHECK-NEXT:    fstds %fr5, 0(%r21)
+; CHECK-NEXT:    fstds %fr5, 0(%r20)
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    fstds %fr4, 0(%r20)
+; CHECK-NEXT:    fstds %fr4, 0(%r19)
   %neg = fneg double %m
   %a = fmul double %x, %neg
   %b = fmul double %y, %neg
@@ -36,10 +36,10 @@ define double @two_uses(double %x, double %y, double %z, ptr %p) nounwind {
 ; CHECK-LABEL: two_uses:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fldd -56(%r30), %fr4
-; CHECK-NEXT:    ldw -60(%r30), %r20
+; CHECK-NEXT:    ldw -60(%r30), %r19
 ; CHECK-NEXT:    fneg,dbl %fr7, %fr6
 ; CHECK-NEXT:    fmpy,dbl %fr5, %fr6, %fr6
-; CHECK-NEXT:    fstds %fr6, 0(%r20)
+; CHECK-NEXT:    fstds %fr6, 0(%r19)
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    fmpyfadd,dbl %fr6, %fr4, %fr5, %fr4
   %neg = fneg double %y

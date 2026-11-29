@@ -27,6 +27,11 @@ public:
 
   const PARISCRegisterInfo &getRegisterInfo() const { return RI; }
 
+  /// The linkage-table pseudos declare a use of %r19, which only narrow
+  /// position-independent code keeps; in a narrow executable, where %r19 is
+  /// allocatable, point MI's use at %dp instead.
+  static void useExecutableDLTBase(MachineInstr &MI);
+
   void copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
                    const DebugLoc &DL, Register DestReg, Register SrcReg,
                    bool KillSrc, bool RenamableDest = false,

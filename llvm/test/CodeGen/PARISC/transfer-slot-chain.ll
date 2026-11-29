@@ -14,25 +14,25 @@ define i64 @mul64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r20
+; CHECK-NEXT:    ldw -12(%r30), %r19
 ; CHECK-NEXT:    stw %r23, -12(%r30)
 ; CHECK-NEXT:    stw %r26, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r21
+; CHECK-NEXT:    ldw -12(%r30), %r20
 ; CHECK-NEXT:    stw %r24, -12(%r30)
 ; CHECK-NEXT:    stw %r26, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r22
+; CHECK-NEXT:    ldw -16(%r30), %r21
 ; CHECK-NEXT:    ldw -12(%r30), %r29
-; CHECK-NEXT:    add,l %r22, %r21, %r21
+; CHECK-NEXT:    add,l %r21, %r20, %r20
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    add,l %r21, %r20, %r28
+; CHECK-NEXT:    add,l %r20, %r19, %r28
   %r = mul i64 %a, %b
   ret i64 %r
 }
@@ -44,10 +44,10 @@ define i32 @mul_fptosi(i32 %x, float %f) {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fcnvfxt,sgl,sgl %fr5L, %fr4L
 ; CHECK-NEXT:    fstws %fr4L, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r20
-; CHECK-NEXT:    ldo 1(%r20), %r20
+; CHECK-NEXT:    ldw -16(%r30), %r19
+; CHECK-NEXT:    ldo 1(%r19), %r19
 ; CHECK-NEXT:    stw %r26, -16(%r30)
-; CHECK-NEXT:    stw %r20, -12(%r30)
+; CHECK-NEXT:    stw %r19, -12(%r30)
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
 ; CHECK-NEXT:    fldws -12(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr4L, %fr5L, %fr4
@@ -67,24 +67,24 @@ define i32 @mul_fptosi(i32 %x, float %f) {
 define i64 @mul_carry(i64 %a, i32 %b, i32 %c, i32 %d) {
 ; CHECK-LABEL: mul_carry:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldo -52(%r30), %r20
-; CHECK-NEXT:    fldws 0(%r20), %fr4L
+; CHECK-NEXT:    ldo -52(%r30), %r19
+; CHECK-NEXT:    fldws 0(%r19), %fr4L
 ; CHECK-NEXT:    stw %r23, -12(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r22
-; CHECK-NEXT:    add %r26, %r24, %r20
+; CHECK-NEXT:    ldw -12(%r30), %r21
+; CHECK-NEXT:    add %r26, %r24, %r19
 ; CHECK-NEXT:    stw %r23, -12(%r30)
-; CHECK-NEXT:    stw %r20, -16(%r30)
+; CHECK-NEXT:    stw %r19, -16(%r30)
 ; CHECK-NEXT:    fldws -12(%r30), %fr4L
 ; CHECK-NEXT:    fldws -16(%r30), %fr5L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r21
-; CHECK-NEXT:    addc %r25, %r22, %r28
+; CHECK-NEXT:    ldw -12(%r30), %r20
+; CHECK-NEXT:    addc %r25, %r21, %r28
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    xor %r20, %r21, %r29
+; CHECK-NEXT:    xor %r19, %r20, %r29
   %m2 = mul i32 %d, %c
   %m2z = zext i32 %m2 to i64
   %m2h = shl i64 %m2z, 32
@@ -107,12 +107,12 @@ define double @mul_round_trip(i32 %x, double %d) {
 ; CHECK-NEXT:    fcnvfxt,dbl,sgl %fr7, %fr4L
 ; CHECK-NEXT:    xmpyu %fr5L, %fr4L, %fr4
 ; CHECK-NEXT:    fstds %fr4, -16(%r30)
-; CHECK-NEXT:    ldw -12(%r30), %r20
-; CHECK-NEXT:    stw %r20, -16(%r30)
+; CHECK-NEXT:    ldw -12(%r30), %r19
+; CHECK-NEXT:    stw %r19, -16(%r30)
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
-; CHECK-NEXT:    ldil L%.LCPI3_0, %r20
-; CHECK-NEXT:    ldo R%.LCPI3_0(%r20), %r20
-; CHECK-NEXT:    fldds 0(%r20), %fr5
+; CHECK-NEXT:    ldil L%.LCPI3_0, %r19
+; CHECK-NEXT:    ldo R%.LCPI3_0(%r19), %r19
+; CHECK-NEXT:    fldds 0(%r19), %fr5
 ; CHECK-NEXT:    fcnvxf,sgl,dbl %fr4L, %fr4
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    fmpy,dbl %fr4, %fr5, %fr4

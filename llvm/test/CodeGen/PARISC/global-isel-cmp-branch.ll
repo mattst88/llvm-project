@@ -313,15 +313,15 @@ define i32 @sel_eq(i32 %a, i32 %b, i32 %x, i32 %y) {
 define i64 @sel64_eq(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-LABEL: sel64_eq:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    xor %r26, %r24, %r20
-; NARROW-NEXT:    xor %r25, %r23, %r21
-; NARROW-NEXT:    or %r20, %r21, %r20
-; NARROW-NEXT:    comb,= %r20, %r0, .LBB11_5
+; NARROW-NEXT:    xor %r26, %r24, %r19
+; NARROW-NEXT:    xor %r25, %r23, %r20
+; NARROW-NEXT:    or %r19, %r20, %r19
+; NARROW-NEXT:    comb,= %r19, %r0, .LBB11_5
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.1:
 ; NARROW-NEXT:    ldw -60(%r30), %r29
 ; NARROW-NEXT:  .LBB11_2:
-; NARROW-NEXT:    comb,= %r20, %r0, .LBB11_6
+; NARROW-NEXT:    comb,= %r19, %r0, .LBB11_6
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.3:
 ; NARROW-NEXT:    ldw -64(%r30), %r28
@@ -373,26 +373,26 @@ define i32 @sel_slt(i32 %a, i32 %b, i32 %x, i32 %y) {
 define i64 @sel64_slt(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-LABEL: sel64_slt:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldo 1(%r0), %r21
+; NARROW-NEXT:    ldo 1(%r0), %r20
 ; NARROW-NEXT:    comb,<< %r26, %r24, .LBB13_2
-; NARROW-NEXT:    copy %r21, %r20
+; NARROW-NEXT:    copy %r20, %r19
 ; NARROW-NEXT:  ; %bb.1:
-; NARROW-NEXT:    copy %r0, %r20
+; NARROW-NEXT:    copy %r0, %r19
 ; NARROW-NEXT:  .LBB13_2:
 ; NARROW-NEXT:    comb,<,n %r25, %r23, .LBB13_4
-; NARROW-NEXT:    ldo 0(%r0), %r21
+; NARROW-NEXT:    ldo 0(%r0), %r20
 ; NARROW-NEXT:  ; %bb.3:
 ; NARROW-NEXT:  .LBB13_4:
 ; NARROW-NEXT:    comb,=,n %r25, %r23, .LBB13_6
-; NARROW-NEXT:    ldo 0(%r21), %r20
+; NARROW-NEXT:    ldo 0(%r20), %r19
 ; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:  .LBB13_6:
-; NARROW-NEXT:    comb,<> %r20, %r0, .LBB13_11
+; NARROW-NEXT:    comb,<> %r19, %r0, .LBB13_11
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.7:
 ; NARROW-NEXT:    ldw -60(%r30), %r29
 ; NARROW-NEXT:  .LBB13_8:
-; NARROW-NEXT:    comb,<> %r20, %r0, .LBB13_12
+; NARROW-NEXT:    comb,<> %r19, %r0, .LBB13_12
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.9:
 ; NARROW-NEXT:    ldw -64(%r30), %r28
@@ -444,26 +444,26 @@ define i32 @sel_ult(i32 %a, i32 %b, i32 %x, i32 %y) {
 define i64 @sel64_ult(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-LABEL: sel64_ult:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldo 1(%r0), %r21
+; NARROW-NEXT:    ldo 1(%r0), %r20
 ; NARROW-NEXT:    comb,<< %r26, %r24, .LBB15_2
-; NARROW-NEXT:    copy %r21, %r20
+; NARROW-NEXT:    copy %r20, %r19
 ; NARROW-NEXT:  ; %bb.1:
-; NARROW-NEXT:    copy %r0, %r20
+; NARROW-NEXT:    copy %r0, %r19
 ; NARROW-NEXT:  .LBB15_2:
 ; NARROW-NEXT:    comb,<<,n %r25, %r23, .LBB15_4
-; NARROW-NEXT:    ldo 0(%r0), %r21
+; NARROW-NEXT:    ldo 0(%r0), %r20
 ; NARROW-NEXT:  ; %bb.3:
 ; NARROW-NEXT:  .LBB15_4:
 ; NARROW-NEXT:    comb,=,n %r25, %r23, .LBB15_6
-; NARROW-NEXT:    ldo 0(%r21), %r20
+; NARROW-NEXT:    ldo 0(%r20), %r19
 ; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:  .LBB15_6:
-; NARROW-NEXT:    comb,<> %r20, %r0, .LBB15_11
+; NARROW-NEXT:    comb,<> %r19, %r0, .LBB15_11
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.7:
 ; NARROW-NEXT:    ldw -60(%r30), %r29
 ; NARROW-NEXT:  .LBB15_8:
-; NARROW-NEXT:    comb,<> %r20, %r0, .LBB15_12
+; NARROW-NEXT:    comb,<> %r19, %r0, .LBB15_12
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.9:
 ; NARROW-NEXT:    ldw -64(%r30), %r28
@@ -515,26 +515,26 @@ define i32 @sel_sgt(i32 %a, i32 %b, i32 %x, i32 %y) {
 define i64 @sel64_sgt(i64 %a, i64 %b, i64 %x, i64 %y) {
 ; NARROW-LABEL: sel64_sgt:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldo 1(%r0), %r21
+; NARROW-NEXT:    ldo 1(%r0), %r20
 ; NARROW-NEXT:    comb,<< %r24, %r26, .LBB17_2
-; NARROW-NEXT:    copy %r21, %r20
+; NARROW-NEXT:    copy %r20, %r19
 ; NARROW-NEXT:  ; %bb.1:
-; NARROW-NEXT:    copy %r0, %r20
+; NARROW-NEXT:    copy %r0, %r19
 ; NARROW-NEXT:  .LBB17_2:
 ; NARROW-NEXT:    comb,<,n %r23, %r25, .LBB17_4
-; NARROW-NEXT:    ldo 0(%r0), %r21
+; NARROW-NEXT:    ldo 0(%r0), %r20
 ; NARROW-NEXT:  ; %bb.3:
 ; NARROW-NEXT:  .LBB17_4:
 ; NARROW-NEXT:    comb,=,n %r25, %r23, .LBB17_6
-; NARROW-NEXT:    ldo 0(%r21), %r20
+; NARROW-NEXT:    ldo 0(%r20), %r19
 ; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:  .LBB17_6:
-; NARROW-NEXT:    comb,<> %r20, %r0, .LBB17_11
+; NARROW-NEXT:    comb,<> %r19, %r0, .LBB17_11
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.7:
 ; NARROW-NEXT:    ldw -60(%r30), %r29
 ; NARROW-NEXT:  .LBB17_8:
-; NARROW-NEXT:    comb,<> %r20, %r0, .LBB17_12
+; NARROW-NEXT:    comb,<> %r19, %r0, .LBB17_12
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.9:
 ; NARROW-NEXT:    ldw -64(%r30), %r28
@@ -618,8 +618,8 @@ define double @self(i32 %a, i32 %b, double %x, double %y) {
 ; NARROW-NEXT:    comb,< %r26, %r25, .LBB20_2
 ; NARROW-NEXT:    fcpy,dbl %fr7, %fr4
 ; NARROW-NEXT:  ; %bb.1:
-; NARROW-NEXT:    ldo -56(%r30), %r20
-; NARROW-NEXT:    fldds 0(%r20), %fr4
+; NARROW-NEXT:    ldo -56(%r30), %r19
+; NARROW-NEXT:    fldds 0(%r19), %fr4
 ; NARROW-NEXT:  .LBB20_2:
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ;
@@ -639,10 +639,10 @@ define double @self(i32 %a, i32 %b, double %x, double %y) {
 define i32 @br_bool(i1 %c) {
 ; NARROW-LABEL: br_bool:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldo 1(%r0), %r20
-; NARROW-NEXT:    xor %r26, %r20, %r20
-; NARROW-NEXT:    extru %r20, 31, 1, %r20
-; NARROW-NEXT:    comb,<>,n %r20, %r0, .LBB21_2
+; NARROW-NEXT:    ldo 1(%r0), %r19
+; NARROW-NEXT:    xor %r26, %r19, %r19
+; NARROW-NEXT:    extru %r19, 31, 1, %r19
+; NARROW-NEXT:    comb,<>,n %r19, %r0, .LBB21_2
 ; NARROW-NEXT:    ldo 11(%r0), %r28
 ; NARROW-NEXT:  ; %bb.1: ; %y
 ; NARROW-NEXT:    bv,n %r0(%r2)
@@ -674,12 +674,12 @@ n:
 define i32 @br_asm_ult(i32 %a) {
 ; NARROW-LABEL: br_asm_ult:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldo 100(%r0), %r21
+; NARROW-NEXT:    ldo 100(%r0), %r20
 ; NARROW-NEXT:    ;APP
-; NARROW-NEXT:    copy %r26, %r20
+; NARROW-NEXT:    copy %r26, %r19
 ; NARROW-EMPTY:
 ; NARROW-NEXT:    ;NO_APP
-; NARROW-NEXT:    comb,<<=,n %r21, %r20, .LBB22_2
+; NARROW-NEXT:    comb,<<=,n %r20, %r19, .LBB22_2
 ; NARROW-NEXT:    ldo 11(%r0), %r28
 ; NARROW-NEXT:  ; %bb.1: ; %y
 ; NARROW-NEXT:    bv,n %r0(%r2)
@@ -714,10 +714,10 @@ define i32 @br_asm_slt(i32 %a, i32 %b) {
 ; NARROW-LABEL: br_asm_slt:
 ; NARROW:       ; %bb.0:
 ; NARROW-NEXT:    ;APP
-; NARROW-NEXT:    copy %r26, %r20
+; NARROW-NEXT:    copy %r26, %r19
 ; NARROW-EMPTY:
 ; NARROW-NEXT:    ;NO_APP
-; NARROW-NEXT:    comb,<=,n %r25, %r20, .LBB23_2
+; NARROW-NEXT:    comb,<=,n %r25, %r19, .LBB23_2
 ; NARROW-NEXT:    ldo 11(%r0), %r28
 ; NARROW-NEXT:  ; %bb.1: ; %y
 ; NARROW-NEXT:    bv,n %r0(%r2)

@@ -20,12 +20,12 @@ define void @narrow_args(i1 %c) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -20
-; CHECK-NEXT:    extru %r26, 31, 1, %r20
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB0_3
-; CHECK-NEXT:    ldil L%.LCPI0_0, %r20
+; CHECK-NEXT:    extru %r26, 31, 1, %r19
+; CHECK-NEXT:    comb,<>,n %r19, %r0, .LBB0_3
+; CHECK-NEXT:    ldil L%.LCPI0_0, %r19
 ; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    ldo R%.LCPI0_0(%r20), %r20
-; CHECK-NEXT:    fldds 0(%r20), %fr7
+; CHECK-NEXT:    ldo R%.LCPI0_0(%r19), %r19
+; CHECK-NEXT:    fldds 0(%r19), %fr7
 ; CHECK-NEXT:  .LBB0_2:
 ; CHECK-NEXT:    stw %r0, -76(%r30)
 ; CHECK-NEXT:    stw %r0, -68(%r30)
@@ -40,10 +40,10 @@ define void @narrow_args(i1 %c) {
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ; CHECK-NEXT:  .LBB0_3:
-; CHECK-NEXT:    ldil L%.LCPI0_1, %r20
-; CHECK-NEXT:    ldo R%.LCPI0_1(%r20), %r20
+; CHECK-NEXT:    ldil L%.LCPI0_1, %r19
+; CHECK-NEXT:    ldo R%.LCPI0_1(%r19), %r19
 ; CHECK-NEXT:    b .LBB0_2
-; CHECK-NEXT:    fldds 0(%r20), %fr7
+; CHECK-NEXT:    fldds 0(%r19), %fr7
 ;
 ; WIDE-LABEL: narrow_args:
 ; WIDE:       ; %bb.0:
@@ -83,12 +83,12 @@ define void @wide_args(i1 %c) {
 ; CHECK-NEXT:    ldo 128(%r30), %r30
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -20
-; CHECK-NEXT:    extru %r26, 31, 1, %r20
-; CHECK-NEXT:    comb,<>,n %r20, %r0, .LBB1_3
-; CHECK-NEXT:    ldil L%.LCPI1_0, %r20
+; CHECK-NEXT:    extru %r26, 31, 1, %r19
+; CHECK-NEXT:    comb,<>,n %r19, %r0, .LBB1_3
+; CHECK-NEXT:    ldil L%.LCPI1_0, %r19
 ; CHECK-NEXT:  ; %bb.1:
-; CHECK-NEXT:    ldo R%.LCPI1_0(%r20), %r20
-; CHECK-NEXT:    fldds 0(%r20), %fr7
+; CHECK-NEXT:    ldo R%.LCPI1_0(%r19), %r19
+; CHECK-NEXT:    fldds 0(%r19), %fr7
 ; CHECK-NEXT:  .LBB1_2:
 ; CHECK-NEXT:    stw %r0, -108(%r30)
 ; CHECK-NEXT:    stw %r0, -100(%r30)
@@ -111,10 +111,10 @@ define void @wide_args(i1 %c) {
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
 ; CHECK-NEXT:  .LBB1_3:
-; CHECK-NEXT:    ldil L%.LCPI1_1, %r20
-; CHECK-NEXT:    ldo R%.LCPI1_1(%r20), %r20
+; CHECK-NEXT:    ldil L%.LCPI1_1, %r19
+; CHECK-NEXT:    ldo R%.LCPI1_1(%r19), %r19
 ; CHECK-NEXT:    b .LBB1_2
-; CHECK-NEXT:    fldds 0(%r20), %fr7
+; CHECK-NEXT:    fldds 0(%r19), %fr7
 ;
 ; WIDE-LABEL: wide_args:
 ; WIDE:       ; %bb.0:

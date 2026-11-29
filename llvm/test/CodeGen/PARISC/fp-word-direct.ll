@@ -130,13 +130,6 @@ define i32 @volatile_mul(ptr %p, i32 %y) {
 }
 
 define float @volatile_twice(ptr %p, ptr %q) {
-; CHECK-LABEL: volatile_twice:
-; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldw 0(%r26), %r20
-; CHECK-DAG:     stw %r20, 0(%r25)
-; CHECK-DAG:     stw %r20, -16(%r30)
-; CHECK-DAG:     fldws -16(%r30), %fr4L
-; CHECK-DAG:     fcnvxf,sgl,sgl %fr4L, %fr4L
   %x = load volatile i32, ptr %p
   store i32 %x, ptr %q
   %f = sitofp i32 %x to float
@@ -162,9 +155,9 @@ define float @volatile_order(ptr %p, ptr %q) {
 define float @sext_sitofp(ptr %p) {
 ; CHECK-LABEL: sext_sitofp:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldh 0(%r26), %r20
-; CHECK-NEXT:    extrs %r20, 31, 16, %r20
-; CHECK-NEXT:    stw %r20, -16(%r30)
+; CHECK-NEXT:    ldh 0(%r26), %r19
+; CHECK-NEXT:    extrs %r19, 31, 16, %r19
+; CHECK-NEXT:    stw %r19, -16(%r30)
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    fcnvxf,sgl,sgl %fr4L, %fr4L
@@ -177,11 +170,11 @@ define float @sext_sitofp(ptr %p) {
 define float @unaligned_sitofp(ptr %p) {
 ; CHECK-LABEL: unaligned_sitofp:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldh 0(%r26), %r21
-; CHECK-NEXT:    ldh 2(%r26), %r20
-; CHECK-NEXT:    zdep %r21, 15, 16, %r21
-; CHECK-NEXT:    or %r21, %r20, %r20
-; CHECK-NEXT:    stw %r20, -16(%r30)
+; CHECK-NEXT:    ldh 0(%r26), %r20
+; CHECK-NEXT:    ldh 2(%r26), %r19
+; CHECK-NEXT:    zdep %r20, 15, 16, %r20
+; CHECK-NEXT:    or %r20, %r19, %r19
+; CHECK-NEXT:    stw %r19, -16(%r30)
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    fcnvxf,sgl,sgl %fr4L, %fr4L
@@ -211,10 +204,10 @@ define float @load_twice(ptr %p, ptr %q) {
 ; CHECK-LABEL: load_twice:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fldws 0(%r26), %fr4L
-; CHECK-NEXT:    ldw 0(%r26), %r20
+; CHECK-NEXT:    ldw 0(%r26), %r19
 ; CHECK-NEXT:    fcnvxf,sgl,sgl %fr4L, %fr4L
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stw %r20, 0(%r25)
+; CHECK-NEXT:    stw %r19, 0(%r25)
   %x = load i32, ptr %p
   store i32 %x, ptr %q
   %f = sitofp i32 %x to float

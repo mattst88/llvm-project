@@ -76,9 +76,9 @@ define i32 @ldil_only() nounwind {
 define i32 @not_a_run() nounwind {
 ; NARROW-LABEL: not_a_run:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil 36, %r20
+; NARROW-NEXT:    ldil 36, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    ldo 837(%r20), %r28
+; NARROW-NEXT:    ldo 837(%r19), %r28
 ;
 ; WIDE-LABEL: not_a_run:
 ; WIDE:       ; %bb.0:
@@ -91,9 +91,9 @@ define i32 @not_a_run() nounwind {
 define i32 @and_mask(i32 %x) nounwind {
 ; NARROW-LABEL: and_mask:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    zdepi -1, 27, 17, %r20
+; NARROW-NEXT:    zdepi -1, 27, 17, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    and %r26, %r20, %r28
+; NARROW-NEXT:    and %r26, %r19, %r28
 ;
 ; WIDE-LABEL: and_mask:
 ; WIDE:       ; %bb.0:
@@ -150,11 +150,11 @@ define i64 @top_bit() nounwind {
 define void @shared_ldil(ptr %p) nounwind {
 ; NARROW-LABEL: shared_ldil:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil 63, %r20
-; NARROW-NEXT:    ldo 2047(%r20), %r21
-; NARROW-NEXT:    stw %r21, 0(%r26)
-; NARROW-NEXT:    ldo 1(%r20), %r20
+; NARROW-NEXT:    ldil 63, %r19
+; NARROW-NEXT:    ldo 2047(%r19), %r20
 ; NARROW-NEXT:    stw %r20, 0(%r26)
+; NARROW-NEXT:    ldo 1(%r19), %r19
+; NARROW-NEXT:    stw %r19, 0(%r26)
 ; NARROW-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: shared_ldil:

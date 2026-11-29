@@ -12,10 +12,10 @@
 define ptr @neg_off() {
 ; NARROW-LABEL: neg_off:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    addil LT'arr, %r19
-; NARROW-NEXT:    ldw RT'arr(%r1), %r20
+; NARROW-NEXT:    addil LT'arr, %r27
+; NARROW-NEXT:    ldw RT'arr(%r1), %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    ldo -8(%r20), %r28
+; NARROW-NEXT:    ldo -8(%r19), %r28
 ;
 ; WIDE-LABEL: neg_off:
 ; WIDE:       ; %bb.0:

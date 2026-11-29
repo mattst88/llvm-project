@@ -11,31 +11,31 @@
 ; AsmPrinter, not selected, and is shortened too.
 
 ; CHECK-LABEL: <words>:
-; CHECK:       0f 41 10 94 ldw -16(%r26), %r20
-; CHECK-NEXT:  0f 58 10 97 ldw 12(%r26), %r23
-; CHECK-NEXT:  4b 56 00 20 ldw 16(%r26), %r22
-; CHECK-NEXT:  4b 55 3f d9 ldw -20(%r26), %r21
-; CHECK-NEXT:  0f 57 12 81 stw %r23, -16(%r26)
-; CHECK-NEXT:  0f 56 12 98 stw %r22, 12(%r26)
-; CHECK-NEXT:  6b 55 00 20 stw %r21, 16(%r26)
-; CHECK-NEXT:  6b 54 3f d9 stw %r20, -20(%r26)
+; CHECK:       0f 41 10 93 ldw -16(%r26), %r19
+; CHECK-NEXT:  0f 58 10 96 ldw 12(%r26), %r22
+; CHECK-NEXT:  4b 55 00 20 ldw 16(%r26), %r21
+; CHECK-NEXT:  4b 54 3f d9 ldw -20(%r26), %r20
+; CHECK-NEXT:  0f 56 12 81 stw %r22, -16(%r26)
+; CHECK-NEXT:  0f 55 12 98 stw %r21, 12(%r26)
+; CHECK-NEXT:  6b 54 00 20 stw %r20, 16(%r26)
+; CHECK-NEXT:  6b 53 3f d9 stw %r19, -20(%r26)
 ; CHECK-LABEL: <halves_bytes>:
-; CHECK:       0f 40 10 56 ldh 0(%r26), %r22
-; CHECK-NEXT:  0f 5e 10 15 ldb 15(%r26), %r21
-; CHECK-NEXT:  43 54 3f df ldb -17(%r26), %r20
-; CHECK-NEXT:  67 56 3f df sth %r22, -17(%r26)
-; CHECK-NEXT:  0f 55 12 00 stb %r21, 0(%r26)
-; CHECK-NEXT:  0f 54 12 1e stb %r20, 15(%r26)
+; CHECK:       0f 40 10 55 ldh 0(%r26), %r21
+; CHECK-NEXT:  0f 5e 10 14 ldb 15(%r26), %r20
+; CHECK-NEXT:  43 53 3f df ldb -17(%r26), %r19
+; CHECK-NEXT:  67 55 3f df sth %r21, -17(%r26)
+; CHECK-NEXT:  0f 54 12 00 stb %r20, 0(%r26)
+; CHECK-NEXT:  0f 53 12 1e stb %r19, 15(%r26)
 ; CHECK-LABEL: <plabel>:
 ; CHECK:       48 3c 00 00 ldw 0(%r1), %r28
 ; CHECK-NEXT:  0f 80 10 9c ldw 0(%r28), %r28
 ; CHECK-LABEL: <dword>:
-; CHECK:       0f 50 10 94 ldw 8(%r26), %r20
-; CHECK-NEXT:  0f 58 10 95 ldw 12(%r26), %r21
-; CHECK-NEXT:  6b 55 3f d9 stw %r21, -20(%r26)
-; CHECK-NEXT:  6b 54 3f d1 stw %r20, -24(%r26)
-; CHECK-NEXT:  0f 55 12 88 stw %r21, 4(%r26)
-; CHECK-NEXT:  0f 54 12 80 stw %r20, 0(%r26)
+; CHECK:       0f 50 10 93 ldw 8(%r26), %r19
+; CHECK-NEXT:  0f 58 10 94 ldw 12(%r26), %r20
+; CHECK-NEXT:  6b 54 3f d9 stw %r20, -20(%r26)
+; CHECK-NEXT:  6b 53 3f d1 stw %r19, -24(%r26)
+; CHECK-NEXT:  0f 54 12 88 stw %r20, 4(%r26)
+; CHECK-NEXT:  0f 53 12 80 stw %r19, 0(%r26)
 
 ; WIDE-LABEL: <words>:
 ; WIDE:       0f 41 10 93 ldw -16(%r26), %r19

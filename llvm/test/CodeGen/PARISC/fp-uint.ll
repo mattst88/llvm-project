@@ -23,13 +23,13 @@ define double @u32_to_f64(i32 %x) {
 ; PA11-NEXT:    ldo 64(%r30), %r30
 ; PA11-NEXT:    .cfi_def_cfa_offset -64
 ; PA11-NEXT:    stw %r26, -60(%r30)
-; PA11-NEXT:    ldil 550400, %r20
-; PA11-NEXT:    stw %r20, -64(%r30)
-; PA11-NEXT:    ldo -64(%r30), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr4
-; PA11-NEXT:    ldil L%.LCPI0_0, %r20
-; PA11-NEXT:    ldo R%.LCPI0_0(%r20), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr5
+; PA11-NEXT:    ldil 550400, %r19
+; PA11-NEXT:    stw %r19, -64(%r30)
+; PA11-NEXT:    ldo -64(%r30), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr4
+; PA11-NEXT:    ldil L%.LCPI0_0, %r19
+; PA11-NEXT:    ldo R%.LCPI0_0(%r19), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr5
 ; PA11-NEXT:    fsub,dbl %fr4, %fr5, %fr4
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30
@@ -50,13 +50,13 @@ define float @u32_to_f32(i32 %x) {
 ; PA11-NEXT:    ldo 64(%r30), %r30
 ; PA11-NEXT:    .cfi_def_cfa_offset -64
 ; PA11-NEXT:    stw %r26, -60(%r30)
-; PA11-NEXT:    ldil 550400, %r20
-; PA11-NEXT:    stw %r20, -64(%r30)
-; PA11-NEXT:    ldo -64(%r30), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr4
-; PA11-NEXT:    ldil L%.LCPI1_0, %r20
-; PA11-NEXT:    ldo R%.LCPI1_0(%r20), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr5
+; PA11-NEXT:    ldil 550400, %r19
+; PA11-NEXT:    stw %r19, -64(%r30)
+; PA11-NEXT:    ldo -64(%r30), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr4
+; PA11-NEXT:    ldil L%.LCPI1_0, %r19
+; PA11-NEXT:    ldo R%.LCPI1_0(%r19), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr5
 ; PA11-NEXT:    fsub,dbl %fr4, %fr5, %fr4
 ; PA11-NEXT:    fcnvff,dbl,sgl %fr4, %fr4L
 ; PA11-NEXT:    bv %r0(%r2)
@@ -123,24 +123,24 @@ define i32 @f64_to_u32(double %x) {
 ;
 ; PA11-LABEL: f64_to_u32:
 ; PA11:       ; %bb.0:
-; PA11-NEXT:    ldil L%.LCPI4_0, %r20
-; PA11-NEXT:    ldo R%.LCPI4_0(%r20), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr4
+; PA11-NEXT:    ldil L%.LCPI4_0, %r19
+; PA11-NEXT:    ldo R%.LCPI4_0(%r19), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr4
 ; PA11-NEXT:    fcnvfxt,dbl,sgl %fr5, %fr6L
 ; PA11-NEXT:    fstws %fr6L, -16(%r30)
 ; PA11-NEXT:    fsub,dbl %fr5, %fr4, %fr6
 ; PA11-NEXT:    fcnvfxt,dbl,sgl %fr6, %fr6L
-; PA11-NEXT:    ldw -16(%r30), %r20
+; PA11-NEXT:    ldw -16(%r30), %r19
 ; PA11-NEXT:    fstws %fr6L, -16(%r30)
-; PA11-NEXT:    ldo 1(%r0), %r21
+; PA11-NEXT:    ldo 1(%r0), %r20
 ; PA11-NEXT:    fcmp,dbl,< %fr5, %fr4
 ; PA11-NEXT:    ftest
-; PA11-NEXT:    ldo 0(%r0), %r21
-; PA11-NEXT:    ldw -16(%r30), %r22
-; PA11-NEXT:    ldil 1048576, %r23
-; PA11-NEXT:    xor %r22, %r23, %r28
-; PA11-NEXT:    cmpclr,= %r21, %r0, %r0
-; PA11-NEXT:    ldo 0(%r20), %r28
+; PA11-NEXT:    ldo 0(%r0), %r20
+; PA11-NEXT:    ldw -16(%r30), %r21
+; PA11-NEXT:    ldil 1048576, %r22
+; PA11-NEXT:    xor %r21, %r22, %r28
+; PA11-NEXT:    cmpclr,= %r20, %r0, %r0
+; PA11-NEXT:    ldo 0(%r19), %r28
 ; PA11-NEXT:    bv,n %r0(%r2)
   %c = fptoui double %x to i32
   ret i32 %c
@@ -156,24 +156,24 @@ define i32 @f32_to_u32(float %x) {
 ;
 ; PA11-LABEL: f32_to_u32:
 ; PA11:       ; %bb.0:
-; PA11-NEXT:    ldil L%.LCPI5_0, %r20
-; PA11-NEXT:    ldo R%.LCPI5_0(%r20), %r20
-; PA11-NEXT:    fldws 0(%r20), %fr5L
+; PA11-NEXT:    ldil L%.LCPI5_0, %r19
+; PA11-NEXT:    ldo R%.LCPI5_0(%r19), %r19
+; PA11-NEXT:    fldws 0(%r19), %fr5L
 ; PA11-NEXT:    fcnvfxt,sgl,sgl %fr4L, %fr6L
 ; PA11-NEXT:    fstws %fr6L, -16(%r30)
 ; PA11-NEXT:    fsub,sgl %fr4L, %fr5L, %fr6L
 ; PA11-NEXT:    fcnvfxt,sgl,sgl %fr6L, %fr6L
-; PA11-NEXT:    ldw -16(%r30), %r20
+; PA11-NEXT:    ldw -16(%r30), %r19
 ; PA11-NEXT:    fstws %fr6L, -16(%r30)
-; PA11-NEXT:    ldo 1(%r0), %r21
+; PA11-NEXT:    ldo 1(%r0), %r20
 ; PA11-NEXT:    fcmp,sgl,< %fr4L, %fr5L
 ; PA11-NEXT:    ftest
-; PA11-NEXT:    ldo 0(%r0), %r21
-; PA11-NEXT:    ldw -16(%r30), %r22
-; PA11-NEXT:    ldil 1048576, %r23
-; PA11-NEXT:    xor %r22, %r23, %r28
-; PA11-NEXT:    cmpclr,= %r21, %r0, %r0
-; PA11-NEXT:    ldo 0(%r20), %r28
+; PA11-NEXT:    ldo 0(%r0), %r20
+; PA11-NEXT:    ldw -16(%r30), %r21
+; PA11-NEXT:    ldil 1048576, %r22
+; PA11-NEXT:    xor %r21, %r22, %r28
+; PA11-NEXT:    cmpclr,= %r20, %r0, %r0
+; PA11-NEXT:    ldo 0(%r19), %r28
 ; PA11-NEXT:    bv,n %r0(%r2)
   %c = fptoui float %x to i32
   ret i32 %c
@@ -240,15 +240,15 @@ define double @u32_from_load(ptr %p) {
 ; PA11:       ; %bb.0:
 ; PA11-NEXT:    ldo 64(%r30), %r30
 ; PA11-NEXT:    .cfi_def_cfa_offset -64
-; PA11-NEXT:    ldw 0(%r26), %r20
-; PA11-NEXT:    ldil 550400, %r21
-; PA11-NEXT:    stw %r21, -64(%r30)
-; PA11-NEXT:    stw %r20, -60(%r30)
-; PA11-NEXT:    ldo -64(%r30), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr4
-; PA11-NEXT:    ldil L%.LCPI8_0, %r20
-; PA11-NEXT:    ldo R%.LCPI8_0(%r20), %r20
-; PA11-NEXT:    fldds 0(%r20), %fr5
+; PA11-NEXT:    ldw 0(%r26), %r19
+; PA11-NEXT:    ldil 550400, %r20
+; PA11-NEXT:    stw %r20, -64(%r30)
+; PA11-NEXT:    stw %r19, -60(%r30)
+; PA11-NEXT:    ldo -64(%r30), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr4
+; PA11-NEXT:    ldil L%.LCPI8_0, %r19
+; PA11-NEXT:    ldo R%.LCPI8_0(%r19), %r19
+; PA11-NEXT:    fldds 0(%r19), %fr5
 ; PA11-NEXT:    fsub,dbl %fr4, %fr5, %fr4
 ; PA11-NEXT:    bv %r0(%r2)
 ; PA11-NEXT:    ldo -64(%r30), %r30

@@ -12,22 +12,22 @@
 define i32 @sdiv7(i32 %a) {
 ; NARROW-LABEL: sdiv7:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil 1198372, %r20
-; NARROW-NEXT:    ldo 1171(%r20), %r22
+; NARROW-NEXT:    ldil 1198372, %r19
+; NARROW-NEXT:    ldo 1171(%r19), %r21
 ; NARROW-NEXT:    stw %r26, -16(%r30)
-; NARROW-NEXT:    stw %r22, -12(%r30)
+; NARROW-NEXT:    stw %r21, -12(%r30)
 ; NARROW-NEXT:    fldws -16(%r30), %fr4L
 ; NARROW-NEXT:    fldws -12(%r30), %fr5L
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
-; NARROW-NEXT:    ldw -16(%r30), %r20
-; NARROW-NEXT:    extrs %r26, 0, 1, %r21
-; NARROW-NEXT:    and %r21, %r22, %r21
-; NARROW-NEXT:    sub %r20, %r21, %r20
-; NARROW-NEXT:    extrs %r20, 29, 30, %r20
-; NARROW-NEXT:    extru %r20, 0, 1, %r21
+; NARROW-NEXT:    ldw -16(%r30), %r19
+; NARROW-NEXT:    extrs %r26, 0, 1, %r20
+; NARROW-NEXT:    and %r20, %r21, %r20
+; NARROW-NEXT:    sub %r19, %r20, %r19
+; NARROW-NEXT:    extrs %r19, 29, 30, %r19
+; NARROW-NEXT:    extru %r19, 0, 1, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add,l %r20, %r21, %r28
+; NARROW-NEXT:    add,l %r19, %r20, %r28
 ;
 ; WIDE-LABEL: sdiv7:
 ; WIDE:       ; %bb.0:
@@ -60,25 +60,25 @@ define i32 @sdiv7(i32 %a) {
 define i32 @srem7(i32 %a) {
 ; NARROW-LABEL: srem7:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil 1198372, %r20
-; NARROW-NEXT:    ldo 1171(%r20), %r22
+; NARROW-NEXT:    ldil 1198372, %r19
+; NARROW-NEXT:    ldo 1171(%r19), %r21
 ; NARROW-NEXT:    stw %r26, -16(%r30)
-; NARROW-NEXT:    stw %r22, -12(%r30)
+; NARROW-NEXT:    stw %r21, -12(%r30)
 ; NARROW-NEXT:    fldws -16(%r30), %fr4L
 ; NARROW-NEXT:    fldws -12(%r30), %fr5L
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
-; NARROW-NEXT:    ldw -16(%r30), %r20
-; NARROW-NEXT:    extrs %r26, 0, 1, %r21
-; NARROW-NEXT:    and %r21, %r22, %r21
-; NARROW-NEXT:    sub %r20, %r21, %r20
-; NARROW-NEXT:    extrs %r20, 29, 30, %r20
-; NARROW-NEXT:    extru %r20, 0, 1, %r21
-; NARROW-NEXT:    add,l %r20, %r21, %r20
-; NARROW-NEXT:    zdep %r20, 28, 29, %r21
-; NARROW-NEXT:    sub %r20, %r21, %r20
+; NARROW-NEXT:    ldw -16(%r30), %r19
+; NARROW-NEXT:    extrs %r26, 0, 1, %r20
+; NARROW-NEXT:    and %r20, %r21, %r20
+; NARROW-NEXT:    sub %r19, %r20, %r19
+; NARROW-NEXT:    extrs %r19, 29, 30, %r19
+; NARROW-NEXT:    extru %r19, 0, 1, %r20
+; NARROW-NEXT:    add,l %r19, %r20, %r19
+; NARROW-NEXT:    zdep %r19, 28, 29, %r20
+; NARROW-NEXT:    sub %r19, %r20, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add,l %r26, %r20, %r28
+; NARROW-NEXT:    add,l %r26, %r19, %r28
 ;
 ; WIDE-LABEL: srem7:
 ; WIDE:       ; %bb.0:
@@ -114,23 +114,23 @@ define i32 @srem7(i32 %a) {
 define i32 @sdiv_m3(i32 %a) {
 ; NARROW-LABEL: sdiv_m3:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil 699050, %r20
-; NARROW-NEXT:    ldo 1365(%r20), %r22
+; NARROW-NEXT:    ldil 699050, %r19
+; NARROW-NEXT:    ldo 1365(%r19), %r21
 ; NARROW-NEXT:    stw %r26, -16(%r30)
-; NARROW-NEXT:    stw %r22, -12(%r30)
+; NARROW-NEXT:    stw %r21, -12(%r30)
 ; NARROW-NEXT:    fldws -16(%r30), %fr4L
 ; NARROW-NEXT:    fldws -12(%r30), %fr5L
 ; NARROW-NEXT:    xmpyu %fr4L, %fr5L, %fr4
 ; NARROW-NEXT:    fstds %fr4, -16(%r30)
-; NARROW-NEXT:    ldw -16(%r30), %r20
-; NARROW-NEXT:    extrs %r26, 0, 1, %r21
-; NARROW-NEXT:    and %r21, %r22, %r21
-; NARROW-NEXT:    sub %r20, %r21, %r20
-; NARROW-NEXT:    sub %r20, %r26, %r20
-; NARROW-NEXT:    extrs %r20, 30, 31, %r20
-; NARROW-NEXT:    extru %r20, 0, 1, %r21
+; NARROW-NEXT:    ldw -16(%r30), %r19
+; NARROW-NEXT:    extrs %r26, 0, 1, %r20
+; NARROW-NEXT:    and %r20, %r21, %r20
+; NARROW-NEXT:    sub %r19, %r20, %r19
+; NARROW-NEXT:    sub %r19, %r26, %r19
+; NARROW-NEXT:    extrs %r19, 30, 31, %r19
+; NARROW-NEXT:    extru %r19, 0, 1, %r20
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    add,l %r20, %r21, %r28
+; NARROW-NEXT:    add,l %r19, %r20, %r28
 ;
 ; WIDE-LABEL: sdiv_m3:
 ; WIDE:       ; %bb.0:
@@ -164,11 +164,11 @@ define i32 @sdiv_m3(i32 %a) {
 define i32 @sdiv8(i32 %a) {
 ; NARROW-LABEL: sdiv8:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extrs %r26, 0, 1, %r20
-; NARROW-NEXT:    extru %r20, 2, 3, %r20
-; NARROW-NEXT:    add,l %r26, %r20, %r20
+; NARROW-NEXT:    extrs %r26, 0, 1, %r19
+; NARROW-NEXT:    extru %r19, 2, 3, %r19
+; NARROW-NEXT:    add,l %r26, %r19, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    extrs %r20, 28, 29, %r28
+; NARROW-NEXT:    extrs %r19, 28, 29, %r28
 ;
 ; WIDE-LABEL: sdiv8:
 ; WIDE:       ; %bb.0:
@@ -187,12 +187,12 @@ define i32 @sdiv8(i32 %a) {
 define i32 @sdiv_m8(i32 %a) {
 ; NARROW-LABEL: sdiv_m8:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    extrs %r26, 0, 1, %r20
-; NARROW-NEXT:    extru %r20, 2, 3, %r20
-; NARROW-NEXT:    add,l %r26, %r20, %r20
-; NARROW-NEXT:    extrs %r20, 28, 29, %r20
+; NARROW-NEXT:    extrs %r26, 0, 1, %r19
+; NARROW-NEXT:    extru %r19, 2, 3, %r19
+; NARROW-NEXT:    add,l %r26, %r19, %r19
+; NARROW-NEXT:    extrs %r19, 28, 29, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    sub %r0, %r20, %r28
+; NARROW-NEXT:    sub %r0, %r19, %r28
 ;
 ; WIDE-LABEL: sdiv_m8:
 ; WIDE:       ; %bb.0:
@@ -225,7 +225,7 @@ define i32 @sdiv7_minsize(i32 %a) minsize {
 ; WIDE-NEXT:    ldo 7(%r0), %r25
 ; WIDE-NEXT:    b,l $$divI, %r2
 ; WIDE-NEXT:    nop
-; WIDE-NEXT:    ldd -16(%r30), %r2
+; WIDE-NEXT:    ldd -16(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    copy %r29, %r28
   %r = sdiv i32 %a, 7

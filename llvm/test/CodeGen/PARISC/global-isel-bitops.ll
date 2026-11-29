@@ -132,7 +132,7 @@ define i64 @fshl64_35(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL:    rotr64:
-; NARROW-COUNT-3: comb,<>{{(,n)?}} %r21, %r0,
+; NARROW-COUNT-3: comb,<>{{(,n)?}} %r{{[0-9]+}}, %r0,
 ; NARROW-COUNT-2: vshd
 ; WIDE:           mtsar %r25
 ; WIDE-NEXT:      bve (%r2)

@@ -41,9 +41,9 @@ define i32 @half_zext(ptr %p, i32 %i) nounwind {
 define i32 @half_sext(ptr %p, i32 %i) nounwind {
 ; CHECK-LABEL: half_sext:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldhx,s %r25(%r26), %r20
+; CHECK-NEXT:    ldhx,s %r25(%r26), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    extrs %r20, 31, 16, %r28
+; CHECK-NEXT:    extrs %r19, 31, 16, %r28
   %a = getelementptr i16, ptr %p, i32 %i
   %v = load i16, ptr %a
   %s = sext i16 %v to i32
@@ -64,9 +64,9 @@ define i32 @byte_zext(ptr %p, i32 %i) nounwind {
 define i32 @byte_sext(ptr %p, i32 %i) nounwind {
 ; CHECK-LABEL: byte_sext:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldbx %r25(%r26), %r20
+; CHECK-NEXT:    ldbx %r25(%r26), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    extrs %r20, 31, 8, %r28
+; CHECK-NEXT:    extrs %r19, 31, 8, %r28
   %a = getelementptr i8, ptr %p, i32 %i
   %v = load i8, ptr %a
   %s = sext i8 %v to i32
@@ -98,17 +98,17 @@ define double @double(ptr %p, i32 %i) nounwind {
 define i64 @shared(ptr %p, i32 %i) nounwind {
 ; DAG-LABEL: shared:
 ; DAG:       ; %bb.0:
-; DAG-NEXT:    sh3addl %r25, %r26, %r20
-; DAG-NEXT:    ldw 0(%r20), %r28
+; DAG-NEXT:    sh3addl %r25, %r26, %r19
+; DAG-NEXT:    ldw 0(%r19), %r28
 ; DAG-NEXT:    bv %r0(%r2)
-; DAG-NEXT:    ldw 4(%r20), %r29
+; DAG-NEXT:    ldw 4(%r19), %r29
 ;
 ; GISEL-LABEL: shared:
 ; GISEL:       ; %bb.0:
-; GISEL-NEXT:    sh3addl %r25, %r26, %r20
-; GISEL-NEXT:    ldw 4(%r20), %r29
+; GISEL-NEXT:    sh3addl %r25, %r26, %r19
+; GISEL-NEXT:    ldw 4(%r19), %r29
 ; GISEL-NEXT:    bv %r0(%r2)
-; GISEL-NEXT:    ldw 0(%r20), %r28
+; GISEL-NEXT:    ldw 0(%r19), %r28
   %a = getelementptr i64, ptr %p, i32 %i
   %v = load i64, ptr %a
   ret i64 %v

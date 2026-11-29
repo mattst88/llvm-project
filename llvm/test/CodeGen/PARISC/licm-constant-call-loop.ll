@@ -26,7 +26,7 @@ exit:
 }
 
 ; CHECK-LABEL: plain_loop:
-; CHECK:         ldil 488, %r20
+; CHECK:         ldil 488, %r{{[0-9]+}}
 ; CHECK:       .LBB1_{{[0-9]+}}:
 ; CHECK-NEXT:  ; =>This Inner Loop Header
 ; CHECK-NEXT:    addib,<> -1, %r25, .LBB1_1

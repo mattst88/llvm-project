@@ -157,17 +157,17 @@ define i32 @count(i32 %a, i32 %b, i32 %x) nounwind {
 define i64 @carry(i64 %p, i64 %q, i32 %a, i32 %b, i32 %x) nounwind {
 ; CHECK-LABEL: carry:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    ldw -56(%r30), %r21
-; CHECK-NEXT:    ldw -52(%r30), %r29
-; CHECK-NEXT:    ldw -60(%r30), %r28
-; CHECK-NEXT:    add %r26, %r24, %r22
-; CHECK-NEXT:    addc %r25, %r23, %r20
-; CHECK-NEXT:    cmpclr,>= %r29, %r21, %r0
-; CHECK-NEXT:    sub %r28, %r21, %r28
-; CHECK-NEXT:    extrs %r28, 0, 1, %r21
-; CHECK-NEXT:    add %r22, %r28, %r29
+; CHECK-NEXT:    ldw -56(%r30), %r20
+; CHECK-NEXT:    ldw -52(%r30), %r28
+; CHECK-NEXT:    ldw -60(%r30), %r22
+; CHECK-NEXT:    add %r26, %r24, %r21
+; CHECK-NEXT:    addc %r25, %r23, %r19
+; CHECK-NEXT:    cmpclr,>= %r28, %r20, %r0
+; CHECK-NEXT:    sub %r22, %r20, %r22
+; CHECK-NEXT:    extrs %r22, 0, 1, %r20
+; CHECK-NEXT:    add %r21, %r22, %r29
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    addc %r20, %r21, %r28
+; CHECK-NEXT:    addc %r19, %r20, %r28
 ;
 ; WIDE-LABEL: carry:
 ; WIDE:       ; %bb.0:

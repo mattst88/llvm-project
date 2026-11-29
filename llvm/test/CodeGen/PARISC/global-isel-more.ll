@@ -155,7 +155,7 @@ define i32 @ashr_var(i32 %a, i32 %b) {
 
 define ptr @global_addr() {
 ; CHECK-LABEL: global_addr:
-; CHECK: addil LT'g, %r19
+; CHECK: addil LT'g, %r27
 ; CHECK: ldw RT'g(%r1), %r28
   ret ptr @g
 }

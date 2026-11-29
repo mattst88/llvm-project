@@ -56,10 +56,10 @@ define i32 @ldw_max(ptr %p) {
 define i32 @ldw_too_far(ptr %p) {
 ; NARROW-LABEL: ldw_too_far:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldil 4, %r20
-; NARROW-NEXT:    add,l %r26, %r20, %r20
+; NARROW-NEXT:    ldil 4, %r19
+; NARROW-NEXT:    add,l %r26, %r19, %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    ldw 0(%r20), %r28
+; NARROW-NEXT:    ldw 0(%r19), %r28
 ;
 ; WIDE-LABEL: ldw_too_far:
 ; WIDE:       ; %bb.0:
@@ -75,9 +75,9 @@ define i32 @ldw_too_far(ptr %p) {
 define i32 @ldb_sext(ptr %p) {
 ; NARROW-LABEL: ldb_sext:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldb 3(%r26), %r20
+; NARROW-NEXT:    ldb 3(%r26), %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    extrs %r20, 31, 8, %r28
+; NARROW-NEXT:    extrs %r19, 31, 8, %r28
 ;
 ; WIDE-LABEL: ldb_sext:
 ; WIDE:       ; %bb.0:
@@ -177,9 +177,9 @@ define void @fstds(ptr %p, double %v) {
 define double @fldds_too_far(ptr %p) {
 ; NARROW-LABEL: fldds_too_far:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldo 64(%r26), %r20
+; NARROW-NEXT:    ldo 64(%r26), %r19
 ; NARROW-NEXT:    bv %r0(%r2)
-; NARROW-NEXT:    fldds 0(%r20), %fr4
+; NARROW-NEXT:    fldds 0(%r19), %fr4
 ;
 ; WIDE-LABEL: fldds_too_far:
 ; WIDE:       ; %bb.0:
@@ -194,10 +194,10 @@ define double @fldds_too_far(ptr %p) {
 define i32 @across(ptr %p, i1 %c) {
 ; NARROW-LABEL: across:
 ; NARROW:       ; %bb.0: ; %entry
-; NARROW-NEXT:    ldo 1(%r0), %r20
-; NARROW-NEXT:    xor %r25, %r20, %r20
-; NARROW-NEXT:    extru %r20, 31, 1, %r20
-; NARROW-NEXT:    comb,<> %r20, %r0, .LBB11_2
+; NARROW-NEXT:    ldo 1(%r0), %r19
+; NARROW-NEXT:    xor %r25, %r19, %r19
+; NARROW-NEXT:    extru %r19, 31, 1, %r19
+; NARROW-NEXT:    comb,<> %r19, %r0, .LBB11_2
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  ; %bb.1: ; %a
 ; NARROW-NEXT:    bv %r0(%r2)

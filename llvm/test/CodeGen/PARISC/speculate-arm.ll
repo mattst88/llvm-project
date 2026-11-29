@@ -1,6 +1,6 @@
-; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -O2 < %s | FileCheck %s --check-prefixes=CHECK,NARROW
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -O2 < %s | FileCheck %s --check-prefixes=CHECK,NARROW
 ; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa64-unknown-linux-gnu -O2 < %s | FileCheck %s --check-prefixes=CHECK,WIDE
-; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s --check-prefixes=CHECK,NARROW
+; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s --check-prefixes=CHECK,NARROW
 ; RUN: llc -enable-shrink-wrap=false -parisc-enable-early-return=false -mtriple=hppa64-unknown-linux-gnu -O2 -global-isel -global-isel-abort=1 < %s | FileCheck %s --check-prefixes=CHECK,WIDE
 
 ; An arm of one instruction that jumps on is not branched around: when its

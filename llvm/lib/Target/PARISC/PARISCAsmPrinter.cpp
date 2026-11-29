@@ -35,6 +35,18 @@
 
 using namespace llvm;
 
+// The register the linkage table is reached through: %dp in wide code, %r19 in
+// narrow position-independent code.  A narrow executable's DLT is addressed
+// from %dp, which is where the linker points these addils anyway (lld and GNU
+// ld both rewrite an executable's %r19 base to %dp), so naming %dp directly
+// leaves %r19 free to allocate.
+static MCRegister dltBase(const TargetMachine &TM) {
+  if (TM.getTargetTriple().getArch() == Triple::hppa64 ||
+      !TM.isPositionIndependent())
+    return PARISC::R27;
+  return PARISC::R19;
+}
+
 #define DEBUG_TYPE "asm-printer"
 
 namespace {
@@ -493,9 +505,7 @@ void PARISCAsmPrinter::emitPlabelLoad(const MachineOperand &FnMO, Register Dst,
   AddIL.setOpcode(PARISC::ADDIL);
   AddIL.addOperand(MCOperand::createExpr(
       MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND21L, Ctx)));
-  AddIL.addOperand(MCOperand::createReg(
-      TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
-                                                       : PARISC::R19));
+  AddIL.addOperand(MCOperand::createReg(dltBase(TM)));
   emitMC(AddIL);
 
   // ldw/ldd RT'.LPL_N(%r1), rd  -- rd = address of the plabel slot
@@ -963,9 +973,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.setOpcode(PARISC::ADDIL);
     AddIL.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_DLTIND21L, Ctx)));
-    AddIL.addOperand(MCOperand::createReg(
-        TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
-                                                         : PARISC::R19));
+    AddIL.addOperand(MCOperand::createReg(dltBase(TM)));
     emitMC(AddIL);
 
     MCInst Load;
@@ -1033,9 +1041,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.setOpcode(PARISC::ADDIL);
     AddIL.addOperand(MCOperand::createExpr(
         MCSpecifierExpr::create(SymExpr, ELF::R_PARISC_LTOFF_TP21L, Ctx)));
-    AddIL.addOperand(MCOperand::createReg(
-        TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
-                                                         : PARISC::R19));
+    AddIL.addOperand(MCOperand::createReg(dltBase(TM)));
     emitMC(AddIL);
 
     MCInst Load;
@@ -1064,9 +1070,7 @@ void PARISCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     AddIL.addOperand(MCOperand::createExpr(MCSpecifierExpr::create(
         SymExpr, IsGD ? ELF::R_PARISC_TLS_GD21L : ELF::R_PARISC_TLS_LDM21L,
         Ctx)));
-    AddIL.addOperand(MCOperand::createReg(
-        TM.getTargetTriple().getArch() == Triple::hppa64 ? PARISC::R27
-                                                         : PARISC::R19));
+    AddIL.addOperand(MCOperand::createReg(dltBase(TM)));
     emitMC(AddIL);
 
     MCInst Ldo;

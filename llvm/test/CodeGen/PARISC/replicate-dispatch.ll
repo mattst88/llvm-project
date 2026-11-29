@@ -24,7 +24,7 @@
 ;   }
 
 ; CHECK-LABEL: run:
-; CHECK-COUNT-17: bv,n %r0(%r20)
+; CHECK-COUNT-17: bv,n %r0(%r{{[0-9]+}})
 ; CHECK-NOT:   bv,n
 ; CHECK:       .size run,
 
@@ -39,10 +39,10 @@
 
 ; HOOK:        bl trace, %r2
 ; HOOK-NOT:    bl 
-; HOOK:        bv,n %r0(%r20)
+; HOOK:        bv,n %r0(%r{{[0-9]+}})
 
 ; NOREP-LABEL: run:
-; NOREP:       bv,n %r0(%r20)
+; NOREP:       bv,n %r0(%r{{[0-9]+}})
 ; NOREP-NOT:   bv,n
 ; NOREP:       .size run,
 

@@ -38,9 +38,9 @@ define double @ld(ptr %p) {
 ;
 ; N-LABEL: ld:
 ; N:       ; %bb.0: ; %entry
-; N-NEXT:    ldo 800(%r26), %r20
+; N-NEXT:    ldo 800(%r26), %r19
 ; N-NEXT:    bv %r0(%r2)
-; N-NEXT:    fldds 0(%r20), %fr4
+; N-NEXT:    fldds 0(%r19), %fr4
 entry:
   %a = getelementptr inbounds i8, ptr %p, i64 800
   %v = load double, ptr %a, align 8
@@ -55,9 +55,9 @@ define void @st(ptr %p, double %x) {
 ;
 ; N-LABEL: st:
 ; N:       ; %bb.0: ; %entry
-; N-NEXT:    ldo 800(%r26), %r20
+; N-NEXT:    ldo 800(%r26), %r19
 ; N-NEXT:    bv %r0(%r2)
-; N-NEXT:    fstds %fr7, 0(%r20)
+; N-NEXT:    fstds %fr7, 0(%r19)
 entry:
   %a = getelementptr inbounds i8, ptr %p, i64 800
   store double %x, ptr %a, align 8
@@ -72,9 +72,9 @@ define float @ldf(ptr %p) {
 ;
 ; N-LABEL: ldf:
 ; N:       ; %bb.0: ; %entry
-; N-NEXT:    ldo 400(%r26), %r20
+; N-NEXT:    ldo 400(%r26), %r19
 ; N-NEXT:    bv %r0(%r2)
-; N-NEXT:    fldws 0(%r20), %fr4L
+; N-NEXT:    fldws 0(%r19), %fr4L
 entry:
   %a = getelementptr inbounds i8, ptr %p, i64 400
   %v = load float, ptr %a, align 4
@@ -89,9 +89,9 @@ define void @stf(ptr %p, float %x) {
 ;
 ; N-LABEL: stf:
 ; N:       ; %bb.0: ; %entry
-; N-NEXT:    ldo 400(%r26), %r20
+; N-NEXT:    ldo 400(%r26), %r19
 ; N-NEXT:    bv %r0(%r2)
-; N-NEXT:    fstws %fr5L, 0(%r20)
+; N-NEXT:    fstws %fr5L, 0(%r19)
 entry:
   %a = getelementptr inbounds i8, ptr %p, i64 400
   store float %x, ptr %a, align 4
@@ -106,9 +106,9 @@ define double @ld_neg(ptr %p) {
 ;
 ; N-LABEL: ld_neg:
 ; N:       ; %bb.0: ; %entry
-; N-NEXT:    ldo -24(%r26), %r20
+; N-NEXT:    ldo -24(%r26), %r19
 ; N-NEXT:    bv %r0(%r2)
-; N-NEXT:    fldds 0(%r20), %fr4
+; N-NEXT:    fldds 0(%r19), %fr4
 entry:
   %a = getelementptr inbounds i8, ptr %p, i64 -24
   %v = load double, ptr %a, align 8
@@ -140,9 +140,9 @@ define double @ld_unaligned(ptr %p) {
 ;
 ; N-LABEL: ld_unaligned:
 ; N:       ; %bb.0: ; %entry
-; N-NEXT:    ldo 20(%r26), %r20
+; N-NEXT:    ldo 20(%r26), %r19
 ; N-NEXT:    bv %r0(%r2)
-; N-NEXT:    fldds 0(%r20), %fr4
+; N-NEXT:    fldds 0(%r19), %fr4
 entry:
   %a = getelementptr inbounds i8, ptr %p, i64 20
   %v = load double, ptr %a, align 8
@@ -158,9 +158,9 @@ define float @ldf_unaligned(ptr %p) {
 ;
 ; N-LABEL: ldf_unaligned:
 ; N:       ; %bb.0: ; %entry
-; N-NEXT:    ldo 402(%r26), %r20
+; N-NEXT:    ldo 402(%r26), %r19
 ; N-NEXT:    bv %r0(%r2)
-; N-NEXT:    fldws 0(%r20), %fr4L
+; N-NEXT:    fldws 0(%r19), %fr4L
 entry:
   %a = getelementptr inbounds i8, ptr %p, i64 402
   %v = load float, ptr %a, align 4
@@ -177,10 +177,10 @@ define double @ld_far(ptr %p) {
 ;
 ; N-LABEL: ld_far:
 ; N:       ; %bb.0: ; %entry
-; N-NEXT:    ldil 4, %r20
-; N-NEXT:    add,l %r26, %r20, %r20
+; N-NEXT:    ldil 4, %r19
+; N-NEXT:    add,l %r26, %r19, %r19
 ; N-NEXT:    bv %r0(%r2)
-; N-NEXT:    fldds 0(%r20), %fr4
+; N-NEXT:    fldds 0(%r19), %fr4
 entry:
   %a = getelementptr inbounds i8, ptr %p, i64 8192
   %v = load double, ptr %a, align 8
@@ -234,10 +234,10 @@ define double @local() {
 ; N-NEXT:    ldo -1656(%r30), %r3
 ; N-NEXT:    bl g, %r2
 ; N-NEXT:    copy %r3, %r26
-; N-NEXT:    ldo 1200(%r3), %r20
-; N-NEXT:    fldds 0(%r20), %fr4
-; N-NEXT:    ldo 16(%r3), %r20
-; N-NEXT:    fldds 0(%r20), %fr5
+; N-NEXT:    ldo 1200(%r3), %r19
+; N-NEXT:    fldds 0(%r19), %fr4
+; N-NEXT:    ldo 16(%r3), %r19
+; N-NEXT:    fldds 0(%r19), %fr5
 ; N-NEXT:    fadd,dbl %fr4, %fr5, %fr4
 ; N-NEXT:    ldw -1664(%r30), %r3 ; 4-byte Folded Reload
 ; N-NEXT:    ldw -1684(%r30), %r2 ; 4-byte Folded Reload
@@ -331,9 +331,9 @@ define double @spill(double %x) {
 ; NDAG-NEXT:    addil -8, %r30
 ; NDAG-NEXT:    bl g, %r2
 ; NDAG-NEXT:    ldo 328(%r1), %r26
-; NDAG-NEXT:    ldil L%.LCPI10_0, %r20
-; NDAG-NEXT:    ldo R%.LCPI10_0(%r20), %r20
-; NDAG-NEXT:    fldds 0(%r20), %fr4
+; NDAG-NEXT:    ldil L%.LCPI10_0, %r19
+; NDAG-NEXT:    ldo R%.LCPI10_0(%r19), %r19
+; NDAG-NEXT:    fldds 0(%r19), %fr4
 ; NDAG-NEXT:    fadd,dbl %fr12, %fr4, %fr4
 ; NDAG-NEXT:    addil -8, %r30
 ; NDAG-NEXT:    ldo 320(%r1), %r1
@@ -361,8 +361,8 @@ define double @spill(double %x) {
 ; NGI-NEXT:    .cfi_offset 49, 12
 ; NGI-NEXT:    .cfi_offset 50, 0
 ; NGI-NEXT:    .cfi_offset 51, 4
-; NGI-NEXT:    ldil 523776, %r20
-; NGI-NEXT:    stw %r20, -16(%r30)
+; NGI-NEXT:    ldil 523776, %r19
+; NGI-NEXT:    stw %r19, -16(%r30)
 ; NGI-NEXT:    stw %r0, -12(%r30)
 ; NGI-NEXT:    fldds -16(%r30), %fr13
 ; NGI-NEXT:    fcpy,dbl %fr5, %fr12

@@ -8,10 +8,10 @@
 define i32 @load_global() nounwind {
 ; CHECK-LABEL: load_global:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    addil LT'gvar, %r19
-; CHECK-NEXT:    ldw RT'gvar(%r1), %r20
+; CHECK-NEXT:    addil LT'gvar, %r27
+; CHECK-NEXT:    ldw RT'gvar(%r1), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldw 0(%r20), %r28
+; CHECK-NEXT:    ldw 0(%r19), %r28
 ;
 ; WIDE-LABEL: load_global:
 ; WIDE:       ; %bb.0:
@@ -26,10 +26,10 @@ define i32 @load_global() nounwind {
 define void @store_global(i32 %v) nounwind {
 ; CHECK-LABEL: store_global:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    addil LT'gvar, %r19
-; CHECK-NEXT:    ldw RT'gvar(%r1), %r20
+; CHECK-NEXT:    addil LT'gvar, %r27
+; CHECK-NEXT:    ldw RT'gvar(%r1), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    stw %r26, 0(%r20)
+; CHECK-NEXT:    stw %r26, 0(%r19)
 ;
 ; WIDE-LABEL: store_global:
 ; WIDE:       ; %bb.0:
@@ -46,10 +46,10 @@ define void @store_global(i32 %v) nounwind {
 define i32 @load_array_elem(i32 %idx) nounwind {
 ; CHECK-LABEL: load_array_elem:
 ; CHECK:       ; %bb.0:
-; CHECK-NEXT:    addil LT'arr, %r19
-; CHECK-NEXT:    ldw RT'arr(%r1), %r20
+; CHECK-NEXT:    addil LT'arr, %r27
+; CHECK-NEXT:    ldw RT'arr(%r1), %r19
 ; CHECK-NEXT:    bv %r0(%r2)
-; CHECK-NEXT:    ldwx,s %r26(%r20), %r28
+; CHECK-NEXT:    ldwx,s %r26(%r19), %r28
 ;
 ; WIDE-LABEL: load_array_elem:
 ; WIDE:       ; %bb.0:

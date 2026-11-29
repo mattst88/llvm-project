@@ -18,7 +18,7 @@
 ; OBJ-LABEL:  <filled>:
 ; OBJ-NEXT:     eb e0 00 00 bl {{.*}}, %r31
 ; OBJ-NEXT:     R_PARISC_PCREL17F $$divU
-; OBJ-NEXT:     37 14 00 06 ldo 3(%r24), %r20
+; OBJ-NEXT:     37 13 00 06 ldo 3(%r24), %r19
 define i32 @filled(i32 %a, i32 %b, i32 %c) nounwind {
   %d = add i32 %c, 3
   %q = udiv i32 %a, %b

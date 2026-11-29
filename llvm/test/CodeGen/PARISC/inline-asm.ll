@@ -123,40 +123,40 @@ define double @asm_fr_named_dbl(double %a) nounwind {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    ldo -48(%r30), %r1
-; CHECK-NEXT:    fstds %fr12, 0(%r1)
+; CHECK-NEXT:    fstds %fr12, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -56(%r30), %r1
-; CHECK-NEXT:    fstds %fr13, 0(%r1)
+; CHECK-NEXT:    fstds %fr13, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -64(%r30), %r1
-; CHECK-NEXT:    fstds %fr14, 0(%r1)
+; CHECK-NEXT:    fstds %fr14, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    fcpy,dbl %fr5, %fr13
 ; CHECK-NEXT:    ;APP
 ; CHECK-NEXT:    fcpy,dbl %fr13, %fr12
 ; CHECK-EMPTY:
 ; CHECK-NEXT:    ;NO_APP
 ; CHECK-NEXT:    fcpy,dbl %fr12, %fr4
-; CHECK-NEXT:    fldds 0(%r1), %fr14
+; CHECK-NEXT:    fldds 0(%r1), %fr14 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -56(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr13
+; CHECK-NEXT:    fldds 0(%r1), %fr13 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -48(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr12
+; CHECK-NEXT:    fldds 0(%r1), %fr12 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
 ; WIDE-LABEL: asm_fr_named_dbl:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    fstd %fr12, -48(%r30)
-; WIDE-NEXT:    fstd %fr13, -56(%r30)
-; WIDE-NEXT:    fstd %fr14, -64(%r30)
+; WIDE-NEXT:    fstd %fr12, -48(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr13, -56(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr14, -64(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    fcpy,dbl %fr4, %fr13
 ; WIDE-NEXT:    ;APP
 ; WIDE-NEXT:    fcpy,dbl %fr13, %fr12
 ; WIDE-EMPTY:
 ; WIDE-NEXT:    ;NO_APP
 ; WIDE-NEXT:    fcpy,dbl %fr12, %fr4
-; WIDE-NEXT:    fldd -64(%r30), %fr14
-; WIDE-NEXT:    fldd -56(%r30), %fr13
-; WIDE-NEXT:    fldd -48(%r30), %fr12
+; WIDE-NEXT:    fldd -64(%r30), %fr14 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -56(%r30), %fr13 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -48(%r30), %fr12 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
   %r = call double asm "fcpy,dbl $1, $0", "={fr12},{fr13},~{fr14}"(double %a)
@@ -168,34 +168,34 @@ define float @asm_fr_named_sgl(float %a) nounwind {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    ldo -56(%r30), %r1
-; CHECK-NEXT:    fstds %fr12, 0(%r1)
+; CHECK-NEXT:    fstds %fr12, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    ldo -64(%r30), %r1
-; CHECK-NEXT:    fstds %fr13, 0(%r1)
+; CHECK-NEXT:    fstds %fr13, 0(%r1) ; 8-byte Folded Spill
 ; CHECK-NEXT:    fcpy,sgl %fr4L, %fr13L
 ; CHECK-NEXT:    ;APP
 ; CHECK-NEXT:    fcpy,sgl %fr13L, %fr12L
 ; CHECK-EMPTY:
 ; CHECK-NEXT:    ;NO_APP
 ; CHECK-NEXT:    fcpy,sgl %fr12L, %fr4L
-; CHECK-NEXT:    fldds 0(%r1), %fr13
+; CHECK-NEXT:    fldds 0(%r1), %fr13 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -56(%r30), %r1
-; CHECK-NEXT:    fldds 0(%r1), %fr12
+; CHECK-NEXT:    fldds 0(%r1), %fr12 ; 8-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
 ; WIDE-LABEL: asm_fr_named_sgl:
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    fstd %fr12, -56(%r30)
-; WIDE-NEXT:    fstd %fr13, -64(%r30)
+; WIDE-NEXT:    fstd %fr12, -56(%r30) ; 8-byte Folded Spill
+; WIDE-NEXT:    fstd %fr13, -64(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    fcpy,sgl %fr4L, %fr13L
 ; WIDE-NEXT:    ;APP
 ; WIDE-NEXT:    fcpy,sgl %fr13L, %fr12L
 ; WIDE-EMPTY:
 ; WIDE-NEXT:    ;NO_APP
 ; WIDE-NEXT:    fcpy,sgl %fr12L, %fr4L
-; WIDE-NEXT:    fldd -64(%r30), %fr13
-; WIDE-NEXT:    fldd -56(%r30), %fr12
+; WIDE-NEXT:    fldd -64(%r30), %fr13 ; 8-byte Folded Reload
+; WIDE-NEXT:    fldd -56(%r30), %fr12 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -64(%r30), %r30
   %r = call float asm "fcpy,sgl $1, $0", "={fr12},{fr13}"(float %a)
@@ -338,8 +338,8 @@ define double @asm_dbl_in_gr(double %a) nounwind {
 ; SDAG-LABEL: asm_dbl_in_gr:
 ; SDAG:       ; %bb.0:
 ; SDAG-NEXT:    ldo 64(%r30), %r30
-; SDAG-NEXT:    ldo -64(%r30), %r20
-; SDAG-NEXT:    fstds %fr5, 0(%r20)
+; SDAG-NEXT:    ldo -64(%r30), %r19
+; SDAG-NEXT:    fstds %fr5, 0(%r19)
 ; SDAG-NEXT:    ldw -60(%r30), %r21
 ; SDAG-NEXT:    ldw -64(%r30), %r20
 ; SDAG-NEXT:    ;APP
@@ -348,24 +348,24 @@ define double @asm_dbl_in_gr(double %a) nounwind {
 ; SDAG-NEXT:    ;NO_APP
 ; SDAG-NEXT:    stw %r21, -52(%r30)
 ; SDAG-NEXT:    stw %r20, -56(%r30)
-; SDAG-NEXT:    ldo -56(%r30), %r20
-; SDAG-NEXT:    fldds 0(%r20), %fr4
+; SDAG-NEXT:    ldo -56(%r30), %r19
+; SDAG-NEXT:    fldds 0(%r19), %fr4
 ; SDAG-NEXT:    bv %r0(%r2)
 ; SDAG-NEXT:    ldo -64(%r30), %r30
 ;
-; WIDE-LABEL: asm_dbl_in_gr:
-; WIDE:       ; %bb.0:
-; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    fstd %fr4, -56(%r30)
-; WIDE-NEXT:    ldd -56(%r30), %r19
-; WIDE-NEXT:    ;APP
-; WIDE-NEXT:    copy %r19, %r19
-; WIDE-EMPTY:
-; WIDE-NEXT:    ;NO_APP
-; WIDE-NEXT:    std %r19, -64(%r30)
-; WIDE-NEXT:    fldd -64(%r30), %fr4
-; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    ldo -64(%r30), %r30
+; WIDE-SDAG-LABEL: asm_dbl_in_gr:
+; WIDE-SDAG:       ; %bb.0:
+; WIDE-SDAG-NEXT:    ldo 64(%r30), %r30
+; WIDE-SDAG-NEXT:    fstd %fr4, -56(%r30) ; 8-byte Folded Spill
+; WIDE-SDAG-NEXT:    ldd -56(%r30), %r19 ; 8-byte Folded Reload
+; WIDE-SDAG-NEXT:    ;APP
+; WIDE-SDAG-NEXT:    copy %r19, %r19
+; WIDE-SDAG-EMPTY:
+; WIDE-SDAG-NEXT:    ;NO_APP
+; WIDE-SDAG-NEXT:    std %r19, -64(%r30) ; 8-byte Folded Spill
+; WIDE-SDAG-NEXT:    fldd -64(%r30), %fr4 ; 8-byte Folded Reload
+; WIDE-SDAG-NEXT:    bve (%r2)
+; WIDE-SDAG-NEXT:    ldo -64(%r30), %r30
 ;
 ; GISEL-LABEL: asm_dbl_in_gr:
 ; GISEL:       ; %bb.0:
@@ -380,6 +380,20 @@ define double @asm_dbl_in_gr(double %a) nounwind {
 ; GISEL-NEXT:    stw %r21, -12(%r30)
 ; GISEL-NEXT:    bv %r0(%r2)
 ; GISEL-NEXT:    fldds -16(%r30), %fr4
+;
+; WIDE-GISEL-LABEL: asm_dbl_in_gr:
+; WIDE-GISEL:       ; %bb.0:
+; WIDE-GISEL-NEXT:    ldo 64(%r30), %r30
+; WIDE-GISEL-NEXT:    fstd %fr4, -56(%r30)
+; WIDE-GISEL-NEXT:    ldd -56(%r30), %r19
+; WIDE-GISEL-NEXT:    ;APP
+; WIDE-GISEL-NEXT:    copy %r19, %r19
+; WIDE-GISEL-EMPTY:
+; WIDE-GISEL-NEXT:    ;NO_APP
+; WIDE-GISEL-NEXT:    std %r19, -64(%r30)
+; WIDE-GISEL-NEXT:    fldd -64(%r30), %fr4
+; WIDE-GISEL-NEXT:    bve (%r2)
+; WIDE-GISEL-NEXT:    ldo -64(%r30), %r30
   %r = call double asm "copy $1, $0", "=r,r"(double %a)
   ret double %r
 }
@@ -418,32 +432,43 @@ define float @asm_sgl_in_gr(float %a) nounwind {
 ; CHECK-LABEL: asm_sgl_in_gr:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fstws %fr4L, -16(%r30)
-; CHECK-NEXT:    ldw -16(%r30), %r20
+; CHECK-NEXT:    ldw -16(%r30), %r19
 ; CHECK-NEXT:    ;APP
-; CHECK-NEXT:    copy %r20, %r20
+; CHECK-NEXT:    copy %r19, %r19
 ; CHECK-EMPTY:
 ; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    stw %r20, -16(%r30)
+; CHECK-NEXT:    stw %r19, -16(%r30)
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    fldws -16(%r30), %fr4L
 ;
-; WIDE-LABEL: asm_sgl_in_gr:
-; WIDE:       ; %bb.0:
-; WIDE-NEXT:    ldo 64(%r30), %r30
-; WIDE-NEXT:    fstw %fr4L, -60(%r30)
-; WIDE-NEXT:    ldw -60(%r30), %r19
-; WIDE-NEXT:    ;APP
-; WIDE-NEXT:    copy %r19, %r19
-; WIDE-EMPTY:
-; WIDE-NEXT:    ;NO_APP
-; WIDE-NEXT:    stw %r19, -64(%r30)
-; WIDE-NEXT:    fldw -64(%r30), %fr4L
-; WIDE-NEXT:    bve (%r2)
-; WIDE-NEXT:    ldo -64(%r30), %r30
+; WIDE-SDAG-LABEL: asm_sgl_in_gr:
+; WIDE-SDAG:       ; %bb.0:
+; WIDE-SDAG-NEXT:    ldo 64(%r30), %r30
+; WIDE-SDAG-NEXT:    fstw %fr4L, -60(%r30) ; 4-byte Folded Spill
+; WIDE-SDAG-NEXT:    ldw -60(%r30), %r19 ; 4-byte Folded Reload
+; WIDE-SDAG-NEXT:    ;APP
+; WIDE-SDAG-NEXT:    copy %r19, %r19
+; WIDE-SDAG-EMPTY:
+; WIDE-SDAG-NEXT:    ;NO_APP
+; WIDE-SDAG-NEXT:    stw %r19, -64(%r30) ; 4-byte Folded Spill
+; WIDE-SDAG-NEXT:    fldw -64(%r30), %fr4L ; 4-byte Folded Reload
+; WIDE-SDAG-NEXT:    bve (%r2)
+; WIDE-SDAG-NEXT:    ldo -64(%r30), %r30
+;
+; WIDE-GISEL-LABEL: asm_sgl_in_gr:
+; WIDE-GISEL:       ; %bb.0:
+; WIDE-GISEL-NEXT:    ldo 64(%r30), %r30
+; WIDE-GISEL-NEXT:    fstw %fr4L, -60(%r30)
+; WIDE-GISEL-NEXT:    ldw -60(%r30), %r19
+; WIDE-GISEL-NEXT:    ;APP
+; WIDE-GISEL-NEXT:    copy %r19, %r19
+; WIDE-GISEL-EMPTY:
+; WIDE-GISEL-NEXT:    ;NO_APP
+; WIDE-GISEL-NEXT:    stw %r19, -64(%r30)
+; WIDE-GISEL-NEXT:    fldw -64(%r30), %fr4L
+; WIDE-GISEL-NEXT:    bve (%r2)
+; WIDE-GISEL-NEXT:    ldo -64(%r30), %r30
   %r = call float asm "copy $1, $0", "=r,r"(float %a)
   ret float %r
 }
 
-;; NOTE: These prefixes are unused and the list is autogenerated. Do not add tests below this line:
-; WIDE-GISEL: {{.*}}
-; WIDE-SDAG: {{.*}}

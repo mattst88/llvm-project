@@ -23,7 +23,7 @@ define i32 @tail(i32 %x) nounwind {
 ; WIDE-NEXT:    extrd,s %r26, 63, 32, %r26
 ; WIDE-NEXT:    b,l callee, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
   %r = tail call i32 @callee(i32 %x)
@@ -36,13 +36,11 @@ define i32 @tail_after_call(i32 %x) nounwind {
 ; CHECK-LABEL: tail_after_call:
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    stw %r2, -20(%r30) ; 4-byte Folded Spill
-; CHECK-NEXT:    stw %r19, -32(%r30)
 ; CHECK-NEXT:    ldo 64(%r30), %r30
 ; CHECK-NEXT:    bl callee, %r2
 ; CHECK-NEXT:    nop
-; CHECK-NEXT:    ldw -96(%r30), %r19
 ; CHECK-NEXT:    copy %r28, %r26
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bl callee, %r0
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -50,7 +48,7 @@ define i32 @tail_after_call(i32 %x) nounwind {
 ; WIDE:       ; %bb.0:
 ; WIDE-NEXT:    std %r2, -16(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    ldo 128(%r30), %r30
-; WIDE-NEXT:    std %r3, -128(%r30)
+; WIDE-NEXT:    std %r3, -128(%r30) ; 8-byte Folded Spill
 ; WIDE-NEXT:    copy %r27, %r3
 ; WIDE-NEXT:    extrd,s %r26, 63, 32, %r26
 ; WIDE-NEXT:    b,l callee, %r2
@@ -59,8 +57,8 @@ define i32 @tail_after_call(i32 %x) nounwind {
 ; WIDE-NEXT:    extrd,s %r28, 63, 32, %r26
 ; WIDE-NEXT:    b,l callee, %r2
 ; WIDE-NEXT:    ldo -48(%r30), %r29
-; WIDE-NEXT:    ldd -128(%r30), %r3
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -128(%r30), %r3 ; 8-byte Folded Reload
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
   %y = call i32 @callee(i32 %x)
@@ -81,7 +79,7 @@ define i32 @no_tail_stack_args(i32 %x) nounwind {
 ; CHECK-NEXT:    copy %r26, %r24
 ; CHECK-NEXT:    bl callee_many, %r2
 ; CHECK-NEXT:    copy %r26, %r23
-; CHECK-NEXT:    ldw -84(%r30), %r2
+; CHECK-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -64(%r30), %r30
 ;
@@ -97,7 +95,7 @@ define i32 @no_tail_stack_args(i32 %x) nounwind {
 ; WIDE-NEXT:    copy %r21, %r23
 ; WIDE-NEXT:    b,l callee_many, %r2
 ; WIDE-NEXT:    copy %r21, %r22
-; WIDE-NEXT:    ldd -144(%r30), %r2
+; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
   %r = tail call i32 @callee_many(i32 %x, i32 %x, i32 %x, i32 %x, i32 %x, i32 %x)

@@ -1,5 +1,5 @@
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -verify-machineinstrs < %s \
-; RUN:   | FileCheck %s
+; RUN:   | FileCheck %s --check-prefix=STATIC
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic \
 ; RUN:   -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=hppa-unknown-linux-gnu -relocation-model=pic -global-isel \
@@ -23,6 +23,9 @@
 ; function pointer is a plabel, so the word is P%; gcc reaches it and the LSDA
 ; pc-relatively in every relocation model.
 ;
+; An executable has no linkage register to restore: it reaches its DLT through
+; %dp, and %r19 is an ordinary caller-saved register there.
+;
 ; The wide ABI's linkage register is %dp, and gcc's pads begin by copying it
 ; back the same way (`copy %r5,%r27`), before anything can read it.
 
@@ -32,6 +35,12 @@ declare ptr @__cxa_begin_catch(ptr)
 declare void @__cxa_end_catch()
 declare void @use(ptr)
 
+; STATIC-LABEL: f:
+; STATIC-NOT:    %r19
+; STATIC:      %lpad
+; STATIC-NEXT: .Ltmp{{[0-9]+}}:
+; STATIC-NEXT:   bl __cxa_begin_catch, %r2
+; STATIC-NEXT:   copy %r20, %r26
 ; CHECK-LABEL: f:
 ; CHECK:         .cfi_personality 155, DW.ref.__gxx_personality_v0
 ; CHECK-NEXT:    .cfi_lsda 27, .Lexception0
