@@ -785,18 +785,37 @@ PARISCDelaySlotFiller::splitAfter(MachineBasicBlock *Target, MachineInstr &A,
   return Rest;
 }
 
-// Can a copy of A run in the slot of a branch not taken?  It must do nothing the
-// fall-through could see: an integer computation, no memory, with what it writes
-// dead there.
+// fcpy, fabs, fneg and fnegabs only move bits: they signal no exception, even
+// for a signaling NaN, and read nothing but their operand.
+static bool isFPMove(const MachineInstr &MI) {
+  switch (MI.getOpcode()) {
+  case PARISC::FCPY_SGL:
+  case PARISC::FCPY_DBL:
+  case PARISC::FABS_SGL:
+  case PARISC::FABS_DBL:
+  case PARISC::FNEG_SGL:
+  case PARISC::FNEG_DBL:
+  case PARISC::FNEGABS_SGL:
+  case PARISC::FNEGABS_DBL:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Can a copy of A run in the slot of a branch not taken?  It must do nothing
+// the fall-through could see: an integer computation or an FP move, no memory,
+// with what it writes dead there.
 bool PARISCDelaySlotFiller::isSpeculable(const MachineInstr &A,
                                          const MachineBasicBlock &FT) const {
   if (A.mayLoadOrStore())
     return false;
   const MachineRegisterInfo &MRI = FT.getParent()->getRegInfo();
+  bool FPMove = isFPMove(A);
   for (const MachineOperand &MO : A.operands()) {
     if (!MO.isReg() || !MO.getReg())
       continue;
-    if (!PARISC::GPRCRegClass.contains(MO.getReg()) && MO.isUse())
+    if (!PARISC::GPRCRegClass.contains(MO.getReg()) && MO.isUse() && !FPMove)
       return false;
     if (!MO.isDef())
       continue;
@@ -1039,12 +1058,14 @@ bool PARISCDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
   }
 
   // Conditional branches still empty.  Collected first, as filling one splits
-  // blocks.
+  // blocks.  An FP branch is an ftest that nullifies a b, not the slot after
+  // it, so its slot runs on both paths, as a forward comb's does.
   if (MF.getTarget().getOptLevel() != CodeGenOptLevel::None) {
     SmallVector<MachineInstr *, 16> Empty;
     for (MachineBasicBlock &MBB : MF)
       for (MachineInstr &MI : MBB.instrs())
-        if ((needsDelaySlot(MI) || MI.getOpcode() == PARISC::BRANCH) &&
+        if ((needsDelaySlot(MI) || MI.getOpcode() == PARISC::BRANCH ||
+             isFPBranch(MI)) &&
             !MI.isBundled())
           Empty.push_back(&MI);
     SlotState State;
