@@ -52,6 +52,8 @@ void initializePARISCHoistIntToFPPass(PassRegistry &);
 // A multiply by a factor of at most four values becomes ALU work.
 FunctionPass *createPARISCSmallRangeMulPass();
 void initializePARISCSmallRangeMulPass(PassRegistry &);
+FunctionPass *createPARISCNarrowRemainderPass();
+void initializePARISCNarrowRemainderPass(PassRegistry &);
 
 // FP-conditioned selects become one branch per compare.
 FunctionPass *createPARISCFPSelectBranchPass();

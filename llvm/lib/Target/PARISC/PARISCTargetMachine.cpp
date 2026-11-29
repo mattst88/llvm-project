@@ -124,6 +124,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializePARISCTarget() {
   initializePARISCFPWordDividePass(PR);
   initializePARISCFDivByConstantPass(PR);
   initializePARISCSmallRangeMulPass(PR);
+  initializePARISCNarrowRemainderPass(PR);
   initializePARISCFPSelectBranchPass(PR);
   initializePARISCWideShiftBranchPass(PR);
   initializePARISCWordBuffersPass(PR);
@@ -235,6 +236,10 @@ static cl::opt<bool> EnableSmallRangeMul(
     "parisc-expand-small-range-mul", cl::Hidden, cl::init(true),
     cl::desc("Expand a multiply by a factor of at most four values"));
 
+static cl::opt<bool> EnableNarrowRemainder(
+    "parisc-enable-narrow-remainder", cl::Hidden, cl::init(true),
+    cl::desc("Compute a 64-bit remainder by a word-sized constant in a word"));
+
 static cl::opt<bool> EnableStrengthReduceMul(
     "parisc-enable-strength-reduce-mul", cl::Hidden, cl::init(true),
     cl::desc("Derive multiplies from a nearby one by adding"));
@@ -289,6 +294,8 @@ void PARISCPassConfig::addIRPasses() {
       addPass(createPARISCSplitZeroMulPass());
     if (EnableSmallRangeMul)
       addPass(createPARISCSmallRangeMulPass());
+    if (EnableNarrowRemainder)
+      addPass(createPARISCNarrowRemainderPass());
     if (EnableFPWordDivide)
       addPass(createPARISCFPWordDividePass());
     if (EnableFDivByConstant)

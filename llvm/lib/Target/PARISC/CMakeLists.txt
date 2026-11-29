@@ -62,6 +62,7 @@ add_llvm_target(PARISCCodeGen
   PARISCSelectionDAGInfo.cpp
   PARISCSpeculateArm.cpp
   PARISCSmallRangeMul.cpp
+  PARISCNarrowRemainder.cpp
   PARISCSplitZeroMul.cpp
   PARISCFDivByConstant.cpp
   PARISCFPWordDivide.cpp
