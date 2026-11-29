@@ -8,10 +8,11 @@
 # one, hoists to getFirstTerminator(), which would be end() and would put the
 # hoisted computation after the setup.
 #
-# After the setup nothing is in a register: it carries an all-clobber regmask,
-# which is what stops a value from living across the setjmp.  So a computation
-# reading a physical register must not be hoisted past it, and here it is not:
-# the two `LDO $r0, 0` stay where they are.
+# PRE may still hoist in front of the setup: `LDO $r0, 0` reads only the
+# constant zero register, and the vreg it defines is live across the setup's
+# all-clobber regmask the way any value is live across a call, so the register
+# allocator spills or rematerializes it.  What must not happen is a hoist to
+# the end of the block, after the setup.
 
 --- |
   declare void @baz()
@@ -75,13 +76,14 @@ body:             |
     RET implicit $r2, implicit $r28
 ...
 
-# The setup is the block's terminator, and nothing is hoisted in front of it.
+# The common `LDO $r0, 0` is hoisted in front of the setup, not after it.
 # CHECK-LABEL: name: foo
 # CHECK:      bb.0.entry:
-# CHECK-NOT:    LDO
-# CHECK:        EH_SJLJ_SETUP %bb.3, csr_parisc_noregs
+# CHECK:        [[V:%[0-9]+]]:gprc = LDO $r0, 0
+# CHECK-NEXT:   EH_SJLJ_SETUP %bb.3, csr_parisc_noregs
 # CHECK-NOT:    LDO
 # CHECK:      bb.1.setjmp:
-# CHECK:        %0:gprc = LDO $r0, 0
+# CHECK-NOT:    LDO
 # CHECK:      bb.2.join:
-# CHECK:        %3:gprc = LDO $r0, 0
+# CHECK-NOT:    LDO
+# CHECK:        COMB_NE killed %1, [[V]], %bb.5

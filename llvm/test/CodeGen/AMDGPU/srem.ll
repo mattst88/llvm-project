@@ -2592,11 +2592,11 @@ define amdgpu_kernel void @srem_i64(ptr addrspace(1) %out, ptr addrspace(1) %in)
 ; EG-NEXT:     SETGE_UINT T2.W, T1.W, T0.Z, Pred_sel_zero
 ; EG-NEXT:     SUB_INT * T3.W, T1.W, T0.Z, Pred_sel_zero
 ; EG-NEXT:     CNDE_INT * T1.W, T2.W, T1.W, T3.W, Pred_sel_zero
+; EG-NEXT:     MOV T1.Y, literal.x, Pred_sel_zero
 ; EG-NEXT:     SETGE_UINT T2.W, T1.W, T0.Z, Pred_sel_zero
 ; EG-NEXT:     SUB_INT * T3.W, T1.W, T0.Z, Pred_sel_zero
-; EG-NEXT:     CNDE_INT T1.X, T2.W, T1.W, T3.W, Pred_sel_zero
-; EG-NEXT:     MOV * T1.Y, literal.x, Pred_sel_zero
 ; EG-NEXT:    0(0.000000e+00), 0(0.000000e+00)
+; EG-NEXT:     CNDE_INT * T1.X, T2.W, T1.W, T3.W, Pred_sel_zero
 ; EG-NEXT:     LSHR * T0.X, T0.W, literal.x,
 ; EG-NEXT:    2(2.802597e-45), 0(0.000000e+00)
   %den_ptr = getelementptr i64, ptr addrspace(1) %in, i64 1
