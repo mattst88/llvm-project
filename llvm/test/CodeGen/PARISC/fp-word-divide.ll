@@ -23,6 +23,7 @@
 ; CHECK: fcnv,uw,dbl
 ; CHECK: fcnv,uw,dbl
 ; CHECK-NEXT: fdiv,dbl
+; CHECK-NEXT: b .LBB
 ; CHECK-NEXT: fcnv,t,dbl,uw
 ; CHECK: [[SMALL]]:
 ; CHECK-NEXT: fcnvxf,sgl,sgl [[B]], [[B]]
@@ -50,6 +51,7 @@ define i32 @udiv(i32 %a, i32 %b) {
 ; CHECK-NEXT: fcnvfxt,dbl,dbl
 ; CHECK-NEXT: fcnvxf,dbl,dbl
 ; CHECK-NEXT: fmpynfadd,dbl
+; CHECK-NEXT: b .LBB
 ; CHECK-NEXT: fcnv,t,dbl,uw
 ; CHECK: [[POW2]]:
 ; CHECK-NEXT: bv %r0(%r2)
@@ -82,6 +84,7 @@ define i32 @urem_const(i32 %a) {
 ; CHECK: fcnvxf,sgl,dbl
 ; CHECK: fcnvxf,sgl,dbl
 ; CHECK-NEXT: fdiv,dbl
+; CHECK-NEXT: b .LBB
 ; CHECK-NEXT: fcnvfxt,dbl,sgl
 ; CHECK: fdiv,sgl
 ; CHECK-NEXT: fcnvfxt,sgl,sgl
@@ -105,6 +108,7 @@ define i32 @sdiv(i32 %a, i32 %b) {
 ; CHECK-NEXT: fcnvfxt,dbl,dbl
 ; CHECK-NEXT: fcnvxf,dbl,dbl
 ; CHECK-NEXT: fmpynfadd,dbl
+; CHECK-NEXT: b .LBB
 ; CHECK-NEXT: fcnvfxt,dbl,sgl
 ; CHECK: [[POW2]]:
 ; CHECK-NEXT: bv %r0(%r2)

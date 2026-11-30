@@ -6,13 +6,14 @@
 define i32 @earlier(i32 %a, i32 %b, i32 %c, ptr %p) nounwind {
 ; CHECK-LABEL: earlier:
 ; CHECK:       b .LBB0_
-; CHECK-NEXT:  stw %r28, 0(%r23)
+; CHECK-NEXT:  stw %r28, 4(%r23)
 entry:
   %t = icmp eq i32 %a, %b
   br i1 %t, label %x, label %y
 x:
   %v = xor i32 %b, %c
-  store i32 %v, ptr %p
+  %p4 = getelementptr i32, ptr %p, i32 1
+  store i32 %v, ptr %p4
   br label %out
 y:
   %w = or i32 %b, %c

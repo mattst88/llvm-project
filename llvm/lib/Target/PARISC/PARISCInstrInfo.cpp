@@ -528,6 +528,9 @@ bool PARISCInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
   MachineBasicBlock::iterator I = MBB.getLastNonDebugInstr();
   if (I == MBB.end())
     return false;
+  // A block that ends in anything but a terminator falls through.
+  if (!isUnpredicatedTerminator(*I))
+    return false;
 
   unsigned LastOpc = I->getOpcode();
 

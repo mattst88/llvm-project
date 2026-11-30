@@ -10,18 +10,17 @@
 ; the way round.
 ; CHECK-LABEL: fadd_f:
 ; CHECK:       fldws 0(%r{{[0-9]+}}), [[V:%fr[0-9]+L]]
-; CHECK:       .LBB0_1:
-; CHECK:       fadd,sgl [[V]],
-; NARROW:      bl __sync_val_compare_and_swap_4, %r2
-; WIDE:        b,l __sync_val_compare_and_swap_4, %r2
 ; NARROW:      stw %r28, -16(%r30)
 ; NARROW-NEXT: xor
-; NARROW-NEXT: comb,<> {{.*}}, .LBB0_1
+; NARROW-NEXT: comb,= {{.*}}, .LBB0_
 ; NARROW-NEXT: fldws -16(%r30), [[V]]
 ; WIDE:        stw %r28, [[O:-[0-9]+]](%r30)
 ; WIDE-NEXT:   xor
-; WIDE-NEXT:   cmpb,*<> {{.*}}, .LBB0_1
+; WIDE-NEXT:   cmpb,*= {{.*}}, .LBB0_
 ; WIDE-NEXT:   fldw [[O]](%r30), [[V]]
+; CHECK:       fadd,sgl [[V]],
+; NARROW:      bl __sync_val_compare_and_swap_4, %r2
+; WIDE:        b,l __sync_val_compare_and_swap_4, %r2
 ; CHECK:       .Lfunc_end0:
 define float @fadd_f(ptr %p, float %v) {
   %r = atomicrmw fadd ptr %p, float %v seq_cst
@@ -31,12 +30,11 @@ define float @fadd_f(ptr %p, float %v) {
 ; Wide, a doubleword crosses whole.
 ; CHECK-LABEL: fmax_d:
 ; WIDE:        fldds 0(%r{{[0-9]+}}), [[D:%fr[0-9]+]]
-; WIDE:        .LBB1_1:
-; WIDE:        b,l __sync_val_compare_and_swap_8, %r2
 ; WIDE:        std %r28, [[O:-[0-9]+]](%r30)
 ; WIDE-NEXT:   xor
-; WIDE-NEXT:   cmpb,*<> {{.*}}, .LBB1_1
+; WIDE-NEXT:   cmpb,*= {{.*}}, .LBB1_
 ; WIDE-NEXT:   fldd [[O]](%r30), [[D]]
+; WIDE:        b,l __sync_val_compare_and_swap_8, %r2
 ; NARROW:      .LBB1_{{[0-9]+}}:
 ; CHECK:       .Lfunc_end1:
 define double @fmax_d(ptr %p, double %v) {

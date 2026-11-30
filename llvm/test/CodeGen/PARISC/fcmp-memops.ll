@@ -50,13 +50,12 @@ define i32 @fcmp_sel(double %a, double %b, i32 %x, i32 %y) nounwind {
 ; CHECK:       ; %bb.0:
 ; CHECK-NEXT:    fcmp,dbl,= %fr5, %fr7
 ; CHECK-NEXT:    ftest
-; CHECK-NEXT:    b .LBB1_3
+; CHECK-NEXT:    b .LBB1_2
 ; CHECK-NEXT:    nop
 ; CHECK-NEXT:  ; %bb.1: ; %select.then
+; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldw -52(%r30), %r28
-; CHECK-NEXT:  ; %bb.2: ; %select.end
-; CHECK-NEXT:    bv,n %r0(%r2)
-; CHECK-NEXT:  .LBB1_3:
+; CHECK-NEXT:  .LBB1_2:
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldw -56(%r30), %r28
 ;

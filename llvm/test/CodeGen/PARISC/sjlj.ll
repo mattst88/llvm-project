@@ -95,12 +95,15 @@ define i32 @sj(ptr %buf) {
 ; CHECK-NEXT:    .cfi_offset 65, 12
 ; CHECK-NEXT:    .cfi_offset 66, 0
 ; CHECK-NEXT:    .cfi_offset 67, 4
-; CHECK-NEXT:    ldil L%.LBB0_3, %r19
-; CHECK-NEXT:    ldo R%.LBB0_3(%r19), %r19
+; CHECK-NEXT:    ldil L%.LBB0_2, %r19
+; CHECK-NEXT:    ldo R%.LBB0_2(%r19), %r19
 ; CHECK-NEXT:    stw %r19, 4(%r26)
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    b .LBB0_3
 ; CHECK-NEXT:    ldo 0(%r0), %r28
-; CHECK-NEXT:  .LBB0_2:
+; CHECK-NEXT:  .LBB0_2: ; Block address taken
+; CHECK-NEXT:    ldo 1(%r0), %r28
+; CHECK-NEXT:  .LBB0_3:
 ; CHECK-NEXT:    ldo -192(%r30), %r1
 ; CHECK-NEXT:    fldds 0(%r1), %fr21 ; 8-byte Folded Reload
 ; CHECK-NEXT:    ldo -184(%r30), %r1
@@ -140,9 +143,6 @@ define i32 @sj(ptr %buf) {
 ; CHECK-NEXT:    ldw -212(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -192(%r30), %r30
-; CHECK-NEXT:  .LBB0_3: ; Block address taken
-; CHECK-NEXT:    b .LBB0_2
-; CHECK-NEXT:    ldo 1(%r0), %r28
 ;
 ; WIDE-LABEL: sj:
 ; WIDE:       ; %bb.0:
@@ -202,12 +202,15 @@ define i32 @sj(ptr %buf) {
 ; WIDE-NEXT:    .cfi_offset 47, 16
 ; WIDE-NEXT:    .cfi_offset 48, 8
 ; WIDE-NEXT:    .cfi_offset 49, 0
-; WIDE-NEXT:    ldil L%.LBB0_3, %r19
-; WIDE-NEXT:    ldo R%.LBB0_3(%r19), %r19
+; WIDE-NEXT:    ldil L%.LBB0_2, %r19
+; WIDE-NEXT:    ldo R%.LBB0_2(%r19), %r19
 ; WIDE-NEXT:    std %r19, 8(%r26)
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    b .LBB0_3
 ; WIDE-NEXT:    ldo 0(%r0), %r28
-; WIDE-NEXT:  .LBB0_2:
+; WIDE-NEXT:  .LBB0_2: ; Block address taken
+; WIDE-NEXT:    ldo 1(%r0), %r28
+; WIDE-NEXT:  .LBB0_3:
 ; WIDE-NEXT:    fldd -256(%r30), %fr21 ; 8-byte Folded Reload
 ; WIDE-NEXT:    fldd -248(%r30), %fr20 ; 8-byte Folded Reload
 ; WIDE-NEXT:    fldd -240(%r30), %fr19 ; 8-byte Folded Reload
@@ -237,9 +240,6 @@ define i32 @sj(ptr %buf) {
 ; WIDE-NEXT:    ldd -272(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -256(%r30), %r30
-; WIDE-NEXT:  .LBB0_3: ; Block address taken
-; WIDE-NEXT:    b .LBB0_2
-; WIDE-NEXT:    ldo 1(%r0), %r28
 ; A DWARF floating-point register is a 32-bit half, so each spilled %frN is
 ; described by a pair: %frNL at 24 + 2*N and %frNR four bytes above it.
   %r = call i32 @llvm.eh.sjlj.setjmp(ptr %buf)

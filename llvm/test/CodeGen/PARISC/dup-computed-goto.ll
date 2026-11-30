@@ -1,25 +1,34 @@
 ; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s
-; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 \
+; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 -tail-dup-placement=false \
+; RUN:   < %s | FileCheck %s --check-prefix=ON
+; RUN: llc -mtriple=hppa2.0-unknown-linux-gnu -O2 -tail-dup-placement=false \
 ; RUN:   -parisc-dup-dispatch-max-size=0 < %s | FileCheck %s --check-prefix=OFF
 
 ; A handler's two paths, through the release call and around it, join at its
-; dispatch.  The conditional branch around the call gets its own copy of the
-; dispatch, so each path has an indirect branch for the PA-8900 to predict.
+; dispatch.  The path through the call gets its own copy of the dispatch, so
+; each path has an indirect branch for the PA-8900 to predict.
+; Block placement's tail duplication would copy it too, so the last two runs
+; turn that off to see this pass alone.
 
 ; CHECK-LABEL: interp:
-; CHECK:       comb,<> [[R:%r[0-9]+]], %r0, [[COPY:.LBB0_[0-9]+]]
-; CHECK:       bl release, %r2
+; CHECK:       comb,= [[R:%r[0-9]+]], %r0, [[FREE:.LBB0_[0-9]+]]
 ; CHECK:       ; %join
 ; CHECK:       ldb,mb 2(%r26), [[R]]
 ; CHECK-NEXT:  ldwx,s [[R]](%r3), [[R]]
 ; CHECK-NEXT:  ldo 1(%r28), %r28
 ; CHECK-NEXT:  bv,n %r0([[R]])
-; CHECK-NEXT:  [[COPY]]:
+; CHECK-NEXT:  [[FREE]]:
+; CHECK:       bl release, %r2
 ; CHECK:       ldb,mb 2(%r26), [[R]]
 ; CHECK-NEXT:  ldwx,s [[R]](%r3), [[R]]
 ; CHECK-NEXT:  ldo 1(%r28), %r28
 ; CHECK-NEXT:  bv,n %r0([[R]])
+
+; ON-LABEL:    interp:
+; ON-COUNT-4:  bv,n
+; ON-NOT:      bv,n
+; ON-LABEL:    .Lfunc_end0:
 
 ; OFF-LABEL: interp:
 ; OFF-COUNT-3: bv,n

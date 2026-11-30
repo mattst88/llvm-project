@@ -21,12 +21,16 @@ define void @narrow_args(i1 %c) {
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -20
 ; CHECK-NEXT:    extru %r26, 31, 1, %r19
-; CHECK-NEXT:    comb,<>,n %r19, %r0, .LBB0_3
+; CHECK-NEXT:    comb,<>,n %r19, %r0, .LBB0_2
 ; CHECK-NEXT:    ldil L%.LCPI0_0, %r19
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    b .LBB0_3
 ; CHECK-NEXT:    ldo R%.LCPI0_0(%r19), %r19
-; CHECK-NEXT:    fldds 0(%r19), %fr7
 ; CHECK-NEXT:  .LBB0_2:
+; CHECK-NEXT:    ldil L%.LCPI0_1, %r19
+; CHECK-NEXT:    ldo R%.LCPI0_1(%r19), %r19
+; CHECK-NEXT:  .LBB0_3:
+; CHECK-NEXT:    fldds 0(%r19), %fr7
 ; CHECK-NEXT:    stw %r0, -76(%r30)
 ; CHECK-NEXT:    stw %r0, -68(%r30)
 ; CHECK-NEXT:    stw %r0, -72(%r30)
@@ -39,11 +43,6 @@ define void @narrow_args(i1 %c) {
 ; CHECK-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
-; CHECK-NEXT:  .LBB0_3:
-; CHECK-NEXT:    ldil L%.LCPI0_1, %r19
-; CHECK-NEXT:    ldo R%.LCPI0_1(%r19), %r19
-; CHECK-NEXT:    b .LBB0_2
-; CHECK-NEXT:    fldds 0(%r19), %fr7
 ;
 ; WIDE-LABEL: narrow_args:
 ; WIDE:       ; %bb.0:
@@ -52,11 +51,15 @@ define void @narrow_args(i1 %c) {
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    extrd,u %r26, 63, 1, %r19
-; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB0_3
+; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB0_2
 ; WIDE-NEXT:    ldil L%.LCPI0_0, %r19
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    b .LBB0_3
 ; WIDE-NEXT:    fldd R%.LCPI0_0(%r19), %fr5
 ; WIDE-NEXT:  .LBB0_2:
+; WIDE-NEXT:    ldil L%.LCPI0_1, %r19
+; WIDE-NEXT:    fldd R%.LCPI0_1(%r19), %fr5
+; WIDE-NEXT:  .LBB0_3:
 ; WIDE-NEXT:    ldo -48(%r30), %r29
 ; WIDE-NEXT:    copy %r0, %r26
 ; WIDE-NEXT:    copy %r0, %r24
@@ -67,10 +70,6 @@ define void @narrow_args(i1 %c) {
 ; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
-; WIDE-NEXT:  .LBB0_3:
-; WIDE-NEXT:    ldil L%.LCPI0_1, %r19
-; WIDE-NEXT:    b .LBB0_2
-; WIDE-NEXT:    fldd R%.LCPI0_1(%r19), %fr5
   %v = select i1 %c, double 1.0, double 2.0
   call void @h(ptr null, double %v, i64 0, i64 0, i64 0, i32 0)
   ret void
@@ -84,12 +83,16 @@ define void @wide_args(i1 %c) {
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
 ; CHECK-NEXT:    .cfi_offset 2, -20
 ; CHECK-NEXT:    extru %r26, 31, 1, %r19
-; CHECK-NEXT:    comb,<>,n %r19, %r0, .LBB1_3
+; CHECK-NEXT:    comb,<>,n %r19, %r0, .LBB1_2
 ; CHECK-NEXT:    ldil L%.LCPI1_0, %r19
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    b .LBB1_3
 ; CHECK-NEXT:    ldo R%.LCPI1_0(%r19), %r19
-; CHECK-NEXT:    fldds 0(%r19), %fr7
 ; CHECK-NEXT:  .LBB1_2:
+; CHECK-NEXT:    ldil L%.LCPI1_1, %r19
+; CHECK-NEXT:    ldo R%.LCPI1_1(%r19), %r19
+; CHECK-NEXT:  .LBB1_3:
+; CHECK-NEXT:    fldds 0(%r19), %fr7
 ; CHECK-NEXT:    stw %r0, -108(%r30)
 ; CHECK-NEXT:    stw %r0, -100(%r30)
 ; CHECK-NEXT:    stw %r0, -104(%r30)
@@ -110,11 +113,6 @@ define void @wide_args(i1 %c) {
 ; CHECK-NEXT:    ldw -148(%r30), %r2 ; 4-byte Folded Reload
 ; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
-; CHECK-NEXT:  .LBB1_3:
-; CHECK-NEXT:    ldil L%.LCPI1_1, %r19
-; CHECK-NEXT:    ldo R%.LCPI1_1(%r19), %r19
-; CHECK-NEXT:    b .LBB1_2
-; CHECK-NEXT:    fldds 0(%r19), %fr7
 ;
 ; WIDE-LABEL: wide_args:
 ; WIDE:       ; %bb.0:
@@ -123,11 +121,15 @@ define void @wide_args(i1 %c) {
 ; WIDE-NEXT:    .cfi_def_cfa_offset -128
 ; WIDE-NEXT:    .cfi_offset 2, -16
 ; WIDE-NEXT:    extrd,u %r26, 63, 1, %r19
-; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB1_3
+; WIDE-NEXT:    comb,<>,n %r19, %r0, .LBB1_2
 ; WIDE-NEXT:    ldil L%.LCPI1_0, %r19
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    b .LBB1_3
 ; WIDE-NEXT:    fldd R%.LCPI1_0(%r19), %fr5
 ; WIDE-NEXT:  .LBB1_2:
+; WIDE-NEXT:    ldil L%.LCPI1_1, %r19
+; WIDE-NEXT:    fldd R%.LCPI1_1(%r19), %fr5
+; WIDE-NEXT:  .LBB1_3:
 ; WIDE-NEXT:    std %r0, -56(%r30)
 ; WIDE-NEXT:    ldo -64(%r30), %r29
 ; WIDE-NEXT:    std %r0, -64(%r30)
@@ -142,10 +144,6 @@ define void @wide_args(i1 %c) {
 ; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
-; WIDE-NEXT:  .LBB1_3:
-; WIDE-NEXT:    ldil L%.LCPI1_1, %r19
-; WIDE-NEXT:    b .LBB1_2
-; WIDE-NEXT:    fldd R%.LCPI1_1(%r19), %fr5
   %v = select i1 %c, double 1.0, double 2.0
   call void @hw(ptr null, double %v, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i32 0)
   ret void

@@ -15,7 +15,7 @@
 ; CHECK:       ; %return.early
 ; CHECK-NEXT:    b .LBB0_[[RET:[0-9]+]]
 ; CHECK-NEXT:    copy %r0, %r28
-; CHECK-NEXT:  .LBB0_{{[0-9]+}}: ; %if.else
+; CHECK-NOT:     b .LBB
 ; CHECK:       .LBB0_[[RET]]: ; %return
 ; CHECK-NEXT:    ldw -84(%r30), %r2
 ; CHECK-NEXT:    bv %r0(%r2)

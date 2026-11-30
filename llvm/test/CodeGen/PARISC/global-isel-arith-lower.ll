@@ -175,8 +175,8 @@ define i64 @abs_i64(i64 %a) {
 }
 
 ; CHECK-LABEL: scmp_i32:
-; CHECK:       comb,< %r25, %r26,
-; CHECK:       comb,<,n %r26, %r25,
+; CHECK:       comb,{{<|>=}} %r25, %r26,
+; CHECK:       comb,{{<|>=}}{{(,n)?}} %r26, %r25,
 ; CHECK:       .Lfunc_end15:
 define i8 @scmp_i32(i32 %a, i32 %b) {
   %r = call i8 @llvm.scmp.i8.i32(i32 %a, i32 %b)

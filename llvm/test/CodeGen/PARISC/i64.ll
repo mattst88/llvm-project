@@ -161,9 +161,8 @@ define i64 @shl_i64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    zvdep %r26, 32, %r29
 ; CHECK-NEXT:    extru %r25, 30, 31, %r19
 ; CHECK-NEXT:    mtsar %r21
+; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    vshd %r19, %r20, %r28
-; CHECK-NEXT:  ; %bb.3:
-; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: shl_i64:
 ; WIDE:       ; %bb.0:
@@ -187,9 +186,8 @@ define i64 @lshr_i64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:  .LBB7_2:
 ; CHECK-NEXT:    mtsar %r19
 ; CHECK-NEXT:    vshd %r25, %r26, %r29
+; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    vshd %r0, %r25, %r28
-; CHECK-NEXT:  ; %bb.3:
-; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: lshr_i64:
 ; WIDE:       ; %bb.0:
@@ -216,9 +214,8 @@ define i64 @ashr_i64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    vshd %r25, %r26, %r29
 ; CHECK-NEXT:    subi 31, %r19, %r19
 ; CHECK-NEXT:    mtsar %r19
+; CHECK-NEXT:    bv %r0(%r2)
 ; CHECK-NEXT:    vextrs %r25, 32, %r28
-; CHECK-NEXT:  ; %bb.3:
-; CHECK-NEXT:    bv,n %r0(%r2)
 ;
 ; WIDE-LABEL: ashr_i64:
 ; WIDE:       ; %bb.0:

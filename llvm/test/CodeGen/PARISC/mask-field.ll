@@ -7,7 +7,7 @@ declare void @g()
 ; CHECK-LABEL: branch_field:
 ; CHECK:     extru %r26, 29, 2, [[R:%r[0-9]+]]
 ; CHECK-NOT: ldi
-; CHECK:     comb,<>
+; CHECK:     comb,= [[R]], %r0,
 ; WIDE-LABEL: branch_field:
 ; WIDE-NOT:  ldi 12
 define void @branch_field(i32 %x) {

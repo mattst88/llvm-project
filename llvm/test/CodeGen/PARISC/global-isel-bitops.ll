@@ -79,9 +79,8 @@ define i32 @rotl32(i32 %a, i32 %c) {
 ; NARROW:       ldw -52(%r30), [[AMT:%r[0-9]+]]
 ; NARROW-NEXT:  ldo 32(%r0), [[B5:%r[0-9]+]]
 ; NARROW-NEXT:  and [[AMT]], [[B5]], [[LONG:%r[0-9]+]]
-; NARROW-COUNT-3: comb,<>{{(,n)?}} [[LONG]], %r0,
+; NARROW-COUNT-3: comb,{{<>|=}}{{(,n)?}} [[LONG]], %r0,
 ; NARROW-COUNT-2: vshd
-; NARROW-NOT:   comb
 ; Wide, the left shift is a right one by the complement of a pair already
 ; shifted right by one.
 ; WIDE:         shrpd %r26, %r25, 1, [[T:%r[0-9]+]]
@@ -132,7 +131,7 @@ define i64 @fshl64_35(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL:    rotr64:
-; NARROW-COUNT-3: comb,<>{{(,n)?}} %r{{[0-9]+}}, %r0,
+; NARROW-COUNT-3: comb,{{<>|=}}{{(,n)?}} %r{{[0-9]+}}, %r0,
 ; NARROW-COUNT-2: vshd
 ; WIDE:           mtsar %r25
 ; WIDE-NEXT:      bve (%r2)

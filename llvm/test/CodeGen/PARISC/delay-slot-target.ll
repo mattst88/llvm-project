@@ -36,7 +36,7 @@ define i32 @chain(i32 %a, i32 %b, i32 %c) {
 ; CHECK-NEXT:    ldo 4(%r0), %r28
 entry:
   %x = icmp eq i32 %a, %b
-  br i1 %x, label %four, label %next, !prof !0
+  br i1 %x, label %four, label %next
 next:
   %y = icmp eq i32 %a, %c
   br i1 %y, label %five, label %other

@@ -69,16 +69,18 @@ define i1 @lt(fp128 %x, fp128 %y) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __lttf2, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    comb,<,n %r28, %r0, .LBB1_3
+; CHECK-NEXT:    comb,<,n %r28, %r0, .LBB1_2
 ; CHECK-NEXT:    ldo 0(%r0), %r28
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    b .LBB1_4 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:  .LBB1_2:
+; CHECK-NEXT:    ldo 1(%r0), %r28
+; CHECK-NEXT:  ; %bb.3:
 ; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
+; CHECK-NEXT:  .LBB1_4:
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
-; CHECK-NEXT:  .LBB1_3:
-; CHECK-NEXT:    b .LBB1_2
-; CHECK-NEXT:    ldo 1(%r0), %r28
 ;
 ; NARROW-LABEL: lt:
 ; NARROW:       ; %bb.0:
@@ -95,16 +97,18 @@ define i1 @lt(fp128 %x, fp128 %y) {
 ; NARROW-NEXT:    stw %r20, -56(%r30)
 ; NARROW-NEXT:    bl __lttf2, %r2
 ; NARROW-NEXT:    stw %r19, -52(%r30)
-; NARROW-NEXT:    comb,<,n %r28, %r0, .LBB1_3
+; NARROW-NEXT:    comb,<,n %r28, %r0, .LBB1_2
 ; NARROW-NEXT:    ldo 0(%r0), %r28
 ; NARROW-NEXT:  ; %bb.1:
+; NARROW-NEXT:    b .LBB1_4 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -84(%r30), %r2
 ; NARROW-NEXT:  .LBB1_2:
+; NARROW-NEXT:    ldo 1(%r0), %r28
+; NARROW-NEXT:  ; %bb.3:
 ; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
+; NARROW-NEXT:  .LBB1_4:
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
-; NARROW-NEXT:  .LBB1_3:
-; NARROW-NEXT:    b .LBB1_2
-; NARROW-NEXT:    ldo 1(%r0), %r28
   %r = fcmp olt fp128 %x, %y
   ret i1 %r
 }
@@ -554,16 +558,18 @@ define i1 @une(fp128 %a, fp128 %b) {
 ; CHECK-NEXT:    .cfi_offset 2, -16
 ; CHECK-NEXT:    b,l __netf2, %r2
 ; CHECK-NEXT:    ldo -48(%r30), %r29
-; CHECK-NEXT:    comb,<>,n %r28, %r0, .LBB15_3
+; CHECK-NEXT:    comb,<>,n %r28, %r0, .LBB15_2
 ; CHECK-NEXT:    ldo 0(%r0), %r28
 ; CHECK-NEXT:  ; %bb.1:
+; CHECK-NEXT:    b .LBB15_4 ; 8-byte Folded Reload
+; CHECK-NEXT:    ldd -144(%r30), %r2
 ; CHECK-NEXT:  .LBB15_2:
+; CHECK-NEXT:    ldo 1(%r0), %r28
+; CHECK-NEXT:  ; %bb.3:
 ; CHECK-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
+; CHECK-NEXT:  .LBB15_4:
 ; CHECK-NEXT:    bve (%r2)
 ; CHECK-NEXT:    ldo -128(%r30), %r30
-; CHECK-NEXT:  .LBB15_3:
-; CHECK-NEXT:    b .LBB15_2
-; CHECK-NEXT:    ldo 1(%r0), %r28
 ;
 ; NARROW-LABEL: une:
 ; NARROW:       ; %bb.0:
@@ -580,16 +586,18 @@ define i1 @une(fp128 %a, fp128 %b) {
 ; NARROW-NEXT:    stw %r20, -56(%r30)
 ; NARROW-NEXT:    bl __netf2, %r2
 ; NARROW-NEXT:    stw %r19, -52(%r30)
-; NARROW-NEXT:    comb,<>,n %r28, %r0, .LBB15_3
+; NARROW-NEXT:    comb,<>,n %r28, %r0, .LBB15_2
 ; NARROW-NEXT:    ldo 0(%r0), %r28
 ; NARROW-NEXT:  ; %bb.1:
+; NARROW-NEXT:    b .LBB15_4 ; 4-byte Folded Reload
+; NARROW-NEXT:    ldw -84(%r30), %r2
 ; NARROW-NEXT:  .LBB15_2:
+; NARROW-NEXT:    ldo 1(%r0), %r28
+; NARROW-NEXT:  ; %bb.3:
 ; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
+; NARROW-NEXT:  .LBB15_4:
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
-; NARROW-NEXT:  .LBB15_3:
-; NARROW-NEXT:    b .LBB15_2
-; NARROW-NEXT:    ldo 1(%r0), %r28
   %r = fcmp une fp128 %a, %b
   ret i1 %r
 }

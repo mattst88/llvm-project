@@ -99,10 +99,10 @@ exit:
 ; fall-through fills.
 ; CHECK-LABEL: add_zero:
 ; CHECK:         ldw 0(%r26), [[V:%r[0-9]+]]
-; CHECK-NEXT:    addib,<>,n 3, [[V]], .LBB4_
-; CHECK-NEXT:    stw %r0, 0(%r25)
+; CHECK-NEXT:    addib,=,n 3, [[V]], .LBB4_
+; CHECK-NEXT:    stw [[V]], 0(%r26)
 ; OBJ-LABEL:   <add_zero>:
-; OBJ:           ae 66 20 02 addib,<>,n 3, %r19,
+; OBJ:           a6 66 20 0a addib,=,n 3, %r19,
 define void @add_zero(ptr %p, ptr %q) {
 entry:
   %v = load i32, ptr %p

@@ -50,28 +50,37 @@ define void @vcmp(ptr %pa, ptr %pb, ptr %out) {
 ; NGISEL-NEXT:    ldw 0(%r25), %r29
 ; NGISEL-NEXT:    ldw 4(%r25), %r28
 ; NGISEL-NEXT:    ldw 8(%r25), %r26
-; NGISEL-NEXT:    comb,< %r19, %r29, .LBB0_2
+; NGISEL-NEXT:    comb,>= %r19, %r29, .LBB0_6
 ; NGISEL-NEXT:    ldw 12(%r25), %r23
 ; NGISEL-NEXT:  ; %bb.1:
-; NGISEL-NEXT:    copy %r29, %r19
+; NGISEL-NEXT:    comb,>= %r20, %r28, .LBB0_7
+; NGISEL-NEXT:    nop
 ; NGISEL-NEXT:  .LBB0_2:
-; NGISEL-NEXT:    comb,<,n %r20, %r28, .LBB0_4
-; NGISEL-NEXT:    ldo 0(%r28), %r20
-; NGISEL-NEXT:  ; %bb.3:
+; NGISEL-NEXT:    comb,>= %r21, %r26, .LBB0_8
+; NGISEL-NEXT:    nop
+; NGISEL-NEXT:  .LBB0_3:
+; NGISEL-NEXT:    comb,< %r22, %r23, .LBB0_5
+; NGISEL-NEXT:    nop
 ; NGISEL-NEXT:  .LBB0_4:
-; NGISEL-NEXT:    comb,<,n %r21, %r26, .LBB0_6
-; NGISEL-NEXT:    ldo 0(%r26), %r21
-; NGISEL-NEXT:  ; %bb.5:
-; NGISEL-NEXT:  .LBB0_6:
-; NGISEL-NEXT:    comb,<,n %r22, %r23, .LBB0_8
-; NGISEL-NEXT:    ldo 0(%r23), %r22
-; NGISEL-NEXT:  ; %bb.7:
-; NGISEL-NEXT:  .LBB0_8:
+; NGISEL-NEXT:    copy %r23, %r22
+; NGISEL-NEXT:  .LBB0_5:
 ; NGISEL-NEXT:    stw %r19, 0(%r24)
+; NGISEL-NEXT:  .LBB0_9:
 ; NGISEL-NEXT:    stw %r20, 4(%r24)
 ; NGISEL-NEXT:    stw %r21, 8(%r24)
 ; NGISEL-NEXT:    bv %r0(%r2)
 ; NGISEL-NEXT:    stw %r22, 12(%r24)
+; NGISEL-NEXT:  .LBB0_6:
+; NGISEL-NEXT:    comb,< %r20, %r28, .LBB0_2
+; NGISEL-NEXT:    copy %r29, %r19
+; NGISEL-NEXT:  .LBB0_7:
+; NGISEL-NEXT:    comb,< %r21, %r26, .LBB0_3
+; NGISEL-NEXT:    copy %r28, %r20
+; NGISEL-NEXT:  .LBB0_8:
+; NGISEL-NEXT:    comb,>= %r22, %r23, .LBB0_4
+; NGISEL-NEXT:    copy %r26, %r21
+; NGISEL-NEXT:    b .LBB0_9
+; NGISEL-NEXT:    stw %r19, 0(%r24)
 ;
 ; WDAG-LABEL: vcmp:
 ; WDAG:       ; %bb.0:

@@ -39,13 +39,15 @@ define float @u32_f32(i32 %x) {
 ; keeping its low bit, converted, and doubled.
 ; CHECK-LABEL:  u64_f64:
 ; NARROW:         bl __floatundidf, %r2
-; WIDE:           extrd,u %r26, 63, 1, [[LSB:%r[0-9]+]]
+; WIDE:           fldd -56(%r30), [[SMALL:%fr[0-9]+]]
+; WIDE-NEXT:      extrd,u %r26, 63, 1, [[LSB:%r[0-9]+]]
 ; WIDE-NEXT:      extrd,u %r26, 62, 63, [[HALF:%r[0-9]+]]
 ; WIDE-NEXT:      or [[HALF]], [[LSB]], [[H:%r[0-9]+]]
 ; WIDE:           cmpb,*<{{(,n)?}} %r26,
-; WIDE:           fcnvxf,dbl,dbl [[SMALL:%fr[0-9]+]], %fr4
-; WIDE:           fcnvxf,dbl,dbl [[LARGE:%fr[0-9]+]], %fr4
+; WIDE-NEXT:      fldd -64(%r30), [[LARGE:%fr[0-9]+]]
+; WIDE:           fcnvxf,dbl,dbl [[LARGE]], %fr4
 ; WIDE-NEXT:      fadd,dbl %fr4, %fr4, %fr4
+; WIDE:           fcnvxf,dbl,dbl [[SMALL]], %fr4
 define double @u64_f64(i64 %x) {
   %r = uitofp i64 %x to double
   ret double %r
@@ -53,9 +55,11 @@ define double @u64_f64(i64 %x) {
 
 ; CHECK-LABEL:  u64_f32:
 ; NARROW:         bl __floatundisf, %r2
-; WIDE:           fcnvxf,dbl,sgl {{%fr[0-9]+}}, %fr4L
-; WIDE:           fcnvxf,dbl,sgl {{%fr[0-9]+}}, %fr4L
+; WIDE:           fldd -56(%r30), [[SMALL:%fr[0-9]+]]
+; WIDE:           fldd -64(%r30), [[LARGE:%fr[0-9]+]]
+; WIDE:           fcnvxf,dbl,sgl [[LARGE]], %fr4L
 ; WIDE-NEXT:      fadd,sgl %fr4L, %fr4L, %fr4L
+; WIDE:           fcnvxf,dbl,sgl [[SMALL]], %fr4L
 define float @u64_f32(i64 %x) {
   %r = uitofp i64 %x to float
   ret float %r

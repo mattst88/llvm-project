@@ -562,12 +562,15 @@ define i32 @sjlj(ptr %buf) {
 ; NARROW-NEXT:    .cfi_offset 16, 8
 ; NARROW-NEXT:    .cfi_offset 17, 4
 ; NARROW-NEXT:    .cfi_offset 18, 0
-; NARROW-NEXT:    ldil L%.LBB16_3, %r19
-; NARROW-NEXT:    ldo R%.LBB16_3(%r19), %r19
+; NARROW-NEXT:    ldil L%.LBB16_2, %r19
+; NARROW-NEXT:    ldo R%.LBB16_2(%r19), %r19
 ; NARROW-NEXT:    stw %r19, 4(%r26)
 ; NARROW-NEXT:  ; %bb.1:
+; NARROW-NEXT:    b .LBB16_3
 ; NARROW-NEXT:    ldo 0(%r0), %r28
-; NARROW-NEXT:  .LBB16_2:
+; NARROW-NEXT:  .LBB16_2: ; Block address taken
+; NARROW-NEXT:    ldo 1(%r0), %r28
+; NARROW-NEXT:  .LBB16_3:
 ; NARROW-NEXT:    ldw -64(%r30), %r18 ; 4-byte Folded Reload
 ; NARROW-NEXT:    ldw -60(%r30), %r17 ; 4-byte Folded Reload
 ; NARROW-NEXT:    ldw -56(%r30), %r16 ; 4-byte Folded Reload
@@ -587,9 +590,6 @@ define i32 @sjlj(ptr %buf) {
 ; NARROW-NEXT:    ldw -84(%r30), %r2 ; 4-byte Folded Reload
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    ldo -64(%r30), %r30
-; NARROW-NEXT:  .LBB16_3: ; Block address taken
-; NARROW-NEXT:    b .LBB16_2
-; NARROW-NEXT:    ldo 1(%r0), %r28
 ;
 ; WIDE-LABEL: sjlj:
 ; WIDE:       ; %bb.0:
@@ -629,12 +629,15 @@ define i32 @sjlj(ptr %buf) {
 ; WIDE-NEXT:    .cfi_offset 16, 16
 ; WIDE-NEXT:    .cfi_offset 17, 8
 ; WIDE-NEXT:    .cfi_offset 18, 0
-; WIDE-NEXT:    ldil L%.LBB16_3, %r19
-; WIDE-NEXT:    ldo R%.LBB16_3(%r19), %r19
+; WIDE-NEXT:    ldil L%.LBB16_2, %r19
+; WIDE-NEXT:    ldo R%.LBB16_2(%r19), %r19
 ; WIDE-NEXT:    std %r19, 8(%r26)
 ; WIDE-NEXT:  ; %bb.1:
+; WIDE-NEXT:    b .LBB16_3
 ; WIDE-NEXT:    ldo 0(%r0), %r28
-; WIDE-NEXT:  .LBB16_2:
+; WIDE-NEXT:  .LBB16_2: ; Block address taken
+; WIDE-NEXT:    ldo 1(%r0), %r28
+; WIDE-NEXT:  .LBB16_3:
 ; WIDE-NEXT:    ldd -128(%r30), %r18 ; 8-byte Folded Reload
 ; WIDE-NEXT:    ldd -120(%r30), %r17 ; 8-byte Folded Reload
 ; WIDE-NEXT:    ldd -112(%r30), %r16 ; 8-byte Folded Reload
@@ -654,9 +657,6 @@ define i32 @sjlj(ptr %buf) {
 ; WIDE-NEXT:    ldd -144(%r30), %r2 ; 8-byte Folded Reload
 ; WIDE-NEXT:    bve (%r2)
 ; WIDE-NEXT:    ldo -128(%r30), %r30
-; WIDE-NEXT:  .LBB16_3: ; Block address taken
-; WIDE-NEXT:    b .LBB16_2
-; WIDE-NEXT:    ldo 1(%r0), %r28
   %r = call i32 @llvm.eh.sjlj.setjmp(ptr %buf)
   ret i32 %r
 }

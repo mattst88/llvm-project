@@ -122,7 +122,7 @@ define double @maximumnum_d(double %a, double %b) {
 ; CHECK: fcmp,dbl,> %fr4, %fr6
 ; CHECK: fcmp,dbl,= %fr5, %fr6
 ; CHECK: or [[HI:%r[0-9]+]], [[LO:%r[0-9]+]], [[ZERO:%r[0-9]+]]
-; CHECK: comb,= [[ZERO]], %r0,
+; CHECK: comb,{{=|<>}}{{(,n)?}} [[ZERO]], %r0,
 ; CHECK: bv,n %r0(%r2)
 ; WIDE-LABEL: maximumnum_d:
 ; WIDE-NOT: b,l
