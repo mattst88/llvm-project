@@ -36,10 +36,10 @@ entry:
 define void @rev4_unaligned(ptr noalias %p, ptr noalias %q) {
 ; CHECK-LABEL: rev4_unaligned:
 ; CHECK:       ; %bb.0: ; %entry
-; CHECK-NEXT:    ldb 3(%r26), %r22
-; CHECK-NEXT:    ldb 2(%r26), %r21
-; CHECK-NEXT:    ldb 1(%r26), %r20
 ; CHECK-NEXT:    ldb 0(%r26), %r19
+; CHECK-NEXT:    ldb 1(%r26), %r20
+; CHECK-NEXT:    ldb 2(%r26), %r21
+; CHECK-NEXT:    ldb 3(%r26), %r22
 ; CHECK-NEXT:    stb %r22, 0(%r25)
 ; CHECK-NEXT:    stb %r21, 1(%r25)
 ; CHECK-NEXT:    stb %r20, 2(%r25)
