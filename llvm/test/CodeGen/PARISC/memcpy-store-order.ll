@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=hppa-unknown-linux-gnu -mcpu=hppa2.0 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=hppa-unknown-linux-gnu -mcpu=pa8000 -verify-machineinstrs < %s | FileCheck %s
 
 ; A sub-word store waits for one still going to its word.  Inline copies keep
 ; them apart: the first byte of each word, by doublewords, then the next.
