@@ -22,6 +22,7 @@
 #include "PARISCInstrInfo.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineScheduler.h"
 #include "llvm/CodeGen/ScheduleDAGMutation.h"
@@ -34,6 +35,10 @@ static cl::opt<unsigned> FPReloadDistance(
     "parisc-fp-reload-distance", cl::Hidden, cl::init(3),
     cl::desc("Instructions to put between an integer store and the FP load "
              "that reads it"));
+
+static cl::opt<bool>
+    LoadOrder("parisc-copy-load-order", cl::Hidden, cl::init(true),
+              cl::desc("Load a copy's values in the order they are stored"));
 
 namespace {
 struct Store {
@@ -75,6 +80,20 @@ static bool valuesReadyFirst(ArrayRef<Store> Stores) {
   return LastValue < First;
 }
 
+/// The load whose value \p Store stores.
+static SUnit *getValueLoad(const SUnit &Store) {
+  Register Value = Store.getInstr()->getOperand(0).getReg();
+  for (const SDep &Pred : Store.Preds) {
+    SUnit *Load = Pred.getSUnit();
+    if (Pred.getKind() != SDep::Data || Pred.getReg() != Value ||
+        Load->isBoundaryNode() || !Load->getInstr()->mayLoad() ||
+        Load->getInstr()->hasOrderedMemoryRef())
+      continue;
+    return Load;
+  }
+  return nullptr;
+}
+
 void StoreOrder::apply(ScheduleDAGInstrs *DAG) {
   SmallDenseMap<Register, SmallVector<Store, 16>, 4> ByBase;
   for (SUnit &SU : DAG->SUnits)
@@ -97,6 +116,21 @@ void StoreOrder::apply(ScheduleDAGInstrs *DAG) {
     });
     for (unsigned I = 1; I < Stores.size(); ++I)
       MI->addEdge(Stores[I].SU, SDep(Stores[I - 1].SU, SDep::Artificial));
+
+    // A copy's loads, scheduled bottom up, would come out in the reverse of
+    // the stores' order, and the first store would wait for the last load.
+    if (!LoadOrder)
+      continue;
+    SUnit *Prev = nullptr;
+    SmallPtrSet<SUnit *, 16> Seen;
+    for (const Store &S : Stores) {
+      SUnit *Load = getValueLoad(*S.SU);
+      if (!Load || !Seen.insert(Load).second)
+        continue;
+      if (Prev)
+        MI->addEdge(Load, SDep(Prev, SDep::Artificial));
+      Prev = Load;
+    }
   }
 }
 
