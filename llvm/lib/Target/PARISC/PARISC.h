@@ -40,6 +40,8 @@ FunctionPass *createPARISCFoldAddressPhisPass();
 FunctionPass *createPARISCSplitZeroMulPass();
 FunctionPass *createPARISCFPWordDividePass();
 void initializePARISCFPWordDividePass(PassRegistry &);
+FunctionPass *createPARISCIndexedRowsPass();
+void initializePARISCIndexedRowsPass(PassRegistry &);
 FunctionPass *createPARISCFDivByConstantPass();
 void initializePARISCFDivByConstantPass(PassRegistry &);
 void initializePARISCFoldAddressPhisPass(PassRegistry &);

@@ -66,6 +66,7 @@ add_llvm_target(PARISCCodeGen
   PARISCSplitZeroMul.cpp
   PARISCFDivByConstant.cpp
   PARISCFPWordDivide.cpp
+  PARISCIndexedRows.cpp
   PARISCStoreOrder.cpp
   PARISCSubtarget.cpp
   PARISCTargetMachine.cpp
