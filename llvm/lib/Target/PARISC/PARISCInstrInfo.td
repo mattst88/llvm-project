@@ -4132,6 +4132,21 @@ let isCodeGenOnly = 1 in def VEXTRS : PARISCInst<(outs GPRC:$rd), (ins GPRC:$rs)
   let Inst{15-13} = 0; let Inst{11} = 0; let Inst{9-0} = 0;
 }
 
+// extrw,u rs, %sar, len, rd  -- variable-extract-unsigned: the len bits of rs
+// that end at bit SAR (counting from the left).
+let isCodeGenOnly = 1 in def VEXTRU : PARISCInst<(outs GPRC:$rd),
+    (ins GPRC:$rs, deplen:$len), "extrw,u\t$rs, %sar, $len, $rd", []> {
+  let hasSideEffects = 0;
+  bits<5> rd; bits<5> rs; bits<5> len;
+  let Inst{31-26} = 0b110100;   // 0x34
+  let Inst{25-21} = rs;
+  let Inst{20-16} = rd;
+  let Inst{12}    = 1;
+  let Uses = [SAR];
+  let Inst{15-13} = 0; let Inst{11-5} = 0;
+  let Inst{4-0}   = len;
+}
+
 // Sign-extension via extr: extr rs, 31, N, rd sign-extends the low N bits.
 def : Pat<(sext_inreg i32:$rs, i8),  (EXTR GPRC:$rs, 31,  8)>;
 def : Pat<(sext_inreg i32:$rs, i16), (EXTR GPRC:$rs, 31, 16)>;

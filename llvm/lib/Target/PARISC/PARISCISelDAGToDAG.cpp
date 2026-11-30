@@ -13,6 +13,7 @@
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/KnownBits.h"
 #include <functional>
@@ -20,6 +21,10 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "parisc-isel"
+
+static cl::opt<bool> EnableVarExtract(
+    "parisc-var-extract", cl::Hidden, cl::init(true),
+    cl::desc("Select a low field of a variable right shift as one extract"));
 
 namespace {
 class PARISCDAGToDAGISel : public SelectionDAGISel {
@@ -1122,6 +1127,30 @@ void PARISCDAGToDAGISel::Select(SDNode *Node) {
     auto *MC = dyn_cast<ConstantSDNode>(Node->getOperand(1));
     SDValue Src = Node->getOperand(0);
     MVT VT = Node->getSimpleValueType(0);
+    // A low field of a variable right shift: mtsarcm n; extrw,u x, %sar, len,
+    // rather than mtsar n; shrpw; extru.  A field that reaches left of bit 0
+    // reads as zeros on a PA-8900 and in qemu, but this is not relied on: a
+    // longer field than one bit (gcc's only use of the extract) is taken
+    // only when the known bits of n keep it inside the word.
+    if (MC && VT == MVT::i32 && EnableVarExtract && Subtarget->hasPA20Insns() &&
+        Src.getOpcode() == ISD::SRL &&
+        !isa<ConstantSDNode>(Src.getOperand(1)) && Src.hasOneUse() &&
+        isMask_32(uint32_t(MC->getZExtValue()))) {
+      unsigned Len = llvm::popcount(uint32_t(MC->getZExtValue()));
+      SDValue Amt = Src.getOperand(1);
+      if (Len < 32 &&
+          (Len == 1 ||
+           CurDAG->computeKnownBits(Amt).getMaxValue().getZExtValue() + Len <=
+               32)) {
+        SDNode *Mts = selectComplementSAR(Amt, DL);
+        SDValue Ops[] = {Src.getOperand(0),
+                         CurDAG->getTargetConstant(Len, DL, MVT::i32),
+                         SDValue(Mts, 0)};
+        ReplaceNode(Node,
+                    CurDAG->getMachineNode(PARISC::VEXTRU, DL, MVT::i32, Ops));
+        return;
+      }
+    }
     if (!MC || (VT != MVT::i32 && VT != MVT::i64) ||
         !isShiftedMask_64(MC->getZExtValue()) ||
         (Src.getOpcode() != ISD::SRL && Src.getOpcode() != ISD::SRA &&
