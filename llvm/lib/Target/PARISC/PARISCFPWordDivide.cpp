@@ -20,7 +20,10 @@
 // exact enough when both words are below 2^23: half an ulp of the quotient
 // is then below 1/b, since b * 2^e <= 2a < 2^24, and the remainder fits in
 // 24 bits.  So a divide tests (a | b) >> 23 and takes singles when it is
-// zero, unless known bits settle the test either way.  Both paths convert the
+// zero, unless known bits settle the test either way.  The singles remainder
+// multiplies the truncated quotient by b in xmpyu and subtracts it from a in
+// a general register, rather than converting the quotient back and doing an
+// fmpynfadd,sgl and a third conversion.  Both paths convert the
 // same two words, and a word reaches an FP register only through a store and
 // a load that waits for it, so the words move once, before the test: their
 // stores and loads overlap the test, and either path converts registers that
@@ -63,6 +66,10 @@ static cl::opt<bool>
 static cl::opt<bool> MoveBeforeTest(
     "parisc-fp-word-divide-move-early", cl::Hidden, cl::init(true),
     cl::desc("Move the words to FP registers before the singles test"));
+
+static cl::opt<bool> IntRemainder(
+    "parisc-fp-word-divide-int-rem", cl::Hidden, cl::init(true),
+    cl::desc("Finish a singles remainder with xmpyu and a subtract"));
 
 namespace {
 class PARISCFPWordDivide : public FunctionPass {
@@ -176,6 +183,13 @@ bool PARISCFPWordDivide::runOnFunction(Function &F) {
       Value *AD = ToFP(A);
       if (IsDiv)
         return ToInt(E.CreateFDiv(AD, DD));
+      if (FTy->isFloatTy() && IntRemainder) {
+        // The truncated quotient and b are both words in FP registers, which
+        // xmpyu multiplies; only the low word of the product comes back.
+        Value *DI = AF ? E.CreateBitCast(DF, Ty) : D;
+        Value *Q = E.CreateFPToSI(E.CreateFDiv(AD, DD), Ty);
+        return E.CreateSub(A, E.CreateMul(Q, DI));
+      }
       // Exact either way, so an fmpynfadd may do it.
       FastMathFlags FMF;
       FMF.setAllowContract();

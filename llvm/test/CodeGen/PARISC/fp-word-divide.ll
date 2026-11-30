@@ -51,17 +51,21 @@ define i32 @udiv(i32 %a, i32 %b) {
 ; CHECK-NEXT: fcnvfxt,dbl,dbl
 ; CHECK-NEXT: fcnvxf,dbl,dbl
 ; CHECK-NEXT: fmpynfadd,dbl
-; CHECK-NEXT: b .LBB
 ; CHECK-NEXT: fcnv,t,dbl,uw
+; CHECK-NEXT: fstws
+; CHECK-NEXT: bv %r0(%r2)
+; CHECK-NEXT: ldw -16(%r30), %r28
 ; CHECK: [[POW2]]:
 ; CHECK-NEXT: bv %r0(%r2)
 ; CHECK-NEXT: and %r26, [[M]], %r28
 ; CHECK: [[SMALL]]:
 ; CHECK: fdiv,sgl
-; CHECK-NEXT: fcnvfxt,sgl,sgl
-; CHECK-NEXT: fcnvxf,sgl,sgl
-; CHECK-NEXT: fmpynfadd,sgl
-; CHECK-NEXT: fcnvfxt,sgl,sgl
+; CHECK-NEXT: fcnvfxt,sgl,sgl [[Q:%fr[0-9]+L]], [[Q]]
+; CHECK-NEXT: xmpyu [[Q]], {{%fr[0-9]+L}}, [[P:%fr[0-9]+]]
+; CHECK-NEXT: fstds [[P]], -16(%r30)
+; CHECK-NEXT: ldw -12(%r30), [[PL:%r[0-9]+]]
+; CHECK-NEXT: bv %r0(%r2)
+; CHECK-NEXT: sub %r26, [[PL]], %r28
 ; PA11-LABEL: urem:
 ; PA11: bl $$remU, %r31
 define i32 @urem(i32 %a, i32 %b) {
@@ -108,16 +112,20 @@ define i32 @sdiv(i32 %a, i32 %b) {
 ; CHECK-NEXT: fcnvfxt,dbl,dbl
 ; CHECK-NEXT: fcnvxf,dbl,dbl
 ; CHECK-NEXT: fmpynfadd,dbl
-; CHECK-NEXT: b .LBB
 ; CHECK-NEXT: fcnvfxt,dbl,sgl
+; CHECK-NEXT: fstws
+; CHECK-NEXT: bv %r0(%r2)
+; CHECK-NEXT: ldw -16(%r30), %r28
 ; CHECK: [[POW2]]:
 ; CHECK-NEXT: bv %r0(%r2)
 ; CHECK-NEXT: and %r26, [[M]], %r28
 ; CHECK: fdiv,sgl
-; CHECK-NEXT: fcnvfxt,sgl,sgl
-; CHECK-NEXT: fcnvxf,sgl,sgl
-; CHECK-NEXT: fmpynfadd,sgl
-; CHECK-NEXT: fcnvfxt,sgl,sgl
+; CHECK-NEXT: fcnvfxt,sgl,sgl [[Q:%fr[0-9]+L]], [[Q]]
+; CHECK-NEXT: xmpyu [[Q]], {{%fr[0-9]+L}}, [[P:%fr[0-9]+]]
+; CHECK-NEXT: fstds [[P]], -16(%r30)
+; CHECK-NEXT: ldw -12(%r30), [[PL:%r[0-9]+]]
+; CHECK-NEXT: bv %r0(%r2)
+; CHECK-NEXT: sub %r26, [[PL]], %r28
 ; PA11-LABEL: srem:
 ; PA11: bl $$remI, %r31
 define i32 @srem(i32 %a, i32 %b) {
