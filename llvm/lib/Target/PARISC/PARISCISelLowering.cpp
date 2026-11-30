@@ -2153,18 +2153,39 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
          "Unexpected opcode in EmitInstrWithCustomInserter");
 
   // Operands: $dst, $lhs, $rhs, $trueV, $falseV, $comb_opc
-  Register Dest = MI.getOperand(0).getReg();
   Register LHS = MI.getOperand(1).getReg();
   Register RHS = MI.getOperand(2).getReg();
-  Register TrueV = MI.getOperand(3).getReg();
-  Register FalseV = MI.getOperand(4).getReg();
   unsigned CombOpc = MI.getOperand(5).getImm();
+
+  // Selects that follow on the same condition share the triangle, one phi
+  // each, rather than each testing the condition again.  A select that reads
+  // another's result needs that phi first, so it ends the group.
+  auto IsSelect = [](unsigned O) {
+    return O == PARISC::PARISC_SELECT || O == PARISC::PARISC_SELECT_F32 ||
+           O == PARISC::PARISC_SELECT_F64 || O == PARISC::PARISC_SELECT_D ||
+           O == PARISC::PARISC_SELECT_DW;
+  };
+  SmallVector<MachineInstr *, 4> Group = {&MI};
+  for (MachineBasicBlock::iterator It = std::next(MI.getIterator());
+       It != BB->end() && IsSelect(It->getOpcode()); ++It) {
+    if (It->getOperand(1).getReg() != LHS ||
+        It->getOperand(2).getReg() != RHS ||
+        It->getOperand(5).getImm() != CombOpc)
+      break;
+    if (any_of(Group, [&](MachineInstr *G) {
+          Register D = G->getOperand(0).getReg();
+          return It->getOperand(3).getReg() == D ||
+                 It->getOperand(4).getReg() == D;
+        }))
+      break;
+    Group.push_back(&*It);
+  }
 
   // Split BB into: HeadMBB -> (cond branch) -> TailMBB
   //                        v fall-through
   //               IfFalseMBB -> TailMBB
   //
-  // TailMBB: dst = PHI [HeadMBB: TrueV, IfFalseMBB: FalseV]
+  // TailMBB: dst = PHI [HeadMBB: TrueV, IfFalseMBB: FalseV] for each select
   MachineFunction::iterator I = std::next(BB->getIterator());
   MachineBasicBlock *HeadMBB = BB;
   MachineBasicBlock *IfFalseMBB = F->CreateMachineBasicBlock(LLVM_BB);
@@ -2177,9 +2198,10 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   F->insert(I, IfFalseMBB);
   F->insert(I, TailMBB);
 
-  // Move instructions after PARISC_SELECT and HeadMBB's successors to TailMBB.
+  // Move instructions after the selects and HeadMBB's successors to TailMBB.
   TailMBB->splice(TailMBB->begin(), HeadMBB,
-                  std::next(MachineBasicBlock::iterator(MI)), HeadMBB->end());
+                  std::next(MachineBasicBlock::iterator(Group.back())),
+                  HeadMBB->end());
   TailMBB->transferSuccessorsAndUpdatePHIs(HeadMBB);
 
   // HeadMBB: COMB_cc LHS, RHS, TailMBB  (branch if condition TRUE)
@@ -2196,13 +2218,16 @@ PARISCTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   IfFalseMBB->addSuccessor(TailMBB);
 
   // TailMBB: PHI selects TrueV (came from HeadMBB) or FalseV (from IfFalseMBB).
-  BuildMI(*TailMBB, TailMBB->begin(), DL, TII.get(TargetOpcode::PHI), Dest)
-      .addReg(TrueV)
-      .addMBB(HeadMBB)
-      .addReg(FalseV)
-      .addMBB(IfFalseMBB);
-
-  MI.eraseFromParent();
+  MachineBasicBlock::iterator InsertPt = TailMBB->begin();
+  for (MachineInstr *S : Group) {
+    BuildMI(*TailMBB, InsertPt, S->getDebugLoc(), TII.get(TargetOpcode::PHI),
+            S->getOperand(0).getReg())
+        .addReg(S->getOperand(3).getReg())
+        .addMBB(HeadMBB)
+        .addReg(S->getOperand(4).getReg())
+        .addMBB(IfFalseMBB);
+    S->eraseFromParent();
+  }
   return TailMBB;
 }
 

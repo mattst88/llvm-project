@@ -72,15 +72,17 @@ define i32 @rotl32(i32 %a, i32 %c) {
   ret i32 %r
 }
 
-; Narrow, the amount's bit 5 picks three adjacent words of a:b and each word
-; of the result is a word funnel shift of a neighbouring pair.  The amount is
+; Narrow, the amount's bit 5 picks three adjacent words of a:b, all on one
+; test, and each word of the result is a word funnel shift of a neighbouring
+; pair.  The amount is
 ; the third doubleword argument, on the stack.
 ; CHECK-LABEL:  fshl64:
 ; NARROW:       ldw -52(%r30), [[AMT:%r[0-9]+]]
 ; NARROW-NEXT:  ldo 32(%r0), [[B5:%r[0-9]+]]
 ; NARROW-NEXT:  and [[AMT]], [[B5]], [[LONG:%r[0-9]+]]
-; NARROW-COUNT-3: comb,{{<>|=}}{{(,n)?}} [[LONG]], %r0,
+; NARROW-NEXT:  comb,={{(,n)?}} [[LONG]], %r0,
 ; NARROW-COUNT-2: vshd
+; NARROW-NOT:   comb
 ; Wide, the left shift is a right one by the complement of a pair already
 ; shifted right by one.
 ; WIDE:         shrpd %r26, %r25, 1, [[T:%r[0-9]+]]
@@ -131,7 +133,8 @@ define i64 @fshl64_35(i64 %a, i64 %b) {
 }
 
 ; CHECK-LABEL:    rotr64:
-; NARROW-COUNT-3: comb,{{<>|=}}{{(,n)?}} %r{{[0-9]+}}, %r0,
+; NARROW:         comb,{{<>|=}}{{(,n)?}} %r{{[0-9]+}}, %r0,
+; NARROW-NOT:     comb
 ; NARROW-COUNT-2: vshd
 ; WIDE:           mtsar %r25
 ; WIDE-NEXT:      bve (%r2)

@@ -58,42 +58,37 @@ define i32 @umax32(i32 %a, i32 %b) {
 define i64 @smax64(i64 %a, i64 %b) {
 ; NARROW-LABEL: smax64:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldo 1(%r0), %r20
-; NARROW-NEXT:    comb,>>= %r24, %r26, .LBB2_7
-; NARROW-NEXT:    copy %r20, %r19
+; NARROW-NEXT:    ldo 1(%r0), %r19
+; NARROW-NEXT:    comb,>>= %r24, %r26, .LBB2_6
+; NARROW-NEXT:    copy %r19, %r20
 ; NARROW-NEXT:  ; %bb.1:
-; NARROW-NEXT:    comb,>= %r23, %r25, .LBB2_8
+; NARROW-NEXT:    comb,>= %r23, %r25, .LBB2_7
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  .LBB2_2:
-; NARROW-NEXT:    comb,<> %r25, %r23, .LBB2_9
+; NARROW-NEXT:    comb,<> %r25, %r23, .LBB2_8
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  .LBB2_3:
-; NARROW-NEXT:    comb,= %r19, %r0, .LBB2_10
-; NARROW-NEXT:    nop
+; NARROW-NEXT:    comb,<> %r20, %r0, .LBB2_9
+; NARROW-NEXT:    copy %r26, %r29
 ; NARROW-NEXT:  .LBB2_4:
-; NARROW-NEXT:    comb,<> %r19, %r0, .LBB2_11
-; NARROW-NEXT:    copy %r26, %r29
-; NARROW-NEXT:  .LBB2_5:
+; NARROW-NEXT:    copy %r24, %r26
 ; NARROW-NEXT:    copy %r23, %r25
-; NARROW-NEXT:  ; %bb.6:
+; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:    copy %r26, %r29
-; NARROW-NEXT:  .LBB2_11:
+; NARROW-NEXT:  .LBB2_9:
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    copy %r25, %r28
-; NARROW-NEXT:  .LBB2_7:
+; NARROW-NEXT:  .LBB2_6:
 ; NARROW-NEXT:    comb,< %r23, %r25, .LBB2_2
+; NARROW-NEXT:    copy %r0, %r20
+; NARROW-NEXT:  .LBB2_7:
+; NARROW-NEXT:    comb,= %r25, %r23, .LBB2_3
 ; NARROW-NEXT:    copy %r0, %r19
 ; NARROW-NEXT:  .LBB2_8:
-; NARROW-NEXT:    comb,= %r25, %r23, .LBB2_3
-; NARROW-NEXT:    copy %r0, %r20
-; NARROW-NEXT:  .LBB2_9:
-; NARROW-NEXT:    copy %r20, %r19
-; NARROW-NEXT:    comb,<> %r19, %r0, .LBB2_4
+; NARROW-NEXT:    copy %r19, %r20
+; NARROW-NEXT:    comb,= %r20, %r0, .LBB2_4
 ; NARROW-NEXT:    nop
-; NARROW-NEXT:  .LBB2_10:
-; NARROW-NEXT:    comb,= %r19, %r0, .LBB2_5
-; NARROW-NEXT:    copy %r24, %r26
-; NARROW-NEXT:    b .LBB2_11
+; NARROW-NEXT:    b .LBB2_9
 ; NARROW-NEXT:    copy %r26, %r29
 ;
 ; WIDE-LABEL: smax64:
@@ -111,42 +106,37 @@ define i64 @smax64(i64 %a, i64 %b) {
 define i64 @umin64(i64 %a, i64 %b) {
 ; NARROW-LABEL: umin64:
 ; NARROW:       ; %bb.0:
-; NARROW-NEXT:    ldo 1(%r0), %r20
-; NARROW-NEXT:    comb,>>= %r26, %r24, .LBB3_7
-; NARROW-NEXT:    copy %r20, %r19
+; NARROW-NEXT:    ldo 1(%r0), %r19
+; NARROW-NEXT:    comb,>>= %r26, %r24, .LBB3_6
+; NARROW-NEXT:    copy %r19, %r20
 ; NARROW-NEXT:  ; %bb.1:
-; NARROW-NEXT:    comb,>>= %r25, %r23, .LBB3_8
+; NARROW-NEXT:    comb,>>= %r25, %r23, .LBB3_7
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  .LBB3_2:
-; NARROW-NEXT:    comb,<> %r25, %r23, .LBB3_9
+; NARROW-NEXT:    comb,<> %r25, %r23, .LBB3_8
 ; NARROW-NEXT:    nop
 ; NARROW-NEXT:  .LBB3_3:
-; NARROW-NEXT:    comb,= %r19, %r0, .LBB3_10
-; NARROW-NEXT:    nop
+; NARROW-NEXT:    comb,<> %r20, %r0, .LBB3_9
+; NARROW-NEXT:    copy %r26, %r29
 ; NARROW-NEXT:  .LBB3_4:
-; NARROW-NEXT:    comb,<> %r19, %r0, .LBB3_11
-; NARROW-NEXT:    copy %r26, %r29
-; NARROW-NEXT:  .LBB3_5:
+; NARROW-NEXT:    copy %r24, %r26
 ; NARROW-NEXT:    copy %r23, %r25
-; NARROW-NEXT:  ; %bb.6:
+; NARROW-NEXT:  ; %bb.5:
 ; NARROW-NEXT:    copy %r26, %r29
-; NARROW-NEXT:  .LBB3_11:
+; NARROW-NEXT:  .LBB3_9:
 ; NARROW-NEXT:    bv %r0(%r2)
 ; NARROW-NEXT:    copy %r25, %r28
-; NARROW-NEXT:  .LBB3_7:
+; NARROW-NEXT:  .LBB3_6:
 ; NARROW-NEXT:    comb,<< %r25, %r23, .LBB3_2
+; NARROW-NEXT:    copy %r0, %r20
+; NARROW-NEXT:  .LBB3_7:
+; NARROW-NEXT:    comb,= %r25, %r23, .LBB3_3
 ; NARROW-NEXT:    copy %r0, %r19
 ; NARROW-NEXT:  .LBB3_8:
-; NARROW-NEXT:    comb,= %r25, %r23, .LBB3_3
-; NARROW-NEXT:    copy %r0, %r20
-; NARROW-NEXT:  .LBB3_9:
-; NARROW-NEXT:    copy %r20, %r19
-; NARROW-NEXT:    comb,<> %r19, %r0, .LBB3_4
+; NARROW-NEXT:    copy %r19, %r20
+; NARROW-NEXT:    comb,= %r20, %r0, .LBB3_4
 ; NARROW-NEXT:    nop
-; NARROW-NEXT:  .LBB3_10:
-; NARROW-NEXT:    comb,= %r19, %r0, .LBB3_5
-; NARROW-NEXT:    copy %r24, %r26
-; NARROW-NEXT:    b .LBB3_11
+; NARROW-NEXT:    b .LBB3_9
 ; NARROW-NEXT:    copy %r26, %r29
 ;
 ; WIDE-LABEL: umin64:
