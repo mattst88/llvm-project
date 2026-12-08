@@ -21,6 +21,12 @@
 
 #define SYSCALL(name) __NR_##name
 
+// The Alpha ABI keeps 32-bit values sign-extended in registers, even
+// unsigned ones. Do the same for syscall arguments, as glibc's
+// syscall_promote does.
+#define ALPHA_SYSCALL_ARG(a) \
+  (sizeof(a) == 4 ? (u64)(s64)(s32)(s64)(a) : (u64)(a))
+
 #define ALPHA_SYSCALL_CLOBBERS                                                \
   "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$22", "$23", "$24", "$25", \
       "$27", "$28", "memory"
@@ -46,7 +52,8 @@ static uptr __internal_syscall(u64 nr, u64 arg1) {
                : ALPHA_SYSCALL_CLOBBERS, "$17", "$18", "$20", "$21");
   return a3 ? -v0 : v0;
 }
-#define __internal_syscall1(n, a1) (__internal_syscall)(n, (u64)(a1))
+#define __internal_syscall1(n, a1) \
+  (__internal_syscall)(n, ALPHA_SYSCALL_ARG(a1))
 
 static uptr __internal_syscall(u64 nr, u64 arg1, long arg2) {
   register u64 v0 asm("$0") = nr;
@@ -60,7 +67,7 @@ static uptr __internal_syscall(u64 nr, u64 arg1, long arg2) {
   return a3 ? -v0 : v0;
 }
 #define __internal_syscall2(n, a1, a2) \
-  (__internal_syscall)(n, (u64)(a1), (long)(a2))
+  (__internal_syscall)(n, ALPHA_SYSCALL_ARG(a1), ALPHA_SYSCALL_ARG(a2))
 
 static uptr __internal_syscall(u64 nr, u64 arg1, long arg2, long arg3) {
   register u64 v0 asm("$0") = nr;
@@ -74,8 +81,9 @@ static uptr __internal_syscall(u64 nr, u64 arg1, long arg2, long arg3) {
                : ALPHA_SYSCALL_CLOBBERS, "$20", "$21");
   return a3 ? -v0 : v0;
 }
-#define __internal_syscall3(n, a1, a2, a3) \
-  (__internal_syscall)(n, (u64)(a1), (long)(a2), (long)(a3))
+#define __internal_syscall3(n, a1, a2, a3)                              \
+  (__internal_syscall)(n, ALPHA_SYSCALL_ARG(a1), ALPHA_SYSCALL_ARG(a2), \
+                       ALPHA_SYSCALL_ARG(a3))
 
 static uptr __internal_syscall(u64 nr, u64 arg1, long arg2, long arg3,
                                u64 arg4) {
@@ -90,8 +98,9 @@ static uptr __internal_syscall(u64 nr, u64 arg1, long arg2, long arg3,
                : ALPHA_SYSCALL_CLOBBERS, "$20", "$21");
   return a3 ? -v0 : v0;
 }
-#define __internal_syscall4(n, a1, a2, a3, a4) \
-  (__internal_syscall)(n, (u64)(a1), (long)(a2), (long)(a3), (long)(a4))
+#define __internal_syscall4(n, a1, a2, a3, a4)                          \
+  (__internal_syscall)(n, ALPHA_SYSCALL_ARG(a1), ALPHA_SYSCALL_ARG(a2), \
+                       ALPHA_SYSCALL_ARG(a3), ALPHA_SYSCALL_ARG(a4))
 
 static uptr __internal_syscall(u64 nr, u64 arg1, long arg2, long arg3, u64 arg4,
                                long arg5) {
@@ -107,9 +116,10 @@ static uptr __internal_syscall(u64 nr, u64 arg1, long arg2, long arg3, u64 arg4,
                : ALPHA_SYSCALL_CLOBBERS, "$21");
   return a3 ? -v0 : v0;
 }
-#define __internal_syscall5(n, a1, a2, a3, a4, a5)                       \
-  (__internal_syscall)(n, (u64)(a1), (long)(a2), (long)(a3), (long)(a4), \
-                       (u64)(a5))
+#define __internal_syscall5(n, a1, a2, a3, a4, a5)                      \
+  (__internal_syscall)(n, ALPHA_SYSCALL_ARG(a1), ALPHA_SYSCALL_ARG(a2), \
+                       ALPHA_SYSCALL_ARG(a3), ALPHA_SYSCALL_ARG(a4),    \
+                       ALPHA_SYSCALL_ARG(a5))
 
 static uptr __internal_syscall(u64 nr, u64 arg1, long arg2, long arg3, u64 arg4,
                                long arg5, long arg6) {
@@ -127,9 +137,10 @@ static uptr __internal_syscall(u64 nr, u64 arg1, long arg2, long arg3, u64 arg4,
                : ALPHA_SYSCALL_CLOBBERS);
   return a3 ? -v0 : v0;
 }
-#define __internal_syscall6(n, a1, a2, a3, a4, a5, a6)                   \
-  (__internal_syscall)(n, (u64)(a1), (long)(a2), (long)(a3), (long)(a4), \
-                       (u64)(a5), (long)(a6))
+#define __internal_syscall6(n, a1, a2, a3, a4, a5, a6)                  \
+  (__internal_syscall)(n, ALPHA_SYSCALL_ARG(a1), ALPHA_SYSCALL_ARG(a2), \
+                       ALPHA_SYSCALL_ARG(a3), ALPHA_SYSCALL_ARG(a4),    \
+                       ALPHA_SYSCALL_ARG(a5), ALPHA_SYSCALL_ARG(a6))
 
 #define __SYSCALL_NARGS_X(a1, a2, a3, a4, a5, a6, a7, a8, n, ...) n
 #define __SYSCALL_NARGS(...) \
