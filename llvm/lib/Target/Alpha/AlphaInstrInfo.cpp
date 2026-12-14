@@ -20,6 +20,7 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCAsmInfo.h"
+#include "llvm/MC/MCInstBuilder.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
@@ -338,8 +339,22 @@ unsigned AlphaInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     const char *AsmStr = MI.getOperand(0).getSymbolName();
     return getInlineAsmLength(AsmStr, MF.getTarget().getMCAsmInfo());
   }
+  if (MI.getOpcode() == TargetOpcode::PATCHABLE_FUNCTION_ENTER)
+    return 4 * MI.getMF()->getFunction().getFnAttributeAsParsedInteger(
+                   "patchable-function-entry");
   return MI.getDesc().getSize();
 }
+
+TargetInstrInfo::InstSizeVerifyMode
+AlphaInstrInfo::getInstSizeVerifyMode(const MachineInstr &MI) const {
+  // The NOPs of PATCHABLE_FUNCTION_ENTER, whose size counts them, are printed
+  // after the gp prologue that follows it.
+  if (MI.getMF()->getFunction().hasFnAttribute("patchable-function-entry"))
+    return InstSizeVerifyMode::NoVerify;
+  return TargetInstrInfo::getInstSizeVerifyMode(MI);
+}
+
+MCInst AlphaInstrInfo::getNop() const { return MCInstBuilder(Alpha::NOP); }
 
 // See the comment on the declaration in AlphaInstrInfo.h.
 int64_t llvm::emitHighDisp(MachineBasicBlock &MBB,

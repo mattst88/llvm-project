@@ -153,3 +153,12 @@ define ptr @get_constint() {
 ; CHECK: .Lcst:
 ; CHECK: .section .sdata,"aw",@progbits
 ; CHECK: constint:
+
+; "Small" is eight bytes or less.
+; CHECK-NOT: .section
+; CHECK-NOT: .data
+; CHECK: bytes8:
+; CHECK: .data
+; CHECK: bytes9:
+@bytes8 = dso_local global [8 x i8] c"12345678"
+@bytes9 = dso_local global [9 x i8] c"123456789"

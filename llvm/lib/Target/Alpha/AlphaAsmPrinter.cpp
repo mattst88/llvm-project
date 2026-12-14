@@ -62,6 +62,7 @@ public:
 private:
   MCOperand lowerOperand(const MachineOperand &MO) const;
   bool emitDirectCallText(const MachineInstr &MI);
+  void emitPatchableEntryNops(unsigned Num);
   void emitArch(const FeatureBitset &Features);
 
   // The architecture the last .arch directive named.
@@ -75,6 +76,8 @@ private:
   // The number the descriptor of a dynamic TLS sequence was written with,
   // which its call has to repeat.
   unsigned PendingTlsSeq = 0;
+  // -fpatchable-function-entry NOPs waiting for the gp prologue to be printed.
+  unsigned PendingEntryNops = 0;
 };
 
 } // end anonymous namespace
@@ -272,7 +275,31 @@ bool AlphaAsmPrinter::emitDirectCallText(const MachineInstr &MI) {
   return true;
 }
 
+static bool isGPPrologue(const MachineInstr &MI) {
+  return MI.getOpcode() == Alpha::LDGP || MI.getOpcode() == Alpha::LDGPsplit;
+}
+
+void AlphaAsmPrinter::emitPatchableEntryNops(unsigned Num) {
+  if (Num && CurrentPatchableFunctionEntrySym == CurrentFnBegin) {
+    CurrentPatchableFunctionEntrySym = createTempSymbol("patch");
+    OutStreamer->emitLabel(CurrentPatchableFunctionEntrySym);
+  }
+  emitNops(Num);
+}
+
 void AlphaAsmPrinter::emitInstruction(const MachineInstr *MI) {
+  if (MI->getOpcode() == TargetOpcode::PATCHABLE_FUNCTION_ENTER) {
+    unsigned Num = MF->getFunction().getFnAttributeAsParsedInteger(
+        "patchable-function-entry");
+    // The NOPs follow the gp prologue: its !gpdisp pair computes gp from the
+    // entry address, and a same-gp caller branches past it to symbol+8.
+    if (any_of(*MI->getParent(), isGPPrologue))
+      PendingEntryNops = Num;
+    else
+      emitNops(Num);
+    return;
+  }
+
   // A bundle assembles to the instructions inside it, one after another; the
   // header carries nothing of its own.  Alpha uses one to hold the
   // read-modify-write a pre-BWX byte or misaligned store expands into.
@@ -298,6 +325,11 @@ void AlphaAsmPrinter::emitInstruction(const MachineInstr *MI) {
     }
     EmitToStreamer(*OutStreamer, OutMI);
   } while (++I != E && I->isInsideBundle());
+
+  if (PendingEntryNops && isGPPrologue(*MI)) {
+    emitPatchableEntryNops(PendingEntryNops);
+    PendingEntryNops = 0;
+  }
 }
 
 void AlphaAsmPrinter::emitJumpTableEntry(const MachineJumpTableInfo &MJTI,

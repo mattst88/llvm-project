@@ -87,6 +87,10 @@ public:
   // The size in bytes of an instruction; inline assembly needs its length
   // estimated so branch relaxation sees large asm blocks.
   unsigned getInstSizeInBytes(const MachineInstr &MI) const override;
+  InstSizeVerifyMode
+  getInstSizeVerifyMode(const MachineInstr &MI) const override;
+
+  MCInst getNop() const override;
 
   unsigned getTailMergeSize(const MachineFunction &MF) const override;
 
