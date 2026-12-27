@@ -163,6 +163,10 @@ clang_tablegen("BuiltinsARM") {
   args = [ "-gen-clang-builtins" ]
 }
 
+clang_tablegen("BuiltinsAlpha") {
+  args = [ "-gen-clang-builtins" ]
+}
+
 clang_tablegen("BuiltinsAMDGPU") {
   args = [ "-gen-clang-builtins" ]
 }
