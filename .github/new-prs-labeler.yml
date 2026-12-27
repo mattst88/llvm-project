@@ -662,6 +662,19 @@ flang:driver:
       - flang/include/flang/FrontendTool/**
       - flang/test/Driver/**
 
+backend:Alpha:
+  - changed-files:
+    - any-glob-to-any-file:
+      - llvm/lib/Target/Alpha/**
+      - clang/lib/Basic/Targets/Alpha.*
+      - clang/lib/CodeGen/Targets/Alpha.cpp
+      - clang/lib/Driver/ToolChains/Arch/Alpha.*
+      - lld/ELF/Arch/Alpha.cpp
+      - llvm/include/llvm/IR/IntrinsicsAlpha.td
+      - llvm/test/CodeGen/Alpha/**
+      - llvm/test/MC/Alpha/**
+      - llvm/test/MC/Disassembler/Alpha/**
+
 backend:m68k:
   - changed-files:
     - any-glob-to-any-file:
