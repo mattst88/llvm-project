@@ -1,0 +1,12 @@
+# RUN: not llc -mtriple=alpha-unknown-linux-gnu -run-pass=none %s -o /dev/null 2>&1 \
+# RUN:   | FileCheck %s
+
+# CHECK: error: {{.*}}:[[#@LINE+4]]:23: use of an undefined stack object
+---
+name:            f
+machineFunctionInfo:
+  varArgsFrameIndex: '%fixed-stack.3'
+body:             |
+  bb.0:
+    RET
+...

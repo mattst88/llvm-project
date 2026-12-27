@@ -9,9 +9,38 @@
 #ifndef LLVM_LIB_TARGET_ALPHA_ALPHAMACHINEFUNCTIONINFO_H
 #define LLVM_LIB_TARGET_ALPHA_ALPHAMACHINEFUNCTIONINFO_H
 
+#include "llvm/CodeGen/MIRYamlMapping.h"
 #include "llvm/CodeGen/MachineFunction.h"
+#include <optional>
 
 namespace llvm {
+
+class AlphaMachineFunctionInfo;
+
+namespace yaml {
+/// The part of AlphaMachineFunctionInfo that a pass after the one that sets it
+/// needs in order to generate correct code.
+struct AlphaMachineFunctionInfo final : public yaml::MachineFunctionInfo {
+  bool UsesGP = false;
+  std::optional<FrameIndex> VarArgsFrameIndex;
+  unsigned VarArgsOffset = 0;
+
+  AlphaMachineFunctionInfo() = default;
+  AlphaMachineFunctionInfo(const llvm::AlphaMachineFunctionInfo &FuncInfo,
+                           const llvm::MachineFunction &MF);
+
+  void mappingImpl(yaml::IO &YamlIO) override;
+  ~AlphaMachineFunctionInfo() override = default;
+};
+
+template <> struct MappingTraits<AlphaMachineFunctionInfo> {
+  static void mapping(IO &YamlIO, AlphaMachineFunctionInfo &FuncInfo) {
+    YamlIO.mapOptional("usesGP", FuncInfo.UsesGP, false);
+    YamlIO.mapOptional("varArgsFrameIndex", FuncInfo.VarArgsFrameIndex);
+    YamlIO.mapOptional("varArgsOffset", FuncInfo.VarArgsOffset, 0u);
+  }
+};
+} // end namespace yaml
 
 class AlphaMachineFunctionInfo : public MachineFunctionInfo {
   /// Frame index of the 8-byte slot an integer/floating move bounces through

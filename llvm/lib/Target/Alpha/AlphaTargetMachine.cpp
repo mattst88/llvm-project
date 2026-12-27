@@ -12,6 +12,7 @@
 #include "AlphaTargetObjectFile.h"
 #include "AlphaTargetTransformInfo.h"
 #include "TargetInfo/AlphaTargetInfo.h"
+#include "llvm/CodeGen/MIRParser/MIParser.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
@@ -67,6 +68,55 @@ MachineFunctionInfo *AlphaTargetMachine::createMachineFunctionInfo(
     const TargetSubtargetInfo *STI) const {
   return AlphaMachineFunctionInfo::create<AlphaMachineFunctionInfo>(Allocator,
                                                                     F, STI);
+}
+
+yaml::AlphaMachineFunctionInfo::AlphaMachineFunctionInfo(
+    const llvm::AlphaMachineFunctionInfo &FuncInfo,
+    const llvm::MachineFunction &MF)
+    : UsesGP(FuncInfo.usesGP()), VarArgsOffset(FuncInfo.getVarArgsOffset()) {
+  if (MF.getFunction().isVarArg())
+    VarArgsFrameIndex =
+        FrameIndex(FuncInfo.getVarArgsFrameIndex(), MF.getFrameInfo());
+}
+
+void yaml::AlphaMachineFunctionInfo::mappingImpl(yaml::IO &YamlIO) {
+  MappingTraits<AlphaMachineFunctionInfo>::mapping(YamlIO, *this);
+}
+
+yaml::MachineFunctionInfo *
+AlphaTargetMachine::createDefaultFuncInfoYAML() const {
+  return new yaml::AlphaMachineFunctionInfo();
+}
+
+yaml::MachineFunctionInfo *
+AlphaTargetMachine::convertFuncInfoToYAML(const MachineFunction &MF) const {
+  return new yaml::AlphaMachineFunctionInfo(
+      *MF.getInfo<AlphaMachineFunctionInfo>(), MF);
+}
+
+bool AlphaTargetMachine::parseMachineFunctionInfo(
+    const yaml::MachineFunctionInfo &MFI, PerFunctionMIParsingState &PFS,
+    SMDiagnostic &Error, SMRange &SourceRange) const {
+  const auto &YamlMFI =
+      static_cast<const yaml::AlphaMachineFunctionInfo &>(MFI);
+  auto *FuncInfo = PFS.MF.getInfo<AlphaMachineFunctionInfo>();
+  FuncInfo->setUsesGP(YamlMFI.UsesGP);
+  FuncInfo->setVarArgsOffset(YamlMFI.VarArgsOffset);
+  if (const std::optional<yaml::FrameIndex> &Ref = YamlMFI.VarArgsFrameIndex) {
+    // Reading a function back can renumber its fixed objects, so look the
+    // object up in the parser's table rather than computing its index.
+    const DenseMap<unsigned, int> &Slots =
+        Ref->IsFixed ? PFS.FixedStackObjectSlots : PFS.StackObjectSlots;
+    auto It = Slots.find(Ref->FI);
+    if (It == Slots.end()) {
+      Error = SMDiagnostic(*PFS.SM, SMLoc(), "", 0, 0, SourceMgr::DK_Error,
+                           "use of an undefined stack object", "", {}, {});
+      SourceRange = Ref->SourceRange;
+      return true;
+    }
+    FuncInfo->setVarArgsFrameIndex(It->second);
+  }
+  return false;
 }
 
 const AlphaSubtarget *
