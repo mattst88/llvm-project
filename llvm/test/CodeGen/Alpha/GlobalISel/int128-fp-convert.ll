@@ -36,8 +36,8 @@ define i128 @fptosi_fp128(fp128 %a) {
 ; CHECK-LABEL: fptosi_fp128:
 ; CHECK:      bis $31, $17, $0
 ; CHECK-NEXT: lda $17, 16($30)
-; CHECK-NEXT: stq $0, 0($17)
-; CHECK-NEXT: stq $18, 8($17)
+; CHECK-NEXT: stq $0, 16($30)
+; CHECK-NEXT: stq $18, 24($30)
 ; CHECK-NEXT: lda $16, 32($30)
 ; CHECK:      jsr $26, ($27), __fixtfti
   %r = fptosi fp128 %a to i128

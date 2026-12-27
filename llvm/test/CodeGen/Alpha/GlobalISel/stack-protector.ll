@@ -7,7 +7,7 @@ define i32 @sspstrong(i32 %n) sspstrong {
 ; CHECK-LABEL: sspstrong:
 ; CHECK:         ldq $[[GUARD:[0-9]+]], __stack_chk_guard($29)		!literal
 ; CHECK:         ldq $[[VAL:[0-9]+]], 0($[[GUARD]])
-; CHECK:         stq $[[VAL]], 0($
+; CHECK:         stq $[[VAL]], {{[0-9]+}}($30)
 ; CHECK:         cmpeq
 ; CHECK:         jsr $26, ($27), __stack_chk_fail
   %buf = alloca [64 x i8], align 1

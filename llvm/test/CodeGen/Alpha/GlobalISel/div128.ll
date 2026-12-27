@@ -45,7 +45,7 @@ define i128 @srem_const(i128 %a) {
 define i64 @udiv_trunc(i128 %a, i64 %b) {
 ; CHECK-LABEL: udiv_trunc:
 ; CHECK:      jsr $26, ($27), __udivti3
-; CHECK:      ldq $0, 0(
+; CHECK:      ldq $0, {{[0-9]+}}($30)
 ; CHECK-NOT:  stq {{.*}}($0)
 ; CHECK:      ret
   %bb = zext i64 %b to i128

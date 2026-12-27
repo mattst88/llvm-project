@@ -64,8 +64,8 @@ define float @atan2_32(float %a, float %b) {
 define fp128 @asin128(fp128 %a) {
 ; CHECK-LABEL: asin128:
 ; CHECK:      lda $17, 16($30)
-; CHECK-NEXT: stq {{\$[0-9]+}}, 0($17)
-; CHECK-NEXT: stq $18, 8($17)
+; CHECK-NEXT: stq {{\$[0-9]+}}, 16($30)
+; CHECK-NEXT: stq $18, 24($30)
 ; CHECK:      jsr $26, ($27), asinl
   %r = call fp128 @llvm.asin.f128(fp128 %a)
   ret fp128 %r

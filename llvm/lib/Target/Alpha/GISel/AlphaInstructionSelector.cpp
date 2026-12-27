@@ -503,7 +503,14 @@ bool AlphaInstructionSelector::selectLoadStore(MachineInstr &I,
     MIB.addDef(ValReg);
   else
     MIB.addUse(ValReg);
-  MIB.addUse(AddrReg).addImm(Disp);
+  // A stack slot is addressed from the frame directly; frame index elimination
+  // adds its offset to the displacement.
+  MachineInstr *BaseDef = getDefIgnoringCopies(AddrReg, MRI);
+  if (BaseDef && BaseDef->getOpcode() == TargetOpcode::G_FRAME_INDEX)
+    MIB.addFrameIndex(BaseDef->getOperand(1).getIndex());
+  else
+    MIB.addUse(AddrReg);
+  MIB.addImm(Disp);
   MIB.setMemRefs(I.memoperands());
 
   I.eraseFromParent();

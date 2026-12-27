@@ -37,8 +37,8 @@ define i64 @lround64(double %a) {
 define i64 @llroundl(fp128 %a) {
 ; CHECK-LABEL: llroundl:
 ; CHECK:      lda $16, 8($30)
-; CHECK-NEXT: stq {{\$[0-9]+}}, 0($16)
-; CHECK-NEXT: stq $17, 8($16)
+; CHECK-NEXT: stq {{\$[0-9]+}}, 8($30)
+; CHECK-NEXT: stq $17, 16($30)
 ; CHECK:      jsr $26, ($27), llroundl
   %r = call i64 @llvm.llround.i64.f128(fp128 %a)
   ret i64 %r
@@ -55,8 +55,8 @@ define double @powi64(double %a, i32 %n) {
 define fp128 @ldexpl(fp128 %a, i32 %n) {
 ; CHECK-LABEL: ldexpl:
 ; CHECK:      lda $17, 16($30)
-; CHECK-NEXT: stq {{\$[0-9]+}}, 0($17)
-; CHECK-NEXT: stq $18, 8($17)
+; CHECK-NEXT: stq {{\$[0-9]+}}, 16($30)
+; CHECK-NEXT: stq $18, 24($30)
 ; CHECK-NEXT: addl $19, $31, $18
 ; CHECK:      jsr $26, ($27), ldexpl
   %r = call fp128 @llvm.ldexp.f128.i32(fp128 %a, i32 %n)

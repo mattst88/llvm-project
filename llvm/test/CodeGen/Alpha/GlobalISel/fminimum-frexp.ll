@@ -28,11 +28,11 @@ define float @max32(float %a, float %b) {
 define fp128 @min128(fp128 %a, fp128 %b) {
 ; CHECK-LABEL: min128:
 ; CHECK:      lda $17, 32($30)
-; CHECK-NEXT: stq {{\$[0-9]+}}, 0($17)
-; CHECK-NEXT: stq $18, 8($17)
+; CHECK-NEXT: stq {{\$[0-9]+}}, 32($30)
+; CHECK-NEXT: stq $18, 40($30)
 ; CHECK-NEXT: lda $18, 16($30)
-; CHECK-NEXT: stq $19, 0($18)
-; CHECK-NEXT: stq $20, 8($18)
+; CHECK-NEXT: stq $19, 16($30)
+; CHECK-NEXT: stq $20, 24($30)
 ; CHECK:      jsr $26, ($27), fminimuml
   %r = call fp128 @llvm.minimum.f128(fp128 %a, fp128 %b)
   ret fp128 %r
@@ -49,7 +49,7 @@ define double @frexp64(double %x, ptr %p) {
 ; CHECK-LABEL: frexp64:
 ; CHECK:      lda $17, [[OFF:[0-9]+]]($30)
 ; CHECK:      jsr $26, ($27), frexp
-; CHECK:      ldl $0, 0($0)
+; CHECK:      ldl $0, {{[0-9]+}}($30)
 ; CHECK-NEXT: stl $0, 0($17)
 ; CHECK:      ret
   %r = call { double, i32 } @llvm.frexp.f64.i32(double %x)
@@ -62,7 +62,7 @@ define double @frexp64(double %x, ptr %p) {
 define float @frexp32(float %x, ptr %p) {
 ; CHECK-LABEL: frexp32:
 ; CHECK:      jsr $26, ($27), frexpf
-; CHECK:      ldl $0, 0($0)
+; CHECK:      ldl $0, {{[0-9]+}}($30)
 ; CHECK:      ret
   %r = call { float, i32 } @llvm.frexp.f32.i32(float %x)
   %m = extractvalue { float, i32 } %r, 0
@@ -73,9 +73,10 @@ define float @frexp32(float %x, ptr %p) {
 
 define fp128 @frexp128(fp128 %x, ptr %p) {
 ; CHECK-LABEL: frexp128:
-; CHECK:      stq $18, 8($17)
+; CHECK-DAG:  lda $17, [[#X:]]($30)
+; CHECK-DAG:  stq $18, {{[0-9]+}}($30)
 ; CHECK:      jsr $26, ($27), frexpl
-; CHECK:      ldl ${{[0-9]+}}, 0(${{[0-9]+}})
+; CHECK:      ldl ${{[0-9]+}}, {{[0-9]+}}($30)
 ; CHECK:      ret
   %r = call { fp128, i32 } @llvm.frexp.f128.i32(fp128 %x)
   %m = extractvalue { fp128, i32 } %r, 0

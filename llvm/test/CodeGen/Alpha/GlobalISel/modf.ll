@@ -8,9 +8,9 @@
 
 define double @modf64(double %x, ptr %p) {
 ; CHECK-LABEL: modf64:
-; CHECK:      lda $17, {{[0-9]+}}($30)
+; CHECK:      lda $17, [[#P:]]($30)
 ; CHECK:      jsr $26, ($27), modf
-; CHECK:      ldq $0, 0($0)
+; CHECK:      ldq $0, [[#P]]($30)
 ; CHECK-NEXT: stq $0, 0($17)
 ; CHECK:      ret
   %r = call { double, double } @llvm.modf.f64(double %x)
@@ -23,7 +23,7 @@ define double @modf64(double %x, ptr %p) {
 define float @modf32(float %x, ptr %p) {
 ; CHECK-LABEL: modf32:
 ; CHECK:      jsr $26, ($27), modff
-; CHECK:      ldl $0, 0($0)
+; CHECK:      ldl $0, {{[0-9]+}}($30)
 ; CHECK-NEXT: stl $0, 0($17)
 ; CHECK:      ret
   %r = call { float, float } @llvm.modf.f32(float %x)

@@ -22,16 +22,15 @@ declare void @use(ptr)
 ;
 ; CHECK-LABEL: start:
 ; CHECK-DAG:   lda $[[I:[0-9]+]], 80($30)
-; CHECK-DAG:   lda $[[F:[0-9]+]], 32($30)
-; CHECK-DAG:   stq $17, 8($[[I]])
-; CHECK-DAG:   stt $f17, 8($[[F]])
-; CHECK-DAG:   stq $21, 40($[[I]])
-; CHECK-DAG:   stt $f21, 40($[[F]])
+; CHECK-DAG:   stq $17, 88($30)
+; CHECK-DAG:   stt $f17, 40($30)
+; CHECK-DAG:   stq $21, 120($30)
+; CHECK-DAG:   stt $f21, 72($30)
 ; The base is a pointer and is stored whole; the offset is an int, so it is
 ; stored four bytes wide rather than scribbling on the tail padding.
-; CHECK-DAG:   stq $[[I]], 0($[[L:[0-9]+]])
+; CHECK-DAG:   stq $[[I]], [[#L:]]($30)
 ; CHECK-DAG:   lda $[[O:[0-9]+]], 8($31)
-; CHECK:       stl $[[O]], 8($[[L]])
+; CHECK:       stl $[[O]], [[#L+8]]($30)
 define void @start(i64 %n, ...) {
   %l = alloca [1 x { ptr, i32 }]
   call void @llvm.va_start.p0(ptr %l)
@@ -46,8 +45,8 @@ define void @start(i64 %n, ...) {
 ; CHECK-LABEL: copy:
 ; CHECK-DAG:   ldq $[[B:[0-9]+]], 0($16)
 ; CHECK-DAG:   ldl $[[C:[0-9]+]], 8($16)
-; CHECK:       stq $[[B]], 0($[[D:[0-9]+]])
-; CHECK:       stl ${{[0-9]+}}, 8($[[D]])
+; CHECK:       stq $[[B]], [[#D:]]($30)
+; CHECK:       stl ${{[0-9]+}}, [[#D+8]]($30)
 define void @copy(ptr %src) {
   %l = alloca [1 x { ptr, i32 }]
   call void @llvm.va_copy.p0(ptr %l, ptr %src)

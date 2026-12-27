@@ -2,6 +2,8 @@
 ; RUN:   | FileCheck %s --check-prefixes=CHECK,GOT
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefixes=CHECK,GOT
+; RUN: llc -mtriple=alpha-unknown-linux-gnu -global-isel -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s --check-prefixes=CHECK,GOT
 ; RUN: llc -mtriple=alpha-unknown-linux-gnu -mattr=+large-got -verify-machineinstrs < %s \
 ; RUN:   | FileCheck %s --check-prefixes=CHECK,POOL
 

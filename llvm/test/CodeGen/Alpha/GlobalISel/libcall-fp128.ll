@@ -9,8 +9,8 @@
 define fp128 @sqrt(fp128 %a) {
 ; CHECK-LABEL: sqrt:
 ; CHECK:      lda $17, 16($30)
-; CHECK-NEXT: stq {{\$[0-9]+}}, 0($17)
-; CHECK-NEXT: stq $18, 8($17)
+; CHECK-NEXT: stq {{\$[0-9]+}}, 16($30)
+; CHECK-NEXT: stq $18, 24($30)
 ; CHECK:      jsr $26, ($27), sqrtl
   %r = call fp128 @llvm.sqrt.f128(fp128 %a)
   ret fp128 %r
@@ -19,11 +19,11 @@ define fp128 @sqrt(fp128 %a) {
 define fp128 @frem(fp128 %a, fp128 %b) {
 ; CHECK-LABEL: frem:
 ; CHECK:      lda $17, 32($30)
-; CHECK-NEXT: stq {{\$[0-9]+}}, 0($17)
-; CHECK-NEXT: stq $18, 8($17)
+; CHECK-NEXT: stq {{\$[0-9]+}}, 32($30)
+; CHECK-NEXT: stq $18, 40($30)
 ; CHECK-NEXT: lda $18, 16($30)
-; CHECK-NEXT: stq $19, 0($18)
-; CHECK-NEXT: stq $20, 8($18)
+; CHECK-NEXT: stq $19, 16($30)
+; CHECK-NEXT: stq $20, 24($30)
 ; CHECK:      jsr $26, ($27), fmodl
   %r = frem fp128 %a, %b
   ret fp128 %r
