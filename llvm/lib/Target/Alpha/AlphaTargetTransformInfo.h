@@ -81,6 +81,8 @@ public:
                     C2.NumBaseAdds, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
   }
 
+  bool shouldFoldLSROffsetsIntoBaseReg() const override { return true; }
+
   // The cost of materializing an integer constant: a signed 16-bit value is one
   // lda, a 32-bit value is an ldah/lda pair, and anything wider is built from
   // shifts and several ldah/lda (or loaded from the constant pool).
