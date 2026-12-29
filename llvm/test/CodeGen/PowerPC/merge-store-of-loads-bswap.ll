@@ -2,29 +2,20 @@
 ; RUN: llc -mtriple=powerpc-unknown-linux-gnu -mcpu=7450 -verify-machineinstrs < %s | FileCheck %s --check-prefix=PPC32
 ; RUN: llc -mtriple=powerpc64-unknown-linux-gnu -mcpu=pwr7 -verify-machineinstrs < %s | FileCheck %s --check-prefix=PPC64
 
+; Byte stores that write loaded bytes back in reverse order are merged into a
+; load, a byte swap and a store, which fold into a byte-reversed load or store.
+
 define void @rev4_inplace(ptr %p) {
 ; PPC32-LABEL: rev4_inplace:
 ; PPC32:       # %bb.0: # %entry
-; PPC32-NEXT:    lbz 4, 0(3)
-; PPC32-NEXT:    lbz 5, 1(3)
-; PPC32-NEXT:    lbz 6, 3(3)
-; PPC32-NEXT:    lbz 7, 2(3)
-; PPC32-NEXT:    stb 6, 0(3)
-; PPC32-NEXT:    stb 7, 1(3)
-; PPC32-NEXT:    stb 5, 2(3)
-; PPC32-NEXT:    stb 4, 3(3)
+; PPC32-NEXT:    lwz 4, 0(3)
+; PPC32-NEXT:    stwbrx 4, 0, 3
 ; PPC32-NEXT:    blr
 ;
 ; PPC64-LABEL: rev4_inplace:
 ; PPC64:       # %bb.0: # %entry
-; PPC64-NEXT:    lbz 4, 0(3)
-; PPC64-NEXT:    lbz 5, 1(3)
-; PPC64-NEXT:    lbz 6, 2(3)
-; PPC64-NEXT:    lbz 7, 3(3)
-; PPC64-NEXT:    stb 7, 0(3)
-; PPC64-NEXT:    stb 6, 1(3)
-; PPC64-NEXT:    stb 5, 2(3)
-; PPC64-NEXT:    stb 4, 3(3)
+; PPC64-NEXT:    lwz 4, 0(3)
+; PPC64-NEXT:    stwbrx 4, 0, 3
 ; PPC64-NEXT:    blr
 entry:
   %p1 = getelementptr inbounds i8, ptr %p, i64 1
@@ -44,26 +35,14 @@ entry:
 define void @rev4_copy(ptr noalias %p, ptr noalias %q) {
 ; PPC32-LABEL: rev4_copy:
 ; PPC32:       # %bb.0: # %entry
-; PPC32-NEXT:    lbz 5, 0(3)
-; PPC32-NEXT:    lbz 6, 1(3)
-; PPC32-NEXT:    lbz 7, 3(3)
-; PPC32-NEXT:    lbz 3, 2(3)
-; PPC32-NEXT:    stb 7, 0(4)
-; PPC32-NEXT:    stb 3, 1(4)
-; PPC32-NEXT:    stb 6, 2(4)
-; PPC32-NEXT:    stb 5, 3(4)
+; PPC32-NEXT:    lwz 3, 0(3)
+; PPC32-NEXT:    stwbrx 3, 0, 4
 ; PPC32-NEXT:    blr
 ;
 ; PPC64-LABEL: rev4_copy:
 ; PPC64:       # %bb.0: # %entry
-; PPC64-NEXT:    lbz 5, 0(3)
-; PPC64-NEXT:    lbz 6, 1(3)
-; PPC64-NEXT:    lbz 7, 2(3)
-; PPC64-NEXT:    lbz 3, 3(3)
-; PPC64-NEXT:    stb 3, 0(4)
-; PPC64-NEXT:    stb 7, 1(4)
-; PPC64-NEXT:    stb 6, 2(4)
-; PPC64-NEXT:    stb 5, 3(4)
+; PPC64-NEXT:    lwz 3, 0(3)
+; PPC64-NEXT:    stwbrx 3, 0, 4
 ; PPC64-NEXT:    blr
 entry:
   %p1 = getelementptr inbounds i8, ptr %p, i64 1
@@ -86,42 +65,17 @@ entry:
 define void @rev8_copy(ptr noalias %p, ptr noalias %q) {
 ; PPC32-LABEL: rev8_copy:
 ; PPC32:       # %bb.0: # %entry
-; PPC32-NEXT:    lbz 5, 0(3)
-; PPC32-NEXT:    lbz 6, 1(3)
-; PPC32-NEXT:    lbz 7, 2(3)
-; PPC32-NEXT:    lbz 8, 3(3)
-; PPC32-NEXT:    lbz 9, 4(3)
-; PPC32-NEXT:    lbz 10, 5(3)
-; PPC32-NEXT:    lbz 11, 7(3)
-; PPC32-NEXT:    lbz 3, 6(3)
-; PPC32-NEXT:    stb 11, 0(4)
-; PPC32-NEXT:    stb 3, 1(4)
-; PPC32-NEXT:    stb 10, 2(4)
-; PPC32-NEXT:    stb 9, 3(4)
-; PPC32-NEXT:    stb 8, 4(4)
-; PPC32-NEXT:    stb 7, 5(4)
-; PPC32-NEXT:    stb 6, 6(4)
-; PPC32-NEXT:    stb 5, 7(4)
+; PPC32-NEXT:    lwz 6, 4(3)
+; PPC32-NEXT:    li 5, 4
+; PPC32-NEXT:    lwz 3, 0(3)
+; PPC32-NEXT:    stwbrx 6, 0, 4
+; PPC32-NEXT:    stwbrx 3, 4, 5
 ; PPC32-NEXT:    blr
 ;
 ; PPC64-LABEL: rev8_copy:
 ; PPC64:       # %bb.0: # %entry
-; PPC64-NEXT:    lbz 5, 0(3)
-; PPC64-NEXT:    lbz 6, 1(3)
-; PPC64-NEXT:    lbz 7, 2(3)
-; PPC64-NEXT:    lbz 8, 3(3)
-; PPC64-NEXT:    lbz 9, 4(3)
-; PPC64-NEXT:    lbz 10, 5(3)
-; PPC64-NEXT:    lbz 11, 6(3)
-; PPC64-NEXT:    lbz 3, 7(3)
-; PPC64-NEXT:    stb 3, 0(4)
-; PPC64-NEXT:    stb 11, 1(4)
-; PPC64-NEXT:    stb 10, 2(4)
-; PPC64-NEXT:    stb 9, 3(4)
-; PPC64-NEXT:    stb 8, 4(4)
-; PPC64-NEXT:    stb 7, 5(4)
-; PPC64-NEXT:    stb 6, 6(4)
-; PPC64-NEXT:    stb 5, 7(4)
+; PPC64-NEXT:    ld 3, 0(3)
+; PPC64-NEXT:    stdbrx 3, 0, 4
 ; PPC64-NEXT:    blr
 entry:
   %p1 = getelementptr inbounds i8, ptr %p, i64 1
@@ -161,42 +115,18 @@ entry:
 define void @rev4_fwd4(ptr noalias %p, ptr noalias %q) {
 ; PPC32-LABEL: rev4_fwd4:
 ; PPC32:       # %bb.0: # %entry
-; PPC32-NEXT:    lbz 5, 0(3)
-; PPC32-NEXT:    lbz 6, 1(3)
-; PPC32-NEXT:    lbz 7, 2(3)
-; PPC32-NEXT:    lbz 8, 3(3)
-; PPC32-NEXT:    lbz 9, 4(3)
-; PPC32-NEXT:    lbz 10, 5(3)
-; PPC32-NEXT:    lbz 11, 6(3)
-; PPC32-NEXT:    lbz 3, 7(3)
-; PPC32-NEXT:    stb 8, 0(4)
-; PPC32-NEXT:    stb 7, 1(4)
-; PPC32-NEXT:    stb 6, 2(4)
-; PPC32-NEXT:    stb 5, 3(4)
-; PPC32-NEXT:    stb 9, 4(4)
-; PPC32-NEXT:    stb 10, 5(4)
-; PPC32-NEXT:    stb 11, 6(4)
-; PPC32-NEXT:    stb 3, 7(4)
+; PPC32-NEXT:    lwz 5, 0(3)
+; PPC32-NEXT:    lwz 3, 4(3)
+; PPC32-NEXT:    stwbrx 5, 0, 4
+; PPC32-NEXT:    stw 3, 4(4)
 ; PPC32-NEXT:    blr
 ;
 ; PPC64-LABEL: rev4_fwd4:
 ; PPC64:       # %bb.0: # %entry
-; PPC64-NEXT:    lbz 5, 0(3)
-; PPC64-NEXT:    lbz 6, 1(3)
-; PPC64-NEXT:    lbz 7, 2(3)
-; PPC64-NEXT:    lbz 8, 3(3)
-; PPC64-NEXT:    lbz 9, 4(3)
-; PPC64-NEXT:    lbz 10, 5(3)
-; PPC64-NEXT:    lbz 11, 6(3)
-; PPC64-NEXT:    lbz 3, 7(3)
-; PPC64-NEXT:    stb 8, 0(4)
-; PPC64-NEXT:    stb 7, 1(4)
-; PPC64-NEXT:    stb 6, 2(4)
-; PPC64-NEXT:    stb 5, 3(4)
-; PPC64-NEXT:    stb 9, 4(4)
-; PPC64-NEXT:    stb 10, 5(4)
-; PPC64-NEXT:    stb 11, 6(4)
-; PPC64-NEXT:    stb 3, 7(4)
+; PPC64-NEXT:    lwz 5, 0(3)
+; PPC64-NEXT:    lwz 3, 4(3)
+; PPC64-NEXT:    stwbrx 5, 0, 4
+; PPC64-NEXT:    stw 3, 4(4)
 ; PPC64-NEXT:    blr
 entry:
   %p1 = getelementptr inbounds i8, ptr %p, i64 1
