@@ -25,6 +25,11 @@ namespace llvm {
 
 class AlphaSubtarget;
 
+// The words of a __builtin_setjmp buffer, laid out as gcc has them.
+namespace AlphaSjLj {
+enum : int64_t { FPOffset = 0, ResumeOffset = 8, SPOffset = 16 };
+} // namespace AlphaSjLj
+
 // Give an instruction built out of MI's expansion the memory operands MI
 // carried, narrowed to the half of the access it performs.  A read-modify-write
 // pseudo claims both a load and a store; the verifier rejects a load handed an

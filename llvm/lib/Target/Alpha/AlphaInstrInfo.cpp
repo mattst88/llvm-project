@@ -525,6 +525,28 @@ bool AlphaInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     return true;
   }
 
+  if (Opc == Alpha::EH_SJLJ_LONGJMP) {
+    MachineBasicBlock &MBB = *MI.getParent();
+    DebugLoc DL = MI.getDebugLoc();
+    // Jump through $27, as gcc does: the code gcc generates to receive a
+    // longjmp computes its global pointer from there.
+    BuildMI(MBB, MI, DL, get(Alpha::LDQ), Alpha::R27)
+        .addReg(Alpha::R16)
+        .addImm(AlphaSjLj::ResumeOffset);
+    BuildMI(MBB, MI, DL, get(Alpha::LDQ), Alpha::R15)
+        .addReg(Alpha::R16)
+        .addImm(AlphaSjLj::FPOffset);
+    BuildMI(MBB, MI, DL, get(Alpha::LDQ), Alpha::R30)
+        .addReg(Alpha::R16, RegState::Kill)
+        .addImm(AlphaSjLj::SPOffset);
+    BuildMI(MBB, MI, DL, get(Alpha::JMP))
+        .addReg(Alpha::R27, RegState::Kill)
+        .addReg(Alpha::R15, RegState::Implicit)
+        .addReg(Alpha::R30, RegState::Implicit);
+    MI.eraseFromParent();
+    return true;
+  }
+
   if (Opc == Alpha::LDAgp) {
     MachineBasicBlock &MBB = *MI.getParent();
     DebugLoc DL = MI.getDebugLoc();

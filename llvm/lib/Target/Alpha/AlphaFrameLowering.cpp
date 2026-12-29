@@ -249,6 +249,53 @@ static void emitEHPadGPReloads(MachineFunction &MF, const AlphaInstrInfo &TII) {
   }
 }
 
+// Set Dst to Src rounded down to Alignment.
+static void realign(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
+                    const DebugLoc &DL, const AlphaInstrInfo &TII, Register Dst,
+                    Register Src, Align Alignment, MachineInstr::MIFlag Flag) {
+  uint64_t Mask = Alignment.value() - 1;
+  if (isUInt<8>(Mask)) {
+    BuildMI(MBB, MBBI, DL, TII.get(Alpha::BICi), Dst)
+        .addReg(Src)
+        .addImm(Mask)
+        .setMIFlag(Flag);
+    return;
+  }
+  int64_t Amount = -(int64_t)(Mask + 1);
+  if (!isInt<32>(Amount))
+    reportFatalUsageError(
+        "Alpha stack alignment larger than 2GiB is not supported");
+  BuildMI(MBB, MBBI, DL, TII.get(Alpha::LDA), Alpha::R28)
+      .addImm((int16_t)Amount)
+      .addReg(Alpha::R31)
+      .setMIFlag(Flag);
+  if (!isInt<16>(Amount))
+    emitHighDisp(MBB, MBBI, DL, TII, Alpha::R28, Alpha::R28, Amount, Flag);
+  BuildMI(MBB, MBBI, DL, TII.get(Alpha::AND), Dst)
+      .addReg(Src)
+      .addReg(Alpha::R28)
+      .setMIFlag(Flag);
+}
+
+// A longjmp restores only $15 and $30. Rebuild the other registers the frame
+// needs where it resumes: $29, and the base pointer, which the prologue formed
+// by rounding down the value it left in $15.
+static void emitSjLjResumes(MachineFunction &MF, const AlphaInstrInfo &TII,
+                            Register BaseReg) {
+  for (MachineBasicBlock &MBB : MF) {
+    for (MachineInstr &MI : MBB) {
+      if (MI.getOpcode() != Alpha::EH_SJLJ_RESUME)
+        continue;
+      MachineBasicBlock::iterator I = std::next(MI.getIterator());
+      BuildMI(MBB, I, DebugLoc(), TII.get(Alpha::LDGPself));
+      if (BaseReg)
+        realign(MBB, I, DebugLoc(), TII, BaseReg, Alpha::R15,
+                MF.getFrameInfo().getMaxAlign(), MachineInstr::NoFlags);
+      break;
+    }
+  }
+}
+
 void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
                                       MachineBasicBlock &MBB) const {
   const AlphaInstrInfo &TII = *MF.getSubtarget<AlphaSubtarget>().getInstrInfo();
@@ -278,6 +325,7 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
             TII.get(TLI.hidesStdGPLoad(MF.getFunction()) ? Alpha::LDGPsplit
                                                          : Alpha::LDGP));
     emitEHPadGPReloads(MF, TII);
+    emitSjLjResumes(MF, TII, hasBP(MF) ? getBaseRegister(MF) : Register());
   }
 
   adjustStack(MBB, MBBI, DL, TII, -(int64_t)StackSize,
@@ -331,29 +379,8 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
   // Realign the stack pointer after the spills, which reach their fixed slots
   // through $15, so that the base pointer is saved before it is set.
   if (TRI->hasStackRealignment(MF)) {
-    uint64_t Mask = MFI.getMaxAlign().value() - 1;
-    if (isUInt<8>(Mask)) {
-      BuildMI(MBB, Pos, DL, TII.get(Alpha::BICi), Alpha::R30)
-          .addReg(Alpha::R30)
-          .addImm(Mask)
-          .setMIFlag(MachineInstr::FrameSetup);
-    } else {
-      int64_t Amount = -(int64_t)(Mask + 1);
-      if (!isInt<32>(Amount))
-        reportFatalUsageError(
-            "Alpha stack alignment larger than 2GiB is not supported");
-      BuildMI(MBB, Pos, DL, TII.get(Alpha::LDA), Alpha::R28)
-          .addImm((int16_t)Amount)
-          .addReg(Alpha::R31)
-          .setMIFlag(MachineInstr::FrameSetup);
-      if (!isInt<16>(Amount))
-        emitHighDisp(MBB, Pos, DL, TII, Alpha::R28, Alpha::R28, Amount,
-                     MachineInstr::FrameSetup);
-      BuildMI(MBB, Pos, DL, TII.get(Alpha::AND), Alpha::R30)
-          .addReg(Alpha::R30)
-          .addReg(Alpha::R28)
-          .setMIFlag(MachineInstr::FrameSetup);
-    }
+    realign(MBB, Pos, DL, TII, Alpha::R30, Alpha::R30, MFI.getMaxAlign(),
+            MachineInstr::FrameSetup);
     if (hasBP(MF))
       copyReg(MBB, Pos, DL, TII, getBaseRegister(MF), Alpha::R30,
               MachineInstr::FrameSetup);

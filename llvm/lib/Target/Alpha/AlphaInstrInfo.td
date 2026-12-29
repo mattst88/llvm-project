@@ -2444,6 +2444,39 @@ let isBranch = 1, isTerminator = 1, isBarrier = 1, isIndirectBranch = 1,
 def JMP : MbrForm<0b00, (outs), (ins parenGPR:$Rb), "jmp $$31, $Rb, 0", []>;
 def : Pat<(brind GPRC:$r), (JMP GPRC:$r)>;
 
+//===----------------------------------------------------------------------===//
+// __builtin_setjmp and __builtin_longjmp.
+//===----------------------------------------------------------------------===//
+
+let hasNoSchedulingInfo = 1 in {
+// llvm.eh.sjlj.setjmp, expanded by AlphaTargetLowering::emitEHSjLjSetJmp.
+let usesCustomInserter = 1, hasSideEffects = 1, mayLoad = 1, mayStore = 1,
+    isPseudo = 1, isCodeGenOnly = 1 in
+def EH_SJLJ_SETJMP : AlphaInst<(outs GPRC:$dst), (ins GPRC:$buf), "", []>;
+
+// Ends the block of a setjmp and stands for the edge a longjmp takes to $resume.
+// Emits nothing, and carries a register mask: only the frame registers reach
+// $resume.
+let isBranch = 1, isTerminator = 1, isIndirectBranch = 1, hasSideEffects = 1,
+    isNotDuplicable = 1, isPseudo = 1, isCodeGenOnly = 1, Size = 0 in
+def EH_SJLJ_SETUP : AlphaInst<(outs), (ins brtarget:$resume), "", []>;
+
+// Opens the block a longjmp resumes at, with the same register mask. Emits
+// nothing itself; the prologue inserter puts the reload of $29, and of the base
+// pointer, after it.
+let hasSideEffects = 1, isNotDuplicable = 1, isPseudo = 1, isCodeGenOnly = 1,
+    Size = 0 in
+def EH_SJLJ_RESUME : AlphaInst<(outs), (ins), "", []>;
+
+// llvm.eh.sjlj.longjmp, on the buffer $16 points to. It stays whole until
+// after register allocation so that no spill code lands between the loads of
+// $15 and $30.
+let isBranch = 1, isTerminator = 1, isBarrier = 1, isIndirectBranch = 1,
+    hasSideEffects = 1, mayLoad = 1, isPseudo = 1, isCodeGenOnly = 1,
+    Uses = [R16], Defs = [R27], Size = 16 in
+def EH_SJLJ_LONGJMP : AlphaInst<(outs), (ins), "", []>;
+} // hasNoSchedulingInfo
+
 // Tail call: jump to the procedure value in $27 without saving a return
 // address, so the callee returns straight to our caller.  The epilogue, which
 // tears down the frame and restores $26, is inserted before this terminator.

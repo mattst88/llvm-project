@@ -302,6 +302,11 @@ void AlphaAsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
 
+  // These carry a register mask and assemble to nothing.
+  if (MI->getOpcode() == Alpha::EH_SJLJ_SETUP ||
+      MI->getOpcode() == Alpha::EH_SJLJ_RESUME)
+    return;
+
   // A bundle assembles to the instructions inside it, one after another; the
   // header carries nothing of its own.  Alpha uses one to hold the
   // read-modify-write a pre-BWX byte or misaligned store expands into.

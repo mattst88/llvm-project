@@ -102,6 +102,9 @@ AlphaTargetLowering::AlphaTargetLowering(const AlphaTargetMachine &TM,
   setOperationAction(ISD::BlockAddress, MVT::i64, Custom);
   setOperationAction(ISD::RETURNADDR, MVT::i64, Custom);
   setOperationAction(ISD::FRAMEADDR, MVT::i64, Custom);
+  // __builtin_setjmp and __builtin_longjmp.
+  setOperationAction(ISD::EH_SJLJ_SETJMP, MVT::i32, Custom);
+  setOperationAction(ISD::EH_SJLJ_LONGJMP, MVT::Other, Custom);
   setOperationAction(ISD::BR_JT, MVT::Other, Custom);
 
   // Aligned integer loads and stores are atomic; barriers are inserted around
@@ -1640,6 +1643,21 @@ void AlphaTargetLowering::ReplaceNodeResults(SDNode *N,
     if (SDValue R = LowerDivRem32(N, DAG))
       Results.push_back(R);
     return;
+  case ISD::EH_SJLJ_SETJMP: {
+    MachineFunction &MF = DAG.getMachineFunction();
+    // The resume address is formed gp-relatively.
+    MF.getInfo<AlphaMachineFunctionInfo>()->setUsesGP();
+    // Ask for a frame pointer, which longjmp restores: with $15 reserved, the
+    // register mask of the setjmp need not say that it is clobbered.
+    MF.getFrameInfo().setFrameAddressIsTaken(true);
+    SDNode *SetJmp = DAG.getMachineNode(Alpha::EH_SJLJ_SETJMP, DL,
+                                        DAG.getVTList(MVT::i64, MVT::Other),
+                                        {N->getOperand(1), N->getOperand(0)});
+    Results.push_back(
+        DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, SDValue(SetJmp, 0)));
+    Results.push_back(SDValue(SetJmp, 1));
+    return;
+  }
   }
 }
 
@@ -1723,6 +1741,8 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return LowerRETURNADDR(Op, DAG);
   case ISD::FRAMEADDR:
     return LowerFRAMEADDR(Op, DAG);
+  case ISD::EH_SJLJ_LONGJMP:
+    return LowerEH_SJLJ_LONGJMP(Op, DAG);
   case ISD::DYNAMIC_STACKALLOC:
     return LowerDYNAMIC_STACKALLOC(Op, DAG);
   case ISD::BR_CC:
@@ -3104,6 +3124,16 @@ SDValue AlphaTargetLowering::LowerFRAMEADDR(SDValue Op,
   return DAG.getFrameIndex(FI, MVT::i64);
 }
 
+SDValue AlphaTargetLowering::LowerEH_SJLJ_LONGJMP(SDValue Op,
+                                                  SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Buf = DAG.getCopyToReg(Op.getOperand(0), DL, Alpha::R16,
+                                 Op.getOperand(1), SDValue());
+  return SDValue(DAG.getMachineNode(Alpha::EH_SJLJ_LONGJMP, DL, MVT::Other,
+                                    {Buf, Buf.getValue(1)}),
+                 0);
+}
+
 SDValue AlphaTargetLowering::LowerBlockAddress(SDValue Op,
                                                SelectionDAG &DAG) const {
   // A block address (taken with &&label) is local, so it is addressed
@@ -4422,6 +4452,95 @@ void AlphaTargetLowering::AdjustInstrPostInstrSelection(MachineInstr &MI,
     MI.clearFlag(MachineInstr::MIFlag::NoFPExcept);
 }
 
+// Expand a setjmp into
+//
+//   MBB:       buf[0] = $15; buf[1] = &ResumeMBB
+//              EH_SJLJ_SETUP ResumeMBB
+//   DirectMBB: (falls through from MBB)
+//   SinkMBB:   dst = phi [0, DirectMBB], [1, ResumeMBB]
+//   ...
+//   ResumeMBB: EH_SJLJ_RESUME
+//              br SinkMBB
+//
+// The front end has stored llvm.frameaddress in buf[0], but that is the stack
+// pointer on entry to the function (see LowerFRAMEADDR) and not $15. It has
+// also stored $30 in buf[2].
+MachineBasicBlock *
+AlphaTargetLowering::emitEHSjLjSetJmp(MachineInstr &MI,
+                                      MachineBasicBlock *MBB) const {
+  MachineFunction &MF = *MBB->getParent();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  const TargetInstrInfo &TII = *Subtarget.getInstrInfo();
+  const AlphaRegisterInfo &TRI = *Subtarget.getRegisterInfo();
+  const DebugLoc DL = MI.getDebugLoc();
+  Register Dst = MI.getOperand(0).getReg();
+  Register Buf = MI.getOperand(1).getReg();
+
+  MachineBasicBlock *DirectMBB =
+      MF.CreateMachineBasicBlock(MBB->getBasicBlock());
+  MachineBasicBlock *SinkMBB = MF.CreateMachineBasicBlock(MBB->getBasicBlock());
+  MachineBasicBlock *ResumeMBB =
+      MF.CreateMachineBasicBlock(MBB->getBasicBlock());
+  MachineFunction::iterator Next = std::next(MBB->getIterator());
+  MF.insert(Next, DirectMBB);
+  MF.insert(Next, SinkMBB);
+  MF.push_back(ResumeMBB);
+  ResumeMBB->setMachineBlockAddressTaken();
+
+  SinkMBB->splice(SinkMBB->begin(), MBB,
+                  std::next(MachineBasicBlock::iterator(MI)), MBB->end());
+  SinkMBB->transferSuccessorsAndUpdatePHIs(MBB);
+  MBB->addSuccessor(DirectMBB);
+  MBB->addSuccessor(ResumeMBB, BranchProbability::getZero());
+  DirectMBB->addSuccessor(SinkMBB);
+  ResumeMBB->addSuccessor(SinkMBB);
+
+  Register High = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  Register Resume = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  BuildMI(*MBB, MI, DL, TII.get(Alpha::LDAHg), High)
+      .addMBB(ResumeMBB)
+      .addReg(Alpha::R29);
+  BuildMI(*MBB, MI, DL, TII.get(Alpha::LDAg), Resume)
+      .addMBB(ResumeMBB)
+      .addReg(High);
+  BuildMI(*MBB, MI, DL, TII.get(Alpha::STQ))
+      .addReg(Alpha::R15)
+      .addReg(Buf)
+      .addImm(AlphaSjLj::FPOffset);
+  BuildMI(*MBB, MI, DL, TII.get(Alpha::STQ))
+      .addReg(Resume)
+      .addReg(Buf)
+      .addImm(AlphaSjLj::ResumeOffset);
+
+  // A longjmp brings back no allocatable register, so whatever is live across
+  // the setjmp has to be in memory. The reserved ones are left out of the
+  // clobbers: the frame registers and $29 are restored, and one the user
+  // reserved must not be saved and restored by the prologue and epilogue.
+  uint32_t *Mask = MF.allocateRegMask();
+  for (unsigned Reg : TRI.getReservedRegs(MF).set_bits())
+    Mask[Reg / 32] |= 1u << (Reg % 32);
+  BuildMI(*MBB, MI, DL, TII.get(Alpha::EH_SJLJ_SETUP))
+      .addMBB(ResumeMBB)
+      .addRegMask(Mask);
+  BuildMI(ResumeMBB, DL, TII.get(Alpha::EH_SJLJ_RESUME)).addRegMask(Mask);
+
+  Register Zero = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  Register One = MRI.createVirtualRegister(&Alpha::GPRCRegClass);
+  BuildMI(DirectMBB, DL, TII.get(Alpha::LDA), Zero)
+      .addImm(0)
+      .addReg(Alpha::R31);
+  BuildMI(ResumeMBB, DL, TII.get(Alpha::LDA), One).addImm(1).addReg(Alpha::R31);
+  BuildMI(ResumeMBB, DL, TII.get(Alpha::BR)).addMBB(SinkMBB);
+  BuildMI(*SinkMBB, SinkMBB->begin(), DL, TII.get(TargetOpcode::PHI), Dst)
+      .addReg(Zero)
+      .addMBB(DirectMBB)
+      .addReg(One)
+      .addMBB(ResumeMBB);
+
+  MI.eraseFromParent();
+  return SinkMBB;
+}
+
 MachineBasicBlock *
 AlphaTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                  MachineBasicBlock *MBB) const {
@@ -4494,6 +4613,9 @@ AlphaTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
       Modes.push_back(D.Width);
     return emitAtomicLoop(MI, MBB, D.LoopOpc, D.NumScratch, D.NumDefs, Modes);
   }
+
+  if (MI.getOpcode() == Alpha::EH_SJLJ_SETJMP)
+    return emitEHSjLjSetJmp(MI, MBB);
 
   if (MI.getOpcode() == Alpha::FCMPRES)
     return emitFCmpRes(MI, MBB, Subtarget.hasFIX());
