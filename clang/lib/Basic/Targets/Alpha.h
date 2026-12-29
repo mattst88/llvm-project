@@ -82,6 +82,8 @@ public:
     return TargetInfo::AlphaABIBuiltinVaList;
   }
 
+  bool hasSjLjLowering() const override { return true; }
+
   // preserve_none, for interpreters that tail-call between handlers: the back
   // end passes its integer arguments in $9-$14 first and saves nothing but $26
   // and the frame pointer.
